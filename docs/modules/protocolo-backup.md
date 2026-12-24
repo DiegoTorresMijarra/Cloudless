@@ -200,7 +200,7 @@ Records inmutables en `DeviceCloud.Contracts.Backup.V1`, serializados con `Syste
 ### 8.2 Versión del agente
 
 Cabecera **opcional** en cada petición del agente: `DeviceCloud-Agent: <producto>/<versión> (<sistema>; <arquitectura>)`, por ejemplo `devicecloud-agent-pc/1.4.2 (windows; x64)` **(formato: decisión local)**.
-- `<producto>` ∈ {`devicecloud-agent-pc`, `devicecloud-android`}; `<versión>` SemVer 2.0 sin metadatos de compilación; `<sistema>` ∈ {`windows`, `linux`, `android`}; `<arquitectura>` ∈ {`x64`, `arm64`}. Como mucho 128 caracteres.
+- `<producto>` ∈ {`devicecloud-agent-pc`, `devicecloud-android`}; `<versión>` SemVer 2.0 sin metadatos de compilación; `<sistema>` ∈ {`windows`, `linux`, `android`}; `<arquitectura>` ∈ {`x64`, `arm64`}, y además {`arm`, `x86`} solo para `devicecloud-android` ([§9.1](#91-versión-del-agente-y-catálogo)). Como mucho 128 caracteres.
 - Una cabecera mal formada **se ignora** (no es un error del protocolo: no puede impedir que un agente funcione) y se registra en el log del servidor como aviso, como mucho una vez por hora y Dispositivo.
 - El servidor la guarda con la última conexión del Dispositivo ([backup.md §15.2](backup.md#152-versión-del-agente)) y la PWA la muestra.
 

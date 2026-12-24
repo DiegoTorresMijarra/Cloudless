@@ -22,6 +22,7 @@ if (HostCommandLine.IsCommand(args))
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddDeviceCloudObservability();
+builder.Services.AddCors();
 try
 {
     builder.AddIdentityModule();
@@ -42,10 +43,21 @@ builder.AddIngestModule();
 builder.AddBlobStore();
 builder.AddAuthorizationModule();
 
+try
+{
+    AppCorsSettings.Read(builder.Configuration); // issue 0223: an invalid origin is reported like the other settings
+}
+catch (InvalidOperationException e)
+{
+    Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
+    return 1;
+}
+
 var app = builder.Build();
 app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address
 app.UseRouting(); // explicit, so routing runs after the forwarded scheme/address are applied
 app.UseDeviceCloudObservability();
+app.UseDeviceCloudCors(); // before authentication, rate limits and tus: preflights pass through none, errors stay readable
 app.UseStorageBusyMapping();
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();

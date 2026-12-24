@@ -117,7 +117,8 @@ public sealed class RedeemDeviceLinkCode(IUserRepository users, IDeviceLinkCodeR
             return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
 
         await devices.AddAsync(Device.Register(deviceId, user.Id, redemption.DeviceName!, platform, now), ct);
-        return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Device, deviceId, redemption.ClientId, user.SecurityStamp));
+        return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Device, deviceId, redemption.ClientId, user.SecurityStamp),
+            Owner: OwnerOf(user));
     }
 
     /// <summary>
@@ -143,8 +144,10 @@ public sealed class RedeemDeviceLinkCode(IUserRepository users, IDeviceLinkCodeR
             return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
 
         return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Device, device.Id, redemption.ClientId, user.SecurityStamp),
-            Relinked: true);
+            Relinked: true, Owner: OwnerOf(user));
     }
+
+    private static DeviceOwner OwnerOf(User user) => new(user.UserName.Value, user.DisplayName);
 }
 
 /// <summary>

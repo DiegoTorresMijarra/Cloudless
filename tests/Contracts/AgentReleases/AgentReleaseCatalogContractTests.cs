@@ -6,12 +6,16 @@ using Microsoft.Extensions.Options;
 
 namespace DeviceCloud.Contract.Tests;
 
-/// <summary>A catalogue with version 1.5.0: one good package, one whose content does not match and one whose file is missing.</summary>
+/// <summary>A catalogue with version 1.5.0: a good package, one whose content does not match, one whose file is missing, a good APK and two incomplete ones.</summary>
 public abstract class IAgentReleaseCatalogContractTests
 {
     protected const string Good = "devicecloud-agent-1.5.0-win-x64.msi";
     protected const string Altered = "devicecloud-agent_1.5.0_amd64.deb";
     protected const string Missing = "devicecloud-agent-1.5.0.x86_64.rpm";
+    protected const string Apk = "devicecloud-android-1.5.0.apk";
+    protected const string ApkWithoutCertificate = "devicecloud-android-1.5.0-nocert.apk";
+    protected const string ApkWithoutVersionCode = "devicecloud-android-1.5.0-nocode.apk";
+    protected const string Certificate = "AA:BB:CC";
     protected static readonly byte[] Content = [1, 2, 3, 4, 5];
 
     protected abstract IAgentReleaseCatalog Create();
@@ -24,15 +28,25 @@ public abstract class IAgentReleaseCatalogContractTests
         var snapshot = await Create().GetAsync(default);
 
         Assert.Equal("1.5.0", snapshot.Version);
-        Assert.Equal([Good], snapshot.Packages.Select(p => p.FileName));
-        Assert.Equal([(Altered, "mismatch"), (Missing, "missing")], snapshot.Exclusions.Select(e => (e.FileName, e.Reason)));
+        Assert.Equal([Good, Apk], snapshot.Packages.Select(p => p.FileName));
+        Assert.Equal([(Altered, "mismatch"), (Missing, "missing"), (ApkWithoutCertificate, "invalid"), (ApkWithoutVersionCode, "invalid")],
+            snapshot.Exclusions.Select(e => (e.FileName, e.Reason)));
+    }
+
+    [Fact]
+    public async Task An_apk_is_listed_with_its_Android_fields()
+    {
+        var apk = (await Create().GetAsync(default)).Packages.Single(p => p.FileName == Apk);
+
+        Assert.Equal(("apk", "universal", (int?)10500, (int?)29, Certificate),
+            (apk.Kind, apk.Arch, apk.AndroidVersionCode, apk.AndroidMinSdk, apk.SigningCertificateSha256));
     }
 
     [Fact]
     public async Task A_listed_package_and_its_signature_open_with_their_hash()
     {
         var catalog = Create();
-        var package = Assert.Single((await catalog.GetAsync(default)).Packages);
+        var package = (await catalog.GetAsync(default)).Packages.Single(p => p.FileName == Good);
 
         var opened = await catalog.OpenPackageAsync(package.FileName, default);
         var signature = await catalog.OpenPackageAsync(package.SignatureFileName, default);
@@ -50,6 +64,8 @@ public abstract class IAgentReleaseCatalogContractTests
     [Theory]
     [InlineData(Altered)]
     [InlineData(Missing)]
+    [InlineData(ApkWithoutCertificate)]
+    [InlineData(ApkWithoutVersionCode)]
     [InlineData("release-manifest.json")]
     [InlineData("../release-manifest.json")]
     [InlineData("otro.msi")]
@@ -68,10 +84,18 @@ public sealed class FileSystemAgentReleaseCatalogContractTests : IAgentReleaseCa
     {
         Write(Good, Content);
         Write(Altered, [9, 9, 9, 9, 9]);
-        foreach (var name in new[] { Good, Altered, Missing })
+        foreach (var name in new[] { Apk, ApkWithoutCertificate, ApkWithoutVersionCode })
+            Write(name, Content);
+        foreach (var name in new[] { Good, Altered, Missing, Apk, ApkWithoutCertificate, ApkWithoutVersionCode })
             Write(name + ".minisig", [7]);
         var entries = string.Join(",", new[] { Good, Altered, Missing }.Select(name =>
             $$"""{"product":"devicecloud-agent-pc","os":"linux","arch":"x64","kind":"deb","fileName":"{{name}}","size":{{Content.Length}},"sha256":"{{Hash(Content)}}","signatureFileName":"{{name}}.minisig"}"""));
+        string ApkEntry(string name, string android) =>
+            $$"""{"product":"devicecloud-android","os":"android","arch":"universal","kind":"apk","fileName":"{{name}}","size":{{Content.Length}},"sha256":"{{Hash(Content)}}","signatureFileName":"{{name}}.minisig",{{android}}}""";
+        entries = string.Join(",", entries,
+            ApkEntry(Apk, $"\"androidVersionCode\":10500,\"androidMinSdk\":29,\"signingCertificateSha256\":\"{Certificate}\""),
+            ApkEntry(ApkWithoutCertificate, "\"androidVersionCode\":10500,\"androidMinSdk\":29"),
+            ApkEntry(ApkWithoutVersionCode, $"\"androidMinSdk\":29,\"signingCertificateSha256\":\"{Certificate}\""));
         File.WriteAllText(Path.Combine(_directory.FullName, FileSystemAgentReleaseCatalog.ManifestFileName),
             $$"""{"version":"1.5.0","publishedAt":"2026-11-20T10:00:00Z","protocol":{"current":1,"minimum":1},"packages":[{{entries}}]}""");
     }

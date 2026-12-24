@@ -27,7 +27,8 @@ public static class AgentReleaseEndpoints
                 return Results.Json(new AgentReleaseCatalog(c.Version, c.PublishedAt,
                     c.Protocol is null ? null : new AgentReleaseProtocolDto(c.Protocol.Current, c.Protocol.Minimum),
                     [.. c.Packages.Select(p => new AgentPackageDto(p.Product, p.Os, p.Arch, p.Kind, p.FileName, p.Size, p.Sha256,
-                        Url(p.FileName), Url(p.SignatureFileName)))],
+                        Url(p.FileName), Url(p.SignatureFileName),
+                        p.AndroidVersionCode, p.AndroidMinSdk, p.SigningCertificateSha256))],
                     c.SigningPublicKey), ProtocolJson.Options);
             })
             .RequireCurrentPrincipal();

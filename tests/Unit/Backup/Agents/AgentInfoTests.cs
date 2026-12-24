@@ -19,6 +19,9 @@ public sealed class AgentInfoTests
     [InlineData("devicecloud-agent-pc/1.4.2 (windows; x64)", "devicecloud-agent-pc", "1.4.2", "windows", "x64")]
     [InlineData("devicecloud-agent-pc/2.0.0-rc.1 (linux; arm64)", "devicecloud-agent-pc", "2.0.0-rc.1", "linux", "arm64")]
     [InlineData("devicecloud-android/0.1.0-alpha-2.x (android; arm64)", "devicecloud-android", "0.1.0-alpha-2.x", "android", "arm64")]
+    [InlineData("devicecloud-android/1.0.0 (android; arm)", "devicecloud-android", "1.0.0", "android", "arm")]
+    [InlineData("devicecloud-android/1.0.0 (android; x86)", "devicecloud-android", "1.0.0", "android", "x86")]
+    [InlineData("devicecloud-android/1.0.0 (android; x64)", "devicecloud-android", "1.0.0", "android", "x64")]
     public void A_well_formed_header_is_read(string header, string product, string version, string os, string arch) =>
         Assert.Equal(new AgentInfo(product, version, os, arch), AgentInfo.Parse(header));
 
@@ -34,6 +37,8 @@ public sealed class AgentInfoTests
     [InlineData("devicecloud-agent-pc/1.4.2-01 (linux; x64)")]
     [InlineData("devicecloud-agent-pc/1.4.2 (macos; x64)")]
     [InlineData("devicecloud-agent-pc/1.4.2 (linux; x86)")]
+    [InlineData("devicecloud-agent-pc/1.4.2 (linux; arm)")]
+    [InlineData("devicecloud-android/1.0.0 (android; mips)")]
     [InlineData("devicecloud-agent-pc/1.4.2 (linux;x64)")]
     [InlineData("devicecloud-agent-pc/1.4.2 (linux; x64) extra")]
     [InlineData("devicecloud-agent-pc/1.4.2 (linux; x64)\n")]

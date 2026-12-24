@@ -89,6 +89,28 @@ public sealed class AgentReleaseTests
         Assert.Equal((latest, available), (status.Value!.LatestAgentVersion, status.Value.UpdateAvailable));
     }
 
+    [Theory]
+    [InlineData("1.0.0", "arm64", "1.1.0", true)]
+    [InlineData("1.0.0", "arm", "1.1.0", true)]
+    [InlineData("1.0.0", "x86", "1.1.0", true)]
+    [InlineData("1.1.0", "arm64", "1.1.0", false)]
+    public async Task The_universal_apk_is_the_update_of_an_Android_Device_of_any_architecture(string version, string arch, string latest, bool available)
+    {
+        var w = new JobWorld();
+        w.Releases.PublishWithApk("1.1.0");
+        w.States.Stored[w.DeviceId] = new DeviceBackupState
+        {
+            DeviceId = new DomainDeviceId(w.DeviceId), UserId = new DomainUserId(w.Owner), LastContactAt = JobWorld.Now, LastProtocolVersion = 1,
+            UpdatedAt = JobWorld.Now, AgentProduct = "devicecloud-android", AgentVersion = version, AgentOs = "android", AgentArch = arch,
+            AgentReportedAt = JobWorld.Now,
+        };
+
+        var status = await w.Query().GetDeviceStatusAsync(w.Pwa, w.DeviceId, null, default);
+
+        Assert.True(status.IsOk, status.Code);
+        Assert.Equal((latest, available), (status.Value!.LatestAgentVersion, status.Value.UpdateAvailable));
+    }
+
     [Fact]
     public async Task A_Device_that_never_sent_the_agent_header_has_no_latest_version()
     {

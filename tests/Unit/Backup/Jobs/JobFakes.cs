@@ -385,6 +385,17 @@ internal sealed class FakeReleases : IAgentReleaseCatalog
         [Package("windows", "msi", $"devicecloud-agent-{version}-win-x64.msi"), Package("linux", "deb", $"devicecloud-agent_{version}_amd64.deb"),
             Package("linux", "rpm", $"devicecloud-agent-{version}.x86_64.rpm")], [], null);
 
+    /// <summary>Publishes <paramref name="version"/> with the universal APK (backup.md 16.2) next to the PC packages.</summary>
+    public void PublishWithApk(string version)
+    {
+        Publish(version);
+        Snapshot = Snapshot with
+        {
+            Packages = [.. Snapshot.Packages, new("devicecloud-android", "android", "universal", "apk", $"devicecloud-android-{version}.apk", 3,
+                "sha256:" + new string('a', 64), $"devicecloud-android-{version}.apk.minisig", 10100, 29, "AA:BB")],
+        };
+    }
+
     private static AgentReleasePackage Package(string os, string kind, string name) =>
         new("devicecloud-agent-pc", os, "x64", kind, name, 3, "sha256:" + new string('a', 64), name + ".minisig");
 

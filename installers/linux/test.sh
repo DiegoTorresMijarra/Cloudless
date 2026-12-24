@@ -154,6 +154,28 @@ check "without systemd of user it still installs" test $? -eq 0 -a "$(version)" 
 check "without systemd of user it says how to start by hand" said 'devicecloud-agent run --background'
 refute "without systemd of user there is no unit" test -e "$unit"
 
+fresh reinstall-fails
+run "$package/install.sh"
+: > "$FAKE_LOG"
+rm "$package/README.md" # the copy of the package fails half way
+run "$package/install.sh"
+check "a reinstall that fails to copy fails" test $? -ne 0
+check "and leaves the installed release" test "$(version)" = 1.4.0
+check "and the agent that was running is started again" test -f "$FAKE_ACTIVE"
+check "after having stopped it" called ' stop '
+
+fresh older-install
+tar -xzf "$new" -C "$work/extract/older-install" 2>/dev/null
+run "$work/extract/older-install/devicecloud-agent-1.5.0-linux-x64/install.sh"
+: > "$FAKE_LOG"
+run "$package/install.sh"
+check "installing an older package over a newer one is refused" test $? -ne 0
+check "and it says how to force it" said 'allow-downgrade'
+check "and nothing changes" test "$(version)" = 1.5.0 -a -f "$FAKE_ACTIVE"
+refute "and the agent is not stopped" called ' stop '
+run "$package/install.sh" --allow-downgrade
+check "--allow-downgrade installs the older one" test $? -eq 0 -a "$(version)" = 1.4.0
+
 echo "# upgrade"
 installed_user() {
   fresh "$1"

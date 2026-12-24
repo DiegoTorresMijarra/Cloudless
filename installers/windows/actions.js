@@ -57,6 +57,9 @@ function dcStop() {
     for (var i = 0; i < processes.length; i++)
         if (/run\s+--background/.test(processes[i]))
             Session.Property("DC_WASRUNNING") = "1";
+    // A rollback action cannot read properties: what it needs is handed to it now.
+    if (Session.Property("DC_WASRUNNING") == "1")
+        Session.Property("DcRestart") = Session.Property("System64Folder") + "|" + Session.Property("INSTALLFOLDER");
     if (processes.length == 0)
         return success;
 
@@ -155,6 +158,23 @@ function dcStart() {
         dcTell("La instalaci\u00f3n ha terminado, pero el agente no ha arrancado (" + e.message + "). Lo har\u00e1 al iniciar sesi\u00f3n.");
     }
     return success;
+}
+
+// Rollback: the files of before are back, and the agent that DcStop stopped is started again.
+function dcRestart() {
+    try {
+        var data = String(Session.Property("CustomActionData")).split("|");
+        dcShell().Run('"' + data[0] + 'conhost.exe" --headless "' + data[1] + 'devicecloud-agent.exe" run --background', 0, false);
+    } catch (e) {
+        dcLog("No se ha podido volver a arrancar el agente: " + e.message);
+    }
+    return success;
+}
+
+// In test builds only.
+function dcTestFail() {
+    dcLog("fallo provocado (DC_TESTFAIL).");
+    return failure;
 }
 
 // The agent is being removed: a start that stays registered must not stop that.

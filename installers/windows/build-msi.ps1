@@ -41,7 +41,7 @@ try {
     $msiVersion = $Version.Split('-')[0]
     $msi = Join-Path $Output "devicecloud-agent-$Version$suffix-x64.msi"
     Invoke-Checked 'wix build' {
-        dotnet wix build "$PSScriptRoot/Package.wxs" -arch x64 -d "Version=$msiVersion" -bindpath "publish=$publish" `
+        dotnet wix build "$PSScriptRoot/Package.wxs" -arch x64 -d "Version=$msiVersion" -d "TestBuild=$([int][bool]$TestBuild)" -bindpath "publish=$publish" `
             -bindpath $PSScriptRoot -pdbtype none -o $msi
     }
     Write-Host "Built $msi"

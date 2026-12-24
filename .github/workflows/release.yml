@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate the tag
         id: tag
+        # "shell: bash" runs with pipefail: without it "tee" hides that the tag was refused.
+        shell: bash
         run: scripts/validate-release-tag.sh "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
       # Before anything is built (issue 0209). Only whether the secrets exist reaches this job, never their value.
       - name: Check the signing key and secrets of the release
@@ -62,7 +64,10 @@ jobs:
       - name: Hash of the MSI
         id: sums
         shell: bash
-        run: echo "sums=$(cd artifacts/msi && sha256sum -- *.msi | sed 's/ \*/  /')" >> "$GITHUB_OUTPUT"
+        # Assigned first: inside the "echo" a failure would be lost.
+        run: |
+          sums=$(cd artifacts/msi && sha256sum -- *.msi | sed 's/ \*/  /')
+          echo "sums=$sums" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: release-msi
@@ -122,6 +127,7 @@ jobs:
           SUMS: |
             ${{ needs.build-msi.outputs.sums }}
             ${{ needs.build-linux.outputs.sums }}
+        shell: bash
         run: cd dist && sed '/^$/d' <<< "$SUMS" | sha256sum -c --strict
       - name: Write the manifest
         run: scripts/agent-release.sh manifest --version "$VERSION" --dir dist

@@ -14,7 +14,8 @@ die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'USAGE'
 Uso:
-  ./install.sh [--server https://tu-servidor] [--linger]   instala (el código de vinculación se pide después)
+  ./install.sh [--server https://tu-servidor] [--linger] [--allow-downgrade]
+                                                           instala (el código de vinculación se pide después)
   ./install.sh --upgrade <paquete.tar.gz> [--allow-downgrade]
   ./install.sh --uninstall                                 conserva la credencial y el estado
   ./install.sh --uninstall --purge                         desvincula y borra también los datos del agente
@@ -108,9 +109,17 @@ install() {
     die "ejecuta install.sh desde el paquete extraído"
   fi
   lock
+  if [ -f "$root/current/VERSION" ]; then
+    refuse_older "$(head -n 1 "$source_dir/VERSION")" "$(head -n 1 "$root/current/VERSION")"
+  fi
   systemd=0
   if has_systemd; then systemd=1; fi
+  restart=0
   if [ "$systemd" = 1 ] && user_systemctl is-active --quiet "$unit_name"; then
+    # As in an upgrade: whatever fails from here on, an agent that was running is started again.
+    restart=1
+    trap '[ "$restart" = 0 ] || user_systemctl start "$unit_name" || true' EXIT
+    trap 'exit 130' HUP INT TERM
     user_systemctl stop "$unit_name"
   fi
   install_release "$source_dir"
@@ -133,6 +142,7 @@ install() {
     write_unit
     user_systemctl daemon-reload
     user_systemctl enable --now "$unit_name"
+    restart=0
   else
     by_hand
   fi
@@ -152,6 +162,13 @@ install() {
 older() {
   [ "$1" != "$2" ] &&
     [ "$(printf '%s\n%s\n' "$1" "$2" | tr - '~' | sort -V | head -n 1)" = "$(printf '%s' "$1" | tr - '~')" ]
+}
+
+# A signed but older package could bring back a fixed flaw, or not understand the state of the newer one.
+refuse_older() { # version of the package, installed version
+  if [ "$downgrade" = 0 ] && older "$1" "$2"; then
+    die "el paquete ($1) es anterior al instalado ($2); usa --allow-downgrade si es lo que quieres"
+  fi
 }
 
 check_entries() { # archive
@@ -190,10 +207,7 @@ upgrade() {
   new_version=$(head -n 1 "$1/VERSION")
   printf '%s' "$new_version" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?' || die "versión no válida"
   current_version=$(head -n 1 "$root/current/VERSION")
-  # A signed but older package could bring back a fixed flaw, or not understand the state of the newer one.
-  if [ "$downgrade" = 0 ] && older "$new_version" "$current_version"; then
-    die "el paquete ($new_version) es anterior al instalado ($current_version); usa --allow-downgrade si es lo que quieres"
-  fi
+  refuse_older "$new_version" "$current_version"
 
   systemd=0
   if has_systemd; then

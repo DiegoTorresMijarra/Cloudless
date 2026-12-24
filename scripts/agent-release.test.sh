@@ -84,6 +84,46 @@ refused "a missing package is detected" "$deb" verify "$work/t"
 refused "no manifest without all the packages" "$deb" build "$work/t"
 refused "verification with another key fails" "release-manifest.json" verify "$work/dist" "$work/other.pub"
 
+# By hand there is no MINISIGN_PASSWORD: the password is typed, once, on a real terminal.
+typed() { # dir
+  MINISIGN_SECRET_KEY_FILE="$work/real.key" PASSWORD="$password" python3 -I - "$script" sign --version $v --dir "$1" \
+    --public-key-file "$work/real.pub" <<'PY'
+import os, pty, select, sys, time
+password = os.environ.pop("PASSWORD")
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+output, answered, end = b"", 0, time.time() + 60
+while time.time() < end:
+    if not select.select([terminal], [], [], 1)[0]:
+        continue
+    try:
+        chunk = os.read(terminal, 1024)
+    except OSError:
+        break
+    if not chunk:
+        break
+    output += chunk
+    prompts = output.count(b"assword:") + output.count("Contrase\u00f1a de la clave privada:".encode())
+    if prompts > answered:
+        time.sleep(0.3)
+        os.write(terminal, (password + "\n").encode())
+        answered = prompts
+else:
+    os.kill(pid, 9)
+status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+print(output.decode(errors="replace").replace(password, "<the password was echoed>"))
+print(f"exit={status} prompts={answered}")
+sys.exit(status)
+PY
+}
+tampered; rm "$work/t"/*.minisig
+check "signing with a typed password" typed "$work/t"
+cp "$work/out" "$work/typed.log"
+check "the password is typed only once" grep -qx 'exit=0 prompts=1' "$work/typed.log"
+check "the typed password is not echoed" refute_in "<the password was echoed>" "$work/typed.log"
+check "what was signed by hand verifies" verify "$work/t"
+
 echo "# rehearsal of the release with the test builds and a disposable key"
 mkdir "$work/test-builds"
 for f in devicecloud-agent-1.5.0-test-x64.msi devicecloud-agent_1.5.0_amd64-test.deb devicecloud-agent-1.5.0-linux-x64-test.tar.gz; do

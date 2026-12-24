@@ -46,7 +46,8 @@ Actualizar (deja el paquete nuevo y su `.minisig` juntos; hace falta `minisign`)
 ~/.local/share/devicecloud-agent/current/install.sh --upgrade ~/Descargas/devicecloud-agent-<versión>-linux-x64.tar.gz
 ```
 
-Si el paquete es anterior al instalado se rechaza; `--allow-downgrade` lo fuerza.
+Si el paquete es anterior al instalado se rechaza; `--allow-downgrade` lo fuerza. Lo mismo ocurre al ejecutar el `install.sh`
+de un paquete antiguo sobre una instalación más nueva (`./install.sh --allow-downgrade`).
 
 Desinstalar, conservando la credencial y el estado:
 

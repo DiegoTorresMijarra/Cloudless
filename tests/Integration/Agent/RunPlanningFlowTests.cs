@@ -5,6 +5,7 @@ using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.State;
 using DeviceCloud.Agent.Pc.State.Sqlite;
 using DeviceCloud.Client;
+using DeviceCloud.Client.Tus;
 using DeviceCloud.Contract.Tests.Agent.Fakes;
 using DeviceCloud.Contracts.Backup.V1;
 using DeviceCloud.Integration.Tests.Identity;
@@ -29,6 +30,17 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         public Task<DeviceCredential?> LoadAsync(CancellationToken ct) => Task.FromResult(_stored);
         public Task PersistRotatedAsync(DeviceCredential credential, CancellationToken ct) { _stored = credential; return Task.CompletedTask; }
         public Task ClearAsync(CancellationToken ct) { _stored = null; return Task.CompletedTask; }
+    }
+
+    private sealed class Content(byte[] bytes) : IUploadSource
+    {
+        public Task<Stream> OpenAsync(long offset, CancellationToken ct) =>
+            Task.FromResult<Stream>(new MemoryStream(bytes, (int)offset, bytes.Length - (int)offset));
+    }
+
+    private sealed class NoLimit : IBandwidthLimiter
+    {
+        public ValueTask WaitAsync(int bytes, CancellationToken ct) => ValueTask.CompletedTask;
     }
 
     /// <summary>Records the batches; can drop the response of one or let the process die before sending it.</summary>
@@ -64,6 +76,7 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         public required OidcTestHost Host { get; init; }
         public required Proxy Proxy { get; init; }
         public required DeviceCloudChannel Channel { get; init; }
+        public required string Pwa { get; init; }
         public readonly InMemoryFileSystem Files = new();
         public readonly string StateFolder = Directory.CreateTempSubdirectory("run-flow-").FullName;
 
@@ -78,14 +91,50 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
             Directory.Delete(StateFolder, recursive: true);
         }
 
-        public async Task<(PlanningResult Result, AgentJob Job)> RunAsync()
+        public async Task<(PlanningResult Result, AgentJob Job)> RunAsync(RunOptions? options = null)
         {
             var jobs = (await Backup.GetJobsAsync(null, Ct)).Value!;
             var job = Assert.Single(jobs.Jobs);
             var limits = (await Backup.GetProtocolAsync(Ct)).Limits with { BatchMaxEntries = 2 };
             await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(StateFolder), null);
-            var coordinator = new RunCoordinator(Backup, state, Files, new FakeProcessEnvironment(), TimeProvider.System);
+            var coordinator = new RunCoordinator(Backup, state, Files, new FakeProcessEnvironment(), TimeProvider.System, options);
             return (await coordinator.RunAsync(job, limits, RunTrigger.Manual, Ct), job);
+        }
+
+        /// <summary>The uploading phase, which the agent does not have yet: uploads, completes and confirms.</summary>
+        public async Task UploadAndCompleteAsync()
+        {
+            await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(StateFolder), null);
+            var run = Assert.Single(await state.GetUnfinishedRunsAsync(Ct));
+            var entries = await state.GetRunEntriesAsync(run.Id, Ct);
+            var pending = new List<PendingUploadDto>();
+            await foreach (var item in Backup.ListPendingUploadsAsync(run.ServerRunId!.Value, Ct))
+                pending.Add(item);
+            foreach (var upload in pending)
+            {
+                var entry = entries.Single(e => e.RelativePath == upload.Path);
+                var content = Encoding.UTF8.GetBytes($"content {upload.Path[1]}");
+                var outcome = await new TusUploader(Channel).UploadAsync(
+                    new TusUploadRequest(upload.UploadId, run.ServerRunId.Value, $"{upload.Source}/{upload.Path}", ContentHash.Prefix + upload.Sha256,
+                        upload.Size, entry.MTimeUtc!.Value, 1 << 23, 1 << 23),
+                    new Content(content), new NoLimit(), null, Ct);
+                Assert.Equal(TusUploadResult.Created, outcome.Result);
+                await state.SaveIndexEntriesAsync(
+                    [new IndexEntry(run.JobId, upload.Source, upload.Path, upload.Size, entry.MTimeUtc.Value, entry.Sha256!, null,
+                        IndexEntryState.Confirmed, "created", run.ScanId, DateTimeOffset.UtcNow)],
+                    Ct);
+            }
+
+            await Backup.CompleteAsync(run.ServerRunId!.Value, new CompleteRunRequest([]), Ct);
+            await state.SaveRunAsync(run with { Phase = LocalRunPhase.Done, FinishedAt = DateTimeOffset.UtcNow }, Ct);
+        }
+
+        public async Task<IReadOnlyDictionary<string, Guid>> ChildrenAsync(Guid node)
+        {
+            var response = await SendAsync(Host, HttpMethod.Get, $"/api/nodes/{node}/children?limit=100", null, Pwa);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await JsonAsync(response)).GetProperty("items").EnumerateArray()
+                .ToDictionary(n => n.GetProperty("name").GetString()!, n => n.GetProperty("id").GetGuid());
         }
     }
 
@@ -124,7 +173,7 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         }, pwa);
         Assert.Equal(HttpStatusCode.Created, job.StatusCode);
 
-        var world = new World { Host = host, Proxy = proxy, Channel = channel };
+        var world = new World { Host = host, Proxy = proxy, Channel = channel, Pwa = pwa };
         world.Files.AddDirectory(new LocalPath(Folder));
         for (var i = 0; i < 5; i++)
             world.Files.WriteFile(new LocalPath($"{Folder}/f{i}.txt"), Encoding.UTF8.GetBytes($"content {i}"));
@@ -149,12 +198,32 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
     {
         await using var w = await StartAsync();
         w.Proxy.DieAt = 3;
-        await Assert.ThrowsAsync<InvalidOperationException>(w.RunAsync);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => w.RunAsync());
         w.Proxy.DieAt = null;
 
         var (result, _) = await w.RunAsync();
 
         Assert.Equal(PlanningStatus.ReadyToUpload, result.Status);
         Assert.Equal(3, w.Proxy.Batches.Count);
+    }
+
+    // Escenario: reconciliacion semanal repara un borrado hecho en la PWA (U4)
+    [Fact]
+    public async Task The_reconciliation_brings_back_a_file_trashed_on_the_server()
+    {
+        await using var w = await StartAsync();
+        var (_, job) = await w.RunAsync();
+        await w.UploadAndCompleteAsync();
+        var docs = (await w.ChildrenAsync(job.DeviceRootNodeId))["Docs"];
+        var trashed = await SendAsync(w.Host, HttpMethod.Delete, $"/api/nodes/{(await w.ChildrenAsync(docs))["f0.txt"]}", null, w.Pwa);
+        Assert.True(trashed.IsSuccessStatusCode);
+        Assert.DoesNotContain("f0.txt", (await w.ChildrenAsync(docs)).Keys);
+
+        var (result, _) = await w.RunAsync(new RunOptions { FullVerifyInterval = TimeSpan.Zero });
+
+        Assert.Equal(PlanningStatus.ReadyToUpload, result.Status);
+        Assert.Contains("f0.txt", (await w.ChildrenAsync(docs)).Keys);
+        await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(w.StateFolder), null);
+        Assert.All(await state.GetIndexEntriesAsync(job.Id, "Docs", Ct), e => Assert.Equal(IndexEntryState.Confirmed, e.State));
     }
 }

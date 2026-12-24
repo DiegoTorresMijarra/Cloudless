@@ -434,11 +434,16 @@ public sealed class RunCoordinator(
         {
             var entry = fileEntries[answer.Index];
             results.Add(entry with { Result = answer.Result, EntryId = answer.EntryId, UploadId = answer.UploadId });
+            var known = await state.GetIndexEntryAsync(run.JobId, entry.SourceName, entry.RelativePath, ct);
             if (answer.Result is not (FileEntryResults.Unchanged or FileEntryResults.Link))
+            {
+                // The server does not have what the index took for confirmed: it stays a candidate until it does.
+                if (known is { State: IndexEntryState.Confirmed })
+                    index.Add(known with { State = IndexEntryState.Pending, LastResult = answer.Result, ConfirmedAt = null });
                 continue;
+            }
 
             var confirmed = answer.Result == FileEntryResults.Unchanged;
-            var known = await state.GetIndexEntryAsync(run.JobId, entry.SourceName, entry.RelativePath, ct);
             index.Add(new IndexEntry(
                 run.JobId, entry.SourceName, entry.RelativePath, entry.Size!.Value, entry.MTimeUtc!.Value, entry.Sha256!,
                 _identities.TryGetValue((entry.SourceName, entry.RelativePath), out var identity) ? identity : known?.FileIdentity,
@@ -453,11 +458,36 @@ public sealed class RunCoordinator(
         await state.SaveRunBatchAsync(batch with { State = LocalRunBatchState.Accepted }, ct);
     }
 
+    /// <summary>
+    /// The entries of the run, once the links the close turned into uploads are saved as such. The list is asked for
+    /// whatever the close counted: a close repeated after a cut may not count them again.
+    /// </summary>
+    private async Task<IReadOnlyList<LocalRunEntry>> SettleLinksAsync(LocalRun run, CancellationToken ct)
+    {
+        var entries = await state.GetRunEntriesAsync(run.Id, ct);
+        if (entries.All(e => e.Result != FileEntryResults.Link))
+            return entries;
+
+        var uploads = new Dictionary<Guid, string>();
+        await foreach (var upload in client.ListPendingUploadsAsync(run.ServerRunId!.Value, ct))
+            uploads[upload.EntryId] = upload.UploadId;
+
+        var converted = entries
+            .Where(e => e.Result == FileEntryResults.Link && e.EntryId is { } id && uploads.ContainsKey(id))
+            .Select(e => e with { Result = FileEntryResults.Upload, UploadId = uploads[e.EntryId!.Value] })
+            .ToList();
+        if (converted.Count == 0)
+            return entries;
+
+        await state.SaveRunEntriesAsync(converted, ct);
+        return await state.GetRunEntriesAsync(run.Id, ct);
+    }
+
     /// <summary>What only the close answered with 200 confirms: links, deletions and the reconciliation.</summary>
     private async Task ConfirmAsync(LocalRun run, AgentJob job, CancellationToken ct)
     {
         var index = new List<IndexEntry>();
-        foreach (var entry in await state.GetRunEntriesAsync(run.Id, ct))
+        foreach (var entry in await SettleLinksAsync(run, ct))
         {
             var linked = entry.Result == FileEntryResults.Link;
             var deleted = entry.Kind == PlanEntryKind.Deletion && entry.Result == DeletionEntryResults.Accepted;

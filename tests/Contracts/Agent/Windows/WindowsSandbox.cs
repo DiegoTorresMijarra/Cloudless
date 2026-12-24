@@ -29,6 +29,22 @@ internal sealed class WindowsSandbox : IDisposable
         }
     }
 
-    // Recursive deletion removes junctions themselves and does not enter them.
-    public void Dispose() => Directory.Delete(Work, recursive: true);
+    // Recursive deletion fails on a junction ("The parameter is incorrect"), so the links go first. Neither step enters
+    // one: a test points a junction at the Windows folder.
+    public void Dispose()
+    {
+        DeleteLinks(new DirectoryInfo(Work));
+        Directory.Delete(Work, recursive: true);
+    }
+
+    private static void DeleteLinks(DirectoryInfo folder)
+    {
+        foreach (var entry in folder.EnumerateFileSystemInfos())
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                entry.Delete(); // not recursive: removes the link and leaves its target
+            else if (entry is DirectoryInfo child)
+                DeleteLinks(child);
+        }
+    }
 }

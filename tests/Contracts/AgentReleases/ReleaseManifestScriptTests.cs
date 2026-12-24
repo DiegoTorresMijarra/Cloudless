@@ -10,11 +10,9 @@ namespace DeviceCloud.Contract.Tests;
 /// <summary>Issue 0209: the manifest that the release generates is read by the catalogue of the server, the real reader.</summary>
 public sealed class ReleaseManifestScriptTests
 {
-    [Fact]
+    [LinuxFact]
     public async Task The_server_catalogue_lists_the_three_packages_of_a_generated_manifest()
     {
-        if (!OperatingSystem.IsLinux()) return; // The script runs in the Linux jobs of the release; this suite has no Skip for that.
-
         var directory = Directory.CreateTempSubdirectory("release-manifest-").FullName;
         try
         {
@@ -54,5 +52,14 @@ public sealed class ReleaseManifestScriptTests
         var error = await process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
         Assert.True(process.ExitCode == 0, error);
+    }
+}
+
+/// <summary>Skipped, visibly, outside Linux: the release scripts need bash and GNU coreutils.</summary>
+internal sealed class LinuxFactAttribute : FactAttribute
+{
+    public LinuxFactAttribute()
+    {
+        if (!OperatingSystem.IsLinux()) Skip = "The release scripts run on Linux only.";
     }
 }

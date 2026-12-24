@@ -83,7 +83,7 @@ public sealed class SchedulerTests : IAsyncLifetime
     {
         var job = _server.Add("Fotos", interval: 60);
         await TickAfter(TimeSpan.Zero);
-        await _store.SaveRunAsync(StateFolder.Run(job) with { StartedAt = _clock.Now, FinishedAt = null, EndReason = null });
+        await _store.SaveRunAsync(StateFolder.Run(Guid.NewGuid()) with { JobId = job, StartedAt = _clock.Now, FinishedAt = null, EndReason = null });
         Assert.Equal(0, await TickAfter(TimeSpan.FromHours(3)));
     }
 
@@ -198,7 +198,7 @@ public sealed class SchedulerTests : IAsyncLifetime
             Next = null;
             if (outcome.Kind == RunOutcomeKind.Completed)
             {
-                await Store.SaveRunAsync(StateFolder.Run(due.Job.Id) with { Id = Guid.NewGuid(), StartedAt = clock.Now, FinishedAt = clock.Now }, cancellationToken);
+                await Store.SaveRunAsync(StateFolder.Run(Guid.NewGuid(), LocalRunPhase.Done) with { JobId = due.Job.Id, StartedAt = clock.Now, FinishedAt = clock.Now }, cancellationToken);
                 Server?.ClearRunRequested();
             }
 

@@ -1,16 +1,128 @@
-#pragma warning disable CS9113
+using System.Net;
+using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.State;
+using DeviceCloud.Client;
+using DeviceCloud.Contracts.Backup.V1;
 
 namespace DeviceCloud.Agent.Pc.Core.Scheduling;
 
-/// <summary>Polls the Jobs and launches the due Runs, one at a time (agente-pc.md 5, 13).</summary>
-public sealed class JobScheduler(JobsPoller poller, IAgentStateStore store, IDeviceConditions conditions, IRunLauncher runs, IJobRunGate gate,
-    TimeProvider time, SchedulerOptions? options = null)
+/// <summary>
+/// The loop of the pauta (agente-pc.md 5): asks for the Jobs, and launches at most one due Run in each pass. It is meant to be called
+/// from one place at a time.
+/// </summary>
+public sealed class JobScheduler(
+    JobsPoller poller,
+    IAgentStateStore store,
+    IDeviceConditions conditions,
+    IRunLauncher runs,
+    IJobRunGate gate,
+    TimeProvider time,
+    SchedulerOptions? options = null)
 {
-    /// <summary>Set when the credential or the protocol no longer work: nothing else is asked for.</summary>
+    private readonly SchedulerOptions _options = options ?? new();
+    private readonly DueJobQueue _queue = new(store, options);
+
+    // Jobs whose Run could not be opened: until a moment, or until the next periodic query.
+    private readonly Dictionary<Guid, DateTimeOffset?> _held = [];
+    private DateTimeOffset? _polledAt;
+
+    /// <summary>Why nothing else will be done until the agent is linked again or updated; null while working.</summary>
     public PollResult? StoppedBy { get; private set; }
 
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        while (StoppedBy is null)
+        {
+            await TickAsync(cancellationToken).ConfigureAwait(false);
+            await Task.Delay(_options.TickInterval, time, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>One pass; true when a Run was launched.</summary>
-    public Task<bool> TickAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+    public async Task<bool> TickAsync(CancellationToken cancellationToken = default)
+    {
+        if (StoppedBy is not null)
+            return false;
+
+        var now = time.GetUtcNow();
+        var clockSetBack = now < _polledAt - _options.ClockSkewWarning;
+        if (clockSetBack || _polledAt is null || now - _polledAt >= _options.JobsPollInterval)
+        {
+            foreach (var jobId in _held.Where(h => clockSetBack || h.Value is null).Select(h => h.Key).ToList())
+                _held.Remove(jobId);
+            if (!await PollAsync(cancellationToken).ConfigureAwait(false))
+                return false;
+        }
+
+        foreach (var due in await _queue.GetDueAsync(now, cancellationToken).ConfigureAwait(false))
+        {
+            var jobId = due.Job.Id;
+            if (_held.TryGetValue(jobId, out var until) && (until is null || now < until))
+                continue;
+            if (due.Trigger == RunTrigger.Scheduled && !await ConditionsMetAsync(due.Job.Schedule, cancellationToken).ConfigureAwait(false))
+                continue;
+            using var lease = gate.TryEnter(jobId);
+            if (lease is null)
+                continue;
+
+            _held.Remove(jobId);
+            var outcome = await LaunchAsync(due, cancellationToken).ConfigureAwait(false);
+            if (outcome.Kind == RunOutcomeKind.Deferred)
+                _held[jobId] = outcome.RetryAfter is { } wait ? time.GetUtcNow() + wait : null;
+            else
+            {
+                await _queue.MarkLaunchedAsync(jobId, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                if (due.Trigger == RunTrigger.Manual)
+                    await ConsumeRequestAsync(jobId, cancellationToken).ConfigureAwait(false);
+                await PollAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // False when the scheduler has to stop.
+    private async Task<bool> PollAsync(CancellationToken cancellationToken)
+    {
+        var result = await poller.PollAsync(cancellationToken).ConfigureAwait(false);
+        _polledAt = time.GetUtcNow();
+        if (result is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
+            StoppedBy = result;
+        return StoppedBy is null;
+    }
+
+    private async Task<RunOutcome> LaunchAsync(DueRun due, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await runs.RunAsync(due, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            if (e is ProtocolException { Status: HttpStatusCode.UpgradeRequired })
+                StoppedBy = PollResult.ProtocolUnsupported;
+            return new RunOutcome(RunOutcomeKind.Deferred, (e as ProtocolException)?.RetryAfter);
+        }
+    }
+
+    private async Task<bool> ConditionsMetAsync(AgentSchedule schedule, CancellationToken cancellationToken) =>
+        (!schedule.WifiOnly
+            || await conditions.IsOnUnmeteredNetworkAsync(cancellationToken).ConfigureAwait(false) != ConditionState.NotMet)
+        && (!schedule.ChargingOnly
+            || await conditions.IsOnExternalPowerAsync(cancellationToken).ConfigureAwait(false) != ConditionState.NotMet);
+
+    // The server clears the mark when the Run is opened. It is cleared here too, so that it is not executed again without network, and
+    // the ETag is forgotten: a new request would give the same answer as the one already followed.
+    private async Task ConsumeRequestAsync(Guid jobId, CancellationToken cancellationToken)
+    {
+        var copies = (await store.GetJobCopiesAsync(cancellationToken).ConfigureAwait(false))
+            .Select(c => c.JobId == jobId
+                ? c with { Json = JsonSerializer.Serialize(DueJobQueue.Read(c) with { RunRequested = false }, ProtocolJson.Options) }
+                : c)
+            .ToList();
+        await store.ReplaceJobCopiesAsync(copies, null, cancellationToken).ConfigureAwait(false);
+    }
 }

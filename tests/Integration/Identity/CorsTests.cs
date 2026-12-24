@@ -1,8 +1,10 @@
 using System.Net;
+using DeviceCloud.Host.Network;
 using DeviceCloud.Integration.Tests.Ingest.Tus;
 using DeviceCloud.Integration.Tests.Storage;
 using DeviceCloud.Tests.Tus;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
@@ -169,8 +171,8 @@ public class CorsTests(IdentityDatabaseFixture fixture) : IClassFixture<Identity
 
         using var unauthorized = await RequestAsync(host, HttpMethod.Get, "/api/me", App);
         AssertReadable(unauthorized, HttpStatusCode.Unauthorized, "401 /api/me");
-        using var forbidden = await RequestAsync(host, HttpMethod.Get, "/api/users", App, bearer: lucia);
-        AssertReadable(forbidden, HttpStatusCode.Forbidden, "403 /api/users");
+        using var forbidden = await RequestAsync(host, HttpMethod.Get, "/api/admin/users", App, bearer: lucia);
+        AssertReadable(forbidden, HttpStatusCode.Forbidden, "403 /api/admin/users");
         using var ok = await RequestAsync(host, HttpMethod.Get, "/api/me", App, bearer: lucia);
         AssertReadable(ok, HttpStatusCode.OK, "200 /api/me");
         using var badToken = await RequestAsync(host, HttpMethod.Post, "/connect/token", App,
@@ -225,6 +227,18 @@ public class CorsTests(IdentityDatabaseFixture fixture) : IClassFixture<Identity
         AssertNoCors(preflight, "preflight");
         AssertNoCors(actual, "GET");
         Assert.Equal(HttpStatusCode.Unauthorized, actual.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("""{}""", new[] { "https://localhost" })]
+    [InlineData("""{ "Network": { "Cors": { "AppOrigins": [] } } }""", new string[0])]
+    [InlineData("""{ "Network": { "Cors": { "AppOrigins": "" } } }""", new string[0])]
+    [InlineData("""{ "Network": { "Cors": { "AppOrigins": ["HTTPS://LocalHost:443"] } } }""", new[] { "https://localhost" })]
+    public void The_key_reads_default_empty_and_normalized_origins(string json, string[] expected)
+    {
+        var configuration = new ConfigurationBuilder().AddJsonStream(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))).Build();
+
+        Assert.Equal(expected, AppCorsSettings.Read(configuration));
     }
 
     [Fact]

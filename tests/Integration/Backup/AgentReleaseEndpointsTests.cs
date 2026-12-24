@@ -1,7 +1,10 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Domain;
 using DeviceCloud.Integration.Tests.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
@@ -334,7 +337,22 @@ public sealed class AgentReleaseEndpointsTests(IdentityDatabaseFixture fixture) 
     {
         await using var w = await StartAsync(apk: true);
 
-        using var response = await w.GetAsync(Packages + Apk, await w.Host.MintAsync("oauth_client", userId: w.Lucia));
+        // Stored directly: issuing through POST /api/tokens needs a real Node, which this world does not have.
+        string apiToken;
+        await using (var scope = w.Host.Factory.Services.CreateAsyncScope())
+        {
+            var secret = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
+            var now = DateTimeOffset.UtcNow;
+            await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
+                Token.Issue(TokenId.New(), new UserId(w.Lucia), TokenKind.ApiKey, "fixture", secret.Prefix, secret.Hash,
+                    TokenScope.Create([Guid.NewGuid()], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
+            apiToken = secret.Secret;
+        }
+        // It is a token the server accepts, so the 403 below is about its kind.
+        using var me = await w.GetAsync("/api/me", apiToken);
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+
+        using var response = await w.GetAsync(Packages + Apk, apiToken);
 
         await AssertCodeAsync(response, HttpStatusCode.Forbidden, "session_kind_not_allowed");
     }

@@ -23,7 +23,7 @@ public sealed partial record AgentInfo(string Product, string Version, string Os
         var match = Header().Match(header);
         if (!match.Success) return null;
         var (product, arch) = (match.Groups["product"].Value, match.Groups["arch"].Value);
-        // The 32 bit architectures are those of the Android app only (protocolo-backup.md 16.1).
+        // The 32 bit architectures are those of the Android app only (backup.md 16.1).
         if (arch is "arm" or "x86" && product != "devicecloud-android") return null;
         return new AgentInfo(product, match.Groups["version"].Value, match.Groups["os"].Value, arch);
     }

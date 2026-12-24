@@ -14,8 +14,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.InvalidKeyException
-import java.security.UnrecoverableKeyException
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import javax.crypto.AEADBadTagException
@@ -33,6 +31,7 @@ import org.json.JSONObject
  *
  * The file is `format version (1 byte) | IV length (1 byte) | IV | AES-GCM ciphertext of the JSON`.
  * Loading never deletes it: what to do with an unreadable credential is decided by the engine.
+ * A save that throws leaves the previous credential or the new one, whole.
  */
 class KeystoreCredentialStore internal constructor(
     private val directory: File,
@@ -64,10 +63,9 @@ class KeystoreCredentialStore internal constructor(
 
     override suspend fun save(credential: StoredCredential) = locked {
         val sealed = seal(serialize(credential))
-        if (!directory.isDirectory) {
-            if (!directory.mkdirs()) throw IOException("Cannot create the credential folder")
-            syncFolder(directory.parentFile!!)
-        }
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Cannot create the credential folder")
+        // Every time: an earlier save may have created the folder and failed to sync its entry.
+        syncFolder(directory.parentFile!!)
         FileOutputStream(temporary).use {
             it.write(sealed)
             syncFile(it)
@@ -77,12 +75,14 @@ class KeystoreCredentialStore internal constructor(
         syncFolder(directory)
     }
 
+    /** Takes the key too: one that cannot be recovered would otherwise fail every later save. */
     override suspend fun delete() = locked {
         temporary.delete()
         if (file.exists()) {
             if (!file.delete()) throw IOException("Cannot delete the credential")
             syncFolder(directory)
         }
+        keys.delete()
     }
 
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
@@ -90,10 +90,11 @@ class KeystoreCredentialStore internal constructor(
     }
 
     private fun seal(plain: ByteArray): ByteArray {
+        val key = keys.existing() ?: keys.create()
         val cipher = try {
-            encryptingWith(keys.existing() ?: keys.create())
-        } catch (_: InvalidKeyException) {
-            // An invalidated key cannot encrypt again, and a new credential does not need the old one.
+            encryptingWith(key)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            // It cannot encrypt again. Any other failure may pass, and the key still opens the file.
             encryptingWith(keys.create())
         }
         cipher.updateAAD(ASSOCIATED_DATA.toByteArray())
@@ -122,8 +123,6 @@ class KeystoreCredentialStore internal constructor(
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
             cipher.updateAAD(ASSOCIATED_DATA.toByteArray())
             return cipher.doFinal(sealed, start, sealed.size - start)
-        } catch (failure: UnrecoverableKeyException) {
-            throw CredentialUnreadable("The credential key cannot be recovered", failure)
         } catch (failure: KeyPermanentlyInvalidatedException) {
             throw CredentialUnreadable("The credential key was invalidated", failure)
         } catch (failure: AEADBadTagException) {

@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
+import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /** Where the key that encrypts the credential lives. The only part of the store that needs a device. */
 internal interface CredentialKeys {
@@ -28,14 +31,14 @@ internal class AndroidKeystoreKeys(private val context: Context) : CredentialKey
 
     override fun create(): SecretKey {
         val strongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
-        return preferringStrongBox(strongBox) { backed ->
+        return preferringStrongBox(strongBox, verify = ::roundTrip) { backed ->
             KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
                 .apply { init(credentialKeySpec(backed)) }
                 .generateKey()
         }
     }
 
-    override fun delete() = Unit
+    override fun delete() = keyStore().deleteEntry(CREDENTIAL_KEY_ALIAS)
 
     private fun keyStore() = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
@@ -54,9 +57,18 @@ internal fun credentialKeySpec(strongBox: Boolean): KeyGenParameterSpec =
         .build()
 
 /** Encrypts and decrypts a probe, to find a key that was created but does not work. */
-internal fun roundTrip(key: SecretKey) = Unit
+internal fun roundTrip(key: SecretKey) {
+    val probe = "probe".toByteArray()
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+    val sealed = cipher.doFinal(probe)
+    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, cipher.iv))
+    if (!cipher.doFinal(sealed).contentEquals(probe)) throw ProviderException("The key does not decrypt its own data")
+}
 
-/** Uses StrongBox when the phone declares it, and the TEE when there is none or it fails. */
+/**
+ * Uses StrongBox when the phone declares it, and the TEE when there is none or it fails, either creating
+ * the key or passing [verify].
+ */
 internal fun <T> preferringStrongBox(
     declared: Boolean,
     verify: (T) -> Unit = {},
@@ -64,9 +76,11 @@ internal fun <T> preferringStrongBox(
 ): T {
     if (declared) {
         try {
-            return generate(true)
+            return generate(true).also(verify)
         } catch (_: ProviderException) {
             // StrongBoxUnavailableException, or a StrongBox that fails in another way.
+        } catch (_: GeneralSecurityException) {
+            // The key exists but cannot be used.
         }
     }
     return generate(false)

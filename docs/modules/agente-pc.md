@@ -206,7 +206,7 @@ Decisión del usuario ([Q94](../research/05-preguntas-resueltas.md#q94), 2026-11
 | `System.Security.Cryptography.ProtectedData` | Paquete NuGet | `Agent.Pc.Platform.Windows` | DPAPI del usuario para la credencial (ADR-0031, §7.4; 0195) |
 | `System.CommandLine` (2.x estable) | Paquete NuGet | `DeviceCloud.Agent.Pc` (raíz de composición) | Análisis de argumentos, ayuda y validación de las órdenes del CLI (§8; 0203, 0205, 0220). La ayuda y los mensajes de error se traducen al español con los textos propios del CLI |
 | `Microsoft.Extensions.FileSystemGlobbing` | Paquete NuGet | `Agent.Pc.Core` | Patrones *glob* de los filtros de los Jobs, detrás del envoltorio `JobFilterMatcher` (§4.3; 0196) |
-| WiX Toolset | Herramienta de compilación (no se distribuye con el agente) | `installers/windows/` | MSI por usuario (ADR-0031, §11.1; 0207). Versión fijada al implementar tras revisar su licencia (desde la v6, cuota de mantenimiento para usos comerciales) |
+| WiX Toolset | Herramienta de compilación (no se distribuye con el agente) | `installers/windows/` | MSI por usuario (ADR-0031, §11.1; 0207). Fijado en la 6.0.2 como herramienta local (`.config/dotnet-tools.json`). Código MS-RL; los binarios van con el acuerdo de cuota de mantenimiento de código abierto, exigible solo a quien genere ingresos con el software. La 7 no se usa porque obliga a aceptar el acuerdo de forma expresa |
 
 **Sin dependencia**: el log a ficheros sigue siendo un proveedor propio y mínimo sobre `Microsoft.Extensions.Logging` (sin Serilog; §15, 0219); `minisign` es una **herramienta** de la release y del usuario, no una dependencia del código (el agente no verifica firmas, §10); el cliente tus es propio sobre `HttpClient` (Q95, [cliente-dotnet.md §5](cliente-dotnet.md#5-cliente-tus)).
 
@@ -546,6 +546,7 @@ La credencial es el refresh token rotatorio de la Sesión `Device` ([identity.md
 | `devicecloud-agent run-now [<nombre del Job>] [--wait]` | Abre ya una Ejecución `manual` de un Job (o de todos), sin esperar a la pauta ni a las condiciones de red y energía (es una orden explícita del usuario) **(decisión local)**; con `--wait`, muestra el progreso hasta el final | Sí |
 | `devicecloud-agent restore …` | §9 | Sí |
 | `devicecloud-agent run --background` | Proceso en segundo plano (lo usan la tarea programada y la unidad de systemd) | Sí |
+| `devicecloud-agent stop` | Pide al proceso en segundo plano que se detenga en un punto seguro y espera a que termine; si no hay ninguno, no hace nada. Si no se detiene a tiempo, retira la orden y sale con `3` (lo usa el instalador, §11.1) | No |
 | `devicecloud-agent startup enable\|disable` | Registra o quita el arranque automático (lo usa el instalador) | No |
 | `devicecloud-agent version` | Versión, plataforma y **clave pública de minisign** con la que se firman los paquetes (§10), para compararla con la de la PWA y la documentación | No |
 
@@ -623,6 +624,12 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
 - Acción final: `devicecloud-agent startup enable` (tarea programada oculta, §2.4) y arranque del proceso en segundo plano.
 - **Actualizar**: instalar el MSI nuevo encima (*major upgrade*): para el proceso en segundo plano (orden de parada por la cola de órdenes y espera de hasta 30 s, **propuesta local**, a un punto seguro), sustituye los binarios y lo vuelve a arrancar. El estado y la credencial no se tocan.
 - **Desinstalar**: para el proceso, quita la tarea y los binarios; **conserva** el estado y la credencial (por si se reinstala), salvo que se marque «Borrar también los datos del agente», que ejecuta antes `unlink` **(decisión local)**.
+
+**Implementación (0207).** `installers/windows/` (`Package.wxs`, `actions.js`, `build-msi.ps1`, `README.md`).
+- Las acciones personalizadas son JScript incrustado, sin DLL: llaman al propio `devicecloud-agent`. `link` recibe el código por su entrada estándar; el código no pasa por el registro, el entorno ni ficheros. Con `msiexec … LINKCODE=` sí está en la línea de `msiexec`, que es la que escribe el usuario.
+- Antes de sustituir o quitar binarios se ejecuta `stop`; si el agente no se detiene, la operación se cancela sin cambios.
+- Actualizar no vuelve a registrar el arranque (se respeta lo que el usuario tenga) y arranca el proceso solo si estaba en marcha.
+- El proceso se arranca con `conhost.exe --headless`; queda pendiente confirmar en Windows que no muestra ventana antes de decidir si hace falta `devicecloud-agentw`.
 
 ### 11.2 Linux (`.deb` y `tar.gz`)
 

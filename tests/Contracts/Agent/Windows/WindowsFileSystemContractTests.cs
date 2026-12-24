@@ -99,6 +99,10 @@ public sealed class WindowsChangeWatcherContractTests : ChangeWatcherContractTes
 
         public void DeleteFile(LocalPath path) => File.Delete(path.Value);
 
+        public void MoveDirectory(LocalPath from, LocalPath to) => Directory.Move(from.Value, to.Value);
+
+        public void ChangeAttributes(LocalPath file) => File.SetAttributes(file.Value, FileAttributes.Hidden);
+
         public void Overflow() => _watcher.Fail(new InternalBufferOverflowException());
 
         public ValueTask DisposeAsync()

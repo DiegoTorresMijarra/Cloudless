@@ -41,7 +41,8 @@ public sealed class RunExecutor(
     BandwidthLimiter limiter,
     TimeProvider time,
     RunOptions? options = null,
-    Action<string>? log = null)
+    Action<string>? log = null,
+    SourceWatches? watches = null)
 {
     private const string MaxDuration = "max_duration";
     private const string ClientIssuePrefix = "client_";
@@ -54,7 +55,7 @@ public sealed class RunExecutor(
     private const int MaxRounds = 1000;
 
     private readonly RunOptions _options = options ?? new();
-    private readonly RunCoordinator _coordinator = new(client, state, files, environment, time, options, log);
+    private readonly RunCoordinator _coordinator = new(client, state, files, environment, time, options, log, watches);
 
     public async Task<RunOutcome> RunAsync(AgentJob job, ProtocolLimits limits, RunTrigger trigger, CancellationToken ct,
         CancellationToken stop = default)

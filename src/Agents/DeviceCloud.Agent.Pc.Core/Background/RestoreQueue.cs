@@ -30,9 +30,11 @@ internal sealed class RestoreQueue(
         Sweep();
         while (!ct.IsCancellationRequested)
         {
+            LocalCommand? command = null;
             try
             {
-                if (await NextAsync(ct) is { } command)
+                command = await NextAsync(ct);
+                if (command is not null)
                 {
                     await HandleAsync(client, protocol, command, ct);
                     continue;
@@ -48,8 +50,26 @@ internal sealed class RestoreQueue(
 #pragma warning restore CA1031
             {
                 log($"No se han podido atender las restauraciones: {e.Message}");
+                if (command is not null)
+                    await AbandonAsync(command, e);
                 await Task.Delay(options.CommandPollInterval, services.Time, CancellationToken.None);
             }
+        }
+    }
+
+    // An order that cannot even be started ends as failed instead of being tried for ever.
+    private async Task AbandonAsync(LocalCommand command, Exception cause)
+    {
+        _ended.Add(command.Id);
+        try
+        {
+            await CloseAsync(command, LocalCommandState.Failed, Failure(cause));
+        }
+#pragma warning disable CA1031 // The state cannot be written: it is left as it is.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            log($"No se ha podido cerrar la restauración {command.Id}: {e.Message}");
         }
     }
 
@@ -179,6 +199,20 @@ internal sealed class RestoreQueue(
         var matches = args.Root is null ? [.. roots] : roots.Where(r => r.Name == args.Root).ToList();
         if (matches.Count == 0)
             matches = [.. roots.Where(r => r.SpaceName == args.Root)];
+        // Every device has a root in the personal Space, also when it never copied into it: one with nothing is not a choice.
+        if (args.Root is null && matches.Count > 1)
+        {
+            var used = new List<DeviceRootDto>();
+            foreach (var candidate in matches)
+            {
+                if (await HasEntriesAsync(client, candidate.NodeId, ct))
+                    used.Add(candidate);
+            }
+
+            if (used.Count > 0)
+                matches = used;
+        }
+
         if (matches.Count == 0)
         {
             lines.Add(new RestoreLine { Error = "root_not_found", Path = args.Root });
@@ -203,7 +237,7 @@ internal sealed class RestoreQueue(
 
         var limit = (await protocol.GetProtocolAsync(ct)).Limits.MaxConcurrentRestoreDownloads;
         var engine = new RestoreEngine(
-            client, services.Files, services.TrashBin ?? throw new InvalidOperationException("Sin papelera."), state, gate, services.Time);
+            client, services.Files, services.TrashBin ?? new NoTrashBin(), state, gate, services.Time);
         var report = await engine.RunAsync(
             new RestoreRequest(command.Id, root, args.Path, target)
             {
@@ -236,6 +270,14 @@ internal sealed class RestoreQueue(
         var wrong = report.Items.Any(i => i.State == RestoreItemState.Failed
             || (i.State == RestoreItemState.Skipped && i.Reason != RestoreReasons.Exists));
         return new RestoreResult(wrong ? 6 : 0);
+    }
+
+    private static async Task<bool> HasEntriesAsync(IRestoreClient client, Guid root, CancellationToken ct)
+    {
+        await foreach (var _ in client.ListAsync(new RestoreListingRequest(root, null, false, null, true, null, null), ct))
+            return true;
+
+        return false;
     }
 
     private static async Task<RestoreResult> ListAsync(
@@ -357,5 +399,11 @@ internal sealed class RestoreQueue(
         {
             return true;
         }
+    }
+
+    // Without a trash bin what is replaced is renamed aside.
+    private sealed class NoTrashBin : ITrashBin
+    {
+        public Task<TrashResult> MoveToTrashAsync(LocalPath path, CancellationToken ct) => Task.FromResult(TrashResult.NotAvailable);
     }
 }

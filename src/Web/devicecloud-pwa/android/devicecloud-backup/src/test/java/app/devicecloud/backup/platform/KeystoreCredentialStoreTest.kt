@@ -37,7 +37,10 @@ class KeystoreCredentialStoreTest {
     )
     private val second = first.copy(refreshToken = "rt-second-secret-9876543210")
 
-    private fun store(beforeRename: () -> Unit = {}) = KeystoreCredentialStore(directory, keys, beforeRename)
+    private val synced = mutableListOf<File>()
+
+    private fun store(beforeRename: () -> Unit = {}) =
+        KeystoreCredentialStore(directory, keys, { synced += it }, beforeRename)
 
     private fun load() = runBlocking { store().load() }
 
@@ -73,6 +76,17 @@ class KeystoreCredentialStoreTest {
         val json = String(decrypt(bytes, keys.key!!), Charsets.UTF_8)
         assertTrue(json.contains(first.refreshToken))
         assertTrue(json.contains("formatVersion"))
+    }
+
+    @Test
+    fun foldersAreSyncedOnceTheirEntriesChange() {
+        save(first)
+        assertEquals(listOf(context.noBackupFilesDir, directory), synced)
+        synced.clear()
+
+        runBlocking { store().delete() }
+
+        assertEquals(listOf(directory), synced)
     }
 
     @Test
@@ -167,7 +181,7 @@ class KeystoreCredentialStoreTest {
             override fun create(): SecretKey = throw AssertionError("must not create a key on load")
         }
 
-        val failure = runCatching { runBlocking { KeystoreCredentialStore(directory, broken).load() } }
+        val failure = runCatching { runBlocking { KeystoreCredentialStore(directory, broken, {}).load() } }
 
         assertTrue("$failure", failure.exceptionOrNull() is ProviderException)
     }

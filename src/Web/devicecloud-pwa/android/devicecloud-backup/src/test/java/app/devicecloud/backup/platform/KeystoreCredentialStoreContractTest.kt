@@ -15,7 +15,7 @@ class KeystoreCredentialStoreContractTest : CredentialStoreContract() {
         private val keys = JvmCredentialKeys()
         private var failing = false
 
-        override fun newStore(): CredentialStore = KeystoreCredentialStore(directory, keys) {
+        override fun newStore(): CredentialStore = KeystoreCredentialStore(directory, keys, syncFolder = {}) {
             if (failing) {
                 failing = false
                 throw IOException("Injected failure before the rename")

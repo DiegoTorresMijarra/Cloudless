@@ -92,7 +92,7 @@ public sealed class WindowsPlatformTests : IDisposable
     {
         await Store().SaveAsync(Sample, CancellationToken.None);
 
-        // The bytes travel on the command line: what is tried is DPAPI, not the ACL of the folder.
+        // The bytes travel on the standard input: what is tried is DPAPI, not the ACL of the folder.
         var script = $$"""
             $ErrorActionPreference = 'Stop'
             Add-Type -AssemblyName System.Security
@@ -114,13 +114,17 @@ public sealed class WindowsPlatformTests : IDisposable
             Domain = Environment.MachineName,
             LoadUserProfile = true,
             WorkingDirectory = Environment.SystemDirectory,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
+        // CreateProcessWithLogonW takes at most 1024 characters of command line, fewer than the script has.
+        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", "[Console]::In.ReadToEnd() | Invoke-Expression" })
             start.ArgumentList.Add(argument);
 
         using var process = Process.Start(start)!;
+        await process.StandardInput.WriteAsync(script);
+        process.StandardInput.Close();
         var error = process.StandardError.ReadToEndAsync();
         var output = await process.StandardOutput.ReadToEndAsync();
         await process.WaitForExitAsync();

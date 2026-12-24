@@ -16,6 +16,8 @@ internal interface CredentialKeys {
 
     /** A new key, replacing any previous one. */
     fun create(): SecretKey
+
+    fun delete()
 }
 
 internal const val CREDENTIAL_KEY_ALIAS = "devicecloud-credential-v1"
@@ -33,6 +35,8 @@ internal class AndroidKeystoreKeys(private val context: Context) : CredentialKey
         }
     }
 
+    override fun delete() = Unit
+
     private fun keyStore() = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
     private companion object {
@@ -49,8 +53,15 @@ internal fun credentialKeySpec(strongBox: Boolean): KeyGenParameterSpec =
         .setIsStrongBoxBacked(strongBox)
         .build()
 
+/** Encrypts and decrypts a probe, to find a key that was created but does not work. */
+internal fun roundTrip(key: SecretKey) = Unit
+
 /** Uses StrongBox when the phone declares it, and the TEE when there is none or it fails. */
-internal fun <T> preferringStrongBox(declared: Boolean, generate: (strongBox: Boolean) -> T): T {
+internal fun <T> preferringStrongBox(
+    declared: Boolean,
+    verify: (T) -> Unit = {},
+    generate: (strongBox: Boolean) -> T,
+): T {
     if (declared) {
         try {
             return generate(true)

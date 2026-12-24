@@ -40,6 +40,9 @@ class KeystoreCredentialStore internal constructor(
     /** Makes the entries of a folder durable; Robolectric cannot open a folder, so tests replace it. */
     private val syncFolder: (File) -> Unit = ::fsyncFolder,
     private val beforeRename: () -> Unit = {},
+    private val syncFile: (FileOutputStream) -> Unit = { it.fd.sync() },
+    private val rename: (from: File, to: File) -> Unit = ::atomicRename,
+    private val initEncryption: (Cipher, SecretKey) -> Unit = { cipher, key -> cipher.init(Cipher.ENCRYPT_MODE, key) },
 ) : CredentialStore {
     constructor(context: Context) : this(directoryOf(context), AndroidKeystoreKeys(context.applicationContext))
 
@@ -67,10 +70,10 @@ class KeystoreCredentialStore internal constructor(
         }
         FileOutputStream(temporary).use {
             it.write(sealed)
-            it.fd.sync()
+            syncFile(it)
         }
         beforeRename()
-        Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        rename(temporary, file)
         syncFolder(directory)
     }
 
@@ -100,7 +103,7 @@ class KeystoreCredentialStore internal constructor(
     }
 
     private fun encryptingWith(key: SecretKey): Cipher =
-        Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
+        Cipher.getInstance(TRANSFORMATION).also { initEncryption(it, key) }
 
     /** Only what proves that the content is lost is unreadable; other Keystore failures propagate. */
     private fun open(sealed: ByteArray): ByteArray {
@@ -170,6 +173,10 @@ class KeystoreCredentialStore internal constructor(
         fun directoryOf(context: Context) =
             File(EnginePaths(context.noBackupFilesDir.path).credentialDirectory)
     }
+}
+
+private fun atomicRename(from: File, to: File) {
+    Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
 }
 
 private fun fsyncFolder(folder: File) {

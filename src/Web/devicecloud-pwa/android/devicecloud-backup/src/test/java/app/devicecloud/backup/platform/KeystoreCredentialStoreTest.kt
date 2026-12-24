@@ -1,12 +1,16 @@
 package app.devicecloud.backup.platform
 
 import android.content.Context
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.test.core.app.ApplicationProvider
 import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.StoredCredential
 import java.io.File
+import java.io.IOException
+import java.security.InvalidKeyException
 import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import java.time.Instant
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -179,6 +183,7 @@ class KeystoreCredentialStoreTest {
         val broken = object : CredentialKeys {
             override fun existing(): SecretKey = throw ProviderException("Keystore daemon not available")
             override fun create(): SecretKey = throw AssertionError("must not create a key on load")
+            override fun delete() = throw AssertionError("must not delete the key on load")
         }
 
         val failure = runCatching { runBlocking { KeystoreCredentialStore(directory, broken, {}).load() } }
@@ -187,13 +192,117 @@ class KeystoreCredentialStoreTest {
     }
 
     @Test
-    fun keyThatNoLongerEncryptsIsReplacedOnSave() {
-        // A five byte key makes the cipher throw InvalidKeyException, as an invalidated key does.
-        keys.key = SecretKeySpec(ByteArray(5), "AES")
+    fun keyThatCannotBeRecoveredRightNowIsNotReportedAsUnreadable() {
+        save(first)
+        val flaky = object : CredentialKeys by keys {
+            override fun existing(): SecretKey = throw UnrecoverableKeyException("Keystore busy")
+        }
 
-        save(second)
+        val failure = runCatching { runBlocking { KeystoreCredentialStore(directory, flaky, {}).load() } }
 
+        assertTrue("$failure", failure.exceptionOrNull() is UnrecoverableKeyException)
+        assertEquals(first, load())
+    }
+
+    @Test
+    fun invalidatedKeyIsReplacedOnSave() {
+        save(first)
+        var failures = 1
+        val store = KeystoreCredentialStore(directory, keys, {}, initEncryption = { cipher, key ->
+            if (failures-- > 0) throw KeyPermanentlyInvalidatedException()
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+        })
+
+        runBlocking { store.save(second) }
+
+        assertEquals(2, keys.created)
         assertEquals(second, load())
+    }
+
+    @Test
+    fun anyOtherEncryptionFailureKeepsTheKeyAndThePreviousCredential() {
+        save(first)
+        val store = KeystoreCredentialStore(directory, keys, {}, initEncryption = { _, _ ->
+            throw InvalidKeyException("Keystore operation failed")
+        })
+
+        val failure = runCatching { runBlocking { store.save(second) } }
+
+        assertTrue("$failure", failure.exceptionOrNull() is InvalidKeyException)
+        assertEquals(1, keys.created)
+        assertEquals(first, load())
+    }
+
+    @Test
+    fun deleteRemovesTheKeySoThatAnUnrecoverableOneDoesNotPreventRelinking() {
+        save(first)
+
+        runBlocking { store().delete() }
+
+        assertEquals(null, keys.key)
+        assertFalse(file.exists())
+        save(second)
+        assertEquals(second, load())
+    }
+
+    @Test
+    fun deleteRemovesTheKeyWithoutAskingForIt() {
+        keys.create()
+        val unrecoverable = object : CredentialKeys by keys {
+            override fun existing(): SecretKey = throw UnrecoverableKeyException("Broken key")
+        }
+
+        runBlocking { KeystoreCredentialStore(directory, unrecoverable, {}).delete() }
+
+        assertEquals(null, keys.key)
+    }
+
+    @Test
+    fun failedFolderSyncAfterTheRenameLeavesOneOfTheTwoCredentialsWhole() {
+        save(first)
+        val store = KeystoreCredentialStore(directory, keys, { if (it == directory) throw IOException("fsync failed") })
+
+        val failure = runCatching { runBlocking { store.save(second) } }
+
+        assertTrue("$failure", failure.exceptionOrNull() is IOException)
+        val kept = load()
+        assertTrue("$kept", kept == first || kept == second)
+        assertFalse(temporary.exists())
+    }
+
+    @Test
+    fun retryAfterAFailedParentSyncSyncsTheParentAgain() {
+        var failing = true
+        val store = KeystoreCredentialStore(directory, keys, {
+            if (failing && it == context.noBackupFilesDir) throw IOException("fsync failed")
+            synced += it
+        })
+        runCatching { runBlocking { store.save(first) } }
+        failing = false
+
+        runBlocking { store.save(first) }
+
+        assertEquals(listOf(context.noBackupFilesDir, directory), synced)
+        assertEquals(first, load())
+    }
+
+    @Test
+    fun parentIsSyncedBeforeTheFileAndTheFolderAfterTheRename() {
+        val events = mutableListOf<String>()
+        val store = KeystoreCredentialStore(
+            directory,
+            keys,
+            syncFolder = { events += if (it == directory) "sync folder" else "sync parent" },
+            syncFile = { events += "sync file" },
+            rename = { from, to ->
+                events += "rename"
+                assertTrue(from.renameTo(to))
+            },
+        )
+
+        runBlocking { store.save(first) }
+
+        assertEquals(listOf("sync parent", "sync file", "rename", "sync folder"), events)
     }
 
     @Test
@@ -242,6 +351,31 @@ class KeystoreCredentialStoreTest {
         preferringStrongBox(declared = false) { asked += it }
 
         assertEquals(listOf(false), asked)
+    }
+
+    @Test
+    fun strongBoxKeyThatDoesNotEncryptFallsBackToTheTee() {
+        val asked = mutableListOf<Boolean>()
+
+        val result = preferringStrongBox(
+            declared = true,
+            verify = { key: String -> if (key == "strongbox") throw InvalidKeyException("cannot encrypt") },
+        ) { strongBox ->
+            asked += strongBox
+            if (strongBox) "strongbox" else "tee"
+        }
+
+        assertEquals("tee", result)
+        assertEquals(listOf(true, false), asked)
+    }
+
+    @Test
+    fun probeAcceptsAKeyThatEncryptsAndRejectsOneThatDoesNot() {
+        roundTrip(newAesKey())
+
+        val failure = runCatching { roundTrip(SecretKeySpec(ByteArray(5), "AES")) }
+
+        assertTrue("$failure", failure.exceptionOrNull() is InvalidKeyException)
     }
 
     private class SimulatedProcessDeath : Error()

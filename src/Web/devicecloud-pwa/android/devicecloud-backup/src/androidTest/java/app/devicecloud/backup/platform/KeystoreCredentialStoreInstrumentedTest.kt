@@ -69,6 +69,8 @@ class KeystoreCredentialStoreInstrumentedTest {
         save()
 
         assertEquals(0, Os.stat(file.path).st_mode and 0b111)
+        // Positive control: the same command reads the file as the app itself.
+        assertTrue(device.executeShellCommand("run-as ${context.packageName} cat ${file.path}").isNotEmpty())
         // The shell is another user, as any other app is; its error goes to stderr.
         assertEquals("", device.executeShellCommand("cat ${file.path}"))
     }
@@ -87,10 +89,18 @@ class KeystoreCredentialStoreInstrumentedTest {
             save(rotated)
             assertEquals(rotated, load())
         } finally {
-            device.executeShellCommand("locksettings clear --old $PIN")
-            device.executeShellCommand("input keyevent KEYCODE_WAKEUP")
-            device.executeShellCommand("wm dismiss-keyguard")
+            removePin(keyguard)
         }
+    }
+
+    /** Step by step and checked: a PIN left behind would break every later test on the device. */
+    private fun removePin(keyguard: KeyguardManager) {
+        device.executeShellCommand("locksettings clear --old $PIN")
+        waitUntil("the PIN is removed") { !keyguard.isDeviceSecure }
+        device.executeShellCommand("input keyevent KEYCODE_WAKEUP")
+        device.executeShellCommand("wm dismiss-keyguard")
+        waitUntil("the device is unlocked") { !keyguard.isDeviceLocked }
+        assertFalse(keyguard.isDeviceSecure)
     }
 
     private fun waitUntil(what: String, condition: () -> Boolean) {

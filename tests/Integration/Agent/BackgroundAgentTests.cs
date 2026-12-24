@@ -299,6 +299,9 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
                 await kill.WaitForExitAsync();
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
             Assert.True(process.ExitCode == 0, Output());
+
+            var latest = (await new LinuxCredentialStore(device.Paths.Config).LoadAsync(Ct))!.RefreshToken;
+            AssertLogs(device.Paths.Logs, [credential.RefreshToken, latest, "eyJ"]);
         }
         finally
         {
@@ -308,6 +311,21 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
             await host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
+    }
+
+    // Issue 0219: what the real process leaves in logs/ after linking, refreshing and a run.
+    private static void AssertLogs(LocalPath logs, string[] secrets)
+    {
+        const UnixFileMode Others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        Assert.True(Directory.Exists(logs.Value), "No log folder.");
+        var files = Directory.GetFiles(logs.Value, "agent-*.log");
+        Assert.NotEmpty(files);
+        Assert.Equal(0, (int)(File.GetUnixFileMode(logs.Value) & Others));
+        Assert.All(files, file => Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file)));
+        var text = string.Concat(files.Select(File.ReadAllText));
+        Assert.Contains("Application is shutting down", text, StringComparison.Ordinal);
+        Assert.All(secrets, secret => Assert.DoesNotContain(secret, text, StringComparison.Ordinal));
     }
 
     /// <summary>A loopback socket in front of the in-process server, so that another process can reach it.</summary>

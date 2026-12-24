@@ -16,6 +16,9 @@ internal sealed class FaultyFileSystem(InMemoryFileSystem inner) : IFileSystem
     /// <summary>Paths that lstat finds although no listing shows them, as on a case-insensitive volume.</summary>
     public Func<LocalPath, FsEntry?>? Aliases { get; set; }
 
+    /// <summary>Runs before a temporary is created; it can throw as a full disk or a folder without permission would.</summary>
+    public Action<DirectoryHandle>? CreatingTemp { get; set; }
+
     public PathRules Rules => inner.Rules;
 
     public async Task<SourceRootProbe> ProbeSourceRootAsync(LocalPath root, CancellationToken ct)
@@ -41,12 +44,25 @@ internal sealed class FaultyFileSystem(InMemoryFileSystem inner) : IFileSystem
 
     public Task<ReadHandle> OpenReadAsync(LocalPath path, CancellationToken ct) => inner.OpenReadAsync(path, ct);
 
+    public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct) => inner.StatAsync(dir, name, ct);
+
+    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct) => inner.OpenReadAsync(dir, name, ct);
+
+    public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct) =>
+        inner.RenameAsync(dir, name, newName, ct);
+
+    public Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct) => inner.DeleteFileAsync(dir, name, ct);
+
     public Task<DirectoryHandle> OpenDestinationRootAsync(LocalPath root, CancellationToken ct) => inner.OpenDestinationRootAsync(root, ct);
 
     public Task<DirectoryHandle> OpenOrCreateChildDirectoryAsync(DirectoryHandle parent, string name, CancellationToken ct) =>
         inner.OpenOrCreateChildDirectoryAsync(parent, name, ct);
 
-    public Task<WriteHandle> CreateTempAsync(DirectoryHandle dir, CancellationToken ct) => inner.CreateTempAsync(dir, ct);
+    public Task<WriteHandle> CreateTempAsync(DirectoryHandle dir, CancellationToken ct)
+    {
+        CreatingTemp?.Invoke(dir);
+        return inner.CreateTempAsync(dir, ct);
+    }
 
     public Task CommitTempAsync(
         WriteHandle temp, DirectoryHandle dir, string name, bool replace, DateTimeOffset mtime, CancellationToken ct) =>

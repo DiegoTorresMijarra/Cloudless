@@ -18,7 +18,7 @@ using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 namespace DeviceCloud.Integration.Tests.Agent;
 
 /// <summary>Issue 0198, integration layer: planning and closing against the server in process, with a real state database.</summary>
-public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string Folder = "/mnt/disk/docs";
     private static readonly Uri Server = new("https://localhost");
@@ -113,7 +113,7 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
             foreach (var upload in pending)
             {
                 var entry = entries.Single(e => e.RelativePath == upload.Path);
-                var content = Encoding.UTF8.GetBytes($"content {upload.Path[1]}");
+                var content = Files.ReadFile(new LocalPath($"{Folder}/{upload.Path}"))!;
                 var outcome = await new TusUploader(Channel).UploadAsync(
                     new TusUploadRequest(upload.UploadId, run.ServerRunId.Value, $"{upload.Source}/{upload.Path}", ContentHash.Prefix + upload.Sha256,
                         upload.Size, entry.MTimeUtc!.Value, 1 << 23, 1 << 23),

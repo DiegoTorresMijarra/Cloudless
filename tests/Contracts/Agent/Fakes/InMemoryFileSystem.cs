@@ -322,6 +322,15 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
         return Task.CompletedTask;
     }
 
+    public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct) => Task.FromResult<FsEntry?>(null);
+
+    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct) =>
+        Task.FromResult(new ReadHandle(new MemoryStream()));
+
+    public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct) => Task.CompletedTask;
+
+    public Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct) => Task.CompletedTask;
+
     private void Discard(TempFile temp)
     {
         lock (_gate)

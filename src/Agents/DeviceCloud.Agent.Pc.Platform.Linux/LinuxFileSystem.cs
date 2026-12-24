@@ -216,6 +216,15 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
         Native.Sync(folder.Handle, shown);
     }
 
+    public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct) => Task.FromResult<FsEntry?>(null);
+
+    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct) =>
+        Task.FromResult(new ReadHandle(new MemoryStream()));
+
+    public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct) => Task.CompletedTask;
+
+    public Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct) => Task.CompletedTask;
+
     private void Move(LinuxTemp temp, SafeFileHandle folder, byte[] target, bool replace, string shown)
     {
         var source = Native.Text(temp.TempName);

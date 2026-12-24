@@ -247,7 +247,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      # Built here with BuildKit: from inside the tests the same image took 17 minutes instead of one and a half.
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Server/DeviceCloud.Host/Dockerfile
+          load: true
+          tags: devicecloud-server:agent-e2e-ci
       - name: Agent end-to-end tests
+        env:
+          DC_E2E_SERVER_IMAGE: devicecloud-server:agent-e2e-ci
         run: dotnet test tests/Agent.E2E -c Release --logger "trx;LogFileName=agent-e2e.trx"
       # Server and agent logs, already redacted by the fixture.
       - uses: actions/upload-artifact@v4

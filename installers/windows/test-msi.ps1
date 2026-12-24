@@ -132,6 +132,17 @@ public static class DcWindows
     @([DcWindows]::Visible($ids))
 }
 
+# What Windows Installer shows to the user that runs it: how many products, and how the agent is assigned (0 to the user, 1 to the machine).
+$products = @'
+
+$installer = New-Object -ComObject WindowsInstaller.Installer
+function Get-Installer([string]$name, [object[]]$arguments) { $installer.GetType().InvokeMember($name, 'GetProperty', $null, $installer, $arguments) }
+$all = @(foreach ($code in (Get-Installer 'Products' $null)) { $code })
+$agent = @(foreach ($code in (Get-Installer 'RelatedProducts' @('{8D0F4B7E-3C61-4F0A-9A57-1E2B6C4D9A10}'))) { $code })
+"all=$($all.Count)"
+"assigned=[$(@($agent | ForEach-Object { Get-Installer 'ProductInfo' @($_, 'AssignmentType') }) -join ',')]"
+'@
+
 New-Item -ItemType Directory -Force $Work | Out-Null
 icacls $Work /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 Copy-Item $OldMsi (Join-Path $Work 'old.msi') -Force
@@ -182,19 +193,16 @@ try {
     Check (@($lines | Where-Object { $_ -notmatch '^(msiexec|pwsh)\.exe\t' -and $_ -match 'GOOD-|NOPE-' }).Count -eq 0) 'no other command line holds the code'
     Check (@(Get-ChildItem $state -Recurse -File | Where-Object Name -ne 'agent.lock' | Select-String -SimpleMatch 'GOOD-0001').Count -eq 0) 'no file of the agent holds the code'
 
-    $user = Invoke-As $lucia @'
+    $user = Invoke-As $lucia (@'
 $task = Get-ScheduledTask -TaskName 'DeviceCloud Agent' -ErrorAction SilentlyContinue
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent'
 "startup=$(if ($task) { 'task' } elseif ($run) { 'run' } else { 'none' })"
 "path=$([Environment]::GetEnvironmentVariable('Path', 'User'))"
-$installer = New-Object -ComObject WindowsInstaller.Installer
-"products=$(@($installer.ProductsEx('', '', 7) | Where-Object { $_.InstallProperty('ProductName') -like 'DeviceCloud*' } | ForEach-Object { $_.Context }) -join ',')"
-'@
+'@ + $products)
     Check ($user.Output -match 'startup=(task|run)') "start at sign-in is registered ($([regex]::Match($user.Output, 'startup=\w+').Value))"
     Check ($user.Output -match [regex]::Escape("$programs")) 'the program folder is in the PATH of the user'
-    # Windows Installer keeps the entry of the uninstall list of a per-user product under HKLM too: what counts is the context.
-    # 2 is per user, 4 the whole machine.
-    Check ($user.Output -match 'products=2\s') 'it is installed for lucia only, not for the machine' $user.Output
+    # Windows Installer keeps the entry of the uninstall list of a per-user product under HKLM too: what counts is the assignment.
+    Check ($user.Output -match 'assigned=\[0\]') 'it is installed for lucia only, not for the machine' $user.Output
 
     $agent = @(Get-Agent 'dc-lucia')[0]
     $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($agent.ParentProcessId)"
@@ -205,15 +213,13 @@ $installer = New-Object -ComObject WindowsInstaller.Installer
     Write-Host "     visible windows of processes $($ids -join ', '): $($windows.Count) $($windows -join '; ')"
     Check ($windows.Count -eq 0) 'the background process shows no window (conhost --headless)'
 
-    $other = Invoke-As $pedro @"
+    $other = Invoke-As $pedro (@"
 try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read=no' }
 "run=`$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent')"
-`$installer = New-Object -ComObject WindowsInstaller.Installer
-"products=`$(@(`$installer.ProductsEx('', '', 7) | Where-Object { `$_.InstallProperty('ProductName') -like 'DeviceCloud*' }).Count)"
 "installed=`$(Test-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\DeviceCloud Agent'))"
-"@
+"@ + $products)
     Check ($other.Output -match 'read=no') 'pedro cannot read the agent folder of lucia' $other.Output
-    Check ($other.Output -match 'run=\s*(\r|\n|$)' -and $other.Output -match 'installed=False' -and $other.Output -match 'products=0') 'pedro got no agent' $other.Output
+    Check ($other.Output -match 'run=\s*(\r|\n|$)' -and $other.Output -match 'installed=False' -and $other.Output -match 'all=[1-9]' -and $other.Output -match 'assigned=\[\]') 'pedro got no agent' $other.Output
     Check (@(Get-Agent 'dc-pedro').Count -eq 0) 'no agent process of pedro'
 
     Write-Host '== upgrade'

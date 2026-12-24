@@ -30,3 +30,10 @@ dependencies {
     testImplementation(libs.json)
     testImplementation(libs.mockwebserver)
 }
+
+// Samples shared with the .NET side (protocol-v1/README.md): an input of the tests, so a regenerated one is never served from cache.
+tasks.test {
+    val samples = rootProject.file("../../../../tests/Fixtures/protocol-v1")
+    inputs.dir(samples).withPropertyName("protocolSamples").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("devicecloud.protocolSamples", samples.absolutePath)
+}

@@ -102,7 +102,7 @@ public sealed class Pc : IAsyncDisposable
     /// <summary>Like <see cref="RunAsync"/> without demanding an exit code.</summary>
     public Task<(int Exit, string Output)> RunRawAsync(params string[] args) => Host.RunAsync(_server.AgentPath, Allowed(args), null, _env, Home);
 
-    public Task<(int Exit, string Output)> RunRawAsync(string input, params string[] args) =>
+    public Task<(int Exit, string Output)> RunWithInputAsync(string input, params string[] args) =>
         Host.RunAsync(_server.AgentPath, Allowed(args), input, _env, Home);
 
     /// <summary>Starts the published agent and leaves it running; the caller stops it.</summary>

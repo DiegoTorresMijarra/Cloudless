@@ -49,16 +49,7 @@ public sealed class ProtocolProxy : IDisposable
         {
             try
             {
-                var context = await _listener.GetContextAsync();
-                try
-                {
-                    await ForwardAsync(context);
-                }
-                catch (Exception e) when (e is not (HttpListenerException or ObjectDisposedException))
-                {
-                    Console.WriteLine($"PROXYFAIL {context.Request.HttpMethod} {context.Request.Url!.AbsolutePath}: {e}");
-                    throw;
-                }
+                await ForwardAsync(await _listener.GetContextAsync());
             }
             catch (Exception e) when (e is HttpListenerException or ObjectDisposedException)
             {
@@ -86,7 +77,7 @@ public sealed class ProtocolProxy : IDisposable
         if (Echo && ProtocolPaths.Any(p => request.Url!.AbsolutePath.StartsWith(p, StringComparison.Ordinal)))
         {
             var reflected = $"Authorization: {request.Headers["Authorization"]}";
-            Traffic.Enqueue(reflected);
+            Traffic.Enqueue("REFLECTED " + reflected);
             response.StatusCode = 500;
             response.ContentType = "application/problem+json";
             await response.OutputStream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(

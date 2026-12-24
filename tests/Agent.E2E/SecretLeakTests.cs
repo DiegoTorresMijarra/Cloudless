@@ -28,6 +28,8 @@ public sealed partial class AgentScenarios
         File.WriteAllText(Path.Combine(docs, "new.txt"), "forces an upload");
         var failed = await pc.RunRawAsync("run-now", "--wait");
         Assert.NotEqual(0, failed.Exit);
+        // The error really came from the server that reflects the request.
+        Assert.Contains(proxy.Traffic, t => t.StartsWith("REFLECTED ", StringComparison.Ordinal));
         output.Append(failed.Output);
         output.Append((await pc.RunRawAsync("status")).Output);
         proxy.Echo = false;
@@ -102,8 +104,8 @@ public sealed partial class AgentScenarios
         foreach (var name in new[] { "NO_PROXY", "no_proxy" })
             pc.Environment(name, "");
 
-        var viaProxy = await pc.RunRawAsync("ABCD-EFGH-JKMN", "link", "https://nas.devicecloud.invalid", "--name", "other", "--relink");
-        var inUrl = await pc.RunRawAsync("ABCD-EFGH-JKMN", "link", $"https://someone:{password}@nas.devicecloud.invalid", "--name", "other");
+        var viaProxy = await pc.RunWithInputAsync("ABCD-EFGH-JKMN", "link", "https://nas.devicecloud.invalid", "--name", "other", "--relink");
+        var inUrl = await pc.RunWithInputAsync("ABCD-EFGH-JKMN", "link", $"https://someone:{password}@nas.devicecloud.invalid", "--name", "other");
         listener.Stop();
         await serving;
 

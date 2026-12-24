@@ -181,6 +181,32 @@ jobs:
           name: test-results-integration-${{ matrix.shard }}
           path: "**/TestResults/*.trx"
 
+  # The published Linux agent against the server image, as two real processes (issue 0212).
+  agent-e2e:
+    needs: integration
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The runner disk has a filesystem UUID: a scenario that needs one fails here instead of being skipped.
+      DC_E2E_REQUIRE_UUID: "1"
+      DC_E2E_LOGS: ${{ github.workspace }}/agent-e2e-logs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Agent end-to-end tests
+        run: dotnet test tests/Agent.E2E -c Release --logger "trx;LogFileName=agent-e2e.trx"
+      # Server and agent logs, already redacted by the fixture.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: agent-e2e-logs
+          path: |
+            agent-e2e-logs/
+            tests/Agent.E2E/TestResults/*.trx
+
   # Its own job: the S3 engines need the disk that the server image build of the integration tests would take.
   contracts:
     needs: unit-architecture

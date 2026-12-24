@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests of the Linux packages and of install.sh (issue 0208). Needs dpkg-deb, minisign and GNU tar.
 # Everything happens in a scratch folder with a fake application, systemctl and loginctl: nothing of the machine is touched.
+# shellcheck disable=SC2016 # awk programs are quoted on purpose
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 build=$here/build-packages.sh
@@ -58,7 +59,7 @@ dpkg-deb -x "$deb" "$work/deb" 2>/dev/null
 check "everything in the .deb belongs to root" awk 'BEGIN{n=0} $2!="root/root"{exit 1} {n++} END{exit n==0}' "$work/deb.list"
 check "nothing in the .deb is writable by group or others" awk '$1!~/^l/ && (substr($1,6,1)=="w" || substr($1,9,1)=="w"){exit 1} END{exit NR==0}' "$work/deb.list"
 check "the .deb installs the binary in /opt" test -x "$work/deb/opt/devicecloud-agent/devicecloud-agent"
-check "the .deb links /usr/bin" test "$(readlink "$work/deb/usr/bin/devicecloud-agent")" = /opt/devicecloud-agent/devicecloud-agent
+check "the .deb links /usr/bin" grep -q ' ./usr/bin/devicecloud-agent -> /opt/devicecloud-agent/devicecloud-agent$' "$work/deb.list"
 check "the .deb installs the user unit" cmp "$here/devicecloud-agent.service" "$work/deb/usr/lib/systemd/user/devicecloud-agent.service"
 refute "the .deb enables the unit for nobody" grep -rE 'wants/|enable' "$work/deb.list" "$work/control"
 check "the .deb is amd64" grep -qx 'Architecture: amd64' "$work/control/control"
@@ -120,7 +121,7 @@ fresh plain
 printf 'ABCD-1234\n' | run "$package/install.sh" --server https://cloud.casa
 check "installs" test $? -eq 0
 check "the version is in ~/.local/share" test "$(version)" = 1.4.0
-check "~/.local/bin links the current release" test -x "$home/.local/bin/devicecloud-agent" -a -L "$home/.local/bin/devicecloud-agent"
+check "the folder .local/bin links the current release" test -x "$home/.local/bin/devicecloud-agent" -a -L "$home/.local/bin/devicecloud-agent"
 check "the install folder is private" test "$(stat -c %a "$root" 2>/dev/null)" = 700
 check "the unit starts the current release" grep -qxF "ExecStart=:\"${root//%/%%}/current/devicecloud-agent\" run --background" "$unit"
 check "the unit is enabled and started" called 'systemctl --user enable --now devicecloud-agent.service'

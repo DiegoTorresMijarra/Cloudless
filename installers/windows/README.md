@@ -31,7 +31,7 @@ En Windows, con el SDK de .NET 10:
 
 Una construcción de pruebas lleva `-test` en el nombre y no confía en ninguna clave. La clave privada no está ni debe estar en el repositorio.
 
-WiX 6.0.2 es una herramienta local (`.config/dotnet-tools.json`). Su código es MS-RL; los binarios se ofrecen bajo el acuerdo de la cuota de mantenimiento de código abierto (`OSMFEULA.txt` del paquete), que solo obliga a pagar a quien genera ingresos con el software.
+WiX 5.0.2 es una herramienta local (`.config/dotnet-tools.json`) con licencia MS-RL. No subas a la 6 o posterior sin decidirlo antes: usar sus binarios supone aceptar el acuerdo de la cuota de mantenimiento de código abierto (`OSMFEULA.txt` del paquete), que obliga a pagar a quien genera ingresos con el software.
 
 ## Probar
 

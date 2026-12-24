@@ -4,7 +4,7 @@ namespace DeviceCloud.Client.Http;
 
 internal sealed class ProtocolHeadersHandler(ChannelState state, DeviceCloudClientOptions options) : DelegatingHandler
 {
-    private const string Version = "1";
+    private static readonly string Version = DeviceCloudChannel.ProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private readonly string _agent = $"{options.AgentProduct}/{options.AgentVersion} ({options.Platform}; {options.Architecture})";
 

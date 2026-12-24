@@ -156,12 +156,25 @@ internal sealed class RestoreStateFake : IAgentStateStore
     public Task<IReadOnlyList<LocalCommand>> GetCommandsAsync(LocalCommandState state, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    public Task SaveStatusNoteAsync(StatusNote note, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+    public Dictionary<string, StatusNote> Notes { get; } = [];
 
-    public Task RemoveStatusNoteAsync(string key, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+    public Task SaveStatusNoteAsync(StatusNote note, CancellationToken cancellationToken = default)
+    {
+        lock (Notes)
+            Notes[note.Key] = note;
+        return Task.CompletedTask;
+    }
 
-    public Task<IReadOnlyList<StatusNote>> GetStatusNotesAsync(CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+    public Task RemoveStatusNoteAsync(string key, CancellationToken cancellationToken = default)
+    {
+        lock (Notes)
+            Notes.Remove(key);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<StatusNote>> GetStatusNotesAsync(CancellationToken cancellationToken = default)
+    {
+        lock (Notes)
+            return Task.FromResult<IReadOnlyList<StatusNote>>([.. Notes.Values]);
+    }
 }

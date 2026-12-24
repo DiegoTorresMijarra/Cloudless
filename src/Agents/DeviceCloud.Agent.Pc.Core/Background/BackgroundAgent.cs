@@ -5,6 +5,7 @@ using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
+using DeviceCloud.Agent.Pc.Core.Updates;
 using DeviceCloud.Client;
 using DeviceCloud.Client.Tus;
 using DeviceCloud.Contracts.Backup.V1;
@@ -32,6 +33,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             }
 
             await using var instance = await AcquireAsync(stopping);
+            services.Started?.Invoke();
             await using var state = await services.OpenState(stopping);
             services.Environment.EnterLowPriority();
 
@@ -111,6 +113,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         string? dead = null;
         var pause = FirstPause;
         var told = false;
+        var updates = new UpdateWatch(
+            state, services.Time, options.Version, options.Platform, options.Architecture, options.UpdateCheckInterval, Log);
         while (!stopping.IsCancellationRequested)
         {
             try
@@ -126,7 +130,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
                 }
 
                 told = false;
-                if (await ConnectAsync(state, credential, hard, stopping) is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
+                if (await ConnectAsync(state, updates, credential, hard, stopping) is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
                     dead = (await services.Credentials.LoadAsync(stopping))?.RefreshToken ?? credential.RefreshToken;
                 pause = FirstPause;
             }
@@ -148,7 +152,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
 
     // Returns why the scheduler gave up, or null when the credential changed or the process stops.
     private async Task<PollResult?> ConnectAsync(
-        IAgentStateStore state, StoredCredential credential, CancellationToken hard, CancellationToken stopping)
+        IAgentStateStore state, UpdateWatch updates, StoredCredential credential, CancellationToken hard, CancellationToken stopping)
     {
         await state.SetConfigAsync(new Dictionary<string, string?>
         {
@@ -177,6 +181,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         using var wake = new SemaphoreSlim(0);
         using var over = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         var listening = ListenAsync(commands, scheduler, launcher, wake, over.Token);
+        var releases = new AgentReleaseClient(channel);
+        var watching = updates.WatchAsync(releases, over.Token);
         try
         {
             while (!stopping.IsCancellationRequested && scheduler.StoppedBy is null)
@@ -194,9 +200,19 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         {
             await over.CancelAsync();
             await listening;
+            await watching;
         }
 
-        return scheduler.StoppedBy;
+        if (scheduler.StoppedBy is not PollResult.ProtocolUnsupported)
+            return scheduler.StoppedBy;
+
+        // Nothing is synchronised any more; the catalogue tells when the server takes this protocol again.
+        return await updates.AwaitSupportAsync(releases, async ct =>
+        {
+            var current = await services.Credentials.LoadAsync(ct);
+            return current?.DeviceId == credential.DeviceId && current.MachineId == credential.MachineId
+                && current.ServerUrls.SequenceEqual(credential.ServerUrls);
+        }, options.Scheduler.TickInterval, stopping);
     }
 
     private async Task ListenAsync(

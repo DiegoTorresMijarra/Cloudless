@@ -22,6 +22,9 @@ public sealed record BackgroundAgentServices(
 
     /// <summary>Calls back when the CLI signals a new command; without it the queue is only polled.</summary>
     public Func<Action, IDisposable?>? WatchCommands { get; init; }
+
+    /// <summary>Runs once this process is the only one of the user: from here it may write its log files.</summary>
+    public Action? Started { get; init; }
 }
 
 public sealed record BackgroundAgentOptions(string Product, string Version, string Platform, string Architecture)
@@ -34,6 +37,8 @@ public sealed record BackgroundAgentOptions(string Product, string Version, stri
 
     /// <summary>How long an orderly stop waits for the current PATCH or batch before cutting it.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    public TimeSpan UpdateCheckInterval { get; init; } = TimeSpan.FromHours(24);
 
     public SchedulerOptions Scheduler { get; init; } = new();
 

@@ -12,6 +12,8 @@
     <Property Id="REBOOT" Value="ReallySuppress" />
     <Property Id="SERVERURL" Secure="yes" />
     <Property Id="LINKCODE" Secure="yes" Hidden="yes" />
+    <!-- PURGEDATA=1: uninstalling also unlinks and erases the data of the agent. -->
+    <Property Id="PURGEDATA" Secure="yes" />
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserPrograms" Name="Programs">
@@ -30,6 +32,7 @@
 
     <Binary Id="Actions" SourceFile="actions.js" />
     <CustomAction Id="DcStop" BinaryRef="Actions" JScriptCall="dcStop" Execute="immediate" Return="check" />
+    <CustomAction Id="DcPurge" BinaryRef="Actions" JScriptCall="dcPurge" Execute="immediate" Return="check" />
     <CustomAction Id="DcLink" BinaryRef="Actions" JScriptCall="dcLink" Execute="immediate" Return="check" />
     <CustomAction Id="DcEnableStartup" BinaryRef="Actions" JScriptCall="dcEnableStartup" Execute="immediate" Return="check" />
     <CustomAction Id="DcStart" BinaryRef="Actions" JScriptCall="dcStart" Execute="immediate" Return="check" />
@@ -38,6 +41,8 @@
     <InstallExecuteSequence>
       <!-- UPGRADINGPRODUCTCODE: the old version being removed by an upgrade does nothing, the new one has already done it. -->
       <Custom Action="DcStop" Before="InstallValidate" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- Never on an upgrade. Before anything is removed: a failure leaves the product as it was. -->
+      <Custom Action="DcPurge" After="DcStop" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="DcDisableStartup" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <!-- An upgrade keeps the registration as the user left it, and starts the agent only if it was running. -->
       <Custom Action="DcLink" After="InstallFinalize" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />

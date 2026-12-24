@@ -13,7 +13,7 @@ function dcMessage(type, text) {
     var record = Session.Installer.CreateRecord(1);
     record.StringData(0) = "[1]";
     record.StringData(1) = text;
-    Session.Message(type, record);
+    return Session.Message(type, record);
 }
 
 function dcLog(text) {
@@ -70,6 +70,35 @@ function dcStop() {
     dcLog(text);
     if (Number(Session.Property("UILevel")) > 2)
         dcMessage(0x01000000, text);
+    return failure;
+}
+
+// Uninstalling: "unlink" runs while the program is still there. Without PURGEDATA=1, or a "yes" on screen, data is kept.
+// A question and not a checkbox: uninstalling from the Windows settings shows no custom dialog.
+function dcPurge() {
+    var wanted = String(Session.Property("PURGEDATA"));
+    if (wanted == "" && Number(Session.Property("UILevel")) > 2) {
+        // User message, yes/no, question icon, "no" by default; 6 is "yes".
+        var question = "\u00bfBorrar tambi\u00e9n los datos del agente? El equipo se desvincula; tus ficheros no se tocan.";
+        if (dcMessage(0x03000000 | 0x04 | 0x20 | 0x100, question) == 6)
+            wanted = "1";
+    }
+    if (wanted != "1") {
+        dcLog("Los datos del agente se conservan.");
+        return success;
+    }
+
+    var exit = dcRun("unlink");
+    dcLog("unlink ha terminado con el c\u00f3digo " + exit);
+    if (exit == 0)
+        return success;
+
+    var text = "No se ha podido desvincular (c\u00f3digo " + exit + ") y no se ha desinstalado nada. Sin conexi\u00f3n con el servidor, ejecuta devicecloud-agent unlink --local-only y repite, o desinstala sin borrar los datos (PURGEDATA=0).";
+    dcLog(text);
+    if (Number(Session.Property("UILevel")) > 2)
+        dcMessage(0x01000000, text);
+    if (Session.Property("DC_WASRUNNING") == "1")
+        dcStart();
     return failure;
 }
 

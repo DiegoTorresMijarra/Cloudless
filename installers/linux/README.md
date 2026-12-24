@@ -24,7 +24,8 @@ devicecloud-agent startup enable                # cada usuario activa el suyo
 ```
 
 Desinstalar (`sudo apt remove devicecloud-agent`) no borra la credencial ni el estado de nadie. Antes, cada usuario
-puede ejecutar `devicecloud-agent startup disable`. Tras actualizar el paquete, reinicia el agente con
+puede ejecutar `devicecloud-agent startup disable` o, para
+desvincular el equipo y borrar sus datos, `devicecloud-agent unlink --disable-startup`. Tras actualizar el paquete, reinicia el agente con
 `systemctl --user restart devicecloud-agent`.
 
 ## Instalar con el `tar.gz`
@@ -52,6 +53,10 @@ Desinstalar, conservando la credencial y el estado:
 ```sh
 ~/.local/share/devicecloud-agent/current/install.sh --uninstall
 ```
+
+Con `--uninstall --purge` antes se ejecuta `devicecloud-agent unlink`: desvincula el equipo y borra la credencial y el
+estado. Tus ficheros (carpetas de origen y lo restaurado) no se tocan. Si no se puede desvincular (por ejemplo, sin
+conexión) no se desinstala nada: ejecuta `devicecloud-agent unlink --local-only` y repite, o desinstala sin `--purge`.
 
 ## Sin systemd de usuario
 

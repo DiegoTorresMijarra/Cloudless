@@ -33,6 +33,7 @@ publish() { # folder, version
 #!/bin/sh
 echo "app $2 \$*" >> "\$FAKE_LOG"
 if [ "\$1" = link ]; then read -r code; echo "stdin \$code" >> "\$FAKE_LOG"; fi
+[ "\$1" != unlink ] || [ -z "\${FAKE_UNLINK_FAILS:-}" ] || exit 2
 APP
   echo data > "$1/DeviceCloud.Agent.Pc.Platform.Linux.dll"
   chmod 0775 "$1/devicecloud-agent" # build-packages.sh must not keep the group write bit
@@ -258,12 +259,26 @@ refute "the unit is gone" test -e "$unit"
 check "the unit was stopped and disabled" called 'disable --now'
 check "the credential and the state are kept" test -f "$home/.config/devicecloud-agent/credential.json" -a -f "$home/.local/state/devicecloud-agent/state.db"
 check "what the installer did not create is kept" test -f "$root/not-ours"
+refute "without --purge the agent is not unlinked" called ' unlink$'
 run "$package/install.sh" --purge
-check "--purge does not exist yet (issue 0220)" test $? -ne 0
+check "--purge without --uninstall is refused" test $? -ne 0
 
-# Second pass of issue 0208, once the command line of issue 0203 exists. Listed so that nobody takes them as covered.
-echo "PENDING 0203: the real 'link' behind install.sh --server, against a server, in a container with systemd of user"
-echo "PENDING 0203: with the .deb installed, 'devicecloud-agent startup enable' enables the agent for that user only"
+installed_user purge
+run "$installed" --uninstall --purge
+check "--uninstall --purge uninstalls" test $? -eq 0
+check "it unlinks before it touches the unit" test "$(grep -nE ' unlink$|disable --now' "$FAKE_LOG" | head -n 1 | grep -c ' unlink$')" = 1
+refute "and the binaries are gone" test -e "$root/releases" -o -L "$root/current"
+check "it says the data was erased" said 'datos del agente se han borrado'
+
+installed_user purge-offline
+FAKE_UNLINK_FAILS=1 run "$installed" --uninstall --purge
+check "if unlink fails, the uninstall fails" test $? -ne 0
+check "nothing is uninstalled" test -x "$home/.local/bin/devicecloud-agent" -a -f "$unit"
+check "the data is kept" test -f "$home/.config/devicecloud-agent/credential.json"
+check "the agent that was running is started again" test -f "$FAKE_ACTIVE"
+check "it says how to go on" said 'unlink --local-only'
+
+# The real 'link', 'startup enable' and systemd of user are in test-system.sh.
 
 echo "failures: $failures"
 [ "$failures" -eq 0 ]

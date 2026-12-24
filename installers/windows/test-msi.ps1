@@ -12,7 +12,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $server = "http://127.0.0.1:$Port"
-$codes = 'GOOD-0001', 'GOOD-0002', 'NOPE-0000'
+$codes = 'GOOD-0001', 'GOOD-0002', 'GOOD-0003', 'NOPE-0000'
 
 function Hide-Codes([string]$text) {
     foreach ($code in $codes) { $text = $text.Replace($code, '****-****') }
@@ -226,7 +226,7 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
     Check ($credential.Count -gt 0) 'there is a saved credential'
     $before = @(Get-Agent 'dc-lucia')[0].ProcessId
-    $msi = Invoke-Msi $lucia "/i `"$new`"" 'upgrade'
+    $msi = Invoke-Msi $lucia "/i `"$new`" PURGEDATA=1" 'upgrade'
     if ($msi.Code -ne 0) { Show-Log $msi; Fail "upgrade ended with $($msi.Code) (3010 would mean a pending restart)" }
     Check (Wait-Agent 'dc-lucia' $true) 'the background process is running again'
     Check (@(Get-Agent 'dc-lucia')[0].ProcessId -ne $before) 'it is a new process'
@@ -263,6 +263,26 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     Check (@(Get-ChildItem $state -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'credential' }).Count -eq 0) 'the device is not linked'
     $msi = Invoke-Msi $lucia "/x `"$new`"" 'uninstall-again'
     Check ($msi.Code -eq 0) 'and it uninstalls'
+
+    Write-Host '== uninstall erasing the data'
+    $msi = Invoke-Msi $lucia "/i `"$new`" SERVERURL=$server LINKCODE=GOOD-0003" 'purge-install'
+    if ($msi.Code -ne 0) { Show-Log $msi; Fail "install ended with $($msi.Code)" }
+    Check (Wait-Agent 'dc-lucia' $true) 'the background process is running'
+    Check (@(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' }).Count -gt 0) 'the device is linked'
+    Set-Content "$requests.refuse-unlink" 'x'
+    $msi = Invoke-Msi $lucia "/x `"$new`" PURGEDATA=1" 'purge-refused'
+    Check ($msi.Code -ne 0) 'if unlink fails the uninstall fails' "code $($msi.Code)"
+    Check ($msi.Log -match 'unlink --local-only') 'and the log says how to go on'
+    Check (Test-Path $exe) 'the binaries are still there'
+    Check (@(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' }).Count -gt 0) 'the credential is kept'
+    Check (Wait-Agent 'dc-lucia' $true) 'the background process is running again'
+    Remove-Item "$requests.refuse-unlink"
+    $msi = Invoke-Msi $lucia "/x `"$new`" PURGEDATA=1" 'purge'
+    if ($msi.Code -ne 0) { Show-Log $msi; Fail "uninstall erasing the data ended with $($msi.Code)" }
+    Check (Test-Path "$requests.unlinked") 'the server was told'
+    Check (-not (Test-Path $exe)) 'the binaries are gone'
+    $left = @(Get-ChildItem $state -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object Name)
+    Check (@($left | Where-Object { $_ -match 'credential|state\.db|ca\.pem|restore-' }).Count -eq 0) 'the credential and the state are erased' ($left -join ', ')
     if ($script:bad -gt 0) { Fail "$script:bad checks did not pass" }
     Write-Host 'ALL CHECKS PASSED'
 }

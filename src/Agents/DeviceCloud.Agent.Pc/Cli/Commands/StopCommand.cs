@@ -16,12 +16,13 @@ internal static class StopCommand
         {
             if (!await Session.CheckAsync(context, parse.GetValue<bool>("--allow-privileged"), ct))
                 return CliExit.Usage;
-            return await RunAsync(context, ct);
+            return await StopAsync(context, ct);
         });
         return command;
     }
 
-    private static async Task<int> RunAsync(CliContext context, CancellationToken ct)
+    /// <summary>Asks the background process to end and waits until it has; also the first step of unlink.</summary>
+    internal static async Task<int> StopAsync(CliContext context, CancellationToken ct)
     {
         await using (var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct))
         {

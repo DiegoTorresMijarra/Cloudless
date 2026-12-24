@@ -39,6 +39,14 @@ while ($true) {
         }
     }
 
+    # "unlink" is refused while the test leaves this file.
+    if ($request.Url.AbsolutePath -eq '/api/devices/me/unlink' -and -not (Test-Path "$Requests.refuse-unlink")) {
+        Add-Content -Path "$Requests.unlinked" -Value $request.Url.Query
+        $context.Response.StatusCode = 204
+        $context.Response.Close()
+        continue
+    }
+
     # Without this answer "link" would retry for minutes before ending.
     # The probe the client makes before using an address.
     if ($request.Url.AbsolutePath -eq '/.well-known/openid-configuration') {

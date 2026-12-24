@@ -16,12 +16,7 @@ internal static class ServerLink
     public static async Task<PollResult> PollJobsAsync(
         CliContext context, StoredCredential credential, IAgentStateStore state, CancellationToken ct)
     {
-        using var root = await ExtraRootAsync(context, credential, ct);
-        using var channel = new DeviceCloudChannel(
-            new DeviceCloudClientOptions(
-                [.. credential.ServerUrls.Select(u => new Uri(u))], context.Options.Product, context.Options.Version,
-                context.Options.Platform, context.Options.Architecture, root),
-            new CredentialStoreSink(context.Services.Credentials, context.Services.Environment.MachineId), context.Services.Time, _ => { });
+        using var channel = await OpenAsync(context, credential, ct);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(30));
         try
@@ -33,6 +28,18 @@ internal static class ServerLink
         {
             return PollResult.Unavailable;
         }
+    }
+
+    /// <summary>The channel with the stored credential: only for whoever holds the instance lock.</summary>
+    public static async Task<DeviceCloudChannel> OpenAsync(CliContext context, StoredCredential credential, CancellationToken ct)
+    {
+        // The channel keeps using the certificate: it is released with the process.
+        var root = await ExtraRootAsync(context, credential, ct);
+        return new DeviceCloudChannel(
+            new DeviceCloudClientOptions(
+                [.. credential.ServerUrls.Select(u => new Uri(u))], context.Options.Product, context.Options.Version,
+                context.Options.Platform, context.Options.Architecture, root),
+            new CredentialStoreSink(context.Services.Credentials, context.Services.Environment.MachineId), context.Services.Time, _ => { });
     }
 
     // Only a connection to the port: nothing is sent, so the credential is not touched.

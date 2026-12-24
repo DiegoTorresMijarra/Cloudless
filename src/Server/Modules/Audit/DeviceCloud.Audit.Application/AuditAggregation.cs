@@ -14,6 +14,7 @@ public sealed record AggregationSlot(string Key, DateTimeOffset WindowStart);
 public static class AuditAggregation
 {
     private const string AdminAccess = "authorization.admin.access";
+    private const string ContentRead = "backup.restore.content_read";
     private const char Separator = '\u001f';
 
     private static readonly HashSet<string> Denials = new(StringComparer.Ordinal)
@@ -28,7 +29,15 @@ public static class AuditAggregation
     private static readonly HashSet<string> PrivilegedAccesses = new(StringComparer.Ordinal)
     {
         "storage.superadmin.access", "authorization.superadmin.access", AdminAccess,
+        // E6 (issue 0185, authorization.md 8.3).
+        ContentRead,
     };
+
+    /// <summary>
+    /// Whether the <c>count</c> and <c>bytes</c> details of an aggregated entry of this action add up over its window; the details of the
+    /// other aggregated actions are those of its first record.
+    /// </summary>
+    public static bool SumsCounters(string action) => action == ContentRead;
 
     /// <summary>The slot of the record, or null if its action is not in the closed list.</summary>
     public static AggregationSlot? TryCompute(AuditRecord record, AuditAggregationSettings settings)

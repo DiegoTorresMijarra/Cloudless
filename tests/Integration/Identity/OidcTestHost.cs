@@ -52,6 +52,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
             b.UseTemporaryBlobRoot();
+            b.UseSetting("Ingest:Staging:RootPath", TemporaryBlobRoot.NewPath()); // the default, /data, needs root
             b.UseDataProtectionCertificate(certificatePath);
             for (var i = 0; i < publicUrls.Length; i++)
                 b.UseSetting($"Identity:PublicUrls:{i}", publicUrls[i]);

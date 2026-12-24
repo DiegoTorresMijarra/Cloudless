@@ -133,7 +133,7 @@ public static class AclEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        AclErrors.NodeActionDenied or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceAffectsSelf => StatusCodes.Status403Forbidden,
+        AclErrors.NodeActionDenied or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceAffectsSelf or AclErrors.SessionKindNotAllowed => StatusCodes.Status403Forbidden,
         AclErrors.AclVersionMismatch => StatusCodes.Status412PreconditionFailed,
         AclErrors.NodeNotFound or AclErrors.PrincipalNotFound or AclErrors.AceNotFound => StatusCodes.Status404NotFound,
         AclErrors.PrincipalNotActive or AclErrors.NodeInTrash or AclErrors.SpaceDeleting or AclErrors.AclTooLarge => StatusCodes.Status409Conflict,

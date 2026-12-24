@@ -1,6 +1,10 @@
 <Solution>
   <Folder Name="/src/Agents/">
     <Project Path="src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj" />
+    <Project Path="src/Agents/DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+    <Project Path="src/Agents/DeviceCloud.Agent.Pc.Platform.Linux/DeviceCloud.Agent.Pc.Platform.Linux.csproj" />
+    <Project Path="src/Agents/DeviceCloud.Agent.Pc.Platform.Windows/DeviceCloud.Agent.Pc.Platform.Windows.csproj" />
+    <Project Path="src/Agents/DeviceCloud.Agent.Pc.State.Sqlite/DeviceCloud.Agent.Pc.State.Sqlite.csproj" />
   </Folder>
   <Folder Name="/src/Server/Adapters/">
     <Project Path="src/Server/Adapters/DeviceCloud.Adapters.BlobStore.FileSystem/DeviceCloud.Adapters.BlobStore.FileSystem.csproj" />
@@ -90,7 +94,9 @@
     <Project Path="src/Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Agent.Windows/DeviceCloud.Agent.Windows.Tests.csproj" />
     <Project Path="tests/Architecture.Tests/DeviceCloud.Architecture.Tests.csproj" />
+    <Project Path="tests/Agent.E2E/DeviceCloud.Agent.E2E.csproj" />
     <Project Path="tests/Unit/DeviceCloud.Unit.Tests.csproj" />
     <Project Path="tests/Integration/DeviceCloud.Integration.Tests.csproj" />
     <Project Path="tests/Contracts/DeviceCloud.Contract.Tests.csproj" />

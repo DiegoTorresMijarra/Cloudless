@@ -19,7 +19,8 @@ public static class DeviceJobsEndpoints
                 var principal = http.RequestServices.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
                 // The version filter has already checked the header; the endpoint only needs the number to record it.
                 var version = int.TryParse(http.Request.Headers[ProtocolHeaders.Protocol].ToString(), out var v) ? v : ProtocolVersions.Current;
-                var result = await useCase.ExecuteAsync(principal, http.Request.Headers.IfNoneMatch.ToString(), version, http.Connection.RemoteIpAddress?.ToString(), ct);
+                var result = await useCase.ExecuteAsync(principal, http.Request.Headers.IfNoneMatch.ToString(), version, http.Connection.RemoteIpAddress?.ToString(),
+                    http.Request.Headers[ProtocolHeaders.Agent].ToString(), ct);
                 if (!result.IsOk)
                 {
                     var status = JobEndpoints.StatusOf(result.Code!);
@@ -37,7 +38,8 @@ public static class DeviceJobsEndpoints
     private static DeviceJobsResponse ToResponse(DeviceJobsView v) =>
         new(v.DeviceId, v.ServerTime, [.. v.Jobs.Select(j => new AgentJob(j.Id, j.Name, j.Revision, j.Enabled, j.DeviceRootNodeId,
             Enum.Parse<DeleteMode>(j.DeleteMode, ignoreCase: true), ToSchedule(j.Schedule), [.. j.Sources.Select(s => new AgentJobSource(s.Name, s.ClientPath, ToFilters(s.Filters)))],
-            ToFilters(j.Filters), j.RunRequested))]);
+            ToFilters(j.Filters), j.RunRequested))],
+            new AgentDeviceSettings(v.UploadBandwidthLimitBytesPerSecond));
 
     private static AgentSchedule ToSchedule(ScheduleInput s) =>
         new(Enum.Parse<ScheduleKind>(s.Kind, ignoreCase: true), s.IntervalMinutes, s.Cron, s.TimeZone, s.WifiOnly, s.ChargingOnly);

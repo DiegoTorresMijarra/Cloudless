@@ -5,6 +5,11 @@
 #   docker build --build-context extra-ca=<dir with .crt files> ...
 FROM scratch AS extra-ca
 
+# Signed agent packages and release-manifest.json (issue 0209, backup.md 15.3). Empty by default, so the image starts with an empty
+# catalogue; the release supplies them with
+#   docker build --build-context agent-packages=<dir> --build-arg AGENT_SIGNING_PUBLIC_KEY=<public key> ...
+FROM scratch AS agent-packages
+
 # PWA (issue 0035, Q30): the Host serves the output of `ng build` on the same origin as the API. Node 22, as in the CI.
 # package.json and package-lock.json first, so the `npm ci` layer is cached until a dependency changes.
 FROM node:22-bookworm AS pwa
@@ -45,6 +50,7 @@ RUN RID="linux-$([ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo x64)
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 ARG VERSION=0.0.0-dev
 ARG REVISION=unknown
+ARG AGENT_SIGNING_PUBLIC_KEY=""
 LABEL org.opencontainers.image.title="Device Cloud server" \
       org.opencontainers.image.description="Self-hosted Device Cloud server (DeviceCloud.Host)" \
       org.opencontainers.image.version="${VERSION}" \
@@ -58,13 +64,16 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_EnableDiagnostics=0 \
     Ingest__Staging__RootPath=/var/lib/devicecloud/staging \
     Storage__DataPath=/var/lib/devicecloud/data \
-    Pwa__RootPath=/app/pwa
+    Pwa__RootPath=/app/pwa \
+    Agent__SigningPublicKey="${AGENT_SIGNING_PUBLIC_KEY}"
 # Writable locations (named volumes in compose): staging for tus uploads and data. They inherit this ownership.
 RUN mkdir -p /var/lib/devicecloud/staging /var/lib/devicecloud/data \
     && chown -R app:app /var/lib/devicecloud
 COPY --from=build /app/publish .
 # Read-only for the "app" user (root owns the files); Pwa:RootPath points the Host to it.
 COPY --from=pwa /pwa/dist/devicecloud-pwa/browser ./pwa
+# Agent:PackagesPath (default /app/agent-packages).
+COPY --from=agent-packages / ./agent-packages
 USER app
 EXPOSE 8080
 # No curl/wget in the image: probe /health with bash's /dev/tcp.

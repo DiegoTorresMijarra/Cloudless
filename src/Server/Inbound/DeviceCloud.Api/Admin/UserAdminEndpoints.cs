@@ -39,7 +39,7 @@ internal static class ProblemResults
     {
         var status = code switch
         {
-            IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.NodeActionDenied or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable => StatusCodes.Status403Forbidden,
+            IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.NodeActionDenied or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable or IdentityErrorCodes.DeviceSessionRequired => StatusCodes.Status403Forbidden,
             IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.UserNotActive or IdentityErrorCodes.LastSuperadmin
                 or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.CannotDeactivateSelf or IdentityErrorCodes.UserNotDeactivated
                 or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked

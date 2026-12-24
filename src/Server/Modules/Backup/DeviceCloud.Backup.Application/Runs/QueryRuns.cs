@@ -1,9 +1,12 @@
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Application.Releases;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
 
+using DeviceCloud.Backup.Contracts;
+using DeviceCloud.Backup.Application.Devices;
 namespace DeviceCloud.Backup.Application.Runs;
 
 /// <summary>A Run in the history of a Job (backup.md 7.1).</summary>
@@ -17,11 +20,13 @@ public sealed record RunIssuesView(IReadOnlyList<RunIssueDetail> Items, bool Tru
 
 public sealed record DeviceStatusJob(Guid Id, string Name, LastRunSummary? LastRun, DateTimeOffset? OverdueSince);
 
-public sealed record DeviceStatusView(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJob> Jobs);
+public sealed record DeviceStatusView(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJob> Jobs,
+    DeviceBackupAgent? Agent = null, DateTimeOffset? ProtocolRejectedAt = null,
+    string? LatestAgentVersion = null, bool UpdateAvailable = false);
 
 /// <summary>Issue 0127: the history, the incidents and the status of a Device for the PWA, for the owner and the managers.</summary>
 public sealed class QueryRuns(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, IRunPlanRepository plans, IDeviceBackupStateStore states,
-    IAdministrationScope scope)
+    IAdministrationScope scope, IAgentReleaseCatalog releases)
 {
     public const int MaxLimit = 200;
     private const int DefaultLimit = 50;
@@ -81,6 +86,8 @@ public sealed class QueryRuns(JobSupport support, IBackupJobRepository jobs, IBa
             items.Add(new DeviceStatusJob(job.Id.Value, job.Name,
                 last is null ? null : new LastRunSummary(last.Id.Value, JobView.Snake(last.State), last.StartedAt, last.FinishedAt), job.OverdueSince));
         }
-        return JobOutcome.Ok(new DeviceStatusView(state?.LastContactAt, state?.LastProtocolVersion, items));
+        var agent = state.Agent();
+        var update = AgentUpdates.For(agent, await releases.GetAsync(ct));
+        return JobOutcome.Ok(new DeviceStatusView(state?.LastContactAt, state?.LastProtocolVersion, items, agent, state?.LastProtocolRejectedAt, update.Latest, update.Available));
     }
 }

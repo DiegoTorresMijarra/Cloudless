@@ -78,4 +78,7 @@ public interface IStorageQueries
     /// of their Space, in no particular order. Added by E5 (issue 0149).
     /// </summary>
     Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct);
+
+    /// <summary>The File a Version belongs to, or null if there is no such Version. Backup checks the DeviceRoot with it before authorizing.</summary>
+    Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct);
 }

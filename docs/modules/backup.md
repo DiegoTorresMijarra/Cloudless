@@ -846,7 +846,8 @@ Decisión del usuario: el agente informa de su versión y la PWA la muestra.
 
 - `DeviceBackupState` gana `AgentProduct?`, `AgentVersion?`, `AgentOs?`, `AgentArch?`, `AgentReportedAt?`, `LastProtocolRejectedAt?` y `LastRejectedProtocolVersion?` (aditivo). La cabecera `DeviceCloud-Agent` ([protocolo-backup.md §8.2](protocolo-backup.md#82-versión-del-agente)) se guarda en la misma escritura limitada de `LastContactAt` (§6.2), y además en cuanto cambia la versión.
 - El filtro de versión del protocolo (0108), al responder `426`, anota `LastProtocolRejectedAt`, la versión rechazada y la cabecera `DeviceCloud-Agent` del Dispositivo (como mucho una escritura por minuto), para que la PWA pueda decir «este agente necesita actualizarse» aunque el agente ya no pueda usar el protocolo **(decisión local)**.
-- `GET /api/backup/devices/{deviceId}/status` (§7.1) y `IBackupQueries.GetDeviceSummaryAsync` ganan `agent: {product, version, os, arch, reportedAt}?`, `latestAgentVersion?` (del catálogo de §15.3 para su producto, sistema y arquitectura), `updateAvailable` (SemVer: la del catálogo es mayor que la del agente) y `protocolRejectedAt?` (aditivo). `GET /api/admin/health/backup` (§14.2) gana `agentVersion` y `updateAvailable` por Dispositivo.
+- `GET /api/backup/devices/{deviceId}/status` (§7.1) y `IBackupQueries.GetDeviceSummaryAsync` ganan `agent: {product, version, os, arch, reportedAt}?`, `latestAgentVersion?` (del catálogo de §15.3 para su producto, sistema y arquitectura), `updateAvailable` (SemVer: la del catálogo es mayor que la del agente) y `protocolRejectedAt?` (aditivo). `GET /api/admin/health/backup` (§14.2) gana `agent`, `agentVersion`, `updateAvailable` y `protocolRejectedAt` por Dispositivo.
+- Un Dispositivo que solo ha recibido `426` no tiene último contacto: `lastContactAt` y `protocolVersion` son nulos.
 
 ### 15.3 Catálogo de versiones y paquetes del agente
 
@@ -856,17 +857,18 @@ Decisión del usuario: como el APK de ADR-0010, el servidor sirve los instalador
   ```json
   { "version": "1.4.2", "publishedAt": "2026-11-20T10:00:00Z", "protocol": { "current": 1, "minimum": 1 },
     "packages": [ { "product": "devicecloud-agent-pc", "os": "windows", "arch": "x64", "kind": "msi",
-                    "fileName": "devicecloud-agent-1.4.2-win-x64.msi", "size": 71234567,
+                    "fileName": "devicecloud-agent-1.4.2-x64.msi", "size": 71234567,
                     "sha256": "sha256:9f86d0…",
-                    "signatureFileName": "devicecloud-agent-1.4.2-win-x64.msi.minisig" } ] }
+                    "signatureFileName": "devicecloud-agent-1.4.2-x64.msi.minisig" } ] }
   ```
 - **Firma** (decisión del usuario U3, 2026-11-09, revisión del PR #14; resuelve Q98): cada paquete lleva su firma minisign (`.minisig`), que también se sirve por `GET /api/agent-releases/packages/{signatureFileName}` y aparece en el catálogo como `signatureUrl`. El servidor **no** verifica firmas ni es la fuente de confianza de la clave pública (un servidor comprometido podría cambiar ambas cosas): la clave pública fija está en la documentación, en el `install.sh` y en el agente, y la PWA la muestra para comodidad. El SHA-256 del catálogo solo sirve para detectar corrupción.
-- Puerto `IAgentReleaseCatalog` en `Backup.Application` (`GetAsync`, `OpenPackageAsync(fileName)`) con el adaptador `FileSystemAgentReleaseCatalog` en `Backup.Infrastructure`. Al arrancar, valida el manifiesto y **recalcula el SHA-256** de cada paquete (una vez, en segundo plano); un paquete que no existe o no coincide se **excluye** del catálogo, se registra como error y aparece en el panel de salud **(decisión local)**. Sin manifiesto (desarrollo), el catálogo está vacío.
+- **Pipeline** (0209): el `release.yml` construye los tres paquetes, genera el manifiesto y firma también el manifiesto (`release-manifest.json.minisig`, que el servidor ignora). Entran en la imagen con el contexto de construcción `agent-packages` (vacío por defecto: catálogo vacío) y la clave pública se configura solo en `installers/agent-signing-key.pub`. Ver [release-signing.md](../setup/release-signing.md).
+- Puerto `IAgentReleaseCatalog` en `Backup.Application` (`GetAsync`, `OpenPackageAsync(fileName)`) con el adaptador `FileSystemAgentReleaseCatalog` en `Backup.Infrastructure`. Al arrancar, valida el manifiesto y **recalcula el SHA-256** de cada paquete (una vez, en segundo plano); un paquete que no existe o no coincide se **excluye** del catálogo, se registra como error y aparece en el panel de salud **(decisión local)**: `GET /api/admin/health/backup` gana `agentPackageWarnings: [{fileName, reason}]` (`reason`: `missing`, `mismatch` o `invalid`; con un manifiesto ilegible, `fileName` es `release-manifest.json`). Los cambios en el directorio requieren reiniciar. `latestAgentVersion` es `null` si el catálogo no tiene un paquete del producto, sistema y arquitectura del agente. Sin manifiesto (desarrollo), el catálogo está vacío.
 - `GET /api/agent-releases`: `200 {version, publishedAt, protocol: {current, minimum}, packages: [{product, os, arch, kind, fileName, size, sha256, downloadUrl, signatureUrl}], signingPublicKey}` con `downloadUrl = /api/agent-releases/packages/<fileName>` y `signingPublicKey` = la clave pública de minisign configurada en `Agent:SigningPublicKey` (solo para mostrarla). No exige `DeviceCloud-Protocol`.
 - `GET /api/agent-releases/packages/{fileName}`: el fichero, con `application/octet-stream`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `ETag` = su hash, `Content-Length` y `Range`. `fileName` tiene que coincidir **exactamente** con una entrada del catálogo (nunca se concatena con una ruta): si no, `404 package_not_found`.
 - **Quién** ([Q97](../research/05-preguntas-resueltas.md#q97), confirmada por el usuario el 2026-11-09): cualquier usuario con Sesión `Pwa` o Sesión `Device`; un Token o una Sesión `OAuthClient` reciben `403 session_kind_not_allowed`, y sin sesión, `401`. La PWA descarga con `fetch` y la cabecera `Authorization` y guarda el fichero desde un `Blob` (sin tickets de descarga: no es contenido de usuario) **(decisión local)**.
 - **Límites** (**propuesta local**): `AgentPackageDownloadsPerMinute` (10 por usuario o Dispositivo) en la descarga (`429 rate_limited` con `Retry-After`). Consultar el catálogo cuenta en el límite general de la API.
-- Lectura sin auditoría.
+- Lectura sin auditoría; el rechazo `403` se audita como `backup.access.denied`, como en el resto de Backup.
 - E7 reutiliza el catálogo para el APK (`kind: "apk"`, `product: "devicecloud-android"`) sin cambiar el contrato.
 
 ### 15.4 Restauración desde el agente
@@ -883,9 +885,9 @@ Casos de uso nuevos (Sesión `Device`; si no, `403 device_session_required`), en
 
 | Caso de uso | Qué hace | Errores |
 |---|---|---|
-| `ListRestoreRoots` | `IStorageQueries.ListDeviceRootIdsAsync(deviceId)` y, de cada uno, su ubicación (`GetNodeLocationAsync`): solo los **activos**, con el nombre del Espacio | - |
+| `ListRestoreRoots` | `IStorageQueries.ListDeviceRootIdsAsync(deviceId)` y, de cada uno, su ubicación (`GetNodeLocationAsync`): solo los **activos**, con el nombre del Espacio; los que el Dispositivo ya no puede leer (`read` retirado) no se listan | - |
 | `ListRestoreEntries` | Comprueba que `rootNodeId` es uno de los `DeviceRoot` activos del Dispositivo; resuelve `path` segmento a segmento con `IStorageRestoreReads.ResolvePathAsync` y lista con `ListAsync` ([storage.md §13](storage.md#13-ampliaciones-de-e6)) | `404 node_not_found`, `400 invalid_path`, `400 invalid_cursor`, `400 invalid_at` |
-| `ListRestoreVersions` | Comprueba que el `File` está en el subárbol de un `DeviceRoot` activo del Dispositivo (`IsInSubtreeAsync`) y llama a `ListVersionsAsync` | `404 node_not_found`, `400 not_a_file` |
+| `ListRestoreVersions` | Comprueba que el `File` está en el subárbol de un `DeviceRoot` activo del Dispositivo (`IsInSubtreeAsync`) y llama a `ListVersionsAsync`; sin `read` responde `node_not_found` también si el Nodo no es un `File`, y si al montar la ruta ya no cuelga de ningún `DeviceRoot`, `node_not_found`. La auditoría de un `node_not_found` solo nombra el Nodo si existe | `404 node_not_found`, `400 not_a_file` |
 | `OpenRestoreContent` | `IStorageQueries.GetVersionNodeIdAsync(versionId)` (aditivo); comprueba el subárbol igual (para un Nodo en la papelera, que cuelga de un `DeviceRoot` activo por su padre original); `OpenVersionAsync` con el principal del Dispositivo (`read` o `history`) | `404 version_not_found`, `416`, `429 too_many_downloads` |
 
 - La comprobación del `DeviceRoot` va **antes** de la autorización de Storage y, si falla, responde `404` igual que «no existe», y se audita `backup.access.denied` (agregado). Así el límite es explícito aunque algún día exista una implementación de `IDeviceReachContributor` **(decisión local)**.

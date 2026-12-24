@@ -10,6 +10,14 @@ on:
         description: "Run integration tests against a docker:dind service instead of the runner's Docker socket"
         type: boolean
         default: false
+      only_msi:
+        description: "Solo el MSI de Windows (job windows-msi)"
+        type: boolean
+        default: false
+      only_windows:
+        description: "Solo las pruebas del agente en Windows (job windows-agent)"
+        type: boolean
+        default: false
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
     inputs:
@@ -32,6 +40,7 @@ env:
 
 jobs:
   build:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +70,7 @@ jobs:
 
   # Compose files render for every profile (issue 0012). Uses a generated test .env; starts no containers.
   compose-config:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +79,7 @@ jobs:
 
   # Workflow lint (issue 0013). Pinned image version.
   actionlint:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +88,7 @@ jobs:
 
   # Fast unit tests of the E2E support code (issue 0014): no stack, no browser.
   e2e-unit:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -93,6 +105,7 @@ jobs:
 
   # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
   release-checks:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,6 +120,73 @@ jobs:
             dotnet publish src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj -c Release -r "$rid" \
               --self-contained true -p:Version=0.0.0-ci -o "artifacts/$rid"
           done
+          # One executable, devicecloud-agent, with the platform adapters of its RID only (issue 0186).
+          test -f artifacts/win-x64/devicecloud-agent.exe
+          test -f artifacts/win-x64/DeviceCloud.Agent.Pc.Platform.Windows.dll
+          test ! -f artifacts/win-x64/DeviceCloud.Agent.Pc.Platform.Linux.dll
+          test -f artifacts/linux-x64/devicecloud-agent
+          test -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Linux.dll
+          test ! -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Windows.dll
+      - name: Check the Linux installer scripts
+        run: shellcheck installers/linux/install.sh installers/linux/build-packages.sh installers/linux/test.sh installers/linux/test-system.sh scripts/*.sh
+      - name: Install minisign (pinned)
+        run: scripts/install-minisign.sh
+      # Signing, manifest, verification and release requirements, with disposable keys (issue 0209).
+      - name: Test the release scripts
+        run: scripts/agent-release.test.sh
+      - name: Test the Linux packages and install.sh
+        run: installers/linux/test.sh
+      # The .deb and install.sh with a real systemd of user, in a container (issue 0208). About two minutes.
+      - name: Test the Linux packages on a system with systemd
+        run: installers/linux/test-system.sh artifacts/linux-x64
+      # A test build (no public key): the release (issue 0209) passes --public-key. Same version as the MSI of windows-msi,
+      # so agent-release-rehearsal signs them together; the publication of the previous step keeps 0.0.0-ci inside.
+      - name: Build the .deb and the tar.gz of the agent
+        run: installers/linux/build-packages.sh --version 1.5.0 --publish-dir artifacts/linux-x64 --test-build --output artifacts/packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-linux-test-build
+          path: artifacts/packages/*
+
+  # The release without publishing (issue 0209): signs the test builds with a disposable key (never stored nor printed),
+  # puts them in the server image and checks that its catalogue is the manifest.
+  agent-release-rehearsal:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    needs: [release-checks, windows-msi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install minisign (pinned)
+        run: scripts/install-minisign.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-linux-test-build
+          path: artifacts/test-builds
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-msi-test-build
+          path: artifacts/test-builds
+      - name: Sign and verify with a disposable key
+        run: scripts/agent-release-rehearsal.sh 1.5.0 artifacts/test-builds artifacts/rehearsal
+      - name: Public key of the rehearsal
+        id: key
+        run: echo "public=$(scripts/agent-release.sh public-key artifacts/rehearsal/key.pub)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image with the packages
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Server/DeviceCloud.Host/Dockerfile
+          load: true
+          tags: devicecloud-server:rehearsal
+          build-contexts: |
+            agent-packages=artifacts/rehearsal/packages
+          build-args: |
+            VERSION=1.5.0
+            AGENT_SIGNING_PUBLIC_KEY=${{ steps.key.outputs.public }}
+      - name: The image offers what the manifest says
+        run: scripts/smoke-server-image.sh devicecloud-server:rehearsal artifacts/rehearsal/packages artifacts/rehearsal/key.pub
 
   # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
   # Default: Testcontainers uses the Docker socket of the runner.
@@ -138,11 +218,56 @@ jobs:
         env:
           TEST_FILTER: ${{ matrix.filter }}
         run: dotnet test tests/Integration -c Release --filter "$TEST_FILTER" --logger "trx;LogFileName=integration.trx"
+      # Real disks mounted, removed and swapped under the PC agent: the step above skips these, as they need root.
+      - name: Agent tests that mount disks (root)
+        if: ${{ !cancelled() && matrix.shard == 'rest' }}
+        run: >-
+          sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DC_REQUIRE_MOUNTS=1
+          dotnet test tests/Integration -c Release --no-build
+          --filter "FullyQualifiedName~LinuxMountTests|FullyQualifiedName~SourceSafeguardsTests|FullyQualifiedName~LinuxCredentialStoreTests|FullyQualifiedName~LinuxTrashTests"
+          --logger "trx;LogFileName=agent-mounts.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-results-integration-${{ matrix.shard }}
           path: "**/TestResults/*.trx"
+
+  # The published Linux agent against the server image, as two real processes (issue 0212).
+  agent-e2e:
+    needs: integration
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The runner disk has a filesystem UUID: a scenario that needs one fails here instead of being skipped.
+      DC_E2E_REQUIRE_UUID: "1"
+      DC_E2E_LOGS: ${{ github.workspace }}/agent-e2e-logs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # Built here with BuildKit, and not from inside the tests, so that its log is a step of its own.
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Server/DeviceCloud.Host/Dockerfile
+          load: true
+          tags: devicecloud-server:agent-e2e-ci
+      - name: Agent end-to-end tests
+        env:
+          DC_E2E_SERVER_IMAGE: devicecloud-server:agent-e2e-ci
+        run: dotnet test tests/Agent.E2E -c Release --logger "trx;LogFileName=agent-e2e.trx"
+      # Server and agent logs, already redacted by the fixture.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: agent-e2e-logs
+          path: |
+            agent-e2e-logs/
+            tests/Agent.E2E/TestResults/*.trx
 
   # Its own job: the S3 engines need the disk that the server image build of the integration tests would take.
   contracts:
@@ -160,6 +285,53 @@ jobs:
         if: always()
         with:
           name: test-results-contracts
+          path: "**/TestResults/*.trx"
+
+  # The Windows adapters of the PC agent (issue 0194): their contract suites only compile and run on Windows.
+  windows-agent:
+    needs: build
+    # With only_windows the build job is skipped and this one runs on its own.
+    if: ${{ !cancelled() && !inputs.only_msi && (needs.build.result == 'success' || inputs.only_windows) }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build the contract tests and the agent adapters
+        shell: pwsh
+        run: dotnet build tests/Contracts -c Release
+      # A second account, to prove that DPAPI keeps the credential from other users of the machine.
+      - name: Create a second local user
+        shell: pwsh
+        run: |
+          $password = "Dc1!" + [guid]::NewGuid().ToString("N").Substring(0, 24)
+          Write-Output "::add-mask::$password"
+          New-LocalUser -Name dc-second -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group Users -Member dc-second
+          "DC_SECOND_USER=dc-second" >> $env:GITHUB_ENV
+          "DC_SECOND_PASSWORD=$password" >> $env:GITHUB_ENV
+      - name: Contract tests of category Windows
+        shell: pwsh
+        run: dotnet test tests/Contracts -c Release --no-build --filter "Category=Windows" --logger "trx;LogFileName=windows-agent.trx"
+      # The end-to-end tests run even if a contract test failed: a round of CI costs minutes.
+      - name: Build the end-to-end tests and publish the agent
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet build tests/Agent.Windows -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish src/Agents/DeviceCloud.Agent.Pc -c Release -r win-x64 --self-contained false -o "$env:RUNNER_TEMP\agent-e2e"
+      - name: End-to-end tests of the agent on Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:DC_AGENT_EXE = "$env:RUNNER_TEMP\agent-e2e\devicecloud-agent.exe"
+          dotnet test tests/Agent.Windows -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFileName=windows-agent-e2e.trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-windows-agent
           path: "**/TestResults/*.trx"
 
   # Variant for runners without a usable Docker socket (ADR-0017): Docker-in-Docker as a service (issue 0015).
@@ -224,6 +396,7 @@ jobs:
           path: "**/TestResults/*.trx"
 
   frontend:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -289,3 +462,56 @@ jobs:
       - name: Tear down the stack
         if: always()
         run: npm run stack:down
+
+  windows-msi:
+    if: ${{ !inputs.only_windows }}
+    # The MSI is installed, upgraded and uninstalled by a standard user (issues 0207 and 0213).
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the MSI of two versions
+        shell: pwsh
+        run: |
+          ./installers/windows/build-msi.ps1 -Version 1.4.2 -Output artifacts/msi -TestBuild
+          ./installers/windows/build-msi.ps1 -Version 1.5.0-rc.1 -Output artifacts/msi -TestBuild
+          ./installers/windows/build-msi.ps1 -Version 1.5.0 -Output artifacts/msi -TestBuild
+          # As a release is built, only to look into it: a dummy key in the right format, never installed or uploaded.
+          ./installers/windows/build-msi.ps1 -Version 1.5.0 -Output artifacts/release-check -PublicKey ('RW' + 'A' * 54)
+
+      # The runner is a Windows Server, where a standard user may not install per-user packages unless the policy says so (error 1625).
+      # A desktop Windows allows it by default: this gives the throwaway runner that same default.
+      - name: Allow per-user installs, as a desktop Windows does
+        shell: pwsh
+        run: |
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Path $policy -Force | Out-Null
+          Set-ItemProperty -Path $policy -Name DisableMSI -Value 0 -Type DWord
+
+      - name: Install, upgrade and uninstall as a standard user
+        shell: pwsh
+        run: >
+          ./installers/windows/test-msi.ps1
+          -OldMsi artifacts/msi/devicecloud-agent-1.4.2-test-x64.msi
+          -NewMsi artifacts/msi/devicecloud-agent-1.5.0-test-x64.msi
+          -NewVersion 1.5.0
+          -RcMsi artifacts/msi/devicecloud-agent-1.5.0-rc.1-test-x64.msi
+          -NewPublish artifacts/msi/publish-1.5.0
+          -ReleaseMsi artifacts/release-check/devicecloud-agent-1.5.0-x64.msi
+
+      # The logs of Windows Installer (only test accounts and test codes).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: msi-logs
+          path: C:/dc-msi-test/*.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msi-test-build
+          path: artifacts/msi/*.msi

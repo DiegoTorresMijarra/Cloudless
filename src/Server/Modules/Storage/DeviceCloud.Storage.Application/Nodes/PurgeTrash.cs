@@ -80,6 +80,7 @@ public sealed class PurgeTrash(
 
     private async Task PurgeNodeCoreAsync(CurrentPrincipal principal, NodeId id, bool confirm, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         await RequireAsync(principal, NodeActions.Delete, id.Value, sourceAddress, ct);
         if (!confirm)
@@ -130,6 +131,7 @@ public sealed class PurgeTrash(
 
     private async Task<EmptiedTrash> EmptyCoreAsync(CurrentPrincipal principal, SpaceId spaceId, bool confirm, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var space = await spaces.GetAsync(spaceId, ct) ?? throw new NodeException(SpaceErrorCodes.SpaceNotFound);
         await RequireAsync(principal, NodeActions.Admin, space.RootNodeId.Value, sourceAddress, ct);
         if (space.State == SpaceState.Deleting)

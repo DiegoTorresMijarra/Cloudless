@@ -139,13 +139,15 @@ public static class JobEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        "invalid_client_path" or "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" or "invalid_batch" or "invalid_cursor" or "invalid_query" => StatusCodes.Status400BadRequest,
-        "node_action_denied" or "superadmin_required" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" or "run_not_manageable" or "user_not_manageable" => StatusCodes.Status403Forbidden,
-        "device_not_found" or "node_not_found" or "job_not_found" or "run_not_found" or "entry_not_found" or "pending_deletion_not_found" or "maintenance_kind_not_found" => StatusCodes.Status404NotFound,
+        "invalid_client_path" or "invalid_bandwidth_limit" or "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" or "invalid_batch" or "invalid_cursor" or "invalid_query" => StatusCodes.Status400BadRequest,
+        "node_action_denied" or "superadmin_required" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" or "run_not_manageable" or "user_not_manageable" or "device_settings_not_manageable" => StatusCodes.Status403Forbidden,
+        "device_not_found" or "node_not_found" or "job_not_found" or "run_not_found" or "entry_not_found" or "pending_deletion_not_found" or "maintenance_kind_not_found" or "package_not_found" or "version_not_found" => StatusCodes.Status404NotFound,
         "device_not_active" or "job_name_taken" or "source_name_taken" or "job_limit_reached" or "device_root_in_trash" or "node_in_trash"
             or "device_root_nesting" or "job_disabled" or "job_target_unavailable" or "run_not_active" or "plan_closed" or "batch_id_reused" or "plan_incomplete" or "plan_not_finished" or "space_deleting" or "entry_not_replannable" or "pending_deletion_not_pending" or "confirmation_required" or "maintenance_already_running" => StatusCodes.Status409Conflict,
         "batch_too_large" or "plan_too_large" => StatusCodes.Status413PayloadTooLarge,
-        "run_limit_exceeded" => StatusCodes.Status429TooManyRequests,
+        "run_limit_exceeded" or "too_many_downloads" => StatusCodes.Status429TooManyRequests,
+        "range_not_satisfiable" => StatusCodes.Status416RangeNotSatisfiable,
+        "blob_missing" => StatusCodes.Status500InternalServerError,
         "quota_exceeded" => StatusCodes.Status507InsufficientStorage,
         "revision_mismatch" => StatusCodes.Status412PreconditionFailed,
         "revision_required" => StatusCodes.Status428PreconditionRequired,
@@ -168,6 +170,9 @@ public static class JobEndpoints
     /// <summary>Seconds a client is asked to wait after <c>429 run_limit_exceeded</c>: the window slides, so the next slot is within the hour.</summary>
     internal const int RunLimitRetryAfterSeconds = 3600;
 
+    /// <summary>Seconds a client is asked to wait after <c>429 too_many_downloads</c>: a download of its own has to end.</summary>
+    internal const int TooManyDownloadsRetryAfterSeconds = 5;
+
     internal static IResult Problem(string code, ClientPathIssue? clientPath = null)
     {
         var status = StatusOf(code);
@@ -182,6 +187,7 @@ public static class JobEndpoints
         return code switch
         {
             "backup_busy" => new RetryAfterResult(problem, BusyRetryAfterSeconds),
+            "too_many_downloads" => new RetryAfterResult(problem, TooManyDownloadsRetryAfterSeconds),
             "run_limit_exceeded" => new RetryAfterResult(problem, RunLimitRetryAfterSeconds),
             _ => problem,
         };

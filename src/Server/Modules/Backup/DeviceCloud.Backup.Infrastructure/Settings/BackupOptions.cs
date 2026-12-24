@@ -35,6 +35,10 @@ public sealed class BackupOptions
     public int PathMaxSegments { get; set; } = D.PathMaxSegments;
     public int ProtocolRequestsPerMinute { get; set; } = D.ProtocolRequestsPerMinute;
     public int TusRequestsPerMinute { get; set; } = D.TusRequestsPerMinute;
+    public int RestoreRequestsPerMinute { get; set; } = D.RestoreRequestsPerMinute;
+    public int MaxConcurrentRestoreDownloadsPerDevice { get; set; } = D.MaxConcurrentRestoreDownloadsPerDevice;
+    public int RestoreListingPageMax { get; set; } = D.RestoreListingPageMax;
+    public int AgentPackageDownloadsPerMinute { get; set; } = D.AgentPackageDownloadsPerMinute;
     public int MaxRunsPerDevicePerDay { get; set; } = D.MaxRunsPerDevicePerDay;
     public TimeSpan RunInactivityTimeout { get; set; } = D.RunInactivityTimeout;
     public TimeSpan MaxRunDuration { get; set; } = D.MaxRunDuration;
@@ -67,6 +71,10 @@ public sealed class BackupOptions
         PathMaxSegments = PathMaxSegments,
         ProtocolRequestsPerMinute = ProtocolRequestsPerMinute,
         TusRequestsPerMinute = TusRequestsPerMinute,
+        RestoreRequestsPerMinute = RestoreRequestsPerMinute,
+        MaxConcurrentRestoreDownloadsPerDevice = MaxConcurrentRestoreDownloadsPerDevice,
+        RestoreListingPageMax = RestoreListingPageMax,
+        AgentPackageDownloadsPerMinute = AgentPackageDownloadsPerMinute,
         MaxRunsPerDevicePerDay = MaxRunsPerDevicePerDay,
         RunInactivityTimeout = RunInactivityTimeout,
         MaxRunDuration = MaxRunDuration,

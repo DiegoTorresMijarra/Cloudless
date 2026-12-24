@@ -6,11 +6,16 @@ set -euo pipefail
 
 tag="${1:-}"
 num='(0|[1-9][0-9]*)'
-ident='[0-9A-Za-z-]+'
+# No hyphen inside an identifier: the package builds (build-msi.ps1, build-packages.sh) do not take it.
+ident='[0-9A-Za-z]+'
 regex="^v(${num}\\.${num}\\.${num})(-${ident}(\\.${ident})*)?\$"
 
 if [[ ! "$tag" =~ $regex ]]; then
   echo "Invalid release tag '$tag': expected vX.Y.Z or vX.Y.Z-prerelease (for example v0.1.0 or v0.2.0-rc.1)" >&2
+  if [[ "$tag" =~ ^v${num}\.${num}\.${num}-[0-9A-Za-z.]+- ]]; then
+    base="${tag%%-*}" suffix="${tag#*-}"
+    echo "A prerelease cannot contain hyphens: use dots, for example $base-${suffix//-/.}" >&2
+  fi
   exit 1
 fi
 

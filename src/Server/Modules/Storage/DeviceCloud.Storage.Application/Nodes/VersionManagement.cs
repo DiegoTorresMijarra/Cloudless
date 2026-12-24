@@ -39,6 +39,7 @@ public sealed class VersionManagement(
     /// <summary>A new Version with the Blob of <paramref name="versionId"/>, current, counted for the quota. Needs <c>restore</c> on the File.</summary>
     public async Task<RestoredVersion> RestoreAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await RequireFileAsync(principal, nodeId, [NodeActions.Restore], sourceAddress, ct);
         var by = new PrincipalRef(Enum.Parse<DomainPrincipalType>(principal.Type.ToString()), principal.PrincipalId, new UserId(principal.UserId));
 
@@ -116,6 +117,7 @@ public sealed class VersionManagement(
     /// <summary>Deletes a non-current Version for good. Needs <c>delete</c> and <c>history</c> on the File and <paramref name="confirm"/>.</summary>
     public async Task DeleteAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, bool confirm, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await RequireFileAsync(principal, nodeId, [NodeActions.Delete, NodeActions.History], sourceAddress, ct);
         if (!confirm)
             throw new NodeException(NodeErrorCodes.ConfirmationRequired, "Deleting a Version is irreversible: confirm it.");

@@ -95,6 +95,7 @@ public sealed class NodeContent(
     /// </summary>
     public async Task<ContentDownload> DownloadAsync(CurrentPrincipal principal, Guid nodeId, Guid? versionId, ContentRangeRequest? range, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : null;
 
@@ -150,6 +151,7 @@ public sealed class NodeContent(
     /// <summary>The Versions of a File, newest first (the order key of storage.md 2.4), in one query: nothing is resolved per Version. Needs <c>history</c>.</summary>
     public async Task<IReadOnlyList<FileVersionView>> ListVersionsAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         await RequireAsync(principal, NodeActions.History, nodeId, sourceAddress, ct);
         if (node.Kind != NodeKind.File)

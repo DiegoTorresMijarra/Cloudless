@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- Same TFM as the contract tests it references. -->
+    <DcWindowsBuild Condition="'$(DcWindowsBuild)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">true</DcWindowsBuild>
+    <TargetFramework Condition="'$(DcWindowsBuild)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>

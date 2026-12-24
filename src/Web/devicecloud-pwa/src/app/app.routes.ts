@@ -77,6 +77,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/devices/run-page').then((m) => m.RunPage),
       },
       {
+        path: 'devices/install',
+        title: $localize`Instalar el agente · Device Cloud`,
+        loadComponent: () => import('./features/devices/install-page').then((m) => m.InstallPage),
+      },
+      {
         path: 'devices',
         title: $localize`Dispositivos · Device Cloud`,
         loadComponent: () => import('./features/devices/devices-page').then((m) => m.DevicesPage),

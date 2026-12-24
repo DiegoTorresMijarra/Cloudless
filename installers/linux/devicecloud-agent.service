@@ -1,0 +1,21 @@
+[Unit]
+Description=Device Cloud Agent
+# Stop retrying an agent that fails again and again.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=notify
+ExecStart=:"/opt/devicecloud-agent/devicecloud-agent" run --background
+Restart=on-failure
+RestartSec=30
+# The agent waits up to 30 s for a safe point before it stops.
+TimeoutStopSec=45
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+# No file system sandboxing: the agent reads whatever folders the user backs up and restores wherever asked.
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

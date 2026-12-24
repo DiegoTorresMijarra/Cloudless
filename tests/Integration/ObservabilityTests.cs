@@ -174,7 +174,7 @@ public class ObservabilityTests
     [InlineData("http://+:8080", 8080)]
     [InlineData("http://+:8080;http://0.0.0.0:9464", 9464)]
     [InlineData(null, 5000)]
-    public void Metrics_port_shared_with_the_public_api_does_not_start(string? urls, int port)
+    public async Task Metrics_port_shared_with_the_public_api_does_not_start(string? urls, int port)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -183,8 +183,8 @@ public class ObservabilityTests
         };
         using var env = new EnvScope(settings);
         using var f = Factory(config: urls is null ? null : new() { ["urls"] = urls });
-        var ex = Assert.ThrowsAny<Exception>(() => f.CreateClient());
-        var message = string.Join(" | ", Chain(ex).Select(e => e.Message));
+        var errors = await HostStartupFailure.OfAsync(f);
+        var message = string.Join(" | ", errors.Select(e => e.Message));
         Assert.Contains("Observability:Metrics:Prometheus:Port", message);
     }
 
@@ -198,12 +198,6 @@ public class ObservabilityTests
         });
         using var f = Factory(config: new() { ["urls"] = "http://+:8080;http://127.0.0.1:9464" });
         f.CreateClient();
-    }
-
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException)
-            yield return e;
     }
 
     [Fact]
@@ -390,7 +384,7 @@ public class ObservabilityTests
         // so under load the line can still be queued after the host is gone: wait for our own (marker-tagged) line.
         var marker = $"marker-{Guid.NewGuid():N}";
         var original = Console.Out;
-        var captured = new StringWriter();
+        var captured = new CapturedText();
         Console.SetOut(captured);
         try
         {

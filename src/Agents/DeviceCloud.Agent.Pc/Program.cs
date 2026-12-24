@@ -1,8 +1,6 @@
 using DeviceCloud.Agent.Pc;
 
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddWindowsService(o => o.ServiceName = "DeviceCloud Agent");
-builder.Services.AddSystemd();
-builder.Services.AddHostedService<AgentWorker>();
+if (LaunchModes.Parse(args) == LaunchMode.Cli)
+    return await DeviceCloud.Agent.Pc.Cli.CliApplication.RunAsync(args, AgentHost.CliContext());
 
-await builder.Build().RunAsync();
+return await AgentHost.RunAsync(args);

@@ -17,4 +17,6 @@ public static class BackupAuditActions
     public const string DeletionRejected = "backup.deletion.rejected";
     public const string DeletionExpired = "backup.deletion.expired";
     public const string AccessDenied = "backup.access.denied";
+    public const string DeviceSettingsUpdated = "backup.device_settings.updated";
+    public const string RestoreContentRead = "backup.restore.content_read";
 }

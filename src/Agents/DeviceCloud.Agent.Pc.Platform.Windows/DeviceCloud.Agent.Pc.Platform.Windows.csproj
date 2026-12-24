@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <!-- Builds on Linux too (CI and containers): the Windows targeting pack comes from NuGet. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>DeviceCloud.Agent.Pc.Platform.Windows</RootNamespace>
+    <AssemblyName>DeviceCloud.Agent.Pc.Platform.Windows</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <InternalsVisibleTo Include="DeviceCloud.Contract.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Its own Main: the crash tests launch this assembly as the agent process (Agent/CrashHarness.cs). -->
+    <GenerateProgramFile>false</GenerateProgramFile>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CsCheck" />
@@ -13,10 +16,18 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Contracts/Agent/Fakes/InMemoryFileSystem.cs" Link="Agent/Fakes/InMemoryFileSystem.cs" />
+    <Compile Include="../Contracts/Agent/Fakes/FakeDevice.cs" Link="Agent/Fakes/FakeDevice.cs" />
+    <Compile Include="../Contracts/Agent/Fakes/FakeRestoreServer.cs" Link="Agent/Fakes/FakeRestoreServer.cs" />
     <Compile Include="../Contracts/Support/TusTestClient.cs" Link="Ingest/Tus/TusTestClient.cs" />
     <Compile Include="../Contracts/Tus/TusServerContract.cs" Link="Ingest/Tus/TusServerContract.cs" />
+    <Compile Include="../Contracts/Tus/TusUploaderContract.cs" Link="Ingest/Tus/TusUploaderContract.cs" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />
     <ProjectReference Include="../../src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.State.Sqlite/DeviceCloud.Agent.Pc.State.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Platform.Linux/DeviceCloud.Agent.Pc.Platform.Linux.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj" />
   </ItemGroup>
 </Project>

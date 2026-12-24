@@ -147,6 +147,7 @@ internal sealed class JobWorld
     public List<(CurrentPrincipal Principal, string Action, Guid Node)> Authorized { get; } = [];
     public int EnsureCalls { get; private set; }
     public FakeAuditLog Audit { get; } = new();
+    public FakeReleases Releases { get; } = new();
     public MemoryJobs Jobs { get; } = new();
     public RecordingDeviceLock Lock { get; } = new();
     public FakeClock Clock { get; } = new(Now);
@@ -213,12 +214,12 @@ internal sealed class JobWorld
         return new RunTerminator(Runs, new InlineUnitOfWork(), uploads, ingestion, Events, Audit, Clock);
     }
 
-    public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator());
+    public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator(), Plan);
     public FakeAdministrationScope Scope { get; } = new();
     public long ReleasedBytes { get; set; }
     public GetRun Get() => new(Support(), Runs, Scope);
     public QueryJobs QueryJobs() => new(Support(), Jobs, Runs, Scope);
-    public QueryRuns Query() => new(Support(), Jobs, Runs, Plan, States, Scope);
+    public QueryRuns Query() => new(Support(), Jobs, Runs, Plan, States, Scope, Releases);
     public MemoryPlan Plan { get; } = new();
     public MemoryStates States { get; } = new();
     public HashSet<string> CommittedIds { get; } = [];
@@ -369,7 +370,27 @@ internal sealed class MemoryStates : IDeviceBackupStateStore
     public Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DeviceBackupState>>(Stored.Values.ToList());
     public Dictionary<Guid, DeviceBackupState> Stored { get; } = [];
 
-    public Task<bool> TouchAsync(DeviceId device, DomainUserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);
+    public Task<bool> TouchAsync(DeviceId device, DomainUserId user, int protocolVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);
+    public Task<bool> RecordRejectionAsync(DeviceId device, DomainUserId user, int? rejectedVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);
 
     public Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct) => Task.FromResult(Stored.GetValueOrDefault(device.Value));
+}
+
+internal sealed class FakeReleases : IAgentReleaseCatalog
+{
+    public AgentReleaseSnapshot Snapshot { get; set; } = new(null, null, null, [], [], null);
+
+    /// <summary>Publishes <paramref name="version"/> with the windows, deb and rpm x64 packages.</summary>
+    public void Publish(string version) => Snapshot = new(version, new DateTimeOffset(2026, 11, 20, 10, 0, 0, TimeSpan.Zero), new(1, 1),
+        [Package("windows", "msi", $"devicecloud-agent-{version}-win-x64.msi"), Package("linux", "deb", $"devicecloud-agent_{version}_amd64.deb"),
+            Package("linux", "rpm", $"devicecloud-agent-{version}.x86_64.rpm")], [], null);
+
+    private static AgentReleasePackage Package(string os, string kind, string name) =>
+        new("devicecloud-agent-pc", os, "x64", kind, name, 3, "sha256:" + new string('a', 64), name + ".minisig");
+
+    public Task<AgentReleaseSnapshot> GetAsync(CancellationToken ct) => Task.FromResult(Snapshot);
+
+    public Task<AgentPackageContent?> OpenPackageAsync(string fileName, CancellationToken ct) => Task.FromResult(
+        Snapshot.Packages.Any(p => p.FileName == fileName || p.SignatureFileName == fileName)
+            ? new AgentPackageContent(new MemoryStream([1, 2, 3]), "sha256:" + new string('a', 64)) : null);
 }

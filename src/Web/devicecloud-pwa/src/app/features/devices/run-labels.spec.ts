@@ -1,4 +1,4 @@
-import { endReasonText, issueText } from './run-labels';
+import { endReasonText, issueHelp, issueText } from './run-labels';
 import { runStateLabel } from '../../shared/ui/run-state';
 
 const END_REASONS = [
@@ -14,6 +14,7 @@ const INCIDENTS = [
   'not_uploaded', 'client_source_not_found', 'client_source_unsupported', 'client_source_changed', 'client_source_suspicious_empty',
   'client_unreadable', 'client_file_locked', 'client_file_changing', 'client_symlink_skipped', 'client_cloud_placeholder_skipped',
   'client_invalid_name', 'client_path_too_long', 'client_too_large', 'client_source_access_lost',
+  'client_name_conflict',
 ];
 
 describe('Texts of a Run (issue 0170)', () => {
@@ -36,6 +37,16 @@ describe('Texts of a Run (issue 0170)', () => {
     expect(texts.filter((t) => !t || t.startsWith('Incidencia no reconocida'))).toEqual([]);
     expect(issueText('client_source_not_found', 'Docs')).toBe('No se encontró el origen «Docs» en el equipo');
     expect(issueText('brand_new', 'Docs')).toBe('Incidencia no reconocida (brand_new)');
+  });
+
+  it('explains what to do about every code of the agent, and nothing about the others', () => {
+    const client = INCIDENTS.filter((code) => code.startsWith('client_'));
+    expect(client.filter((code) => !issueHelp(code))).toEqual([]);
+    expect(issueHelp('client_source_suspicious_empty')).toContain('envía los ficheros a la papelera desde el explorador');
+    expect(issueHelp('client_source_unsupported')).toBe('Las unidades de red no se copian en esta versión: elige una carpeta de un disco del equipo.');
+    expect(issueHelp('name_conflict')).toBeNull();
+    expect(issueHelp('client_name_conflict')).toBe('Cambia el nombre de uno de los dos en el equipo.');
+    expect(issueHelp('toString')).toBeNull();
   });
 
   it('does not take a name of Object.prototype for a known code', () => {

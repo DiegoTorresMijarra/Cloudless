@@ -26,6 +26,7 @@ public sealed class BackupDbContext(DbContextOptions<BackupDbContext> options) :
     public DbSet<PendingDeletion> PendingDeletions => Set<PendingDeletion>();
     public DbSet<PendingDeletionItem> PendingDeletionItems => Set<PendingDeletionItem>();
     public DbSet<DeviceBackupState> DeviceStates => Set<DeviceBackupState>();
+    public DbSet<DeviceBackupSettings> DeviceBackupSettings => Set<DeviceBackupSettings>();
     public DbSet<BackupMaintenanceRun> MaintenanceRuns => Set<BackupMaintenanceRun>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => BackupConverters.Register(configurationBuilder);
@@ -135,6 +136,13 @@ public sealed class BackupDbContext(DbContextOptions<BackupDbContext> options) :
             b.HasKey(x => new { x.PendingDeletionId, x.Seq });
             b.Property(x => x.Outcome).HasMaxLength(32);
             b.HasOne<PendingDeletion>().WithMany().HasForeignKey(x => x.PendingDeletionId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<DeviceBackupSettings>(b =>
+        {
+            b.ToTable("device_backup_settings");
+            b.HasKey(x => x.DeviceId);
+            b.Property(x => x.DeviceId).ValueGeneratedNever();
         });
 
         model.Entity<DeviceBackupState>(b =>

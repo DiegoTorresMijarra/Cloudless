@@ -128,6 +128,14 @@ public sealed class Device
         return session;
     }
 
+    /// <summary>The agent revokes its own Device (identity.md 13.1, issue 0182): no User did it, so <see cref="RevokedByUserId"/> stays null.</summary>
+    public void RevokeBySelf(DateTimeOffset now)
+    {
+        if (RevokedAt is not null) throw new IdentityDomainException(DomainErrorCodes.DeviceAlreadyRevoked);
+        RevokedAt = now;
+        RevokedByUserId = null;
+    }
+
     /// <summary>Records credential use, at most once per minute. Returns whether it changed.</summary>
     public bool TouchLastSeen(DateTimeOffset now)
     {

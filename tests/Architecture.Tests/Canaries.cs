@@ -24,6 +24,49 @@ namespace DeviceCloud.Canaries.Adapters.BlobStore.S3 { public class S3Store; pub
 namespace DeviceCloud.Canaries.Adapters.BlobStore.FileSystem { public class FsUsesOtherModule { public Backup.Infrastructure.BackupUsesStorageApplication? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Contracts { public class SharedUsesDomain { public Storage.Domain.Entity? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Agent.Pc { public class AgentUsesApplication { public Storage.Application.AppService? Dep { get; init; } } }
+// Issue 0186 (agente-pc.md 2.2): the PC agent. The stub below stands for a package the test project does not reference.
+namespace Microsoft.Data.Sqlite.Canary { public class FakeConnection; }
+namespace DeviceCloud.Canaries.Agent.Pc.State.Sqlite { public class SqliteState; }
+namespace DeviceCloud.Canaries.Agent.Pc.Platform.Windows { public class WindowsAdapter; public class WindowsUsesLinux { public Linux.LinuxAdapter? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Agent.Pc.Platform.Linux { public class LinuxAdapter; public class LinuxUsesWindows { public Windows.WindowsAdapter? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Agent.Pc.Core
+{
+    public class CoreUsesWindowsAdapter { public Platform.Windows.WindowsAdapter? Dep { get; init; } }
+    public class CoreUsesLinuxAdapter { public Platform.Linux.LinuxAdapter? Dep { get; init; } }
+    public class CoreUsesSqliteState { public State.Sqlite.SqliteState? Dep { get; init; } }
+    public class CoreUsesSqliteLibrary { public global::Microsoft.Data.Sqlite.Canary.FakeConnection? Dep { get; init; } }
+#pragma warning disable CA1416
+    // The real type (it reaches this project through Platform.Windows) is static, so the canary calls it.
+    public class CoreUsesDpapi { public byte[] Protect() => global::System.Security.Cryptography.ProtectedData.Protect([], null, global::System.Security.Cryptography.DataProtectionScope.CurrentUser); }
+    public class CoreUsesRegistry { public object? Read() => global::Microsoft.Win32.Registry.CurrentUser.GetValue("x"); }
+    public class CoreUsesWinRt { public global::Windows.Networking.Connectivity.NetworkCostType Cost { get; init; } }
+#pragma warning restore CA1416
+    public class CoreUsesFile { public bool Exists(string path) => global::System.IO.File.Exists(path); }
+    public class CoreUsesDirectoryInAsyncLambda
+    {
+        public Func<Task<int>> Count(string path) => async () => { await Task.Yield(); return global::System.IO.Directory.GetFiles(path).Length; };
+    }
+    public class CoreUsesGlobbing { public global::Microsoft.Extensions.FileSystemGlobbing.Matcher? Dep { get; init; } }
+    public class AllowedCoreService
+    {
+        public string Join(string a, string b) => global::System.IO.Path.Combine(a, b);
+        public Exception Missing() => new global::System.IO.FileNotFoundException();
+        public global::System.IO.FileAttributes Attributes { get; init; }
+        public global::System.IO.Stream? Content { get; init; }
+    }
+}
+namespace DeviceCloud.Canaries.Agent.Pc.Core.Backup.Filters
+{
+    public class AllowedFilter { public bool Matches(string file) { var m = new global::Microsoft.Extensions.FileSystemGlobbing.Matcher(); m.AddInclude("**/*"); return global::Microsoft.Extensions.FileSystemGlobbing.MatcherExtensions.Match(m, file).HasMatches; } }
+    public class FiltersExecuteMatcher
+    {
+        public bool Read(global::Microsoft.Extensions.FileSystemGlobbing.Matcher matcher, global::Microsoft.Extensions.FileSystemGlobbing.Abstractions.DirectoryInfoBase dir) => matcher.Execute(dir).HasMatches;
+    }
+    public class FiltersWrapDirectory
+    {
+        public object Wrap(string path) => new global::Microsoft.Extensions.FileSystemGlobbing.Abstractions.DirectoryInfoWrapper(new global::System.IO.DirectoryInfo(path));
+    }
+}
 
 namespace DeviceCloud.Architecture.Tests
 {

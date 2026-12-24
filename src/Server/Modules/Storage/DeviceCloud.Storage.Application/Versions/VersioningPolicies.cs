@@ -50,6 +50,7 @@ public sealed class VersioningPolicies(
     public Task SetSpaceAsync(CurrentPrincipal principal, Guid spaceId, SetVersioningCommand command, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
             var space = await spaces.GetAsync(new SpaceId(spaceId), ct) ?? throw new NodeException(SpaceNotFound);
             await RequireAsync(principal, NodeActions.Admin, space.RootNodeId.Value, sourceAddress, ct);
             RequireNotDeleting(space);
@@ -90,6 +91,7 @@ public sealed class VersioningPolicies(
     public Task<VersioningOverrideView> GetOverrideAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
             var (node, basis) = await LoadFolderAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
             var own = await overrides.GetAsync(node.Id, ct);
             var nearest = own ?? await overrides.FindNearestOverrideAsync(node.Id, ct);
@@ -108,6 +110,7 @@ public sealed class VersioningPolicies(
     public Task SetOverrideAsync(CurrentPrincipal principal, Guid nodeId, SetVersioningCommand command, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
             var (node, _) = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
             var policy = PolicyOf(command);
             var now = time.GetUtcNow();
@@ -142,6 +145,7 @@ public sealed class VersioningPolicies(
     public Task RemoveOverrideAsync(CurrentPrincipal principal, Guid nodeId, bool confirm, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
             var (node, _) = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
             var now = time.GetUtcNow();
 

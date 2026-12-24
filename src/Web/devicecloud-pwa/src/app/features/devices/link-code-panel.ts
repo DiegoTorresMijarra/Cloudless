@@ -20,7 +20,11 @@ import { deadlineOf, formatRemaining } from '../../shared/devices/device-rules';
           <button i18n class="dc-button dc-button-secondary" type="button" (click)="dismiss.emit()">Ocultar el código</button>
         </div>
       } @else {
-        <p i18n class="mt-2">Escribe el código y la dirección del servidor en la app de Device Cloud del Dispositivo. El código solo vale una vez.</p>
+        @if (agent()) {
+          <p i18n class="mt-2">Escribe el código cuando el agente lo pida en la terminal. El código solo vale una vez.</p>
+        } @else {
+          <p i18n class="mt-2">Escribe el código y la dirección del servidor en la app de Device Cloud del Dispositivo. El código solo vale una vez.</p>
+        }
         <dl class="mt-4 grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2">
           <dt i18n class="font-medium">Código</dt>
           <dd class="font-mono text-3xl tracking-widest" data-testid="link-code">{{ code().code }}</dd>
@@ -39,6 +43,8 @@ export class LinkCodePanel {
   readonly code = input.required<IssuedLinkCode>();
   /** Name of the Device of a relink code; null for a new Device. */
   readonly deviceName = input<string | null>(null);
+  /** The code is going to be typed in the agent of a PC. */
+  readonly agent = input(false);
   readonly regenerate = output<void>();
   readonly dismiss = output<void>();
 

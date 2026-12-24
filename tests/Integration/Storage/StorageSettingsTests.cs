@@ -19,13 +19,8 @@ public sealed class StorageSettingsTests
     private static async Task<string> StartupFailure(IDictionary<string, string?> settings)
     {
         await using var factory = Host(settings);
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
-        return string.Join(" | ", Chain(error).Select(e => e.Message));
-    }
-
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
+        var errors = await HostStartupFailure.OfAsync(factory);
+        return string.Join(" | ", errors.Select(e => e.Message));
     }
 
     // Escenario: valores por defecto

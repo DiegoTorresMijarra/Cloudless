@@ -33,6 +33,9 @@ public static class BackupSettingsValidator
         Int(nameof(s.PathMaxSegments), s.PathMaxSegments, 8, 128);
         Int(nameof(s.ProtocolRequestsPerMinute), s.ProtocolRequestsPerMinute, 10, 6000);
         Int(nameof(s.TusRequestsPerMinute), s.TusRequestsPerMinute, 60, 60_000);
+        Int(nameof(s.RestoreRequestsPerMinute), s.RestoreRequestsPerMinute, 60, 60_000);
+        Int(nameof(s.MaxConcurrentRestoreDownloadsPerDevice), s.MaxConcurrentRestoreDownloadsPerDevice, 1, 16);
+        Int(nameof(s.RestoreListingPageMax), s.RestoreListingPageMax, 100, 1000);
         Int(nameof(s.MaxRunsPerDevicePerDay), s.MaxRunsPerDevicePerDay, 1, 1000);
         Time(nameof(s.RunInactivityTimeout), s.RunInactivityTimeout, TimeSpan.FromMinutes(15), TimeSpan.FromDays(7));
         Time(nameof(s.MaxRunDuration), s.MaxRunDuration, TimeSpan.FromDays(1), TimeSpan.FromDays(30));
@@ -53,6 +56,7 @@ public static class BackupSettingsValidator
         Time(nameof(s.LinkTimeBudget), s.LinkTimeBudget, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60));
         Int(nameof(s.PendingDeletionExpiryDays), s.PendingDeletionExpiryDays, 1, 90);
         Int(nameof(s.RunEntryRetentionDays), s.RunEntryRetentionDays, 1, 365);
+        Int(nameof(s.AgentPackageDownloadsPerMinute), s.AgentPackageDownloadsPerMinute, 1, 600);
         Time(nameof(s.ReservationExpiryMargin), s.ReservationExpiryMargin, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
         Time(nameof(s.ReservationExtendInterval), s.ReservationExtendInterval, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(120));
         Time(nameof(s.ActivityWriteThrottle), s.ActivityWriteThrottle, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(600));

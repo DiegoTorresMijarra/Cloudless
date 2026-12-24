@@ -20,6 +20,7 @@ public class BackupSettingsTests
         Assert.Equal(64, s.PathMaxSegments);
         Assert.Equal(60, s.ProtocolRequestsPerMinute);
         Assert.Equal(600, s.TusRequestsPerMinute);
+        Assert.Equal(10, s.AgentPackageDownloadsPerMinute);
         Assert.Equal(10, s.MaxRunsPerDevicePerDay);
         Assert.Equal(TimeSpan.FromHours(6), s.RunInactivityTimeout);
         Assert.Equal(TimeSpan.FromDays(7), s.MaxRunDuration);
@@ -57,6 +58,7 @@ public class BackupSettingsTests
         { nameof(BackupSettingsSnapshot.PathMaxSegments), 8, 128 },
         { nameof(BackupSettingsSnapshot.ProtocolRequestsPerMinute), 10, 6000 },
         { nameof(BackupSettingsSnapshot.TusRequestsPerMinute), 60, 60_000 },
+        { nameof(BackupSettingsSnapshot.AgentPackageDownloadsPerMinute), 1, 600 },
         { nameof(BackupSettingsSnapshot.MaxRunsPerDevicePerDay), 1, 1000 },
         { nameof(BackupSettingsSnapshot.HashMismatchMaxAttempts), 1, 10 },
         { nameof(BackupSettingsSnapshot.MassDeletionMaxFiles), 1, 100_000 },
@@ -80,6 +82,7 @@ public class BackupSettingsTests
         nameof(BackupSettingsSnapshot.PathMaxSegments) => V with { PathMaxSegments = value },
         nameof(BackupSettingsSnapshot.ProtocolRequestsPerMinute) => V with { ProtocolRequestsPerMinute = value },
         nameof(BackupSettingsSnapshot.TusRequestsPerMinute) => V with { TusRequestsPerMinute = value },
+        nameof(BackupSettingsSnapshot.AgentPackageDownloadsPerMinute) => V with { AgentPackageDownloadsPerMinute = value },
         nameof(BackupSettingsSnapshot.MaxRunsPerDevicePerDay) => V with { MaxRunsPerDevicePerDay = value },
         nameof(BackupSettingsSnapshot.HashMismatchMaxAttempts) => V with { HashMismatchMaxAttempts = value },
         nameof(BackupSettingsSnapshot.MassDeletionMaxFiles) => V with { MassDeletionMaxFiles = value },

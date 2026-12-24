@@ -40,6 +40,7 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Ports.ISpaceContentPurger>(sp => (DeviceCloud.Storage.Application.Ports.ISpaceContentPurger)sp.GetRequiredService<INodeRepository>());
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageQueries, StorageQueries>();
         services.AddScoped<DeviceCloud.Storage.Application.Authorization.NodeAccessGuard>();
+        services.AddScoped<DeviceCloud.Storage.Application.Authorization.CheckStorageRestSession>();
         services.AddDataProtection();
         services.AddSingleton<DeviceCloud.Storage.Application.Ports.ICursorProtector, DataProtectionCursorProtector>();
         services.AddScoped<IFileVersionRepository, FileVersionRepository>();
@@ -61,6 +62,8 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeTrash>();
         services.AddScoped<DeviceCloud.Storage.Application.Versions.VersioningPolicies>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeContent>();
+        services.AddScoped<DeviceCloud.Storage.Application.Ports.IRestoreTreeReads, RestoreTreeReads>();
+        services.AddScoped<DeviceCloud.Storage.Contracts.IStorageRestoreReads, DeviceCloud.Storage.Application.Nodes.RestoreReads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ContentTickets>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ZipDownloads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.VersionManagement>();

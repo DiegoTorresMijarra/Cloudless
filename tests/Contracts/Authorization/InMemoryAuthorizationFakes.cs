@@ -36,7 +36,7 @@ internal sealed class MemoryRig
         AclUseCases = new DeviceCloud.Authorization.Application.Acl.AclService(
             Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, Events, TimeProvider.System, Service);
         Directory = new DeviceCloud.Authorization.Application.Directory.DirectoryService(
-            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache);
+            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, TimeProvider.System);
     }
 
     public DeviceCloud.Authorization.Application.Acl.AclService AclUseCases { get; }
@@ -228,6 +228,7 @@ internal sealed class InMemoryAssignmentRepository(AuthorizationWorld world) : I
 internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorageQueries
 {
     public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct) => throw new NotSupportedException();
     public int AncestorCalls { get; private set; }
 
     /// <summary>Runs after each read of the ancestors, with the number of reads so far (to change the tree between two reads).</summary>

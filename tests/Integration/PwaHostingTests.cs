@@ -223,16 +223,16 @@ public sealed class PwaHostingDisabledTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_root_path_without_index_html_stops_the_Host(bool directoryExists)
+    public async Task A_root_path_without_index_html_stops_the_Host(bool directoryExists)
     {
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "devicecloud-pwa-missing-" + Guid.NewGuid().ToString("N"));
         if (directoryExists)
             Directory.CreateDirectory(path);
         try
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("Pwa:RootPath", path));
-            var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
-            var message = string.Join(" | ", Chain(ex).Select(e => e.Message));
+            await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("Pwa:RootPath", path));
+            var errors = await HostStartupFailure.OfAsync(factory);
+            var message = string.Join(" | ", errors.Select(e => e.Message));
             Assert.Contains("Pwa:RootPath", message);
             Assert.Contains(path, message);
         }
@@ -241,12 +241,6 @@ public sealed class PwaHostingDisabledTests
             if (directoryExists)
                 Directory.Delete(path);
         }
-    }
-
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException)
-            yield return e;
     }
 }
 

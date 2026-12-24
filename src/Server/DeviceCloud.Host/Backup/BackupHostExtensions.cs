@@ -2,9 +2,12 @@ using DeviceCloud.Host.Settings;
 using DeviceCloud.Api.Backup;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Backup.Application.Jobs;
+using DeviceCloud.Backup.Application.Restore;
 using DeviceCloud.Backup.Application.Protocol;
+using DeviceCloud.Backup.Application.Releases;
 using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Infrastructure;
+using DeviceCloud.Backup.Infrastructure.Releases;
 using DeviceCloud.Backup.Infrastructure.Settings;
 
 namespace DeviceCloud.Host.Backup;
@@ -37,6 +40,14 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ManageJob>();
         builder.Services.AddScoped<QueryJobs>();
         builder.Services.AddScoped<GetDeviceJobs>();
+            builder.Services.AddScoped<RestoreAccess>();
+            builder.Services.AddScoped<ListRestoreRoots>();
+            builder.Services.AddScoped<ListRestoreEntries>();
+            builder.Services.AddScoped<ListRestoreVersions>();
+            builder.Services.AddSingleton<RestoreDownloadGate>();
+            builder.Services.AddScoped<OpenRestoreContent>();
+        builder.Services.AddSingleton<DeviceCloud.Backup.Application.Devices.AgentHeaderReader>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.Devices.RecordProtocolRejection>();
         builder.Services.AddScoped<RunTerminator>();
         builder.Services.AddScoped<OpenRun>();
         builder.Services.AddScoped<GetRun>();
@@ -88,7 +99,16 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ListPendingUploads>();
         builder.Services.AddScoped<ListActiveReservations>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.Health.GetBackupHealth>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.Devices.GetDeviceSettings>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.Devices.UpdateDeviceSettings>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupLimits, BackupLimits>();
+        builder.Services.Configure<AgentReleaseOptions>(builder.Configuration.GetSection(AgentReleaseOptions.SectionName));
+        builder.Services.AddSingleton<FileSystemAgentReleaseCatalog>();
+        builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IAgentReleaseCatalog>(p => p.GetRequiredService<FileSystemAgentReleaseCatalog>());
+        builder.Services.AddHostedService<AgentReleaseValidationService>();
+        builder.Services.AddScoped<AgentReleaseAccess>();
+        builder.Services.AddScoped<GetAgentReleases>();
+        builder.Services.AddScoped<DownloadAgentPackage>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
         {
@@ -113,6 +133,9 @@ public static class BackupHostExtensions
         app.MapBackupPendingDeletionEndpoints();
         app.MapBackupMaintenanceEndpoints();
         app.MapBackupActiveReservationEndpoints();
+        app.MapBackupDeviceSettingsEndpoints();
+        app.MapAgentReleaseEndpoints();
+        app.MapBackupRestoreEndpoints();
         return app;
     }
 }
@@ -125,6 +148,18 @@ internal sealed class BackupMigrationHostedService(BackupMigrator migrator) : IH
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
+
+/// <summary>Checks the agent packages in the background at startup (issue 0181), so that the first request does not wait for the hashes.</summary>
+internal sealed class AgentReleaseValidationService(FileSystemAgentReleaseCatalog catalog) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        catalog.Start();
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
 
 /// <summary>The limits of Ingest and Storage that the validation of a manifest uses, read on each call (the settings can change).</summary>
 internal sealed class BackupLimits(DeviceCloud.Ingest.Application.Ports.IIngestSettings ingest, DeviceCloud.Storage.Application.Settings.IStorageSettings storage)

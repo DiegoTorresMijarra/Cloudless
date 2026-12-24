@@ -47,7 +47,7 @@ public class RealSolutionArchitectureTests
     {
         var onDisk = Directory.EnumerateFiles(Path.Combine(RepoPaths.Root, "src"), "*.csproj", SearchOption.AllDirectories)
             .Select(Path.GetFileNameWithoutExtension).Order().ToArray();
-        Assert.Equal(ArchitectureModel.AllExpectedAssemblies().Order().ToArray(), onDisk);
+        Assert.Equal(ArchitectureModel.AllExpectedProjects().Order().ToArray(), onDisk);
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public class RealSolutionArchitectureTests
     [Fact]
     public void Every_project_is_classified()
     {
-        foreach (var name in ArchitectureModel.AllExpectedAssemblies())
+        foreach (var name in ArchitectureModel.AllExpectedProjects())
             Assert.NotEqual(ComponentKind.Unknown, Component.Parse(name).Kind);
     }
 

@@ -246,9 +246,9 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         Assert.Equal(["Privado", "Recetas"], await NamesAsync(rig.Client(luciaBearer), fotos));
     }
 
-    // Escenario: la Sesión Device solo ve lo legible de su raíz, y la ruta por encima de ella queda oculta
+    // Escenario: la Sesión Device no usa la API de Nodos, ni siquiera sobre su propia raíz (0217, decisión U1; antes: listado filtrado)
     [Fact]
-    public async Task A_Device_session_gets_its_listing_filtered_and_the_path_above_its_root_hidden()
+    public async Task A_Device_session_cannot_list_or_read_its_own_root_over_the_Node_API()
     {
         await using var rig = await StartAsync();
         var (lucia, _) = await rig.UserAsync("lucia");
@@ -257,18 +257,16 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         var tree = await rig.SeedSpaceAsync(lucia);
         var deviceRoot = await rig.DeviceRootAsync(tree.Root, "Móvil", device);
         var camera = await rig.FolderAsync(deviceRoot, "Camera");
-        var secret = await rig.FolderAsync(deviceRoot, "Secret");
-        var principal = new AcePrincipal(AcePrincipalType.User, pablo);
-        await rig.GrantAsync(tree, tree.Root, principal, Actions.Read);
-        await rig.GrantAsync(tree, secret, principal, Actions.None, Actions.Read);
+        await rig.GrantAsync(tree, tree.Root, new AcePrincipal(AcePrincipalType.User, pablo), Actions.Read);
         var client = rig.Client(await rig.Host.MintAsync("device", userId: pablo, deviceId: device));
 
-        Assert.Equal(["Camera"], await NamesAsync(client, deviceRoot));
-        var view = await BodyAsync(await client.GetAsync($"/api/nodes/{camera}"));
-        var path = view.GetProperty("path").EnumerateArray().ToList();
-        Assert.Equal(3, path.Count);
-        AssertHidden(path[0]);
-        Assert.Equal(["Móvil", "Camera"], path.Skip(1).Select(p => p.GetProperty("name").GetString()));
+        foreach (var path in new[] { $"/api/nodes/{deviceRoot}/children", $"/api/nodes/{camera}" })
+        {
+            var response = await client.GetAsync(path);
+
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("session_kind_not_allowed", (await BodyAsync(response)).GetProperty("code").GetString());
+        }
     }
 
     // Escenario: la superadmin y el admin asignado ven todos los hijos

@@ -95,27 +95,25 @@ public class ForwardedHeadersTests
     }
 
     [Fact]
-    public void Enabled_without_trusted_proxies_does_not_start()
+    public async Task Enabled_without_trusted_proxies_does_not_start()
     {
-        using var f = Factory(new() { ["Network:ForwardedHeaders:Enabled"] = "true" });
-        var ex = Assert.ThrowsAny<Exception>(() => f.CreateClient());
-        var message = string.Join(" | ", Chain(ex).Select(e => e.Message));
+        var message = await StartupFailureAsync(new() { ["Network:ForwardedHeaders:Enabled"] = "true" });
         Assert.Contains("KnownProxies", message);
         Assert.Contains("trusted proxies", message);
     }
 
-    private static string StartupFailure(Dictionary<string, string?> config)
+    private static async Task<string> StartupFailureAsync(Dictionary<string, string?> config)
     {
         using var f = Factory(config);
-        var ex = Assert.ThrowsAny<Exception>(() => f.CreateClient());
-        return string.Join(" | ", Chain(ex).Select(e => e.Message));
+        var errors = await HostStartupFailure.OfAsync(f);
+        return string.Join(" | ", errors.Select(e => e.Message));
     }
 
     [Fact]
-    public void The_implicit_ASPNETCORE_FORWARDEDHEADERS_ENABLED_switch_does_not_start()
+    public async Task The_implicit_ASPNETCORE_FORWARDEDHEADERS_ENABLED_switch_does_not_start()
     {
         using var env = new EnvScope(new() { ["ASPNETCORE_FORWARDEDHEADERS_ENABLED"] = "true" });
-        var message = StartupFailure(new());
+        var message = await StartupFailureAsync(new());
         Assert.Contains("ASPNETCORE_FORWARDEDHEADERS_ENABLED", message);
         Assert.Contains("Network__ForwardedHeaders__", message);
     }
@@ -125,9 +123,9 @@ public class ForwardedHeadersTests
     [InlineData("172.28.0.256")]
     [InlineData("not-an-ip")]
     [InlineData("172.28.0.10/24")]
-    public void Malformed_known_proxy_does_not_start(string proxy)
+    public async Task Malformed_known_proxy_does_not_start(string proxy)
     {
-        var message = StartupFailure(new() { ["Network:ForwardedHeaders:KnownProxies:0"] = proxy });
+        var message = await StartupFailureAsync(new() { ["Network:ForwardedHeaders:KnownProxies:0"] = proxy });
         Assert.Contains("KnownProxies", message);
         Assert.Contains(proxy, message);
     }
@@ -137,16 +135,10 @@ public class ForwardedHeadersTests
     [InlineData("172.28.0.0/33")]
     [InlineData("172.28.0/24")]
     [InlineData("abc/24")]
-    public void Malformed_known_network_does_not_start(string network)
+    public async Task Malformed_known_network_does_not_start(string network)
     {
-        var message = StartupFailure(new() { ["Network:ForwardedHeaders:KnownNetworks:0"] = network });
+        var message = await StartupFailureAsync(new() { ["Network:ForwardedHeaders:KnownNetworks:0"] = network });
         Assert.Contains("KnownNetworks", message);
         Assert.Contains("CIDR", message);
-    }
-
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException)
-            yield return e;
     }
 }

@@ -130,10 +130,6 @@ public sealed class PurgeExpiredAuditTests(AuditDatabaseFixture fixture) : IClas
     }
 
     // Escenario: ajuste no válido, el Host no arranca
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
-    }
 
     [Theory]
     [InlineData("Audit:RetentionDays", "5")]
@@ -144,9 +140,9 @@ public sealed class PurgeExpiredAuditTests(AuditDatabaseFixture fixture) : IClas
     {
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting(key, value));
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains(Chain(error), e => e.Message.Contains(key, StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Message.Contains(key, StringComparison.Ordinal));
     }
 
     [Fact]

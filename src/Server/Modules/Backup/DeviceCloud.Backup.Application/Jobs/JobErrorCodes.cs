@@ -41,4 +41,6 @@ public static class JobErrorCodes
 
     /// <summary>A malformed body (an out-of-range enumeration value such as an unknown <c>deleteMode</c>).</summary>
     public const string InvalidRequest = "invalid_request";
+    public const string InvalidBandwidthLimit = "invalid_bandwidth_limit";
+    public const string DeviceSettingsNotManageable = "device_settings_not_manageable";
 }

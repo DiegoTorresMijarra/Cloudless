@@ -231,6 +231,23 @@ public sealed class DeletionsTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Equal(1, Stat(report, "deleted"));
     }
 
+    // protocolo-backup.md 4.6
+    [Fact]
+    public async Task The_close_answers_with_the_counts_of_the_deletions_and_the_repeat_answers_the_same()
+    {
+        await using var w = await StartAsync();
+        await SeedFileAsync(w, "DCIM", "a.jpg", "A");
+
+        var first = await JsonAsync(await PlanAsync(w, [], "a.jpg", "ghost.jpg"));
+        var repeat = await JsonAsync(await DeviceAsync(w, HttpMethod.Post, $"/api/backup/runs/{w.Run}/plan/close", new { batchCount = 1, entryCount = 0, deletionCount = 2 }));
+
+        foreach (var body in new[] { first, repeat })
+        {
+            Assert.True(body.TryGetProperty("deletions", out var deletions), body.ToString());
+            Assert.Equal((1, 0, 1), (deletions.GetProperty("trashed").GetInt32(), deletions.GetProperty("pendingConfirmation").GetInt32(), deletions.GetProperty("notFound").GetInt32()));
+        }
+    }
+
     // Escenario: renombrado
     [Fact]
     public async Task A_rename_links_the_new_name_to_the_same_content_and_trashes_the_old_one()

@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- On Windows the Windows adapters are tested too; DcWindowsBuild=true compiles that variant elsewhere. -->
+    <DcWindowsBuild Condition="'$(DcWindowsBuild)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">true</DcWindowsBuild>
+    <TargetFramework Condition="'$(DcWindowsBuild)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
@@ -18,6 +22,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj" />
+    <ProjectReference Include="../../src/Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Platform.Linux/DeviceCloud.Agent.Pc.Platform.Linux.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
     <ProjectReference Include="../../src/Server/Adapters/DeviceCloud.Adapters.BlobStore.FileSystem/DeviceCloud.Adapters.BlobStore.FileSystem.csproj" />
     <ProjectReference Include="../../src/Server/Adapters/DeviceCloud.Adapters.BlobStore.S3/DeviceCloud.Adapters.BlobStore.S3.csproj" />
@@ -25,5 +32,11 @@
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Infrastructure/DeviceCloud.Ingest.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DcWindowsBuild)' == 'true'">
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Platform.Windows/DeviceCloud.Agent.Pc.Platform.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DcWindowsBuild)' != 'true'">
+    <Compile Remove="Agent/Windows/**" />
   </ItemGroup>
 </Project>

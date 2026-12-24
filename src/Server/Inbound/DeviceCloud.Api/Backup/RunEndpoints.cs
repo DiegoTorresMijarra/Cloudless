@@ -27,7 +27,9 @@ public sealed record RunIssuesDto(IReadOnlyList<RunIssueDetailDto> Items, bool T
 
 public sealed record DeviceStatusJobDto(Guid Id, string Name, LastRunDto? LastRun, DateTimeOffset? OverdueSince);
 
-public sealed record DeviceStatusDto(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJobDto> Jobs);
+public sealed record DeviceStatusDto(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJobDto> Jobs,
+    DeviceCloud.Backup.Contracts.DeviceBackupAgent? Agent = null, DateTimeOffset? ProtocolRejectedAt = null,
+    string? LatestAgentVersion = null, bool UpdateAvailable = false);
 
 public static class RunEndpoints
 {
@@ -87,7 +89,7 @@ public static class RunEndpoints
                 var v = result.Value!;
                 return Results.Json(new DeviceStatusDto(v.LastContactAt, v.ProtocolVersion,
                     [.. v.Jobs.Select(j => new DeviceStatusJobDto(j.Id, j.Name,
-                        j.LastRun is null ? null : new LastRunDto(j.LastRun.RunId, j.LastRun.State, j.LastRun.StartedAt, j.LastRun.FinishedAt), j.OverdueSince))]),
+                        j.LastRun is null ? null : new LastRunDto(j.LastRun.RunId, j.LastRun.State, j.LastRun.StartedAt, j.LastRun.FinishedAt), j.OverdueSince))], v.Agent, v.ProtocolRejectedAt, v.LatestAgentVersion, v.UpdateAvailable),
                     ProtocolJson.Options);
             })
             .RequireManageSession("backup.devices.status");
@@ -172,7 +174,8 @@ public static class RunEndpoints
                 if (!result.IsOk) return CloseProblem(result);
                 var v = result.Value!;
                 var status = v.Phase == "uploading" ? StatusCodes.Status200OK : StatusCodes.Status202Accepted;
-                return Results.Json(new ClosePlanResponse(v.Phase, v.Linked, v.Remaining, v.PendingUploads, v.ConvertedToUpload), ProtocolJson.Options, statusCode: status);
+                return Results.Json(new ClosePlanResponse(v.Phase, v.Linked, v.Remaining, v.PendingUploads, v.ConvertedToUpload,
+                    v.Deletions is { } d ? new DeletionSummary(d.Trashed, d.PendingConfirmation, d.NotFound) : null), ProtocolJson.Options, statusCode: status);
             })
             .RequireDeviceSession("runs.plan_close");
 

@@ -121,9 +121,22 @@ export interface RunIssues {
   readonly truncated: boolean;
 }
 
+/** The program the Device last reported with `DeviceCloud-Agent` (protocolo-backup.md 8.2). */
+export interface DeviceBackupAgent {
+  readonly product: string;
+  readonly version: string;
+  readonly os: string;
+  readonly arch: string;
+  readonly reportedAt: string;
+}
+
 export interface DeviceStatus {
   readonly lastContactAt: string | null;
   readonly jobs: readonly { readonly id: string; readonly overdueSince: string | null }[];
+  readonly agent: DeviceBackupAgent | null;
+  readonly protocolRejectedAt: string | null;
+  readonly latestAgentVersion: string | null;
+  readonly updateAvailable: boolean;
 }
 
 const pendingUrl = (id: string) => `/api/backup/pending-deletions/${encodeURIComponent(id)}`;
@@ -159,6 +172,12 @@ export interface SkippedDeletion {
 export interface ConfirmResult {
   readonly trashed: number;
   readonly skipped: readonly SkippedDeletion[];
+}
+
+/** What the owner configures of a Device (backup.md section 15.1). */
+export interface DeviceSettings {
+  readonly uploadBandwidthLimitBytesPerSecond: number | null;
+  readonly version: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -214,6 +233,19 @@ export class BackupApi {
 
   deviceStatus(deviceId: string): Observable<DeviceStatus> {
     return this.http.get<DeviceStatus>(`/api/backup/devices/${encodeURIComponent(deviceId)}/status`);
+  }
+
+  deviceSettings(deviceId: string): Observable<DeviceSettings> {
+    return this.http.get<DeviceSettings>(`/api/backup/devices/${encodeURIComponent(deviceId)}/settings`);
+  }
+
+  /** Only the owner; `version` is the one read, sent as `If-Match`. */
+  updateDeviceSettings(deviceId: string, uploadBandwidthLimitBytesPerSecond: number | null, version: number): Observable<unknown> {
+    return this.http.put(
+      `/api/backup/devices/${encodeURIComponent(deviceId)}/settings`,
+      { uploadBandwidthLimitBytesPerSecond },
+      { headers: { 'If-Match': `"${version}"` } },
+    );
   }
 
   /** All the states: the caller keeps the pending one. Only the owner; anyone else gets 404 (Q83). */

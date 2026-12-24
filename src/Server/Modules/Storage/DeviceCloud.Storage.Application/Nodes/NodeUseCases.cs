@@ -96,6 +96,7 @@ public sealed class NodeUseCases(
 
     private async Task<NodeView> CreateFolderCoreAsync(CurrentPrincipal principal, Guid parentId, string? name, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         _ = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var basis = await RequireAsync(principal, NodeActions.Write, parentId, sourceAddress, ct);
         var created = await CreateChildFolderAsync(principal, new NodeId(parentId), NodeName.Create(name), sourceAddress, ct);
@@ -127,6 +128,7 @@ public sealed class NodeUseCases(
     public Task<NodeView> GetAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct) =>
         TranslateAsync(async () =>
         {
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
             var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             var basis = await RequireAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
             return await ViewAsync(principal, node, basis, ct);
@@ -136,6 +138,7 @@ public sealed class NodeUseCases(
     public Task<ChildrenPage> ListChildrenAsync(CurrentPrincipal principal, Guid parentId, int? limit, string? cursor, string? sourceAddress, CancellationToken ct) =>
         TranslateAsync(async () =>
         {
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
             var parent = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             var basis = await RequireAsync(principal, NodeActions.Read, parentId, sourceAddress, ct);
             if (parent.Kind == NodeKind.File)

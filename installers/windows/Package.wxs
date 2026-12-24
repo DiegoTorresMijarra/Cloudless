@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-user MSI of the Windows agent (agente-pc.md 11.1). Built by build-msi.ps1. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- UpgradeCode never changes: it is what makes a new version replace the installed one. -->
+  <Package Name="DeviceCloud Agent" Manufacturer="DeviceCloud" Version="$(Version)" Language="3082" Codepage="1252"
+           UpgradeCode="8d0f4b7e-3c61-4f0a-9a57-1e2b6c4d9a10" Scope="perUser" InstallerVersion="500">
+    <!-- afterInstallFinalize: the old version is removed only once the new one is in place. With the removal inside the transaction,
+         a failure for a standard user brings the files back but not the registration (Windows Installer undoes it without its
+         rights): the agent could then be neither uninstalled nor upgraded. It needs the same component for the same file in both
+         versions, which the paths of Files give (test-msi.ps1 compares what is left with what was published). -->
+    <!-- AllowSameVersionUpgrades: 1.5.0-rc.1 and 1.5.0 have the same ProductVersion, and without it both stay installed in one folder. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallFinalize"
+                  DowngradeErrorMessage="Ya hay instalada una versión más nueva de DeviceCloud Agent. Desinstálala antes de instalar esta." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- The agent is stopped in order by the actions below: the Restart Manager must neither kill it nor ask for a restart. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <!-- "a": copy every file. Their FileVersion does not tell two builds of one version apart, so costing would leave the old ones
+         in place. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <Property Id="SERVERURL" Secure="yes" />
+    <Property Id="LINKCODE" Secure="yes" Hidden="yes" />
+    <!-- PURGEDATA=1: uninstalling also unlinks and erases the data of the agent. -->
+    <Property Id="PURGEDATA" Secure="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="DeviceCloud Agent" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Agent">
+      <Files Directory="INSTALLFOLDER" Include="!(bindpath.publish)\**" />
+      <Component Id="UserPath" Directory="INSTALLFOLDER" Guid="3f5a9d21-7b4c-4e8a-b0c6-52d1e9f7a834">
+        <RegistryValue Root="HKCU" Key="Software\DeviceCloud\Agent" Name="InstallFolder" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes" />
+        <Environment Id="UserPath" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" Permanent="no" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      </Component>
+<?if $(TestBuild) = 1 ?>
+      <!-- Test builds only: with DC_TESTFAIL=1, a key that a standard user may not write makes the engine itself fail with the
+           files already replaced (test-msi.ps1). Not a deferred action: the engine would undo everything as the user. -->
+      <Component Id="DcTestFail" Directory="INSTALLFOLDER" Guid="b7e0c1d4-52a9-4f3e-9c68-0d1f7a35e2b9" Condition="DC_TESTFAIL = 1">
+        <RegistryValue Root="HKLM" Key="Software\DeviceCloudTestFail" Name="Fail" Value="1" Type="string" KeyPath="yes" />
+      </Component>
+<?endif?>
+    </Feature>
+
+    <Binary Id="Actions" SourceFile="actions.js" />
+    <CustomAction Id="DcStop" BinaryRef="Actions" JScriptCall="dcStop" Execute="immediate" Return="check" />
+    <CustomAction Id="DcPurge" BinaryRef="Actions" JScriptCall="dcPurge" Execute="immediate" Return="check" />
+    <CustomAction Id="DcLink" BinaryRef="Actions" JScriptCall="dcLink" Execute="immediate" Return="check" />
+    <CustomAction Id="DcEnableStartup" BinaryRef="Actions" JScriptCall="dcEnableStartup" Execute="immediate" Return="check" />
+    <CustomAction Id="DcStart" BinaryRef="Actions" JScriptCall="dcStart" Execute="immediate" Return="check" />
+    <CustomAction Id="DcDisableStartup" BinaryRef="Actions" JScriptCall="dcDisableStartup" Execute="immediate" Return="check" />
+
+    <!-- An operation that fails or is cancelled after DcStop: the agent that was running is started again. One action per exit. -->
+    <CustomAction Id="DcRestart" BinaryRef="Actions" JScriptCall="dcRestart" Execute="immediate" Return="ignore" />
+    <CustomAction Id="DcRestartCancel" BinaryRef="Actions" JScriptCall="dcRestart" Execute="immediate" Return="ignore" />
+<?if $(TestBuild) = 1 ?>
+    <Property Id="DC_TESTFAIL" Secure="yes" />
+<?endif?>
+
+    <InstallExecuteSequence>
+      <!-- UPGRADINGPRODUCTCODE: the old version being removed by an upgrade does nothing, the new one has already done it. -->
+      <Custom Action="DcStop" Before="InstallValidate" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- Never on an upgrade. Before anything is removed: a failure leaves the product as it was. -->
+      <Custom Action="DcPurge" After="DcStop" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- At the end, with the old files back, and not as rollback actions: those would run before the old files return. -->
+      <Custom Action="DcRestart" OnExit="error" Condition="DC_WASRUNNING" />
+      <Custom Action="DcRestartCancel" OnExit="cancel" Condition="DC_WASRUNNING" />
+      <Custom Action="DcDisableStartup" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- An upgrade keeps the registration as the user left it, and starts the agent only if it was running. -->
+      <Custom Action="DcLink" After="RemoveExistingProducts" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="DcEnableStartup" After="DcLink" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="DcStart" After="DcEnableStartup"
+              Condition="NOT REMOVE AND ((NOT Installed AND NOT WIX_UPGRADE_DETECTED) OR DC_WASRUNNING)" />
+    </InstallExecuteSequence>
+
+    <!-- One optional page, only on a first installation with a screen. Empty boxes install without linking. -->
+    <Property Id="DefaultUIFont" Value="DcNormal" />
+    <UI>
+      <TextStyle Id="DcNormal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="DcTitle" FaceName="Segoe UI" Size="12" Bold="yes" />
+      <Dialog Id="ConnectDlg" Width="370" Height="220" Title="DeviceCloud Agent">
+        <Control Id="Title" Type="Text" X="20" Y="16" Width="330" Height="20" Transparent="yes" Text="{\DcTitle}Conectar con el servidor" />
+        <Control Id="Help" Type="Text" X="20" Y="40" Width="330" Height="34" Transparent="yes"
+                 Text="Escribe la dirección de tu nube y el código que muestra la web. Puedes dejarlo vacío y vincular el equipo más tarde." />
+        <Control Id="UrlLabel" Type="Text" X="20" Y="80" Width="330" Height="12" Transparent="yes" Text="Dirección del servidor" />
+        <Control Id="Url" Type="Edit" X="20" Y="94" Width="330" Height="18" Property="SERVERURL" />
+        <Control Id="CodeLabel" Type="Text" X="20" Y="122" Width="330" Height="12" Transparent="yes" Text="Código de vinculación" />
+        <Control Id="Code" Type="Edit" X="20" Y="136" Width="160" Height="18" Property="LINKCODE" Password="yes" />
+        <Control Id="Install" Type="PushButton" X="226" Y="190" Width="60" Height="18" Default="yes" Text="Instalar">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="292" Y="190" Width="60" Height="18" Cancel="yes" Text="Cancelar">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+    </UI>
+    <InstallUISequence>
+      <Show Dialog="ConnectDlg" Before="ExecuteAction" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+    </InstallUISequence>
+  </Package>
+</Wix>

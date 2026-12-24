@@ -41,6 +41,7 @@ public sealed class ZipDownloads(
 
     public async Task<IssuedZipTicket> IssueAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(new NodeId(nodeId), ct);
         if (node is null || node.IsTrashed)
             throw new NodeException(NodeErrorCodes.NodeNotFound);

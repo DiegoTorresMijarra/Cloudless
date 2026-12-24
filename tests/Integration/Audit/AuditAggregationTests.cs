@@ -24,6 +24,7 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
     private sealed class FakeQueries(Func<Guid, NodeLocation?> locate) : IStorageQueries
     {
         public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct) => Task.FromResult(locate(nodeId));
         public Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
@@ -80,6 +81,22 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
         Assert.Equal(At.AddSeconds(20), Utc(row["LastAt"]));
         Assert.Equal(new DateTimeOffset(2026, 12, 8, 12, 0, 0, TimeSpan.Zero), Utc(row["WindowStart"]));
         Assert.Equal(UserId, row["PrincipalUserId"]);
+    }
+
+    // Issue 0185: the content reads of a restore keep one entry per window with the sum of what was served
+    [Fact]
+    public async Task Content_reads_in_the_same_window_add_up_their_count_and_bytes()
+    {
+        var (module, _) = await CreateAsync(true);
+        await using var _m = module;
+
+        foreach (var bytes in new[] { "10", "3000000000", "5" })
+            await module.Log.RecordAsync(Record("backup.restore.content_read", Fotos, outcome: AuditOutcome.Succeeded,
+                details: new() { ["count"] = "1", ["bytes"] = bytes }), CancellationToken.None);
+
+        var row = Assert.Single(await module.QueryAsync(
+            "SELECT \"RepeatCount\", \"Details\" #>> '{data,count}' AS count, \"Details\" #>> '{data,bytes}' AS bytes FROM audit.audit_entries"));
+        Assert.Equal((3, "3", "3000000015"), ((int)row["RepeatCount"]!, (string)row["count"]!, (string)row["bytes"]!));
     }
 
     // Escenario: Nodos distintos
@@ -360,11 +377,6 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
     private static WebApplicationFactory<Program> Host(string value) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("Audit:DenialAggregationWindow", value));
 
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
-    }
-
     [Theory]
     [InlineData("00:00:01")]
     [InlineData("1 s")]
@@ -372,9 +384,9 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
     {
         await using var factory = Host(value);
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains(Chain(error), e => e.Message.Contains("Audit:DenialAggregationWindow"));
+        Assert.Contains(errors, e => e.Message.Contains("Audit:DenialAggregationWindow"));
     }
 
     [Fact]
@@ -383,9 +395,9 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
             b.UseSetting("Audit:PrivilegedAccessAggregationWindow", "00:00:30"));
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains(Chain(error), e => e.Message.Contains("Audit:PrivilegedAccessAggregationWindow"));
+        Assert.Contains(errors, e => e.Message.Contains("Audit:PrivilegedAccessAggregationWindow"));
     }
 
     [Fact]

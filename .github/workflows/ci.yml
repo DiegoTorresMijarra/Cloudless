@@ -128,7 +128,7 @@ jobs:
           test -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Linux.dll
           test ! -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Windows.dll
       - name: Check the Linux installer scripts
-        run: shellcheck installers/linux/install.sh installers/linux/build-packages.sh installers/linux/test.sh scripts/*.sh
+        run: shellcheck installers/linux/install.sh installers/linux/build-packages.sh installers/linux/test.sh installers/linux/test-system.sh scripts/*.sh
       - name: Install minisign (pinned)
         run: scripts/install-minisign.sh
       # Signing, manifest, verification and release requirements, with disposable keys (issue 0209).
@@ -136,6 +136,9 @@ jobs:
         run: scripts/agent-release.test.sh
       - name: Test the Linux packages and install.sh
         run: installers/linux/test.sh
+      # The .deb and install.sh with a real systemd of user, in a container (issue 0208). About two minutes.
+      - name: Test the Linux packages on a system with systemd
+        run: installers/linux/test-system.sh artifacts/linux-x64
       # A test build (no public key): the release (issue 0209) passes --public-key. Same version as the MSI of windows-msi,
       # so agent-release-rehearsal signs them together; the publication of the previous step keeps 0.0.0-ci inside.
       - name: Build the .deb and the tar.gz of the agent

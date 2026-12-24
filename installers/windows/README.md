@@ -20,7 +20,9 @@ En Windows **Server**, un usuario estándar no puede instalar paquetes por usuar
 
 Instalar una versión más nueva detiene el agente, sustituye los binarios y lo vuelve a arrancar si estaba en marcha; la credencial, el estado y el índice se conservan. Instalar una versión anterior se rechaza. Si el agente no se detiene, la operación se cancela sin cambiar nada.
 
-Desinstalar quita los binarios, la entrada del `PATH` y el arranque al iniciar sesión. Conserva la credencial y el estado (`%LOCALAPPDATA%\DeviceCloud\Agent`).
+Desinstalar quita los binarios, la entrada del `PATH` y el arranque al iniciar sesión. Conserva la credencial y el estado (`%LOCALAPPDATA%\DeviceCloud\Agent`), salvo que se pida borrarlos.
+
+Al desinstalar con interfaz (también desde «Aplicaciones») se pregunta «¿Borrar también los datos del agente?», con «No» por defecto. En silencio, `msiexec /x <msi> /qn PURGEDATA=1` los borra; sin la propiedad se conservan. Antes de quitar nada se ejecuta `devicecloud-agent unlink`: si falla (por ejemplo, sin conexión) la desinstalación se cancela entera; ejecuta `devicecloud-agent unlink --local-only` y repite, o desinstala con `PURGEDATA=0`. Tus ficheros no se tocan y al actualizar nunca se borra nada.
 
 ## Construir
 

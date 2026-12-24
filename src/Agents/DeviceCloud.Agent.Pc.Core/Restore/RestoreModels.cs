@@ -76,7 +76,8 @@ public sealed record RestoreOutcome(
     bool IsFolder,
     RestoreItemState State,
     string? Reason,
-    ReplacedFile? Replaced);
+    ReplacedFile? Replaced,
+    bool Unchanged = false);
 
 /// <summary>The restore did not start.</summary>
 public sealed record RestoreRejection(string Reason, LocalPath? Path);

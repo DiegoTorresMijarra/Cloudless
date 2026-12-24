@@ -192,7 +192,7 @@ public sealed class RestoreEngine(
     {
         var item = planned.Item;
         if (item.State == RestoreItemState.Done)
-            return Outcome(planned, new Result(RestoreItemState.Done));
+            return Outcome(planned, Recorded(item.Reason));
 
         Result result;
         try
@@ -209,7 +209,7 @@ public sealed class RestoreEngine(
         await _stateLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await state.SaveRestoreItemsAsync([item with { State = result.State, Reason = result.Reason }], ct).ConfigureAwait(false);
+            await state.SaveRestoreItemsAsync([item with { State = result.State, Reason = Mark(result) }], ct).ConfigureAwait(false);
         }
         finally
         {
@@ -225,7 +225,32 @@ public sealed class RestoreEngine(
         planned.IsFolder,
         result.State,
         result.Reason,
-        result.Replaced);
+        result.Replaced,
+        result.Unchanged);
+
+    // What happened to a file that was done is kept in its reason, so a resumed restore counts it the same.
+    private const string UnchangedMark = "unchanged";
+    private const string TrashedMark = "trashed";
+    private const string RenamedMark = "renamed";
+
+    private static string? Mark(Result result) => result switch
+    {
+        { State: not RestoreItemState.Done } => result.Reason,
+        { Unchanged: true } => UnchangedMark,
+        { Replaced.Location: ReplacedFileLocation.Trash } => TrashedMark,
+        { Replaced.Location: ReplacedFileLocation.Renamed } => RenamedMark,
+        _ => result.Reason,
+    };
+
+    private static Result Recorded(string? mark) => new(
+        RestoreItemState.Done,
+        Replaced: mark switch
+        {
+            TrashedMark => new ReplacedFile(ReplacedFileLocation.Trash, null),
+            RenamedMark => new ReplacedFile(ReplacedFileLocation.Renamed, null),
+            _ => null,
+        },
+        Unchanged: mark == UnchangedMark);
 
     private static Result FromFailure(Exception e) => e switch
     {
@@ -340,7 +365,7 @@ public sealed class RestoreEngine(
                     && after.LastWriteTimeUtc == existing.LastWriteTimeUtc)
                 {
                     await MarkIndexAsync(context, planned, existing, ct).ConfigureAwait(false);
-                    return new Result(RestoreItemState.Done);
+                    return new Result(RestoreItemState.Done, Unchanged: true);
                 }
             }
 
@@ -638,7 +663,7 @@ public sealed class RestoreEngine(
 
     private sealed record Context(RestoreRequest Request, IReadOnlyList<RestoreSource> Sources);
 
-    private sealed record Result(RestoreItemState State, string? Reason = null, ReplacedFile? Replaced = null);
+    private sealed record Result(RestoreItemState State, string? Reason = null, ReplacedFile? Replaced = null, bool Unchanged = false);
 
     private sealed record Journal(
         [property: System.Text.Json.Serialization.JsonPropertyName("dir")] string Dir,

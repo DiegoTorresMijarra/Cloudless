@@ -37,6 +37,7 @@ public sealed partial class BackgroundAgentTests
                 TimeProvider.System, _ => { })
             {
                 ReadServerCa = ct => File.ReadAllTextAsync(Path.Combine(device.Paths.Config.Value, "ca.pem"), ct),
+                TrashBin = new LinuxTrashBin(),
             };
             var options = new BackgroundAgentOptions("devicecloud-agent-pc", "1.0.0", "linux", "x64")
             {
@@ -51,11 +52,15 @@ public sealed partial class BackgroundAgentTests
                 SaveServerCa = (pem, ct) => File.WriteAllTextAsync(Path.Combine(device.Paths.Config.Value, "ca.pem"), pem, ct),
                 ReadSecret = _ => Task.FromResult(typed),
                 BackgroundAnswer = answer ?? TimeSpan.FromSeconds(10),
+                CurrentDirectory = device.Home,
+                TimeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
             };
         }
 
-        public async Task<int> RunAsync(params string[] args) =>
-            await CliApplication.RunAsync(args, Context, CancellationToken.None).WaitAsync(Patience);
+        public Task<int> RunAsync(params string[] args) => RunAsync(CancellationToken.None, args);
+
+        public async Task<int> RunAsync(CancellationToken ct, params string[] args) =>
+            await CliApplication.RunAsync(args, Context, ct).WaitAsync(Patience);
 
         /// <summary>For commands that may never end: cancelled as with Ctrl+C.</summary>
         public async Task<int> RunUntilAsync(CancellationToken ct, params string[] args) =>
@@ -92,7 +97,8 @@ public sealed partial class BackgroundAgentTests
         public required Guid Lucia;
         public required string Pwa;
 
-        public static async Task<Cloud> StartAsync(IdentityDatabaseFixture fixture)
+        public static async Task<Cloud> StartAsync(
+            IdentityDatabaseFixture fixture, Func<HttpContext, Task<bool>>? answered = null)
         {
             var database = $"cli_{Guid.NewGuid():N}";
             await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -105,7 +111,7 @@ public sealed partial class BackgroundAgentTests
             var host = await OidcTestHost.StartAsync(
                 fixture.ConnectionStringFor(database), harness: true,
                 settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
-            var front = await Front.StartAsync(host);
+            var front = await Front.StartAsync(host, answered);
             await SeedUserAsync(host, "root", IdentityRole.Superadmin);
             var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
             await using (var scope = host.Factory.Services.CreateAsyncScope())
@@ -128,10 +134,10 @@ public sealed partial class BackgroundAgentTests
             return (await JsonAsync(code)).GetProperty("code").GetString()!;
         }
 
-        public async Task AddJobAsync(Guid deviceId, string name)
+        public async Task AddJobAsync(Guid deviceId, string name, string spaceName = "Docs")
         {
             var root = await LoginAsync(Host, "root");
-            var space = await SendAsync(Host, HttpMethod.Post, "/api/spaces", new { name = $"Docs {name}", ownerUserId = Lucia }, root);
+            var space = await SendAsync(Host, HttpMethod.Post, "/api/spaces", new { name = spaceName, ownerUserId = Lucia }, root);
             var job = await SendAsync(Host, HttpMethod.Post, "/api/backup/jobs", new
             {
                 deviceId, name, targetFolderId = (await JsonAsync(space)).GetProperty("rootNodeId").GetGuid(),

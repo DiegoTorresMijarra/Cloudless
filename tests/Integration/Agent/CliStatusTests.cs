@@ -186,7 +186,7 @@ public sealed partial class BackgroundAgentTests
         await cloud.AddJobAsync(deviceId, "Fotos");
         await using var agent = await Running.StartAsync(device);
         await UntilAsync(async () => (await agent.State.GetJobCopiesAsync(Ct)).Count == 1, "the first poll");
-        await cloud.AddJobAsync(deviceId, "Musica");
+        await cloud.AddJobAsync(deviceId, "Musica", spaceName: "Musica");
         var cli = new Cli(device);
 
         var exit = await cli.RunAsync("status", "--refresh", "--json");

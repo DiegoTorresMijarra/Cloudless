@@ -1,5 +1,6 @@
 using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
+using DeviceCloud.Agent.Pc.Core.Restore;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
 
@@ -25,6 +26,9 @@ public sealed record BackgroundAgentServices(
 
     /// <summary>Speeds up the scans; without it every scan is a full one.</summary>
     public IChangeWatcher? ChangeWatcher { get; init; }
+
+    /// <summary>Where a restore that overwrites leaves what was there.</summary>
+    public ITrashBin? TrashBin { get; init; }
 
     /// <summary>Orders that need no connection with the server: link and unlink.</summary>
     public IReadOnlyList<ILocalCommandHandler> CommandHandlers { get; init; } = [];
@@ -80,4 +84,45 @@ public sealed record RunNowArgs(string? Job = null);
 public static class CommandSignal
 {
     public const string FileName = "commands.signal";
+}
+
+/// <summary>The arguments of a <c>restore</c> order. Without <see cref="Folder"/> it restores in place.</summary>
+public sealed record RestoreArgs(
+    string Path, string? Root = null, Guid? VersionId = null, string? At = null, bool IncludeTrash = false, string? Folder = null,
+    bool Overwrite = false, bool DryRun = false, bool List = false);
+
+/// <summary>How a <c>restore</c> order ended: the exit code of the command and, if it could not run, why.</summary>
+public sealed record RestoreResult(int Exit, string? Error = null);
+
+/// <summary>One line of the output of a <c>restore</c> order: an error, a listed entry or Version, or a restored item.</summary>
+public sealed record RestoreLine
+{
+    public string? Error { get; init; }
+    public string? Path { get; init; }
+    public IReadOnlyList<string>? Roots { get; init; }
+    public Guid? VersionId { get; init; }
+    public bool IsFolder { get; init; }
+    public long? Size { get; init; }
+    public DateTimeOffset? Modified { get; init; }
+    public DateTimeOffset? Uploaded { get; init; }
+    public bool Current { get; init; }
+    public bool Trashed { get; init; }
+    public string? LocalPath { get; init; }
+    public RestoreItemState? State { get; init; }
+    public string? Reason { get; init; }
+    public ReplacedFileLocation? Replaced { get; init; }
+    public string? ReplacedPath { get; init; }
+    public bool Unchanged { get; init; }
+}
+
+/// <summary>The files in the state folder that carry the output of the <c>restore</c> orders to the command line.</summary>
+public static class RestoreFiles
+{
+    public const string Pattern = "restore-*.jsonl*";
+
+    public static string Output(LocalPath stateFolder, Guid commandId) =>
+        System.IO.Path.Combine(stateFolder.Value, $"restore-{commandId}.jsonl");
+
+    /// <summary>The configuration key that is set while the order runs.</summary>
+    public static string RunningKey(Guid commandId) => $"restore:{commandId}";
 }

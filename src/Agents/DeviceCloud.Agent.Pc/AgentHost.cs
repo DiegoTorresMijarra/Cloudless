@@ -163,6 +163,11 @@ public static class AgentHost
                 WatchCommands = signalled => Watch(state, signalled, Log),
                 Started = started,
                 ChangeWatcher = changes,
+#if WINDOWS
+                TrashBin = new WindowsTrashBin(),
+#else
+                TrashBin = new LinuxTrashBin(),
+#endif
             },
             new BackgroundAgentOptions("DeviceCloud.Agent.Pc", version, platform,
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant())

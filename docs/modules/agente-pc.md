@@ -581,7 +581,7 @@ devicecloud-agent restore <ruta> [--root <nombre>] [--version <id>] [--at <fecha
 
 - `--include-trash` (decisión del usuario U2, 2026-11-09, revisión del PR #14): lista y descarga, **en solo lectura**, también lo que está en la papelera dentro de los `DeviceRoot` del Dispositivo (marcado como «en la papelera» en `--list`), sin sacarlo de ella en el servidor. Si en la misma ruta hay un Nodo activo y otro en la papelera, el de la papelera recibe ` (n)` al escribirse, como cualquier colisión.
 
-- `<ruta>`: ruta en el servidor **relativa al `DeviceRoot`** (`Documentos/2025/informe.pdf`, `Documentos`), con `/`. `--root` elige el `DeviceRoot` por nombre o Espacio si el Dispositivo tiene más de uno (un Job en un Espacio compartido); si hay varios y no se indica, error de uso con la lista.
+- `<ruta>`: ruta en el servidor **relativa al `DeviceRoot`** (`Documentos/2025/informe.pdf`, `Documentos`), con `/`. `--root` elige el `DeviceRoot` por nombre o Espacio si el Dispositivo tiene más de uno (un Job en un Espacio compartido); si hay varios y no se indica, error de uso con la lista. Sin `--root` no se cuentan los `DeviceRoot` vacíos (todo Dispositivo tiene uno en el Espacio personal aunque nunca haya copiado en él).
 - `--list`: lista el contenido (o las Versiones de un fichero) sin restaurar nada.
 - `--version <id>`: una Versión concreta de un `File` (las de `--list`). `--at <fecha>`: para cada `File`, la Versión que era la actual en esa fecha ([backup.md §15.4](backup.md#154-restauración-desde-el-agente)). Por defecto, la Versión actual.
 - **Destino**: `--to <carpeta>`; si no se indica, una carpeta **nueva** `DeviceCloud-Restore-<aaaammdd-hhmmss>` en la carpeta actual. `--in-place` restaura en la ruta local del origen del que salió (mapeo `<Origen>/<ruta>` → `ClientPath` del origen en la copia actual del Job; si el origen ya no existe en ningún Job, error). Una restauración `--in-place` **se serializa** con las Ejecuciones del mismo Job: no empieza mientras haya una en curso, y la pauta no abre otra del Job hasta que termine (N10).
@@ -598,6 +598,17 @@ devicecloud-agent restore <ruta> [--root <nombre>] [--version <id>] [--at <fecha
 - **Reanudable**: la orden guarda su plan en `RestoreItem`; si se interrumpe, `restore` con los mismos argumentos continúa (lo hecho se reconoce por el hash).
 - **Límites**: como mucho 4 descargas a la vez y el límite de peticiones de restauración del servidor (§13); páginas de 1000 entradas.
 - **Qué no se restaura**: nada fuera de los `DeviceRoot` del Dispositivo (`404`); lo que está en la papelera, solo con `--include-trash` ([Q103](../research/05-preguntas-resueltas.md#q103), resuelta). Los permisos y atributos extendidos no se guardaron, así que no se restauran.
+
+**Implementación del CLI (0205).**
+
+- El CLI encola siempre una orden `Restore` y la atiende el proceso en segundo plano (o el propio CLI en primer plano, si no lo hay o si termina): solo el dueño del bloqueo usa la credencial, también para `--list`. Las restauraciones van en serie. `--list` admite `--at` e `--include-trash`, y no `--to`, `--in-place`, `--overwrite`, `--dry-run` ni `--version`.
+- `--at` sin hora es el último instante de ese día local; con hora exige `Z` o `±hh:mm`.
+- **Turno**: una restauración `--in-place` espera a la Ejecución en curso de sus Jobs y retiene su turno hasta terminar; las demás no frenan las copias. `status` no la muestra.
+- **Salida**: progreso «n de m» y, al final, los recuentos (restaurados, ya iguales, sobrescritos, renombrados, saltados y fallidos), que sobreviven a una reanudación. El resultado pasa por `restore-<id>.jsonl` en la carpeta de estado, privado; el CLI lo borra al leerlo y los de más de un día se borran solos.
+- **Códigos de salida**: `6` si hay elementos fallidos u omitidos por error; `1` para destino rechazado o `not_a_file`; `2` para `version_not_found` o lo que no se encuentra; `130` con `Ctrl+C`, que cancela la orden.
+- **Motivos**, explicados en español: `exists` (ya existe), `reparse_point_in_path` (hay un enlace en la ruta), `path_outside_destination` (ruta fuera del destino), `hash_mismatch` (contenido distinto del esperado), `version_not_found` (no hay esa Versión), `not_a_file` (no es un fichero), `destination_writable_by_others` (otros usuarios pueden escribir en el destino; se sugiere una carpeta propia), `not_a_directory` (no es una carpeta), `access_denied` (acceso denegado), `disk_full` (disco lleno), `write_failed` (no se pudo escribir), `source_not_configured` (el origen no está en ningún Job).
+- `--dry-run` no compara hashes: un fichero idéntico puede salir como «se sobrescribiría».
+- **Huérfanas**: si muere el proceso que la pidió, una consulta (`--list`, `--dry-run`) se cancela y una restauración real se termina, con aviso en el log.
 
 ## 10. Actualización y compatibilidad
 

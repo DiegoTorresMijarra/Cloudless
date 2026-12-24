@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
+using DeviceCloud.Agent.Pc.Core.Restore;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
 using DeviceCloud.Agent.Pc.Core.Updates;
@@ -72,6 +73,9 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             await Task.Delay(options.InstanceLockPollInterval, services.Time, stopping);
         }
     }
+
+    // Shared by the scheduled copies and the restores in place: a Job is never copied while its folder is being restored.
+    private readonly JobRunGate _gate = new();
 
     // One connection after another: a new one when the device is linked again, or after an unexpected failure. The queue of commands is
     // served all along, also without a connection.
@@ -161,7 +165,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         var launcher = new JobLauncher(
             client, executor, state, services.Time, commands.SettleBeforeLaunchAsync, commands.EndedAsync, hard, stopping);
         var scheduler = new JobScheduler(
-            new JobsPoller(client, state, services.Time, options.Scheduler, Log), state, services.Conditions, launcher, new JobRunGate(),
+            new JobsPoller(client, state, services.Time, options.Scheduler, Log), state, services.Conditions, launcher, _gate,
             services.Time, options.Scheduler);
 
         await commands.AttachAsync(scheduler, launcher, client);
@@ -171,6 +175,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         // Apart from the scheduler: a Run in course does not delay what the command line asks for.
         var refreshing = RefreshOnDemandAsync(
             state, new JobsPoller(client, state, services.Time, options.Scheduler, Log), wake, over.Token);
+        var restoring = new RestoreQueue(state, services, options, _gate, Log)
+            .ServeAsync(new RestoreClient(channel), client, over.Token);
         try
         {
             while (!stopping.IsCancellationRequested && scheduler.StoppedBy is null)
@@ -194,6 +200,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             await over.CancelAsync();
             await watching;
             await refreshing;
+            await restoring;
             // Before the channel is disposed: nothing else may use it.
             await commands.DetachAsync();
         }

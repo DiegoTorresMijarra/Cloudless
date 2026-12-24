@@ -96,6 +96,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Agent.Windows/DeviceCloud.Agent.Windows.Tests.csproj" />
     <Project Path="tests/Architecture.Tests/DeviceCloud.Architecture.Tests.csproj" />
+    <Project Path="tests/Agent.E2E/DeviceCloud.Agent.E2E.csproj" />
     <Project Path="tests/Unit/DeviceCloud.Unit.Tests.csproj" />
     <Project Path="tests/Integration/DeviceCloud.Integration.Tests.csproj" />
     <Project Path="tests/Contracts/DeviceCloud.Contract.Tests.csproj" />

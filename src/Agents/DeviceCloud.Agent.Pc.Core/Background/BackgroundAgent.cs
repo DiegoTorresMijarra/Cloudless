@@ -23,8 +23,12 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
     private const string CaKey = "caCertificate";
     private static readonly TimeSpan LongestPause = TimeSpan.FromMinutes(5);
 
-    public async Task<BackgroundExit> RunAsync(CancellationToken stopping)
+    public async Task<BackgroundExit> RunAsync(CancellationToken shutdown)
     {
+        // The end of the host and the "stop" command stop the agent in the same way.
+        using var asked = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+        _asked = asked;
+        var stopping = asked.Token;
         try
         {
             if (await AgentStartupChecks.RefusalAsync(services, options, Log, stopping) is { } refusal)
@@ -34,6 +38,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             }
 
             await using var instance = await AcquireAsync(stopping);
+            _since = services.Time.GetUtcNow();
             services.Started?.Invoke();
             await using var state = await services.OpenState(stopping);
             services.Environment.EnterLowPriority();
@@ -48,6 +53,9 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
 
         return BackgroundExit.Stopped;
     }
+
+    private CancellationTokenSource? _asked;
+    private DateTimeOffset _since;
 
     private void Log(string line) => services.Log(SecretRedactor.Redact(line));
 
@@ -300,6 +308,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             .OrderBy(c => c.CreatedAt)
             .ToList();
         var changed = false;
+        var stop = false;
         foreach (var command in waiting)
         {
             if (services.CommandHandlers.FirstOrDefault(h => h.Kind == command.Kind) is { } handler)
@@ -307,11 +316,24 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             else if (command.Kind == LocalCommandKind.Link)
                 // The command line links by itself: the code never reaches this process. This only says there is one, and wakes it.
                 await state.UpdateCommandAsync(command with { State = LocalCommandState.Succeeded, UpdatedAt = services.Time.GetUtcNow() }, ct);
+            else if (command.Kind == LocalCommandKind.Stop)
+            {
+                // One asked before this process had the lock was meant for an earlier one.
+                var mine = command.CreatedAt >= _since;
+                stop |= mine;
+                await state.UpdateCommandAsync(command with
+                {
+                    State = mine ? LocalCommandState.Succeeded : LocalCommandState.Cancelled,
+                    UpdatedAt = services.Time.GetUtcNow(),
+                }, ct);
+            }
             else
                 continue;
             changed |= (await state.GetCommandAsync(command.Id, ct))?.State != command.State;
         }
 
+        if (stop)
+            await _asked!.CancelAsync();
         return changed;
     }
 

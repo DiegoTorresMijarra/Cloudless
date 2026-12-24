@@ -10,6 +10,10 @@ on:
         description: "Run integration tests against a docker:dind service instead of the runner's Docker socket"
         type: boolean
         default: false
+      only_msi:
+        description: "Solo el MSI de Windows (job windows-msi)"
+        type: boolean
+        default: false
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
     inputs:
@@ -32,6 +36,7 @@ env:
 
 jobs:
   build:
+    if: ${{ !inputs.only_msi }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +66,7 @@ jobs:
 
   # Compose files render for every profile (issue 0012). Uses a generated test .env; starts no containers.
   compose-config:
+    if: ${{ !inputs.only_msi }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +75,7 @@ jobs:
 
   # Workflow lint (issue 0013). Pinned image version.
   actionlint:
+    if: ${{ !inputs.only_msi }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +84,7 @@ jobs:
 
   # Fast unit tests of the E2E support code (issue 0014): no stack, no browser.
   e2e-unit:
+    if: ${{ !inputs.only_msi }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -93,6 +101,7 @@ jobs:
 
   # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
   release-checks:
+    if: ${{ !inputs.only_msi }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -279,6 +288,7 @@ jobs:
           path: "**/TestResults/*.trx"
 
   frontend:
+    if: ${{ !inputs.only_msi }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -344,3 +354,42 @@ jobs:
       - name: Tear down the stack
         if: always()
         run: npm run stack:down
+
+  windows-msi:
+    # The MSI is installed, upgraded and uninstalled by a standard user (issues 0207 and 0213).
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the MSI of two versions
+        shell: pwsh
+        run: |
+          ./installers/windows/build-msi.ps1 -Version 1.4.2 -Output artifacts/msi -TestBuild
+          ./installers/windows/build-msi.ps1 -Version 1.5.0 -Output artifacts/msi -TestBuild
+
+      # The runner is a Windows Server, where a standard user may not install per-user packages unless the policy says so (error 1625).
+      # A desktop Windows allows it by default: this gives the throwaway runner that same default.
+      - name: Allow per-user installs, as a desktop Windows does
+        shell: pwsh
+        run: |
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Path $policy -Force | Out-Null
+          Set-ItemProperty -Path $policy -Name DisableMSI -Value 0 -Type DWord
+
+      - name: Install, upgrade and uninstall as a standard user
+        shell: pwsh
+        run: >
+          ./installers/windows/test-msi.ps1
+          -OldMsi artifacts/msi/devicecloud-agent-1.4.2-test-x64.msi
+          -NewMsi artifacts/msi/devicecloud-agent-1.5.0-test-x64.msi
+          -NewVersion 1.5.0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msi-test-build
+          path: artifacts/msi/*.msi

@@ -197,11 +197,9 @@ public static class AgentHost
         {
             // Off the thread that starts the host.
             await Task.Yield();
-            if (await agent.RunAsync(stoppingToken) == BackgroundExit.Refused)
-            {
-                refusal.Happened = true;
-                lifetime.StopApplication();
-            }
+            refusal.Happened = await agent.RunAsync(stoppingToken) == BackgroundExit.Refused;
+            // It also ends by itself, with the "stop" command: the process ends with it.
+            lifetime.StopApplication();
         }
     }
 }

@@ -8,7 +8,7 @@
 #   agent-release.sh verify   --version X.Y.Z --dir DIR --public-key-file FILE
 #
 # sign takes the private key from MINISIGN_SECRET_KEY (its content) or MINISIGN_SECRET_KEY_FILE, and its password from
-# MINISIGN_PASSWORD; without a password minisign asks for it. Neither goes in an argument nor in the output.
+# MINISIGN_PASSWORD; without that variable it is asked once on the terminal (or read from the standard input). Neither goes in an argument nor in the output.
 set -euo pipefail
 umask 077
 
@@ -93,19 +93,25 @@ sign() {
     printf '%s\n' "$MINISIGN_SECRET_KEY" > "$secret"
   fi
   unset MINISIGN_SECRET_KEY MINISIGN_PASSWORD
+  # Typed once for all the files. It stays in this shell: minisign gets it through a pipe written by a builtin.
+  if [ -z "$password" ]; then
+    if [ -t 0 ]; then
+      IFS= read -rsp 'Contraseña de la clave privada: ' password
+      echo >&2
+    else
+      IFS= read -r password || true
+    fi
+  fi
   # Signatures go to the scratch folder and replace the old ones only if every one verifies with the public key.
-  while read -r name; do
+  # The list comes on its own descriptor, so that nothing inside the loop can consume it.
+  while read -r -u 3 name; do
     [ -f "$dir/$name" ] || die "the package $name is missing in $dir"
     local trusted="devicecloud-agent $version $name"
-    if [ -n "$password" ]; then
-      printf '%s\n' "$password" | minisign -S -s "$secret" -m "$dir/$name" -x "$work/$name.minisig" -t "$trusted" >/dev/null ||
-        die "cannot sign $name (wrong password or damaged private key)"
-    else
-      minisign -S -s "$secret" -m "$dir/$name" -x "$work/$name.minisig" -t "$trusted" || die "cannot sign $name"
-    fi
+    printf '%s\n' "$password" | minisign -S -s "$secret" -m "$dir/$name" -x "$work/$name.minisig" -t "$trusted" >/dev/null ||
+      die "cannot sign $name (wrong password or damaged private key)"
     minisign -Vm "$dir/$name" -x "$work/$name.minisig" -P "$key" >/dev/null 2>&1 ||
       die "la clave privada no corresponde a la pública de $key_file ($name)"
-  done < <(expected | awk '{print $5}'; echo "$manifest_name")
+  done 3< <(expected | awk '{print $5}'; echo "$manifest_name")
   chmod 644 "$work"/*.minisig
   mv "$work"/*.minisig "$dir/"
 }

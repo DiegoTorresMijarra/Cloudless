@@ -1,3 +1,4 @@
+using DeviceCloud.Agent.Pc.Core.Commands;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -26,7 +27,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
     {
         try
         {
-            if (await RefusalAsync(stopping) is { } refusal)
+            if (await AgentStartupChecks.RefusalAsync(services, options, Log, stopping) is { } refusal)
             {
                 Log(refusal);
                 return BackgroundExit.Refused;
@@ -49,49 +50,6 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
     }
 
     private void Log(string line) => services.Log(SecretRedactor.Redact(line));
-
-    /// <summary>The startup checks of agente-pc.md 3.1: nothing is written and nothing is sent when one fails.</summary>
-    private async Task<string?> RefusalAsync(CancellationToken ct)
-    {
-        if (services.Environment.IsPrivilegedUser && !options.AllowPrivileged)
-            return "El agente no se ejecuta como administrador (root o SYSTEM). Si es lo que quieres, usa --allow-privileged.";
-
-        foreach (var folder in (ICredentialStore[])[services.Credentials, services.StateFolder])
-        {
-            var health = await folder.CheckAsync(ct);
-            if (health.Status == CredentialStoreStatus.Secure)
-                continue;
-            // A second look tells whether the first one could repair it.
-            var again = await folder.CheckAsync(ct);
-            if (again.Status != CredentialStoreStatus.Secure)
-                return $"Carpeta del agente insegura y no se puede corregir ({again.Issue}): {again.Path}";
-            Log($"Se han corregido los permisos de una carpeta del agente ({health.Issue}): {health.Path}");
-        }
-
-        foreach (var folder in (LocalPath[])[services.Environment.Paths.State, services.Environment.Paths.Config])
-        {
-            if ((await VolumeOfNearestAsync(folder, ct)).IsNetwork)
-                return $"La carpeta del agente está en una unidad de red, que no se admite: {folder}";
-        }
-
-        return null;
-    }
-
-    // The folders of the agent may not have been created yet: the volume is that of the nearest one that exists.
-    private async Task<VolumeInfo> VolumeOfNearestAsync(LocalPath folder, CancellationToken ct)
-    {
-        while (true)
-        {
-            try
-            {
-                return await services.VolumeOf(folder, ct);
-            }
-            catch (IOException) when (folder.Parent is { } parent)
-            {
-                folder = parent;
-            }
-        }
-    }
 
     private async Task<IAsyncDisposable> AcquireAsync(CancellationToken stopping)
     {
@@ -173,6 +131,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         IAgentStateStore state, UpdateWatch updates, StoredCredential credential, CredentialStoreSink sink, CommandQueue commands,
         SourceWatches? watches, SemaphoreSlim wake, CancellationToken hard, CancellationToken stopping)
     {
+        await DeviceAdoption.ForgetOtherDeviceAsync(state, credential.DeviceId, Log, stopping);
         await state.SetConfigAsync(new Dictionary<string, string?>
         {
             [AgentConfigKeys.DeviceId] = credential.DeviceId.ToString(),
@@ -206,7 +165,11 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             while (!stopping.IsCancellationRequested && scheduler.StoppedBy is null)
             {
                 var current = await services.Credentials.LoadAsync(stopping);
-                if (current?.DeviceId != credential.DeviceId || current.MachineId != credential.MachineId)
+                // A link from the command line, also of the same device, changes the URLs, the CA or the token.
+                if (current?.DeviceId != credential.DeviceId || current.MachineId != credential.MachineId
+                    || current.CaCertificateSha256 != credential.CaCertificateSha256
+                    || !current.ServerUrls.SequenceEqual(credential.ServerUrls)
+                    || current.RefreshToken != (sink.LastToken ?? credential.RefreshToken))
                     break;
                 watches?.Sync([.. (await state.GetJobCopiesAsync(stopping)).Select(DueJobQueue.Read)]);
                 var ran = await scheduler.TickAsync(stopping);
@@ -276,9 +239,6 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
     // The commands that need no connection, each carried out by its handler.
     private async Task<bool> HandleOfflineAsync(IAgentStateStore state, CancellationToken ct)
     {
-        if (services.CommandHandlers.Count == 0)
-            return false;
-
         var waiting = (await state.GetCommandsAsync(LocalCommandState.Queued, ct))
             .Concat(await state.GetCommandsAsync(LocalCommandState.Running, ct))
             .OrderBy(c => c.CreatedAt)
@@ -286,9 +246,13 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         var changed = false;
         foreach (var command in waiting)
         {
-            if (services.CommandHandlers.FirstOrDefault(h => h.Kind == command.Kind) is not { } handler)
+            if (services.CommandHandlers.FirstOrDefault(h => h.Kind == command.Kind) is { } handler)
+                await handler.HandleAsync(command, ct);
+            else if (command.Kind == LocalCommandKind.Link)
+                // The command line links by itself: the code never reaches this process. This only says there is one, and wakes it.
+                await state.UpdateCommandAsync(command with { State = LocalCommandState.Succeeded, UpdatedAt = services.Time.GetUtcNow() }, ct);
+            else
                 continue;
-            await handler.HandleAsync(command, ct);
             changed |= (await state.GetCommandAsync(command.Id, ct))?.State != command.State;
         }
 

@@ -4,8 +4,11 @@ using DeviceCloud.Contracts.Backup.V1;
 namespace DeviceCloud.Agent.Pc.Core.Scheduling;
 
 /// <summary>Settings of the pauta (agente-pc.md 5, 13); local proposals unless said otherwise.</summary>
-public sealed class SchedulerOptions
+public sealed record SchedulerOptions
 {
+    /// <summary>A run-now of the command line in the foreground: nothing starts because of its schedule.</summary>
+    public bool RequestedOnly { get; init; }
+
     public TimeSpan JobsPollInterval { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan FullVerifyInterval { get; init; } = TimeSpan.FromDays(7);
     public TimeSpan ClockSkewWarning { get; init; } = TimeSpan.FromMinutes(5);

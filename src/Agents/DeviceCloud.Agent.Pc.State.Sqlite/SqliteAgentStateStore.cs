@@ -141,6 +141,16 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
             },
             cancellationToken);
 
+    public Task ForgetDeviceAsync(CancellationToken cancellationToken = default) =>
+        WriteAsync(
+            () =>
+            {
+                foreach (var table in (string[])["IndexEntry", "SourceState", "LocalRun", "LocalPendingPlan", "JobCopy", "StatusNote"])
+                    Execute($"DELETE FROM {table}");
+                Execute("DELETE FROM AgentConfig WHERE Key = @key", ("@key", AgentConfigKeys.JobsETag));
+            },
+            cancellationToken);
+
     public Task RenameSourceAsync(Guid jobId, string sourceName, string newSourceName, CancellationToken cancellationToken = default) =>
         WriteAsync(
             () =>

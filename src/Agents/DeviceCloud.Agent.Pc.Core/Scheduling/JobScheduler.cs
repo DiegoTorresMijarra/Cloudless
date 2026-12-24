@@ -90,6 +90,8 @@ public sealed class JobScheduler(
             var jobId = due.Job.Id;
             if (_held.TryGetValue(jobId, out var until) && (until is null || now < until))
                 continue;
+            if (_options.RequestedOnly && !_requested.ContainsKey(jobId))
+                continue;
             if (due.Trigger == RunTrigger.Scheduled && !await ConditionsMetAsync(due.Job.Schedule, cancellationToken).ConfigureAwait(false))
                 continue;
             using var lease = gate.TryEnter(jobId);

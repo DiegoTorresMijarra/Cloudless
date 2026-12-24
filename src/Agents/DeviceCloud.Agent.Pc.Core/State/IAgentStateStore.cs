@@ -116,6 +116,9 @@ public interface IAgentStateStore : IAsyncDisposable
     /// restores that finished that long ago.
     /// </summary>
     Task PruneAsync(IReadOnlyCollection<Guid> listedJobIds, DateTimeOffset now, CancellationToken cancellationToken = default);
+
+    /// <summary>Drops what belongs to the Device linked until now: copies of the Jobs, sources, index, runs, plans and notes.</summary>
+    Task ForgetDeviceAsync(CancellationToken cancellationToken = default);
 }
 
 public static class StateRetention

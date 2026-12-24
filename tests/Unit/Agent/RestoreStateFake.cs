@@ -87,6 +87,8 @@ internal sealed class RestoreStateFake : IAgentStateStore
     public Task RemoveSourceAsync(Guid jobId, string sourceName, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
+    public Task ForgetDeviceAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
     public Task RenameSourceAsync(Guid jobId, string sourceName, string newSourceName, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 

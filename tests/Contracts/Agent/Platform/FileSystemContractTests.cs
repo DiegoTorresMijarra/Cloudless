@@ -360,4 +360,65 @@ public abstract class FileSystemContractTests : ContractSuite<IFileSystemHarness
         Assert.Empty(await List(At("outside")));
         Assert.Equal("new", Read(At("moved", "a.txt")));
     }
+
+    [Fact]
+    public async Task Stat_and_read_of_a_child_of_an_open_folder_do_not_follow_links()
+    {
+        Write(At("a.txt"), "abc");
+        Write(At("target.txt"), "secret");
+        Harness.CreateLink(At("link"), At("target.txt"));
+        await using var root = await Fs.OpenDestinationRootAsync(Harness.Root, Ct);
+
+        var file = await Fs.StatAsync(root, "a.txt", Ct);
+        await using var content = await Fs.OpenReadAsync(root, "a.txt", Ct);
+
+        Assert.NotNull(file);
+        Assert.Equal((FsEntryType.File, 3L, At("a.txt")), (file.Type, file.Size, file.Path));
+        Assert.Equal((await Fs.StatAsync(At("a.txt"), Ct))!.FileId, file.FileId);
+        Assert.Equal("abc", await new StreamReader(content.Content).ReadToEndAsync(Ct));
+        Assert.Null(await Fs.StatAsync(root, "missing", Ct));
+    }
+
+    [Fact]
+    public async Task A_child_that_is_a_link_is_seen_as_a_link_and_not_read()
+    {
+        Harness.CreateDirectory(At("other"));
+        Harness.CreateLink(At("link"), At("other"));
+        await using var root = await Fs.OpenDestinationRootAsync(Harness.Root, Ct);
+
+        var link = await Fs.StatAsync(root, "link", Ct);
+        Assert.NotNull(link);
+        Assert.Equal(FsEntryType.Link, link.Type);
+        await Assert.ThrowsAsync<UnsafePathException>(() => Fs.OpenReadAsync(root, "link", Ct));
+    }
+
+    [Fact]
+    public async Task Rename_never_replaces()
+    {
+        Write(At("a.txt"), "a");
+        Write(At("b.txt"), "b");
+        await using var root = await Fs.OpenDestinationRootAsync(Harness.Root, Ct);
+
+        await Assert.ThrowsAnyAsync<IOException>(() => Fs.RenameAsync(root, "a.txt", "b.txt", Ct));
+        await Fs.RenameAsync(root, "a.txt", "c.txt", Ct);
+
+        Assert.Equal((null, "b", "a"), (Read(At("a.txt")), Read(At("b.txt")), Read(At("c.txt"))));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => Fs.RenameAsync(root, "a.txt", "d.txt", Ct));
+    }
+
+    [Fact]
+    public async Task Delete_removes_a_file_or_a_link_and_not_what_the_link_points_to()
+    {
+        Write(At("a.txt"), "a");
+        Write(At("target.txt"), "kept");
+        Harness.CreateLink(At("link"), At("target.txt"));
+        await using var root = await Fs.OpenDestinationRootAsync(Harness.Root, Ct);
+
+        await Fs.DeleteFileAsync(root, "a.txt", Ct);
+        await Fs.DeleteFileAsync(root, "link", Ct);
+        await Fs.DeleteFileAsync(root, "missing", Ct);
+
+        Assert.Equal(["target.txt"], (await List(Harness.Root)).Select(e => e.Name));
+        Assert.Equal("kept", Read(At("target.txt")));
+    }
 }

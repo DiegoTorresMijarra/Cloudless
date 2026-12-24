@@ -116,6 +116,14 @@ public sealed class ScanEngineTests(ITestOutputHelper output)
 
         public Task<VolumeInfo> GetVolumeInfoAsync(LocalPath path, CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<DirectoryHandle> OpenDestinationRootAsync(LocalPath root, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<DirectoryHandle> OpenOrCreateChildDirectoryAsync(DirectoryHandle parent, string name, CancellationToken ct) => throw new NotSupportedException();

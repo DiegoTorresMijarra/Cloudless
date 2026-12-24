@@ -20,7 +20,7 @@ using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 namespace DeviceCloud.Integration.Tests.Agent;
 
 /// <summary>Issues 0198 and 0199, integration layer: whole runs against the server in process, with a real state database.</summary>
-public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string Folder = "/mnt/disk/docs";
     private static readonly Uri Server = new("https://localhost");

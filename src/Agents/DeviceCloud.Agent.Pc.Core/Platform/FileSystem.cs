@@ -28,6 +28,18 @@ public interface IFileSystem
     /// <summary>Atomic move to <paramref name="name"/> with the given mtime. IOException if it exists and not <paramref name="replace"/>.</summary>
     Task CommitTempAsync(WriteHandle temp, DirectoryHandle dir, string name, bool replace, DateTimeOffset mtime, CancellationToken ct);
 
+    /// <summary>lstat of a child of an open folder: null if there is nothing with that name.</summary>
+    Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct);
+
+    /// <summary>As <see cref="OpenReadAsync(LocalPath, CancellationToken)"/>, for a child of an open folder.</summary>
+    Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct);
+
+    /// <summary>Renames a child, never replacing: IOException if the new name is taken, FileNotFoundException if missing.</summary>
+    Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct);
+
+    /// <summary>Deletes a file (or a link itself) of an open folder; nothing happens if it is not there.</summary>
+    Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct);
+
     PathRules Rules { get; }
 }
 

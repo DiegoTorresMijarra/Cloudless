@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="../Contracts/Agent/Fakes/InMemoryFileSystem.cs" Link="Agent/Fakes/InMemoryFileSystem.cs" />
     <Compile Include="../Contracts/Agent/Fakes/FakeDevice.cs" Link="Agent/Fakes/FakeDevice.cs" />
+    <Compile Include="../Contracts/Agent/Fakes/FakeRestoreServer.cs" Link="Agent/Fakes/FakeRestoreServer.cs" />
     <Compile Include="../Contracts/Support/TusTestClient.cs" Link="Ingest/Tus/TusTestClient.cs" />
     <Compile Include="../Contracts/Tus/TusServerContract.cs" Link="Ingest/Tus/TusServerContract.cs" />
     <Compile Include="../Contracts/Tus/TusUploaderContract.cs" Link="Ingest/Tus/TusUploaderContract.cs" />

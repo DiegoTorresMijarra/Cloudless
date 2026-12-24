@@ -179,7 +179,8 @@ internal static partial class Native
             PathNotFound => new DirectoryNotFoundException(message),
             AccessDenied => new UnauthorizedAccessException(message),
             SharingViolation or LockViolation => new FileLockedException(path),
-            _ => new IOException(message),
+            // The Win32 code travels in the HResult, which is how a full disk is told apart.
+            _ => new IOException(message, unchecked((int)0x80070000) | code),
         };
     }
 

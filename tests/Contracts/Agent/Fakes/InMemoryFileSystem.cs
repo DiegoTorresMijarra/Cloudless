@@ -322,6 +322,83 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
         return Task.CompletedTask;
     }
 
+    public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var folder = Own(dir).Folder;
+        RequireValidName(name);
+        lock (_gate)
+        {
+            return Task.FromResult(
+                folder.Children.TryGetValue(name, out var node) ? Entry(dir.Path.Append(name), node) : null);
+        }
+    }
+
+    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var folder = Own(dir).Folder;
+        RequireValidName(name);
+        var path = dir.Path.Append(name);
+        ReadHandle handle;
+        lock (_gate)
+        {
+            var file = folder.Children.GetValueOrDefault(name) switch
+            {
+                FileNode f => f,
+                LinkNode => throw new UnsafePathException(path, UnsafePathReason.Link),
+                null => throw new FileNotFoundException("No such file.", path.Value),
+                _ => throw new IOException($"Not a regular file: {path}"),
+            };
+            if (file.ReadDenied)
+                throw new UnauthorizedAccessException(path.Value);
+            if (file.Locks > 0)
+                throw new FileLockedException(path);
+            handle = new ReadHandle(new MemoryStream([.. file.Content], writable: false));
+        }
+
+        Opened?.Invoke(path);
+        return Task.FromResult(handle);
+    }
+
+    public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var folder = Own(dir).Folder;
+        RequireValidName(name);
+        RequireValidName(newName);
+        lock (_gate)
+        {
+            if (!folder.Children.TryGetValue(name, out var node))
+                throw new FileNotFoundException("No such file.", dir.Path.Append(name).Value);
+            if (folder.Children.ContainsKey(newName))
+                throw new IOException($"Already exists: {dir.Path.Append(newName)}");
+            folder.Children.Remove(name);
+            folder.Children[newName] = node;
+        }
+
+        Changed(dir.Path);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var folder = Own(dir).Folder;
+        RequireValidName(name);
+        lock (_gate)
+        {
+            if (!folder.Children.TryGetValue(name, out var node))
+                return Task.CompletedTask;
+            if (node is Folder)
+                throw new IOException($"Not a file: {dir.Path.Append(name)}");
+            folder.Children.Remove(name);
+        }
+
+        Changed(dir.Path);
+        return Task.CompletedTask;
+    }
+
     private void Discard(TempFile temp)
     {
         lock (_gate)

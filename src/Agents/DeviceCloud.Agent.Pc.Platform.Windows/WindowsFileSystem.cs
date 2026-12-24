@@ -197,6 +197,111 @@ public sealed class WindowsFileSystem : IFileSystem
         file.Committed = true;
     }
 
+    public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        var folder = Own(dir);
+        Validate(name);
+        ct.ThrowIfCancellationRequested();
+
+        var path = folder.Path.Append(name);
+        using var handle = OpenChild(folder, name, Native.ReadAttributes, out var error);
+        if (handle is null)
+        {
+            return error is Native.FileNotFound or Native.PathNotFound
+                ? Task.FromResult<FsEntry?>(null)
+                : throw Native.Error(error, path);
+        }
+
+        var information = Information(handle, path);
+        var type = Type(handle, information, path);
+        var size = type == FsEntryType.File ? (long)(((ulong)information.SizeHigh << 32) | information.SizeLow) : 0;
+        var written = (long)(((ulong)information.WriteHigh << 32) | information.WriteLow);
+        return Task.FromResult<FsEntry?>(new FsEntry(
+            name, path, type, size, Time(written), WindowsAttributes.Flags(information.Attributes, name),
+            Identity(information)));
+    }
+
+    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        var folder = Own(dir);
+        Validate(name);
+        ct.ThrowIfCancellationRequested();
+
+        var path = folder.Path.Append(name);
+        var handle = OpenChild(folder, name, Native.GenericRead, out var error) ?? throw Native.Error(error, path);
+        try
+        {
+            var information = Information(handle, path);
+            var type = Type(handle, information, path);
+            if (type == FsEntryType.Link)
+                throw new UnsafePathException(path, UnsafePathReason.Link);
+            if (type != FsEntryType.File)
+                throw new IOException($"Not a regular file: {path}");
+
+            if ((information.Attributes & (uint)FileAttributes.ReparsePoint) != 0)
+            {
+                if (WindowsAttributes.Flags(information.Attributes, name).HasFlag(FsEntryAttributes.CloudPlaceholder))
+                    throw new IOException($"The content is only in the cloud: {path}");
+
+                // The content of a deduplicated or compressed file is served when the reparse point is not asked for.
+                handle.Dispose();
+                handle = OpenRelative(
+                    folder.Handle, name, Native.GenericRead | Native.Synchronize, Native.ShareAll, Native.FileOpen,
+                    Native.NonDirectoryFile | Native.SynchronousIoNonAlert, out error) ?? throw Native.Error(error, path);
+            }
+
+            return Task.FromResult(new ReadHandle(new FileStream(handle, FileAccess.Read)));
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct)
+    {
+        var folder = Own(dir);
+        Validate(name);
+        Validate(newName);
+        ct.ThrowIfCancellationRequested();
+
+        using var handle = OpenChild(folder, name, Native.Delete | Native.ReadAttributes, out var error)
+            ?? throw Native.Error(error, folder.Path.Append(name));
+        Rename(handle, folder.Handle, newName, replace: false, folder.Path.Append(newName));
+        return Task.CompletedTask;
+    }
+
+    public unsafe Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        var folder = Own(dir);
+        Validate(name);
+        ct.ThrowIfCancellationRequested();
+
+        var path = folder.Path.Append(name);
+        using var handle = OpenChild(folder, name, Native.Delete | Native.ReadAttributes, out var error);
+        if (handle is null)
+        {
+            return error is Native.FileNotFound or Native.PathNotFound
+                ? Task.CompletedTask
+                : throw Native.Error(error, path);
+        }
+
+        if (Type(handle, Information(handle, path), path) == FsEntryType.Directory)
+            throw new IOException($"Not a file: {path}");
+
+        byte delete = 1;
+        return Native.SetFileInformationByHandle(handle, 4 /* FileDispositionInfo */, &delete, 1)
+            ? Task.CompletedTask
+            : throw Native.Error(Marshal.GetLastPInvokeError(), path);
+    }
+
+    /// <summary>The entry itself, whatever it is: a reparse point is not followed.</summary>
+    private static SafeFileHandle? OpenChild(WindowsDirectory folder, string name, uint access, out int error) =>
+        OpenRelative(
+            folder.Handle, name, access | Native.Synchronize, Native.ShareAll, Native.FileOpen,
+            Native.SynchronousIoNonAlert | Native.OpenReparsePoint, out error);
+
     private const uint DirectoryAccess = Native.ListDirectory | Native.AddFile | Native.AddSubdirectory | Native.Traverse
         | Native.ReadAttributes | Native.ReadControl | Native.Synchronize;
 
@@ -281,7 +386,7 @@ public sealed class WindowsFileSystem : IFileSystem
                 var status = Native.NtSetInformationFile(
                     file, &block, start, (uint)buffer.Length, 10 /* FileRenameInformation */);
                 if (status < 0)
-                    throw new IOException($"Rename failed (0x{status:X8}, {Native.RtlNtStatusToDosError(status)}): {target}");
+                    throw Native.Error(Native.RtlNtStatusToDosError(status), target);
             }
         }
         finally

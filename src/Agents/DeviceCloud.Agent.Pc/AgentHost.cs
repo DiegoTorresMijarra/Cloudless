@@ -93,7 +93,7 @@ public static class AgentHost
 #if WINDOWS
         return new WindowsStartupRegistration();
 #else
-        return null; // LinuxStartupRegistration (issue 0208).
+        return OperatingSystem.IsLinux() ? new LinuxStartupRegistration() : null;
 #endif
     }
 

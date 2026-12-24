@@ -51,7 +51,11 @@ internal static class LinkCommand
             {
                 try
                 {
-                    ca = X509CertificateLoader.LoadCertificateFromFile(file);
+                    var bytes = await File.ReadAllBytesAsync(file, ct);
+                    var pem = System.Text.Encoding.UTF8.GetString(bytes);
+                    // DER is wrapped so that both forms are read the same way.
+                    ca = X509Certificate2.CreateFromPem(
+                        pem.Contains("-----BEGIN", StringComparison.Ordinal) ? pem : PemEncoding.WriteString("CERTIFICATE", bytes));
                 }
                 catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException)
                 {
@@ -90,7 +94,7 @@ internal static class LinkCommand
             return exit;
 
         await DeviceLink.AdoptAsync(state, credential, request.DeviceName, context.Options.Platform, CancellationToken.None);
-        using var root = request.ServerCa is null ? null : X509CertificateLoader.LoadCertificate(request.ServerCa.RawData);
+        using var root = request.ServerCa is null ? null : X509Certificate2.CreateFromPem(request.ServerCa.ExportCertificatePem());
         using var channel = new DeviceCloudChannel(
             new DeviceCloudClientOptions(
                 request.Servers, context.Options.Product, context.Options.Version, context.Options.Platform, context.Options.Architecture,

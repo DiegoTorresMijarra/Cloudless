@@ -1,4 +1,7 @@
 using System.CommandLine;
+#if WINDOWS
+using DeviceCloud.Agent.Pc.Platform.Windows;
+#endif
 using DeviceCloud.Agent.Pc.Core.Platform;
 
 namespace DeviceCloud.Agent.Pc.Cli.Commands;
@@ -26,11 +29,32 @@ internal static class StartupCommand
                 return CliExit.Usage;
             }
 
-            if (enable)
-                await startup.RegisterAsync(new LocalPath(context.Executable), ct);
-            else
+            if (!enable)
+            {
                 await startup.UnregisterAsync(ct);
-            context.Out.WriteLine(enable ? "Arranque automático activado." : "Arranque automático desactivado.");
+                context.Out.WriteLine("Arranque automático desactivado.");
+                return CliExit.Ok;
+            }
+
+            await startup.RegisterAsync(new LocalPath(context.Executable), ct);
+            var registered = await startup.GetStateAsync(ct);
+            if (registered.Warning is { } warning)
+                context.Error.WriteLine(warning);
+            if (registered.Status != StartupRegistrationStatus.Registered)
+            {
+                context.Error.WriteLine("El arranque automático no ha quedado activado.");
+                return CliExit.Usage;
+            }
+
+            context.Out.WriteLine("Arranque automático activado.");
+#if WINDOWS
+            if (startup is WindowsStartupRegistration windows)
+            {
+                context.Out.WriteLine(windows.CurrentMechanism() == WindowsStartupMechanism.RunKey
+                    ? "Mecanismo: entrada «Run» del usuario."
+                    : "Mecanismo: tarea programada.");
+            }
+#endif
             return CliExit.Ok;
         });
         return command;

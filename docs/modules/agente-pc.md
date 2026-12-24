@@ -566,6 +566,8 @@ Notas de estado del proceso en segundo plano (clave; las lee `status`): `relinkR
 
 `0` correcto; `1` error de uso; `2` error del servidor o de red (con el `code` del Problem Details); `3` otra instancia en marcha; `4` el Dispositivo necesita revincularse o está revocado; `5` protocolo no admitido (`426`): actualizar el agente; `6` restauración con elementos fallidos u omitidos por error; `130` cancelado con `Ctrl+C` **(decisión local)**.
 
+**Implementación del CLI (0203).** El código de vinculación solo vive en la memoria del CLI: él mismo lo canjea, con o sin proceso en segundo plano. Con el proceso en marcha encola una orden `Link` sin argumentos, que el proceso confirma, y otra al terminar para que reconecte con la credencial nueva; al cambiar de Dispositivo se descarta el estado local anterior (`IAgentStateStore.ForgetDeviceAsync`). `run-now` sin proceso en segundo plano lo ejecuta en el propio proceso y solo atiende lo pedido (`SchedulerOptions.RequestedOnly`). `status` comprueba la conexión abriendo un socket TCP, sin usar la credencial.
+
 ## 9. Restauración
 
 Decisión del usuario (ADR-0032): **por CLI**, **solo desde los `DeviceRoot` de ese Dispositivo**, de **cualquier Versión**; **no sobrescribe por defecto**; `--overwrite` mueve el fichero reemplazado a la papelera del sistema si es posible; lo restaurado no cuenta como cambio si el hash coincide.

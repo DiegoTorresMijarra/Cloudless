@@ -23,7 +23,7 @@ public sealed partial class BackgroundAgentTests
     {
         public readonly StringWriter Out = new();
         public readonly StringWriter Error = new();
-        public readonly CliContext Context;
+        public CliContext Context;
 
         public Cli(Device device, string? typed = null, TimeSpan? answer = null)
         {
@@ -270,6 +270,34 @@ public sealed partial class BackgroundAgentTests
 
         Assert.True(exit == CliExit.Relink, cli.All);
         Assert.Contains("vincular", cli.Error.ToString());
+    }
+
+    private sealed class FakeStartup(StartupRegistrationState after) : IStartupRegistration
+    {
+        public Task<StartupRegistrationState> GetStateAsync(CancellationToken ct) => Task.FromResult(after);
+
+        public Task RegisterAsync(LocalPath executable, CancellationToken ct) => Task.CompletedTask;
+
+        public Task UnregisterAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(StartupRegistrationStatus.Registered, null, CliExit.Ok)]
+    [InlineData(StartupRegistrationStatus.Registered, "arranca solo con la sesión", CliExit.Ok)]
+    [InlineData(StartupRegistrationStatus.Unavailable, "no hay systemd de usuario", CliExit.Usage)]
+    public async Task Startup_enable_says_enabled_only_when_it_is_and_shows_the_warning(
+        StartupRegistrationStatus status, string? warning, int expected)
+    {
+        using var device = new Device();
+        var cli = new Cli(device);
+        cli.Context = cli.Context with { Startup = new FakeStartup(new StartupRegistrationState(status, Warning: warning)) };
+
+        var exit = await cli.RunAsync("startup", "enable");
+
+        Assert.True(exit == expected, cli.All);
+        Assert.Equal(expected == CliExit.Ok, cli.Out.ToString().Contains("Arranque automático activado.", StringComparison.Ordinal));
+        if (warning is not null)
+            Assert.Contains(warning, cli.Error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

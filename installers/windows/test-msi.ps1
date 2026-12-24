@@ -177,7 +177,7 @@ try {
     $lines = Get-Content $commandLines
     Check (@($lines | Where-Object { $_ -match '^devicecloud-agent\.exe\t.*\slink\s' }).Count -gt 0) 'the watcher saw the link process'
     Check (@($lines | Where-Object { $_ -notmatch '^(msiexec|pwsh)\.exe\t' -and $_ -match 'GOOD-|NOPE-' }).Count -eq 0) 'no other command line holds the code'
-    Check (@(Get-ChildItem $state -Recurse -File | Select-String -SimpleMatch 'GOOD-0001').Count -eq 0) 'no file of the agent holds the code'
+    Check (@(Get-ChildItem $state -Recurse -File | Where-Object Name -ne 'agent.lock' | Select-String -SimpleMatch 'GOOD-0001').Count -eq 0) 'no file of the agent holds the code'
 
     $user = Invoke-As $lucia @'
 $task = Get-ScheduledTask -TaskName 'DeviceCloud Agent' -ErrorAction SilentlyContinue

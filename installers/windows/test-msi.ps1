@@ -83,6 +83,13 @@ exit `$p.ExitCode
 function Show-Log($msi) {
     $lines = $msi.Log -split "`r?`n" | Where-Object { $_ -match 'DeviceCloud: |\bDc[A-Z]\w+|return value 3|Valor devuelto 3|Error \d{4}' -and $_ -notmatch 'Executing op|^Property' }
     Write-Host (Hide-Codes (($lines | Select-Object -Last 60) -join "`n"))
+    # What led to the first action that failed.
+    $all = $msi.Log -split "`r?`n"
+    $failed = 0..($all.Count - 1) | Where-Object { $all[$_] -match 'return value 3|Valor devuelto 3' } | Select-Object -First 1
+    if ($null -ne $failed) {
+        Write-Host '--- before the first failure'
+        Write-Host (Hide-Codes ($all[([Math]::Max(0, $failed - 45))..$failed] -join "`n"))
+    }
 }
 
 function Get-Agent([string]$user) {
@@ -269,7 +276,6 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     $version = (Get-Item $exe).VersionInfo.ProductVersion
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
     Check ($credential.Count -gt 0) 'there is a saved credential'
-    $linked = (Get-FileHash $credential[0].FullName).Hash
     $before = @(Get-Agent 'dc-lucia')[0].ProcessId
     $msi = Invoke-Msi $lucia "/i `"$new`" DC_TESTFAIL=1" 'upgrade-fails'
     Check ($msi.Code -eq 1603) 'the upgrade fails' "code $($msi.Code)"
@@ -285,7 +291,8 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
 '@ + $products)
     Check ($user.Output -match 'assigned=\[0\]') 'one product is registered' $user.Output
     Check ($user.Output -match 'startup=(task|run)') 'start at sign-in stays registered' $user.Output
-    Check ((Test-Path $credential[0].FullName) -and (Get-FileHash $credential[0].FullName).Hash -eq $linked) 'it stays linked'
+    # Its content may have changed: the agent that is running again renews it.
+    Check ((Test-Path $credential[0].FullName) -and (Get-Item $credential[0].FullName).Length -gt 0) 'it stays linked'
     $running = Wait-Agent 'dc-lucia' $true
     $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)
     Check ($running -and $after -notcontains $before) 'the agent is running again' "before=$before after=$($after -join ',')"

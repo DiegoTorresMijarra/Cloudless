@@ -15,9 +15,10 @@ class ChannelBudgetTest {
     private val sleeps get() = harness.clock.sleeps
 
     private fun limits(requests: Int, tus: Int): String =
-        """{"minimum":1,"current":1,"serverTime":"2026-11-20T10:00:00.000Z","limits":{"maxBatchEntries":500,
-           "maxBatchBytes":1048576,"requestsPerMinute":$requests,"runsPerDay":10,"tusRequestsPerMinute":$tus,
-           "restoreRequestsPerMinute":600}}"""
+        """{"current":1,"minimum":1,"supported":[1],"limits":{"batchMaxEntries":5000,"batchMaxBytes":4194304,
+           "planMaxEntries":2000000,"pathMaxChars":4096,"pathMaxSegments":64,"maxFileBytes":53687091200,
+           "maxPatchBytes":67108864,"maxConcurrentUploads":4,"requestsPerMinute":$requests,"tusRequestsPerMinute":$tus,
+           "runInactivityMinutes":60,"maxRunDays":7,"restoreRequestsPerMinute":300,"maxConcurrentRestoreDownloads":2}}"""
 
     private fun publish(requests: Int, tus: Int) {
         harness.server.answer(200, limits(requests, tus))

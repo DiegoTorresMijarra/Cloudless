@@ -1,7 +1,11 @@
 package app.devicecloud.engine.http
 
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.time.Instant
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
 
 /** The time the channel needs; tests replace it so that no wait is real. */
 interface ChannelClock {
@@ -16,9 +20,25 @@ interface ChannelClock {
 }
 
 object SystemChannelClock : ChannelClock {
-    override fun elapsed(): Duration = TODO()
+    // Slices so that a cancelled call does not stay asleep for minutes.
+    private val slice = 100.milliseconds
 
-    override fun now(): Instant = TODO()
+    override fun elapsed(): Duration = System.nanoTime().nanoseconds
 
-    override fun sleep(duration: Duration, isCancelled: () -> Boolean): Unit = TODO()
+    override fun now(): Instant = Instant.now()
+
+    override fun sleep(duration: Duration, isCancelled: () -> Boolean) {
+        val end = elapsed() + duration
+        while (true) {
+            if (isCancelled()) throw IOException("Canceled")
+            val left = end - elapsed()
+            if (left <= Duration.ZERO) return
+            try {
+                Thread.sleep(minOf(left, slice).inWholeMilliseconds.coerceAtLeast(1))
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException("Interrupted")
+            }
+        }
+    }
 }

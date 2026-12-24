@@ -1,6 +1,7 @@
 package app.devicecloud.engine.http
 
 import app.devicecloud.engine.protocol.v1.ProtocolException
+import java.io.IOException
 import java.net.ServerSocket
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -36,10 +37,18 @@ class FakeSession : SessionTokens {
     var renewable = true
     val refreshed = mutableListOf<String>()
 
-    override fun accessToken() = token
+    var broken: IOException? = null
+    var reads = 0
+
+    override fun accessToken(): String {
+        reads++
+        broken?.let { throw it }
+        return token
+    }
 
     override fun refreshAccessToken(rejected: String): String? {
         refreshed += rejected
+        broken?.let { throw it }
         if (!renewable) return null
         token = "access-${refreshed.size + 1}"
         return token

@@ -1,7 +1,9 @@
 package app.devicecloud.engine.http
 
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 
@@ -49,6 +51,18 @@ class ChannelSessionTest {
 
         assertEquals(1, arrivals.size)
         assertEquals("the next request has a new token", listOf("access-1"), harness.session.refreshed)
+    }
+
+    @Test
+    fun a_session_that_cannot_give_a_token_is_not_asked_again() {
+        // It may have sent a connect/token that the server received.
+        val failure = IOException("token request timed out")
+        harness.session.broken = failure
+
+        assertSame(failure, harness.channel.outcome("GET", "api/backup/device/jobs"))
+
+        assertEquals(1, harness.session.reads)
+        assertEquals(0, arrivals.size)
     }
 
     @Test

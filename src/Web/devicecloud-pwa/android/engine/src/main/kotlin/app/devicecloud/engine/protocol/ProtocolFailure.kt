@@ -65,7 +65,22 @@ enum class ProtocolFailure(val code: String? = null) {
     ;
 
     companion object {
-        fun of(status: Int?, code: String?): ProtocolFailure = TODO()
+        private val byCode = entries.filter { it.code != null }.associateBy { it.code }
+
+        fun of(status: Int?, code: String?): ProtocolFailure = byCode[code] ?: when (status) {
+            401 -> UNAUTHORIZED
+            403 -> FORBIDDEN
+            404 -> NOT_FOUND
+            409 -> CONFLICT
+            410 -> GONE
+            413 -> TOO_LARGE
+            429 -> THROTTLED
+            503 -> UNAVAILABLE
+            null -> INVALID_ANSWER
+            in 400..499 -> INVALID_REQUEST
+            in 500..599 -> SERVER_ERROR
+            else -> INVALID_ANSWER
+        }
     }
 }
 

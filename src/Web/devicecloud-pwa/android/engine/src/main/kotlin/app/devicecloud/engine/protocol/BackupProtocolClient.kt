@@ -3,6 +3,7 @@ package app.devicecloud.engine.protocol
 import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.protocol.v1.CancelRunRequest
 import app.devicecloud.engine.protocol.v1.ClosePlanRequest
+import app.devicecloud.engine.protocol.v1.ClosePlanResponse
 import app.devicecloud.engine.protocol.v1.CompleteRunRequest
 import app.devicecloud.engine.protocol.v1.DeletionSummary
 import app.devicecloud.engine.protocol.v1.DeviceJobsResponse
@@ -10,6 +11,8 @@ import app.devicecloud.engine.protocol.v1.ManifestBatchRequest
 import app.devicecloud.engine.protocol.v1.ManifestBatchResponse
 import app.devicecloud.engine.protocol.v1.OpenRunRequest
 import app.devicecloud.engine.protocol.v1.PendingUpload
+import app.devicecloud.engine.protocol.v1.PendingUploadsResponse
+import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolInfo
 import app.devicecloud.engine.protocol.v1.QuotaShortfall
 import app.devicecloud.engine.protocol.v1.ReplanRequest
@@ -17,6 +20,9 @@ import app.devicecloud.engine.protocol.v1.ReplanResponse
 import app.devicecloud.engine.protocol.v1.RunDto
 import app.devicecloud.engine.protocol.v1.RunReport
 import app.devicecloud.engine.protocol.v1.UploadStatus
+import okhttp3.HttpUrl
+import okhttp3.Request
+import org.json.JSONObject
 
 /** A conditional read of the Jobs. */
 sealed interface JobsResult {
@@ -71,27 +77,89 @@ interface BackupProtocolClient {
 }
 
 class HttpBackupProtocolClient(private val channel: HttpChannel) : BackupProtocolClient {
-    override fun getProtocol(): ProtocolInfo = TODO()
+    override fun getProtocol(): ProtocolInfo = channel.get(url("protocol")).read(ProtocolInfo::fromJson)
 
-    override fun getJobs(etag: String?): JobsResult = TODO()
+    override fun getJobs(etag: String?): JobsResult {
+        val request = Request.Builder().url(url("device", "jobs"))
+        etag?.let { request.header("If-None-Match", it) }
+        return channel.client.newCall(request.build()).execute().use { response ->
+            if (response.code == 304) {
+                JobsResult.NotModified(response.header("ETag") ?: etag)
+            } else {
+                JobsResult.Modified(response.read(DeviceJobsResponse::fromJson), response.header("ETag"))
+            }
+        }
+    }
 
-    override fun openRun(request: OpenRunRequest): RunDto = TODO()
+    override fun openRun(request: OpenRunRequest): RunDto = channel.post(url("runs"), request.toJson()).read(RunDto::fromJson)
 
-    override fun getRun(runId: String): RunDto = TODO()
+    override fun getRun(runId: String): RunDto = channel.get(url("runs", runId)).read(RunDto::fromJson)
 
-    override fun submitBatch(runId: String, batch: ManifestBatchRequest): ManifestBatchResponse = TODO()
+    override fun submitBatch(runId: String, batch: ManifestBatchRequest): ManifestBatchResponse =
+        channel.post(url("runs", runId, "manifest"), batch.toJson()).read(ManifestBatchResponse::fromJson)
 
-    override fun closePlan(runId: String, request: ClosePlanRequest): ClosePlanOutcome = TODO()
+    override fun closePlan(runId: String, request: ClosePlanRequest): ClosePlanOutcome {
+        val closed = try {
+            channel.post(url("runs", runId, "plan", "close"), request.toJson()).read(ClosePlanResponse::fromJson)
+        } catch (e: ProtocolException) {
+            return refusedPlan(e) ?: throw e
+        }
+        return when (closed.phase) {
+            "linking" -> ClosePlanOutcome.Linking(closed.linked ?: 0, closed.remaining ?: 0)
+            "uploading" -> ClosePlanOutcome.Uploading(closed.pendingUploads ?: 0, closed.convertedToUpload ?: 0, closed.deletions)
+            else -> throw brokenContract("The server answered an unknown plan phase: ${closed.phase}")
+        }
+    }
 
-    override fun listPendingUploads(runId: String): Sequence<PendingUpload> = TODO()
+    /** The refusals of a close that are outcomes of it, not failures. */
+    private fun refusedPlan(error: ProtocolException): ClosePlanOutcome? {
+        val problem = error.problem ?: return null
+        return when (error.failure) {
+            ProtocolFailure.QUOTA_EXCEEDED -> {
+                val scopes = problem.optJSONArray("scopes") ?: return null
+                ClosePlanOutcome.QuotaExceeded(List(scopes.length()) { QuotaShortfall.fromJson(scopes.getJSONObject(it)) })
+            }
+            ProtocolFailure.PLAN_INCOMPLETE -> ClosePlanOutcome.Incomplete(
+                ClosePlanRequest.fromJson(problem.optJSONObject("expected") ?: return null),
+                ClosePlanRequest.fromJson(problem.optJSONObject("received") ?: return null),
+            )
+            else -> null
+        }
+    }
 
-    override fun replan(runId: String, request: ReplanRequest): ReplanResponse = TODO()
+    override fun listPendingUploads(runId: String): Sequence<PendingUpload> = sequence {
+        var cursor: String? = null
+        do {
+            val url = url("runs", runId, "uploads").newBuilder()
+            cursor?.let { url.addQueryParameter("cursor", it) }
+            val page = channel.get(url.build()).read(PendingUploadsResponse::fromJson)
+            yieldAll(page.items)
+            cursor = page.nextCursor
+        } while (cursor != null)
+    }
 
-    override fun complete(runId: String, request: CompleteRunRequest): RunReport = TODO()
+    override fun replan(runId: String, request: ReplanRequest): ReplanResponse =
+        channel.post(url("runs", runId, "replans"), request.toJson()).read(ReplanResponse::fromJson)
 
-    override fun cancel(runId: String, request: CancelRunRequest): Unit = TODO()
+    override fun complete(runId: String, request: CompleteRunRequest): RunReport =
+        channel.post(url("runs", runId, "complete"), request.toJson()).read(RunReport::fromJson)
 
-    override fun getUpload(uploadId: String): UploadStatus = TODO()
+    override fun cancel(runId: String, request: CancelRunRequest) {
+        channel.post(url("runs", runId, "cancel"), request.toJson()).close()
+    }
 
-    override fun finalizeUpload(uploadId: String): UploadStatus = TODO()
+    override fun getUpload(uploadId: String): UploadStatus = channel.get(upload(uploadId)).read(UploadStatus::fromJson)
+
+    override fun finalizeUpload(uploadId: String): UploadStatus {
+        channel.post(upload(uploadId, "finalize"), null).close()
+        // The answer of finalize is partial (200 result or 202 state): the status has all of it.
+        return getUpload(uploadId)
+    }
+
+    private fun url(vararg segments: String): HttpUrl = channel.url("api/backup").with(segments)
+
+    private fun upload(vararg segments: String): HttpUrl = channel.url("api/uploads").with(segments)
+
+    private fun HttpUrl.with(segments: Array<out String>): HttpUrl =
+        newBuilder().also { builder -> segments.forEach { builder.addPathSegment(it) } }.build()
 }

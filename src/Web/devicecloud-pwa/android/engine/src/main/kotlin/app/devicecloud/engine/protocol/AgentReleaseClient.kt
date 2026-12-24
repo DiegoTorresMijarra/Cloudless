@@ -9,5 +9,6 @@ interface AgentReleaseClient {
 }
 
 class HttpAgentReleaseClient(private val channel: HttpChannel) : AgentReleaseClient {
-    override fun getCatalog(): AgentReleaseCatalog = TODO()
+    override fun getCatalog(): AgentReleaseCatalog =
+        channel.get(channel.url("api/agent-releases")).read(AgentReleaseCatalog::fromJson)
 }

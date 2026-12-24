@@ -152,6 +152,7 @@ function Get-Installer([string]$name, [object[]]$arguments) { $installer.GetType
 $all = @(foreach ($code in (Get-Installer 'Products' $null)) { [string]$code })
 $agent = @(foreach ($code in (Get-Installer 'RelatedProducts' @('{8D0F4B7E-3C61-4F0A-9A57-1E2B6C4D9A10}'))) { [string]$code })
 "all=$($all.Count)"
+"versions=[$(@($agent | ForEach-Object { Get-Installer 'ProductInfo' ([object[]]@([string]$_, 'VersionString')) }) -join ',')]"
 "assigned=[$(@($agent | ForEach-Object { Get-Installer 'ProductInfo' ([object[]]@([string]$_, 'AssignmentType')) }) -join ',')]"
 '@
 
@@ -170,10 +171,11 @@ Write-Host '== package of a release'
 $release = (Resolve-Path $ReleaseMsi).Path
 $actions = @(Read-Msi $release 'SELECT `Action` FROM `CustomAction`')
 $properties = @(Read-Msi $release 'SELECT `Property` FROM `Property`')
-$tested = @(Read-Msi (Resolve-Path $NewMsi).Path 'SELECT `Action` FROM `CustomAction`')
+$tested = @(Read-Msi (Resolve-Path $NewMsi).Path 'SELECT `Component` FROM `Component`')
+$components = @(Read-Msi $release 'SELECT `Component` FROM `Component`')
 Check ($actions -contains 'DcRestart') 'it restarts the agent when it fails' ($actions -join ',')
-Check ($tested -contains 'DcTestFail') 'the test build has the action that makes it fail' ($tested -join ',')
-Check ($actions -notcontains 'DcTestFail' -and $properties -notcontains 'DC_TESTFAIL') 'the release package does not' ($actions -join ',')
+Check ($tested -contains 'DcTestFail') 'the test build has the component that makes it fail'
+Check ($components -notcontains 'DcTestFail' -and $properties -notcontains 'DC_TESTFAIL') 'the release package does not'
 $sequence = @(Read-Msi $release 'SELECT `Action` FROM `InstallExecuteSequence` ORDER BY `Sequence`')
 $order = @('InstallInitialize', 'RemoveExistingProducts', 'InstallFinalize' | ForEach-Object { [array]::IndexOf($sequence, $_) })
 # Right after: Windows Installer refuses the upgrade (2613) if anything is between them.
@@ -281,14 +283,7 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     Check (@(Get-Agent 'dc-pedro').Count -eq 0) 'no agent process of pedro'
 
     Write-Host '== upgrade that fails'
-    # The same package again: right away, and after the service of Windows Installer has ended.
-    $code = @(Read-Msi $new "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductCode'")[0]
-    function Show-Cache([string]$when) {
-        Write-Host "     cache $when ($code):"
-        Get-ChildItem "$env:SystemRoot\Installer" -Force -File | ForEach-Object { Write-Host "       $($_.Name) $($_.Length) $($_.CreationTime.ToString('HH:mm:ss')) $((Get-Acl -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Owner)" }
-        Write-Host "       msiexec: $(@(Get-Process msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
-    }
-    Show-Cache 'before'
+    $oldVersion = @(Read-Msi $old "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductVersion'")[0]
     $files = @(Get-ChildItem $programs -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object)
     $version = (Get-Item $exe).VersionInfo.ProductVersion
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
@@ -296,7 +291,7 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     $before = @(Get-Agent 'dc-lucia')[0].ProcessId
     $msi = Invoke-Msi $lucia "/i `"$new`" DC_TESTFAIL=1" 'upgrade-fails'
     Check ($msi.Code -eq 1603) 'the upgrade fails' "code $($msi.Code)"
-    Check ($msi.Log -match 'RemoveExistingProducts' -and $msi.Log -match 'fallo provocado') 'after removing the old version'
+    Check ($msi.Log -match 'RemoveExistingProducts' -and $msi.Log -match 'DeviceCloudTestFail') 'after removing the old version'
     $left = @(Get-ChildItem $programs -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object)
     Check (($left -join "`n") -eq ($files -join "`n")) 'the files of the old version are back' "files before=$($files.Count) after=$($left.Count)"
     $now = if (Test-Path $exe) { (Get-Item $exe).VersionInfo.ProductVersion } else { 'none' }
@@ -308,23 +303,13 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
 '@ + $products)
     Check ($user.Output -match 'assigned=\[0\]') 'one product is registered' $user.Output
     Check ($user.Output -match 'startup=(task|run)') 'start at sign-in stays registered' $user.Output
+    Check ($user.Output -match "versions=\[$([regex]::Escape($oldVersion))\]") 'and it is the old one' $user.Output
     # Its content may have changed: the agent that is running again renews it.
     Check ((Test-Path $credential[0].FullName) -and (Get-Item $credential[0].FullName).Length -gt 0) 'it stays linked'
     $running = Wait-Agent 'dc-lucia' $true
     $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)
     Check ($running -and $after -notcontains $before) 'the agent is running again' "before=$before after=$($after -join ',')"
     if (-not $running -or $script:bad -gt 0) { Show-Log $msi }
-    Show-Cache 'after the failure'
-    $again = Invoke-Msi $lucia "/i `"$new`"" 'retry-at-once'
-    Show-Cache 'after the retry'
-    if ($again.Code -ne 0) {
-        Stop-Service msiserver -Force -ErrorAction Continue
-        Start-Sleep -Seconds 2
-        Show-Cache 'with the service stopped'
-        $again = Invoke-Msi $lucia "/i `"$new`"" 'retry-after-service'
-    }
-    Write-Host "     DIAGNOSIS ends with $($again.Code)"
-    Fail 'diagnosis only'
 
     Write-Host '== upgrade'
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })

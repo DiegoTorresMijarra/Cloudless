@@ -34,6 +34,13 @@
         <Environment Id="UserPath" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" Permanent="no" />
         <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
       </Component>
+<?if $(TestBuild) = 1 ?>
+      <!-- Test builds only: with DC_TESTFAIL=1, a key that a standard user may not write makes the engine itself fail with the
+           old version already removed (test-msi.ps1). Not a deferred action: the engine would undo everything as the user. -->
+      <Component Id="DcTestFail" Directory="INSTALLFOLDER" Guid="b7e0c1d4-52a9-4f3e-9c68-0d1f7a35e2b9" Condition="DC_TESTFAIL = 1">
+        <RegistryValue Root="HKLM" Key="Software\DeviceCloudTestFail" Name="Fail" Value="1" Type="string" KeyPath="yes" />
+      </Component>
+<?endif?>
     </Feature>
 
     <Binary Id="Actions" SourceFile="actions.js" />
@@ -48,9 +55,7 @@
     <CustomAction Id="DcRestart" BinaryRef="Actions" JScriptCall="dcRestart" Execute="immediate" Return="ignore" />
     <CustomAction Id="DcRestartCancel" BinaryRef="Actions" JScriptCall="dcRestart" Execute="immediate" Return="ignore" />
 <?if $(TestBuild) = 1 ?>
-    <!-- Test builds only: DC_TESTFAIL=1 fails the installation at its end, to prove the rollback (test-msi.ps1). -->
     <Property Id="DC_TESTFAIL" Secure="yes" />
-    <CustomAction Id="DcTestFail" BinaryRef="Actions" JScriptCall="dcTestFail" Execute="deferred" Return="check" />
 <?endif?>
 
     <InstallExecuteSequence>
@@ -62,9 +67,6 @@
            InstallInitialize and RemoveExistingProducts (error 2613), and after it they would run before the old files return. -->
       <Custom Action="DcRestart" OnExit="error" Condition="DC_WASRUNNING" />
       <Custom Action="DcRestartCancel" OnExit="cancel" Condition="DC_WASRUNNING" />
-<?if $(TestBuild) = 1 ?>
-      <Custom Action="DcTestFail" Before="InstallFinalize" Condition="DC_TESTFAIL = 1" />
-<?endif?>
       <Custom Action="DcDisableStartup" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <!-- An upgrade keeps the registration as the user left it, and starts the agent only if it was running. -->
       <Custom Action="DcLink" After="InstallFinalize" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />

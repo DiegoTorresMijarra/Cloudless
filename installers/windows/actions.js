@@ -168,12 +168,6 @@ function dcRestart() {
     return success;
 }
 
-// In test builds only.
-function dcTestFail() {
-    dcLog("fallo provocado (DC_TESTFAIL).");
-    return failure;
-}
-
 // The agent is being removed: a start that stays registered must not stop that.
 function dcDisableStartup() {
     try {

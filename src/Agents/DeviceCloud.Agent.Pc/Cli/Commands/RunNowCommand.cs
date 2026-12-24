@@ -10,6 +10,8 @@ namespace DeviceCloud.Agent.Pc.Cli.Commands;
 
 internal static class RunNowCommand
 {
+    private const int ShownIssues = 10;
+
     public static Command Create(CliContext context)
     {
         var job = new Argument<string?>("job")
@@ -193,8 +195,14 @@ internal static class RunNowCommand
                     var jobId = run.GetProperty("jobId").GetString()!;
                     var status = run.GetProperty("status").ToString();
                     var code = run.TryGetProperty("code", out var c) ? c.GetString() : null;
+                    var issues = await IssuesAsync(state, Guid.Parse(jobId), ct);
+                    var with = issues.Count switch { 0 => "", 1 => " con 1 incidencia", var count => $" con {count} incidencias" };
                     context.Out.WriteLine(
-                        $"{Text.Clean(jobs.GetValueOrDefault(jobId) ?? jobId)}: {Spanish(status)}{(code is null ? "" : $" ({Text.Clean(code)})")}");
+                        $"{Text.Clean(jobs.GetValueOrDefault(jobId) ?? jobId)}: {Spanish(status)}{with}{(code is null ? "" : $" ({Text.Clean(code)})")}");
+                    foreach (var issue in issues.Take(ShownIssues))
+                        context.Out.WriteLine($"  {IssueText.Describe(issue)}");
+                    if (issues.Count > ShownIssues)
+                        context.Out.WriteLine($"  … y {issues.Count - ShownIssues} más: están en la Ejecución, en la web.");
                 }
             }
             else if (result.RootElement.TryGetProperty("code", out var code))
@@ -205,6 +213,10 @@ internal static class RunNowCommand
 
         return command.State == LocalCommandState.Succeeded ? CliExit.Ok : CliExit.Server;
     }
+
+    // A Run that ends well may have left files behind: a locked file, a folder that is not there.
+    private static async Task<IReadOnlyList<LocalRunIssue>> IssuesAsync(IAgentStateStore state, Guid job, CancellationToken ct) =>
+        await state.GetLatestRunAsync(job, ct) is { } run ? await state.GetRunIssuesAsync(run.Id, ct) : [];
 
     // An unreadable copy must not hide the report: the identifier is shown instead.
     private static string? NameOf(JobCopy copy)

@@ -122,4 +122,22 @@ public sealed partial class BackgroundAgentTests
             [.. await agent.State.GetCommandsAsync(LocalCommandState.Queued, Ct), .. await agent.State.GetCommandsAsync(LocalCommandState.Running, Ct)],
             c => c.Kind == LocalCommandKind.RunNow);
     }
+
+    [Fact]
+    public async Task Run_now_wait_says_what_was_not_copied()
+    {
+        await using var cloud = await Cloud.StartAsync(fixture);
+        await LinkWithDocsAsync(cloud);
+        await BackUpAsync(cloud);
+        Directory.Move(cloud.Device.Source, cloud.Device.Source + "-away");
+        var cli = new Cli(cloud.Device);
+
+        var exit = await cli.RunAsync("run-now", "--wait");
+
+        // The Run ended, as the server also says; what is missing is told and not left to be guessed.
+        Assert.True(exit == CliExit.Ok, cli.All);
+        Assert.Contains("Docs: completada con 1 incidencia", cli.Out.ToString());
+        Assert.Contains("no se encontró el origen", cli.Out.ToString());
+        Directory.Move(cloud.Device.Source + "-away", cloud.Device.Source);
+    }
 }

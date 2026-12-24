@@ -1,9 +1,15 @@
+using System.Collections.Concurrent;
 using System.Net;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Integration.Tests.Ingest.Tus;
 using DeviceCloud.Integration.Tests.Storage;
 using DeviceCloud.Tests.Tus;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
@@ -319,5 +325,132 @@ public class CorsTests(IdentityDatabaseFixture fixture) : IClassFixture<Identity
 
         AssertReadable(response, HttpStatusCode.PartialContent, "GET /api/content");
         Assert.NotEmpty(List(response, "Content-Range"));
+    }
+    private const string Secret = "secret-detail-of-the-exception";
+
+    private async Task<OidcTestHost> StartFailingAsync(ErrorLog log)
+    {
+        var database = $"cors_{Guid.NewGuid():N}";
+        await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        // A real server: TestServer rethrows the exception to the caller instead of answering as Kestrel does. And Production:
+        // in Development the developer exception page answers, with the exception in the body.
+        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, logProvider: log,
+            settings: new Dictionary<string, string> { ["environment"] = "Production" },
+            configureServices: services => services.AddSingleton<IStartupFilter, FailingEndpoints>(), kestrel: true);
+    }
+
+    private static async Task<HttpResponseMessage> GetAsync(OidcTestHost host, string path, string origin = App, CancellationToken ct = default)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.TryAddWithoutValidation("Origin", origin);
+        return await host.Client().SendAsync(request, ct);
+    }
+
+    [Fact]
+    public async Task An_unhandled_exception_is_a_500_problem_the_app_can_read()
+    {
+        var log = new ErrorLog();
+        await using var host = await StartFailingAsync(log);
+
+        var response = await GetAsync(host, "/api/test/boom");
+
+        AssertReadable(response, HttpStatusCode.InternalServerError, "/api/test/boom");
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(Secret, body);
+        Assert.Contains("500", body);
+        Assert.Contains(log.Errors, e => e.Message == Secret);
+    }
+
+    [Fact]
+    public async Task A_bad_request_exception_keeps_its_status_and_is_readable()
+    {
+        await using var host = await StartFailingAsync(new ErrorLog());
+
+        var response = await GetAsync(host, "/api/test/too-large");
+
+        AssertReadable(response, HttpStatusCode.RequestEntityTooLarge, "/api/test/too-large");
+    }
+
+    [Fact]
+    public async Task A_failure_after_the_response_started_cuts_the_connection()
+    {
+        await using var host = await StartFailingAsync(new ErrorLog());
+
+        await Assert.ThrowsAnyAsync<HttpRequestException>(async () =>
+            await (await GetAsync(host, "/api/test/started")).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_request_the_client_aborts_is_not_logged_as_an_error()
+    {
+        var log = new ErrorLog();
+        var endpoints = new TaskCompletionSource();
+        FailingEndpoints.Waiting = endpoints;
+        await using (var host = await StartFailingAsync(log))
+        {
+            using var abort = new CancellationTokenSource();
+            var call = GetAsync(host, "/api/test/wait", ct: abort.Token);
+            await endpoints.Task;
+            await abort.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        } // disposing the server waits for the request to end
+
+        Assert.DoesNotContain(log.Errors, e => e is OperationCanceledException);
+    }
+
+    private sealed class FailingEndpoints : IStartupFilter
+    {
+        public static TaskCompletionSource? Waiting;
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            next(app);
+            app.Run(async context =>
+            {
+                switch (context.Request.Path.Value)
+                {
+                    case "/api/test/boom":
+                        throw new InvalidOperationException(Secret);
+                    case "/api/test/too-large":
+                        throw new BadHttpRequestException(Secret, StatusCodes.Status413PayloadTooLarge);
+                    case "/api/test/started":
+                        await context.Response.WriteAsync("partial");
+                        await context.Response.Body.FlushAsync();
+                        throw new InvalidOperationException(Secret);
+                    case "/api/test/wait":
+                        Waiting!.TrySetResult();
+                        await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                        break;
+                    default:
+                        context.Response.StatusCode = StatusCodes.Status404NotFound;
+                        break;
+                }
+            });
+        };
+    }
+
+    private sealed class ErrorLog : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<Exception> Errors { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error && exception is not null)
+                Errors.Enqueue(exception);
+        }
+
+        public void Dispose() { }
     }
 }

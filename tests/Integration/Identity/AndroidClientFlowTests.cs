@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -23,7 +24,7 @@ public sealed class AndroidClientFlowTests(IdentityDatabaseFixture fixture) : IC
     private const string Scopes = "openid profile offline_access dc.api";
     private const string LinkGrant = "urn:devicecloud:params:oauth:grant-type:device_link_code";
 
-    private async Task<OidcTestHost> StartAsync()
+    private async Task<OidcTestHost> StartAsync(Action<IServiceCollection>? configureServices = null)
     {
         var database = $"android_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -33,7 +34,7 @@ public sealed class AndroidClientFlowTests(IdentityDatabaseFixture fixture) : IC
             await create.ExecuteNonQueryAsync();
         }
         return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: configureServices);
     }
 
     private static async Task<UserId> SeedLuciaAsync(OidcTestHost host)
@@ -223,6 +224,90 @@ public sealed class AndroidClientFlowTests(IdentityDatabaseFixture fixture) : IC
         var refreshed = await TokenAsync(host.SecureClient(), ("grant_type", "refresh_token"), ("client_id", "devicecloud-agent"),
             ("refresh_token", relinked.GetProperty("refresh_token").GetString()!));
         Assert.False((await JsonAsync(refreshed)).TryGetProperty("dc_owner_user_name", out _));
+    }
+
+    // The code is consumed by the use case: nothing read after that may leave the app without its tokens (identity.md §14.3).
+    [Fact]
+    public async Task The_owner_is_not_read_again_after_the_code_is_consumed()
+    {
+        var users = new UserReadsFailAfterRedeem();
+        await using var host = await StartAsync(users.Decorate);
+        await SeedLuciaAsync(host);
+        var bearer = await LoginAsync(host, "lucia");
+
+        users.Enabled = true;
+        var linked = await LinkAsync(host, bearer);
+        users.Enabled = false;
+        var deviceId = linked.GetProperty("device_id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(host, HttpMethod.Post, $"/api/devices/{deviceId}/force-relink", null, bearer)).StatusCode);
+        var code = await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", new { deviceId }, bearer);
+        var relinkCode = (await JsonAsync(code)).GetProperty("code").GetString()!;
+        users.Enabled = true;
+        var relinked = await RedeemAsync(host, relinkCode);
+
+        foreach (var response in new[] { linked, relinked })
+        {
+            Assert.Equal("lucia", response.GetProperty("dc_owner_user_name").GetString());
+            Assert.Equal("Lucía", response.GetProperty("dc_owner_display_name").GetString());
+        }
+    }
+
+    /// <summary>While enabled, every user read after a link code has been redeemed fails.</summary>
+    private sealed class UserReadsFailAfterRedeem
+    {
+        private volatile bool _enabled;
+        private volatile bool _redeemed;
+
+        public bool Enabled
+        {
+            set
+            {
+                _redeemed = false;
+                _enabled = value;
+            }
+        }
+
+        public void Decorate(IServiceCollection services)
+        {
+            Wrap<IDeviceLinkCodeRepository>(services, method =>
+            {
+                if (method == nameof(IDeviceLinkCodeRepository.TryRedeemAsync)) _redeemed = true;
+            });
+            Wrap<IUserRepository>(services, method =>
+            {
+                if (_enabled && _redeemed && method.StartsWith("Get", StringComparison.Ordinal))
+                    throw new InvalidOperationException("The user was read after the link code was consumed.");
+            });
+        }
+
+        private static void Wrap<T>(IServiceCollection services, Action<string> before) where T : class
+        {
+            var inner = services.Last(d => d.ServiceType == typeof(T));
+            services.Remove(inner);
+            services.Add(new ServiceDescriptor(typeof(T), provider =>
+            {
+                var target = inner.ImplementationFactory?.Invoke(provider)
+                    ?? inner.ImplementationInstance
+                    ?? ActivatorUtilities.CreateInstance(provider, inner.ImplementationType!);
+                var proxy = DispatchProxy.Create<T, Interceptor<T>>();
+                var interceptor = (Interceptor<T>)(object)proxy;
+                interceptor.Target = (T)target;
+                interceptor.Before = before;
+                return proxy;
+            }, inner.Lifetime));
+        }
+    }
+
+    public class Interceptor<T> : DispatchProxy where T : class
+    {
+        public T Target { get; set; } = null!;
+        public Action<string> Before { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            Before(targetMethod!.Name);
+            return targetMethod.Invoke(Target, args);
+        }
     }
 
     private static async Task<JsonElement> LinkAsync(OidcTestHost host, string bearer, Guid? deviceId = null)

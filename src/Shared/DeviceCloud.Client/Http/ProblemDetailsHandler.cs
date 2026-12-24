@@ -24,7 +24,10 @@ internal sealed class ProblemDetailsHandler(ChannelState state, TimeProvider tim
                 : status is 429 or 503;
             if (status == 426)
                 state.MarkUnsupported(problem);
-            throw new ProtocolException(response.StatusCode, code, retryable, RetryAfter.From(response, time), problem);
+            throw new ProtocolException(response.StatusCode, code, retryable, RetryAfter.From(response, time), problem)
+            {
+                Location = response.Headers.Location,
+            };
         }
     }
 

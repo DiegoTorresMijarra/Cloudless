@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="../Contracts/Support/TusTestClient.cs" Link="Ingest/Tus/TusTestClient.cs" />
     <Compile Include="../Contracts/Tus/TusServerContract.cs" Link="Ingest/Tus/TusServerContract.cs" />
+    <Compile Include="../Contracts/Tus/TusUploaderContract.cs" Link="Ingest/Tus/TusUploaderContract.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />

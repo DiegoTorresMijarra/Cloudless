@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using DeviceCloud.Contracts.Backup.V1;
 
 namespace DeviceCloud.Client.Http;
 
@@ -39,12 +40,15 @@ internal sealed class RateBudgetHandler(ChannelState state, TimeProvider time, d
         try
         {
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-            if (!document.RootElement.TryGetProperty("limits", out var limits))
+            if (!document.RootElement.TryGetProperty("limits", out var element)
+                || element.Deserialize<ProtocolLimits>(ProtocolJson.Options) is not { } limits)
                 return;
-            _backup.Publish(Limit(limits, "requestsPerMinute"));
-            _transfers.Publish(Limit(limits, "tusRequestsPerMinute"));
-            _restoreContent.Publish(Limit(limits, "restoreRequestsPerMinute"));
-            _exportContent.Publish(Limit(limits, "exportContentRequestsPerMinute"));
+            _backup.Publish(Positive(limits.RequestsPerMinute));
+            _transfers.Publish(Positive(limits.TusRequestsPerMinute));
+            _restoreContent.Publish(Positive(limits.RestoreRequestsPerMinute));
+            // Not part of ProtocolLimits yet.
+            if (element.TryGetProperty("exportContentRequestsPerMinute", out var export) && export.TryGetInt32(out var perMinute))
+                _exportContent.Publish(Positive(perMinute));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
@@ -52,8 +56,7 @@ internal sealed class RateBudgetHandler(ChannelState state, TimeProvider time, d
         }
     }
 
-    private static int? Limit(JsonElement limits, string name) =>
-        limits.TryGetProperty(name, out var value) && value.TryGetInt32(out var limit) && limit > 0 ? limit : null;
+    private static int? Positive(int limit) => limit > 0 ? limit : null;
 }
 
 /// <summary>At most <c>floor(published * fraction)</c> requests in any window of one minute.</summary>

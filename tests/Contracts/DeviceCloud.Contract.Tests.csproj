@@ -22,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj" />
+    <ProjectReference Include="../../src/Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />
     <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
     <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Platform.Linux/DeviceCloud.Agent.Pc.Platform.Linux.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />

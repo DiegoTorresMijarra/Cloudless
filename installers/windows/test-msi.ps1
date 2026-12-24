@@ -87,7 +87,7 @@ function Get-Agent([string]$user) {
 
 function Wait-Agent([string]$user, [bool]$running) {
     foreach ($i in 1..60) {
-        if (((Get-Agent $user).Count -gt 0) -eq $running) { return $true }
+        if ((@(Get-Agent $user).Count -gt 0) -eq $running) { return $true }
         Start-Sleep -Milliseconds 500
     }
     $false
@@ -187,42 +187,46 @@ $task = Get-ScheduledTask -TaskName 'DeviceCloud Agent' -ErrorAction SilentlyCon
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent'
 "startup=$(if ($task) { 'task' } elseif ($run) { 'run' } else { 'none' })"
 "path=$([Environment]::GetEnvironmentVariable('Path', 'User'))"
-$names = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' | ForEach-Object { $_.GetValue('DisplayName') }
-"hklm=$(@($names | Where-Object { $_ -like 'DeviceCloud*' }).Count)"
+$installer = New-Object -ComObject WindowsInstaller.Installer
+"products=$(@($installer.ProductsEx('', '', 7) | Where-Object { $_.InstallProperty('ProductName') -like 'DeviceCloud*' } | ForEach-Object { $_.Context }) -join ',')"
 '@
     Check ($user.Output -match 'startup=(task|run)') "start at sign-in is registered ($([regex]::Match($user.Output, 'startup=\w+').Value))"
     Check ($user.Output -match [regex]::Escape("$programs")) 'the program folder is in the PATH of the user'
-    Check ($user.Output -match 'hklm=0') 'nothing is installed for the whole machine' $user.Output
+    # Windows Installer keeps the entry of the uninstall list of a per-user product under HKLM too: what counts is the context.
+    # 2 is per user, 4 the whole machine.
+    Check ($user.Output -match 'products=2\s') 'it is installed for lucia only, not for the machine' $user.Output
 
-    $agent = (Get-Agent 'dc-lucia')[0]
+    $agent = @(Get-Agent 'dc-lucia')[0]
     $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($agent.ParentProcessId)"
     $ids = @([int]$agent.ProcessId)
     if ($parent -and $parent.Name -eq 'conhost.exe') { $ids += [int]$parent.ProcessId }
     $ids += @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($agent.ProcessId) AND Name='conhost.exe'" | ForEach-Object { [int]$_.ProcessId })
-    $windows = Get-VisibleWindows $ids
+    $windows = @(Get-VisibleWindows $ids)
     Write-Host "     visible windows of processes $($ids -join ', '): $($windows.Count) $($windows -join '; ')"
     Check ($windows.Count -eq 0) 'the background process shows no window (conhost --headless)'
 
     $other = Invoke-As $pedro @"
 try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read=no' }
 "run=`$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent')"
+`$installer = New-Object -ComObject WindowsInstaller.Installer
+"products=`$(@(`$installer.ProductsEx('', '', 7) | Where-Object { `$_.InstallProperty('ProductName') -like 'DeviceCloud*' }).Count)"
 "installed=`$(Test-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\DeviceCloud Agent'))"
 "@
     Check ($other.Output -match 'read=no') 'pedro cannot read the agent folder of lucia' $other.Output
-    Check ($other.Output -match 'run=\s*(\r|\n|$)' -and $other.Output -match 'installed=False') 'pedro got no agent' $other.Output
-    Check ((Get-Agent 'dc-pedro').Count -eq 0) 'no agent process of pedro'
+    Check ($other.Output -match 'run=\s*(\r|\n|$)' -and $other.Output -match 'installed=False' -and $other.Output -match 'products=0') 'pedro got no agent' $other.Output
+    Check (@(Get-Agent 'dc-pedro').Count -eq 0) 'no agent process of pedro'
 
     Write-Host '== upgrade'
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
     Check ($credential.Count -gt 0) 'there is a saved credential'
-    $before = (Get-Agent 'dc-lucia')[0].ProcessId
+    $before = @(Get-Agent 'dc-lucia')[0].ProcessId
     $msi = Invoke-Msi $lucia "/i `"$new`"" 'upgrade'
     if ($msi.Code -ne 0) { Show-Log $msi; Fail "upgrade ended with $($msi.Code) (3010 would mean a pending restart)" }
     Check (Wait-Agent 'dc-lucia' $true) 'the background process is running again'
-    Check ((Get-Agent 'dc-lucia')[0].ProcessId -ne $before) 'it is a new process'
+    Check (@(Get-Agent 'dc-lucia')[0].ProcessId -ne $before) 'it is a new process'
     Check ((Get-Item $exe).VersionInfo.ProductVersion.StartsWith($NewVersion)) "the installed version is $NewVersion"
     Check (Test-Path $credential[0].FullName) 'the credential is kept'
-    Check ((Get-Content $requests).Count -eq 1) 'it did not link again'
+    Check (@(Get-Content $requests).Count -eq 1) 'it did not link again'
 
     Write-Host '== older version'
     $msi = Invoke-Msi $lucia "/i `"$old`"" 'downgrade'

@@ -10,7 +10,7 @@ No pegues nunca la clave privada ni su contraseña en un chat, un issue o un com
    ```bash
    minisign -G -p minisign.pub -s <carpeta segura>/minisign.key
    ```
-   Guarda `minisign.key` y la contraseña donde guardes tus secretos, con copia. Si se pierden, habrá que cambiar de clave y los agentes ya instalados no aceptarán los paquetes nuevos.
+   Guarda `minisign.key` y la contraseña donde guardes tus secretos, con copia. Si se pierden, habrá que cambiar de clave: quien compruebe un paquete nuevo con la clave pública antigua verá que no corresponde, y habrá que avisar del cambio (el agente no comprueba firmas por sí mismo).
 2. Sustituye `installers/agent-signing-key.pub` por tu `minisign.pub` (solo la pública) y haz commit. Es el único sitio donde se configura: de él salen la clave compilada en el agente, la de `install.sh` y `Agent:SigningPublicKey` de la imagen. No dejes «test» ni «provisional» en su primera línea.
 3. En GitHub, en *Settings > Secrets and variables > Actions > New repository secret*, crea:
    | Secreto | Contenido |

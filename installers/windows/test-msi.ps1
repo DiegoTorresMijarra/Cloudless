@@ -137,10 +137,10 @@ $products = @'
 
 $installer = New-Object -ComObject WindowsInstaller.Installer
 function Get-Installer([string]$name, [object[]]$arguments) { $installer.GetType().InvokeMember($name, 'GetProperty', $null, $installer, $arguments) }
-$all = @(foreach ($code in (Get-Installer 'Products' $null)) { $code })
-$agent = @(foreach ($code in (Get-Installer 'RelatedProducts' @('{8D0F4B7E-3C61-4F0A-9A57-1E2B6C4D9A10}'))) { $code })
+$all = @(foreach ($code in (Get-Installer 'Products' $null)) { [string]$code })
+$agent = @(foreach ($code in (Get-Installer 'RelatedProducts' @('{8D0F4B7E-3C61-4F0A-9A57-1E2B6C4D9A10}'))) { [string]$code })
 "all=$($all.Count)"
-"assigned=[$(@($agent | ForEach-Object { Get-Installer 'ProductInfo' @($_, 'AssignmentType') }) -join ',')]"
+"assigned=[$(@($agent | ForEach-Object { Get-Installer 'ProductInfo' ([object[]]@([string]$_, 'AssignmentType')) }) -join ',')]"
 '@
 
 New-Item -ItemType Directory -Force $Work | Out-Null

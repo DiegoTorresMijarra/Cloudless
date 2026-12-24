@@ -79,12 +79,94 @@ public sealed class SchedulerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_unfinished_Run_blocks_another_of_its_Job()
+    public async Task An_unfinished_Run_is_resumed_instead_of_opening_another()
     {
         var job = _server.Add("Fotos", interval: 60);
         await TickAfter(TimeSpan.Zero);
-        await _store.SaveRunAsync(StateFolder.Run(Guid.NewGuid()) with { JobId = job, StartedAt = _clock.Now, FinishedAt = null, EndReason = null });
-        Assert.Equal(0, await TickAfter(TimeSpan.FromHours(3)));
+        var run = StateFolder.Run(Guid.NewGuid()) with { JobId = job, StartedAt = _clock.Now, FinishedAt = null, EndReason = null };
+        await _store.SaveRunAsync(run);
+
+        Assert.Equal(1, await TickAfter(TimeSpan.Zero));
+        Assert.Equal((run.Id, run.Trigger, run.StartedAt), (_launcher.Launched[0].Resume?.Id, _launcher.Launched[0].Trigger, _launcher.Launched[0].DueAt));
+        Assert.Equal(0, await TickAfter(TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
+    public async Task A_cut_in_the_middle_is_resumed_after_the_next_query()
+    {
+        _server.Add("Fotos", interval: 60);
+        await TickAfter(TimeSpan.Zero);
+        _launcher.Cuts = 1;
+        Assert.Equal(1, await TickAfter(TimeSpan.FromMinutes(61)));
+        Assert.Equal(0, await TickAfter(TimeSpan.FromSeconds(30)));
+
+        Assert.Equal(1, await TickAfter(TimeSpan.FromMinutes(5)));
+        Assert.NotNull(_launcher.Launched[1].Resume);
+        Assert.Empty(await _store.GetUnfinishedRunsAsync());
+        Assert.Equal(0, await TickAfter(TimeSpan.FromMinutes(6)));
+    }
+
+    [Fact]
+    public async Task A_Job_that_keeps_failing_neither_spins_nor_takes_the_turn_of_another()
+    {
+        var failing = _server.Add("A", interval: 30);
+        var other = _server.Add("B", interval: 60);
+        await TickAfter(TimeSpan.Zero);
+        _launcher.Cuts = int.MaxValue;
+        _launcher.CutOnly = failing;
+        // Each attempt lasts longer than the time between queries.
+        _launcher.CutLasts = TimeSpan.FromMinutes(10);
+
+        Assert.Equal(1, await TickAfter(TimeSpan.FromMinutes(61)));
+        Assert.Equal(1, await TickAfter(TimeSpan.FromSeconds(30)));
+        Assert.Equal(other, _launcher.Launched[^1].Job.Id);
+        Assert.Equal(1, await TickAfter(TimeSpan.FromSeconds(30)));
+        Assert.Equal(failing, _launcher.Launched[^1].Job.Id);
+
+        _launcher.CutLasts = TimeSpan.Zero;
+        Assert.Equal(1, await TickAfter(TimeSpan.FromMinutes(6)));
+        Assert.Equal(0, await TickAfter(TimeSpan.FromSeconds(30)));
+        Assert.Equal(0, await TickAfter(TimeSpan.FromSeconds(30)));
+    }
+
+    [Theory]
+    [InlineData(RunTrigger.Scheduled, 0)]
+    [InlineData(RunTrigger.Manual, 1)]
+    public async Task A_resumption_keeps_the_conditions_of_its_trigger(RunTrigger trigger, int runs)
+    {
+        var job = _server.Add("Fotos", interval: 600, wifiOnly: true);
+        await TickAfter(TimeSpan.Zero);
+        await _store.SaveRunAsync(StateFolder.Run(Guid.NewGuid()) with { JobId = job, Trigger = trigger, StartedAt = _clock.Now });
+        _conditions.Network = ConditionState.NotMet;
+        Assert.Equal(runs, await TickAfter(TimeSpan.Zero));
+        _conditions.Network = ConditionState.Met;
+        Assert.Equal(1 - runs, await TickAfter(TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public async Task A_disabled_Job_is_not_resumed_until_it_is_enabled_again()
+    {
+        var job = _server.Add("Fotos", interval: 60);
+        _server.Change(job, j => j with { Enabled = false });
+        await TickAfter(TimeSpan.Zero);
+        await _store.SaveRunAsync(StateFolder.Run(Guid.NewGuid()) with { JobId = job, StartedAt = _clock.Now });
+        Assert.Equal(0, await TickAfter(TimeSpan.FromHours(2)));
+
+        _server.Change(job, j => j with { Enabled = true });
+        Assert.Equal(1, await TickAfter(TimeSpan.FromMinutes(6)));
+        Assert.NotNull(_launcher.Launched[0].Resume);
+    }
+
+    [Fact]
+    public async Task A_request_made_with_a_Run_halfway_waits_for_its_own_Run()
+    {
+        var job = _server.Add("Fotos", interval: 600, runRequested: true);
+        await _store.SaveRunAsync(StateFolder.Run(Guid.NewGuid()) with { JobId = job, Trigger = RunTrigger.Scheduled, StartedAt = _clock.Now });
+
+        Assert.Equal(1, await TickAfter(TimeSpan.Zero));
+        Assert.NotNull(_launcher.Launched[0].Resume);
+        Assert.Equal(1, await TickAfter(TimeSpan.Zero));
+        Assert.Equal((RunTrigger.Manual, null), (_launcher.Launched[1].Trigger, _launcher.Launched[1].Resume));
     }
 
     [Fact]
@@ -190,15 +272,28 @@ public sealed class SchedulerTests : IAsyncLifetime
         public IAgentStateStore Store { get; set; } = null!;
         public Server? Server { get; set; }
         public RunOutcome? Next { get; set; }
+        public int Cuts { get; set; }
+        public Guid? CutOnly { get; set; }
+        public TimeSpan CutLasts { get; set; }
 
         public async Task<RunOutcome> RunAsync(DueRun due, CancellationToken cancellationToken)
         {
             Launched.Add(due);
             var outcome = Next ?? new RunOutcome(RunOutcomeKind.Completed);
             Next = null;
+            var run = due.Resume ?? StateFolder.Run(Guid.NewGuid()) with { JobId = due.Job.Id, Trigger = due.Trigger, StartedAt = clock.Now };
+            if (Cuts > 0 && (CutOnly ?? due.Job.Id) == due.Job.Id)
+            {
+                // The network goes halfway: the local Run stays open.
+                Cuts--;
+                await Store.SaveRunAsync(run, cancellationToken);
+                clock.Now += CutLasts;
+                throw new HttpRequestException("cut");
+            }
+
             if (outcome.Kind == RunOutcomeKind.Completed)
             {
-                await Store.SaveRunAsync(StateFolder.Run(Guid.NewGuid(), LocalRunPhase.Done) with { JobId = due.Job.Id, StartedAt = clock.Now, FinishedAt = clock.Now }, cancellationToken);
+                await Store.SaveRunAsync(run with { Phase = LocalRunPhase.Done, FinishedAt = clock.Now }, cancellationToken);
                 Server?.ClearRunRequested();
             }
 
@@ -225,6 +320,12 @@ public sealed class SchedulerTests : IAsyncLifetime
                 [new AgentJobSource(name, "/home/lucia/" + name, null)], null, runRequested);
             _jobs.Add(job);
             return job.Id;
+        }
+
+        public void Change(Guid jobId, Func<AgentJob, AgentJob> change)
+        {
+            var i = _jobs.FindIndex(j => j.Id == jobId);
+            _jobs[i] = change(_jobs[i]);
         }
 
         public void ClearRunRequested()

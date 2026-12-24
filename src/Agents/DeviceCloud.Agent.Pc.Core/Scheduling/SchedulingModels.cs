@@ -13,12 +13,13 @@ public sealed class SchedulerOptions
 }
 
 /// <summary>A Run of a Job that is due since <paramref name="DueAt"/>.</summary>
-public sealed record DueRun(AgentJob Job, RunTrigger Trigger, LocalRunKind Kind, DateTimeOffset DueAt);
+/// <param name="Resume">The unfinished local Run to continue instead of opening one.</param>
+public sealed record DueRun(AgentJob Job, RunTrigger Trigger, LocalRunKind Kind, DateTimeOffset DueAt, LocalRun? Resume = null);
 
 /// <summary>What the agent knows about a Job when deciding whether it is due.</summary>
 /// <param name="Anchor">Start of the last finished Run, or when the Job was first seen.</param>
 /// <param name="ReceivedAt">When the copy of the Job was received.</param>
-public sealed record JobHistory(DateTimeOffset Anchor, DateTimeOffset? LastStartedAt, bool RunOpen, DateTimeOffset ReceivedAt, IReadOnlyList<SourceState> Sources);
+public sealed record JobHistory(DateTimeOffset Anchor, DateTimeOffset? LastStartedAt, LocalRun? OpenRun, DateTimeOffset ReceivedAt, IReadOnlyList<SourceState> Sources);
 
 public enum RunOutcomeKind
 {

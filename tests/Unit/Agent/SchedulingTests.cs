@@ -20,7 +20,10 @@ public sealed class SchedulingTests
             [new AgentJobSource("Fotos", "/home/lucia/Fotos", null)], null, runRequested);
 
     private static JobHistory History(DateTimeOffset anchor, bool runOpen = false, params SourceState[] sources) =>
-        new(anchor, anchor, runOpen, anchor, sources);
+        new(anchor, anchor, runOpen ? Open(anchor) : null, anchor, sources);
+
+    private static LocalRun Open(DateTimeOffset startedAt) => new(
+        Guid.NewGuid(), Guid.NewGuid(), 1, null, RunTrigger.Scheduled, LocalRunKind.Normal, LocalRunPhase.Uploading, Guid.NewGuid(), startedAt, null, null, null);
 
     private static SourceState Source(DateTimeOffset? verified, bool required = false, string name = "Fotos", Guid? root = null) =>
         new(Guid.Empty, 0, name, "/home/lucia/Fotos", root ?? Root, null, BaselineState.Established, verified, true, verified, required, SourceProbeState.Ok, 0);
@@ -132,11 +135,15 @@ public sealed class SchedulingTests
     }
 
     [Fact]
-    public void Nothing_is_due_for_a_disabled_Job_or_one_with_an_open_Run()
+    public void Nothing_is_due_for_a_disabled_Job_and_an_open_Run_is_due_to_be_resumed()
     {
         Assert.NotNull(_evaluator.Evaluate(Job(), History(Ten), Ten.AddHours(2)));
         Assert.Null(_evaluator.Evaluate(Job(enabled: false, runRequested: true), History(Ten), Ten.AddHours(2)));
-        Assert.Null(_evaluator.Evaluate(Job(runRequested: true), History(Ten, runOpen: true), Ten.AddHours(2)));
+        Assert.Null(_evaluator.Evaluate(Job(enabled: false), History(Ten, runOpen: true), Ten.AddHours(2)));
+
+        var history = History(Ten, runOpen: true);
+        var due = _evaluator.Evaluate(Job(runRequested: true), history, Ten.AddMinutes(1));
+        Assert.Equal((history.OpenRun, RunTrigger.Scheduled, Ten), (due?.Resume, due?.Trigger, due?.DueAt));
     }
 
     [Fact]

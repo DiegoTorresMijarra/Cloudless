@@ -13,7 +13,7 @@ public sealed class ScheduleEvaluator(SchedulerOptions? options = null)
 
     public DueRun? Evaluate(AgentJob job, JobHistory history, DateTimeOffset now)
     {
-        if (!job.Enabled || history.RunOpen)
+        if (!job.Enabled || history.OpenRun is not null)
             return null;
 
         var reconcile = ReconciliationDueAt(job, history, now);

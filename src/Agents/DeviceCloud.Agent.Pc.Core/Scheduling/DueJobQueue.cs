@@ -13,7 +13,7 @@ public sealed class DueJobQueue(IAgentStateStore store, SchedulerOptions? option
 
     public async Task<IReadOnlyList<DueRun>> GetDueAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
-        var unfinished = (await store.GetUnfinishedRunsAsync(cancellationToken).ConfigureAwait(false)).Select(r => r.JobId).ToHashSet();
+        var unfinished = (await store.GetUnfinishedRunsAsync(cancellationToken).ConfigureAwait(false)).ToLookup(r => r.JobId);
         var allSources = await store.GetSourceStatesAsync(cancellationToken).ConfigureAwait(false);
         var due = new List<DueRun>();
         foreach (var copy in await store.GetJobCopiesAsync(cancellationToken).ConfigureAwait(false))
@@ -22,7 +22,7 @@ public sealed class DueJobQueue(IAgentStateStore store, SchedulerOptions? option
             var latest = await store.GetLatestRunAsync(copy.JobId, cancellationToken).ConfigureAwait(false);
             var anchor = await AnchorAsync(copy, latest?.StartedAt, now, cancellationToken).ConfigureAwait(false);
             List<SourceState> sources = [.. allSources.Where(s => s.JobId == copy.JobId)];
-            var history = new JobHistory(anchor, latest?.StartedAt, unfinished.Contains(copy.JobId), copy.ReceivedAt, sources);
+            var history = new JobHistory(anchor, latest?.StartedAt, unfinished[copy.JobId].FirstOrDefault(), copy.ReceivedAt, sources);
             if (_evaluator.Evaluate(job, history, now) is { } run)
                 due.Add(run);
         }

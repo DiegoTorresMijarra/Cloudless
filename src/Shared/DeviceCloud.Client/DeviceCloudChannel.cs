@@ -21,6 +21,8 @@ public sealed class DeviceCloudChannel : IDisposable
     {
         var servers = options.ValidatedServerUrls();
         var clock = time ?? TimeProvider.System;
+        Servers = servers;
+        Time = clock;
         _state = new ChannelState(servers);
         Session = session;
         DelegatingHandler[] handlers =
@@ -56,6 +58,10 @@ public sealed class DeviceCloudChannel : IDisposable
     }
 
     public HttpClient Http { get; }
+
+    internal IReadOnlyList<Uri> Servers { get; }
+
+    internal TimeProvider Time { get; }
 
     public IDeviceSession Session { get; }
 

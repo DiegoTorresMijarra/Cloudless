@@ -20,4 +20,7 @@ public sealed class ProtocolException(HttpStatusCode status, string? code, bool 
 
     /// <summary>The body of the problem, for its extension members.</summary>
     public JsonElement? Problem { get; } = problem;
+
+    /// <summary>The <c>Location</c> of the response, as <c>409 upload_in_progress</c> sends it.</summary>
+    public Uri? Location { get; internal init; }
 }

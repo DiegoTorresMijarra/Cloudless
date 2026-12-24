@@ -76,9 +76,15 @@ public interface ITusUploader                   // §5
     Task<TusUploadOutcome> UploadAsync(TusUploadRequest request, IUploadSource source, IBandwidthLimiter limiter,
                                        IProgress<long>? progress, CancellationToken ct);
 }
+public interface IUploadSource     { Task<Stream> OpenAsync(long offset, CancellationToken ct); }   // uno por PATCH
+public interface IBandwidthLimiter { ValueTask WaitAsync(int bytes, CancellationToken ct); }
+public sealed record TusUploadRequest(string UploadId, Guid RunId, string NodePath, string Sha256, long Size, DateTimeOffset Mtime,
+    long MaxPatchBytes, long ChunkMaxBytes, Uri? Location = null, Func<Uri, CancellationToken, Task>? LocationCreated = null);
+public enum TusUploadResult { Created, Unchanged, Superseded, HashMismatch, Gone }
+public sealed record TusUploadOutcome(TusUploadResult Result, Guid? VersionId = null);
 ```
 
-`IUploadSource` abre el contenido de un fichero por desplazamiento (lo implementa el agente con su `IFileSystem`); `IBandwidthLimiter` es el limitador de cubo de fichas del límite de subida del Dispositivo ([agente-pc.md §6](agente-pc.md#6-recursos-prioridad-y-ancho-de-banda)). Los errores del protocolo se lanzan como `ProtocolException(Status, Code, Retryable, RetryAfter, Problem)`, con `code` de `ProtocolErrorCodes`; un código desconocido se trata según su estado HTTP (protocolo-backup.md §2).
+`IUploadSource` abre el contenido de un fichero por desplazamiento (lo implementa el agente con su `IFileSystem`); `IBandwidthLimiter` es el limitador de cubo de fichas (`BandwidthLimiter`, con un segundo de ráfaga; `SetRate(null)` quita el límite) del límite de subida del Dispositivo ([agente-pc.md §6](agente-pc.md#6-recursos-prioridad-y-ancho-de-banda)). Los errores del protocolo se lanzan como `ProtocolException(Status, Code, Retryable, RetryAfter, Problem)`, con `code` de `ProtocolErrorCodes`; un código desconocido se trata según su estado HTTP (protocolo-backup.md §2).
 
 ## 3. Canal HTTP
 
@@ -116,10 +122,12 @@ El cliente no sabe nada de procesos: el agente garantiza que solo un proceso lo 
 ## 5. Cliente tus
 
 Implementación propia sobre `HttpClient` de tus 1.0.0 con las extensiones que expone el servidor (`creation`, `creation-with-upload`, `expiration`, `termination`) ([Q95](../research/05-preguntas-resueltas.md#q95), confirmada; el cliente tus de pruebas de 0115 puede pasar a usarlo):
-- **Crear**: `POST /uploads` con `Upload-Length` y `Upload-Metadata` con los cinco de ADR-0012 más `uploadId` ([ADR-0047](../adr/0047-flujo-de-subida-de-e4-con-pasos-idempotentes-replan-y-uploadid.md): `runId`, `nodePath`, `sha256`, `size`, `mtime` y `uploadId`; base64 sin saltos de línea). Devuelve la `Location`, que el agente guarda para reanudar.
-- **Enviar**: `PATCH` con trozos de `min(maxPatchBytes, UploadChunkMaxBytes)`, `Upload-Offset` y `Content-Type: application/offset+octet-stream`, leyendo de `IUploadSource` desde el desplazamiento y pasando por el limitador de ancho de banda. Un `PATCH` sin progreso durante 60 s se cancela y se reanuda.
+- **Crear**: `POST /uploads` con `Upload-Length` y `Upload-Metadata` con los cinco de ADR-0012 más `uploadId` ([ADR-0047](../adr/0047-flujo-de-subida-de-e4-con-pasos-idempotentes-replan-y-uploadid.md): `runId`, `nodePath`, `sha256`, `size`, `mtime` y `uploadId`; base64 sin saltos de línea). La `Location` se entrega a `LocationCreated` antes de enviar contenido, para que el agente la guarde y la devuelva en `Location` al reanudar. Se guarda relativa (`uploads/{id}`) y solo se sigue una `Location` de una URL configurada; otra lanza `InvalidDataException` y no recibe ninguna petición.
+- **Enviar**: `PATCH` con trozos de `min(maxPatchBytes, UploadChunkMaxBytes)`, `Upload-Offset` y `Content-Type: application/offset+octet-stream`, leyendo de `IUploadSource` desde el desplazamiento y pasando por el limitador de ancho de banda. Un `PATCH` sin progreso durante 60 s (sin contar la espera del limitador) se cancela y se reanuda; la respuesta del último `PATCH`, que incluye la finalización, se espera hasta 5 min **(propuesta local)**.
 - **Reanudar**: `HEAD` y continuar desde `Upload-Offset`. `404` (recurso caducado a las 24 h): otro `POST` con el mismo `uploadId`, desde 0. `409 upload_in_progress`: continuar en la `Location` devuelta. `410 upload_gone`: resultado `Gone`.
 - **Finalizar**: el último `PATCH` devuelve `204` con `DeviceCloud-Upload-Result` (`created`, `unchanged`, `superseded`), o `460 hash_mismatch` (resultado `HashMismatch`), o `503` (`blob_unavailable`, `storage_busy`: `POST /api/uploads/{uploadId}/finalize` tras `Retry-After`). Si se pierde la respuesta del último `PATCH`: `GET /api/uploads/{uploadId}` y `finalize` si hace falta.
+- **Confirmación**: solo se informa `Created`, `Unchanged` o `Superseded` con la cabecera del último `PATCH` o con el estado `committed`; una subida completa sin resultado pasa a consultar el estado (`VersionId` solo se conoce por esa vía).
+- **Reintentos** **(propuesta local)**: 5 fallos seguidos sin avanzar (red, `5xx`, respuestas incoherentes), con esperas de 1, 2, 4 y 8 s o `Retry-After`; después se lanza el último error. Los fallos de `IUploadSource` (o un contenido más corto que `Size`) no se reintentan.
 - **Concurrencia**: como mucho `min(limits.maxConcurrentUploads, 4)` subidas a la vez (la controla el agente); `429 too_many_uploads` y `too_many_open_uploads` esperan `Retry-After`.
 
 ## 6. Descarga de contenido

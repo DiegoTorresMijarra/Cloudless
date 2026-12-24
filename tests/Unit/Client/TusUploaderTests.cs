@@ -121,7 +121,7 @@ public class TusUploaderTests
     public async Task A_patch_without_progress_for_60_seconds_is_cancelled_and_resumed()
     {
         var time = new ManualTimeProvider();
-        var tus = new Tus(3);
+        var tus = new Tus(6);
         var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelled = false;
         var server = new FakeServer(async (r, ct) =>
@@ -135,17 +135,18 @@ public class TusUploaderTests
         using var channel = ClientTestKit.Channel(server, time);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var upload = UploadAsync(channel, Request(3), new BytesSource([1, 2, 3]), limit.Token);
+        var upload = UploadAsync(channel, Request(6), new BytesSource([1, 2, 3, 4, 5, 6]), limit.Token);
         await Task.WhenAny(stuck.Task, upload);
         Assert.True(stuck.Task.IsCompleted);
         time.Advance(TimeSpan.FromSeconds(59));
         Assert.False(cancelled);
         time.Advance(TimeSpan.FromSeconds(1));
-        while (!upload.IsCompleted) { time.Advance(TimeSpan.FromSeconds(1)); await Task.Yield(); }
+        // Slow virtual steps: a fast pump would also expire the watchdog of the resumed requests.
+        while (!upload.IsCompleted) { time.Advance(TimeSpan.FromMilliseconds(100)); await Task.Delay(10); }
 
         Assert.Equal(TusUploadResult.Created, (await upload).Result);
         Assert.True(cancelled);
-        Assert.Equal(["POST", "PATCH", "HEAD", "PATCH"], server.Requests.Select(r => r.Method.Method));
+        Assert.Equal(["POST", "PATCH", "HEAD", "PATCH", "PATCH"], server.Requests.Select(r => r.Method.Method));
     }
 
     [Fact]
@@ -162,5 +163,51 @@ public class TusUploaderTests
         await Assert.ThrowsAsync<InvalidDataException>(() => UploadAsync(channel, Request(3), new BytesSource([1, 2, 3])));
 
         Assert.All(server.Requests, r => Assert.Equal(ClientTestKit.Primary.Host, r.Uri.Host));
+    }
+
+    [Fact]
+    public async Task A_complete_upload_without_a_result_header_is_only_reported_as_the_server_status_says()
+    {
+        var tus = new Tus(3);
+        var server = new FakeServer(r =>
+        {
+            if (r.Method == HttpMethod.Get)
+                return FakeServer.Json(HttpStatusCode.OK, $$"""{"uploadId":"{{Id}}","state":"hash_mismatch","offset":3,"size":3}""");
+            var response = tus.Respond(r);
+            response.Headers.Remove("DeviceCloud-Upload-Result");
+            return response;
+        });
+        using var channel = ClientTestKit.Channel(server);
+
+        var outcome = await UploadAsync(channel, Request(3), new BytesSource([1, 2, 3]));
+
+        Assert.Equal(TusUploadResult.HashMismatch, outcome.Result);
+        Assert.Equal("/api/uploads/" + Id, server.Requests[^1].Uri.AbsolutePath);
+    }
+
+    private sealed class BrokenSource : IUploadSource
+    {
+        public int Opened;
+
+        public Task<Stream> OpenAsync(long offset, CancellationToken ct)
+        {
+            Opened++;
+            throw new FileNotFoundException("gone");
+        }
+    }
+
+    [Fact]
+    public async Task A_failure_of_the_source_reaches_the_caller_and_is_not_retried()
+    {
+        var server = new FakeServer(new Tus(3).Respond);
+        using var channel = ClientTestKit.Channel(server);
+        var source = new BrokenSource();
+
+        // A retry would wait on the manual clock: the token turns that into a failure instead of a hang.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => UploadAsync(channel, Request(3), source, limit.Token));
+
+        Assert.Equal(1, source.Opened);
     }
 }

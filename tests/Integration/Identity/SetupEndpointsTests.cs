@@ -195,7 +195,7 @@ public sealed class SetupEndpointsTests(IdentityDatabaseFixture fixture) : IClas
             }
 
             var original = Console.Out;
-            var captured = new StringWriter();
+            var captured = new CapturedText();
             var logs = new CapturingLoggerProvider();
             Console.SetOut(captured);
             try

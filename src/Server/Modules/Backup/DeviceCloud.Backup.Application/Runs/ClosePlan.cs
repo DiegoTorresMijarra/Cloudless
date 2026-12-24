@@ -18,7 +18,10 @@ public sealed record PlanCounts(int BatchCount, int EntryCount, int DeletionCoun
 public sealed record ShortfallView(string Scope, long RequiredBytes, long AvailableBytes, long MissingBytes);
 
 /// <summary>The phase after the close: <c>linking</c> (or <c>uploading</c> when a repeat arrives later) with the progress of the links.</summary>
-public sealed record ClosePlanView(string Phase, int? Linked, int? Remaining, int? PendingUploads = null, int? ConvertedToUpload = null);
+public sealed record ClosePlanView(string Phase, int? Linked, int? Remaining, int? PendingUploads = null, int? ConvertedToUpload = null, DeletionCounts? Deletions = null);
+
+/// <summary>What became of the accepted deletions once the plan is closed (protocolo-backup.md 4.6).</summary>
+public sealed record DeletionCounts(int Trashed, int PendingConfirmation, int NotFound);
 
 /// <summary>
 /// The result of the close: the view, or a code with its details (<c>plan_incomplete</c> carries both counts, <c>quota_exceeded</c> its shortfalls).
@@ -146,7 +149,12 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
     private async Task<ClosePlanView> ViewAsync(BackupRun run, CancellationToken ct)
     {
         if (run.State == RunState.Uploading || run.PlanPhase == PlanPhase.Done)
-            return new ClosePlanView("uploading", null, null, await plan.CountPendingUploadsAsync(run.Id, ct), run.ConvertedToUpload);
+        {
+            var tally = await plan.TallyAsync(run.Id, ct);
+            int Deletions(EntryState state) => tally.Where(t => t.Kind == EntryKind.Deletion && t.State == state).Sum(t => t.Count);
+            return new ClosePlanView("uploading", null, null, await plan.CountPendingUploadsAsync(run.Id, ct), run.ConvertedToUpload,
+                new DeletionCounts(Deletions(EntryState.Deleted), Deletions(EntryState.PendingConfirmation), Deletions(EntryState.DeletionNotFound)));
+        }
         var totals = await plan.GetClosingTotalsAsync(run.Id, ct);
         return new ClosePlanView(run.PlanPhase.ToString().ToLowerInvariant(), totals.LinkedEntries,
             totals.LinkEntries - totals.LinkedEntries + await plan.CountPendingDeletionsAsync(run.Id, ct));

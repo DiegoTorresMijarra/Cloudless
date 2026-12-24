@@ -77,7 +77,7 @@ public sealed class RestoreReads(
         {
             if (root.Kind == NodeKind.File)
             {
-                var own = await VersionsAsync([root.Id], at, token);
+                var own = await VersionsAsync(principal, [root.Id], at, token);
                 IReadOnlyList<RestoreEntry> single = own.TryGetValue(root.Id, out var file) ? [EntryOf(root, "", file)] : [];
                 return new RestoreListingPage.Listed(single, null);
             }
@@ -120,7 +120,7 @@ public sealed class RestoreReads(
         {
             var block = ids.Select(id => candidates[id].Node).ToList();
             var visible = covered ? block : await ReadableAsync(principal, root, block, seen, token);
-            var found = await VersionsAsync(visible.Where(n => n.Kind == NodeKind.File).Select(n => n.Id).ToList(), at, token);
+            var found = await VersionsAsync(principal, visible.Where(n => n.Kind == NodeKind.File).Select(n => n.Id).ToList(), at, token);
             foreach (var (id, state) in found)
                 files[id] = state;
             return visible.Where(n => n.Kind != NodeKind.File || found.ContainsKey(n.Id)).Select(n => n.Id.Value).ToHashSet();
@@ -214,8 +214,10 @@ public sealed class RestoreReads(
         return (await guard.RequireAsync(principal, NodeActions.Read, node.Id.Value, null, ct)).IsAllowed;
     }
 
-    /// <summary>The Version each File restores (the current one, or the newest by key among those uploaded until <paramref name="at"/>).</summary>
-    private async Task<Dictionary<NodeId, FileState>> VersionsAsync(IReadOnlyCollection<NodeId> fileIds, DateTimeOffset? at, CancellationToken ct)
+    /// <summary>The Version each File restores (the current one, or the newest by key among those uploaded until <paramref name="at"/>).
+    /// Without <c>history</c> a File shows only its current Version, as if it had no other: an older one is left out, not audited.</summary>
+    private async Task<Dictionary<NodeId, FileState>> VersionsAsync(CurrentPrincipal principal, IReadOnlyCollection<NodeId> fileIds,
+        DateTimeOffset? at, CancellationToken ct)
     {
         var found = new Dictionary<NodeId, FileState>();
         if (fileIds.Count == 0)
@@ -234,6 +236,21 @@ public sealed class RestoreReads(
             }
             if (chosen is not null)
                 found[group.Key] = new FileState(chosen, count);
+        }
+
+        // Asked once for the whole block, and only about the Files that have a history to hide.
+        var withHistory = found.Where(f => f.Value.Count > 1).Select(f => f.Key).ToList();
+        if (withHistory.Count == 0)
+            return found;
+        var decisions = await authorizationQueries.AuthorizeManyAsync(principal, NodeActions.History, withHistory.Select(id => id.Value).ToList(), ct);
+        foreach (var id in withHistory)
+        {
+            if (decisions[id.Value] is AuthorizationDecision.Allowed)
+                continue;
+            if (found[id].Version.IsCurrent)
+                found[id] = found[id] with { Count = 1 };
+            else
+                found.Remove(id);
         }
         return found;
     }

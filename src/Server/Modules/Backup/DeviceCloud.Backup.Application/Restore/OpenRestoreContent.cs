@@ -34,7 +34,12 @@ public sealed class OpenRestoreContent(RestoreAccess access, JobSupport support,
         // A File in the trash is served too: it is still under the DeviceRoot and reading does not take it out (backup.md 15.4).
         var opened = await reads.OpenVersionAsync(principal, versionId, ct);
         if (opened is VersionReadResult.BlobMissing) return Failed(RestoreErrorCodes.BlobMissing);
-        if (opened is not VersionReadResult.Found version) return Failed(RestoreErrorCodes.VersionNotFound);
+        if (opened is not VersionReadResult.Found version)
+        {
+            // Storage refused it (no read, or an older Version without history): it is a denial of the restore as well.
+            await support.DeniedAsync(principal, Operation, RestoreErrorCodes.VersionNotFound, node, principal.PrincipalId, sourceAddress, ct);
+            return Failed(RestoreErrorCodes.VersionNotFound);
+        }
 
         var (offset, length) = (0L, version.Size);
         if (range is { } asked)

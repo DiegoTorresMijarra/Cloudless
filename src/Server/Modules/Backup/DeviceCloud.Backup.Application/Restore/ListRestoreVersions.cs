@@ -20,13 +20,18 @@ public sealed class ListRestoreVersions(RestoreAccess access, IStorageRestoreRea
         var location = await storage.GetNodeLocationAsync(nodeId, ct);
         if (location is null || (location.State == StorageNodeState.Trashed && !includeTrash))
             return await HiddenAsync(principal, nodeId, sourceAddress, ct);
-        if (location.Kind != StorageNodeKind.File) return Fail(NotAFile);
+        // What the Device cannot read says nothing, not even what kind of Node it is.
+        if (location.Kind != StorageNodeKind.File)
+            return await access.CanReadAsync(principal, nodeId, ct) ? Fail(NotAFile) : await HiddenAsync(principal, nodeId, sourceAddress, ct);
 
         if (await reads.ListVersionsAsync(principal, nodeId, includeTrash, ct) is not RestoreVersionsResult.Found found)
             return await HiddenAsync(principal, nodeId, sourceAddress, ct);
 
         // The path goes from the DeviceRoot down to the File, both ends as in the listing.
-        var below = (await storage.GetAncestorIdsAsync(nodeId, ct)).TakeWhile(id => !roots.Contains(id)).ToList();
+        var ancestors = await storage.GetAncestorIdsAsync(nodeId, ct);
+        // Moved out of every DeviceRoot since the check above.
+        if (!ancestors.Any(roots.Contains)) return await HiddenAsync(principal, nodeId, sourceAddress, ct);
+        var below = ancestors.TakeWhile(id => !roots.Contains(id)).ToList();
         var names = await storage.GetNodeNamesAsync(below, ct);
         var path = string.Join('/', Enumerable.Reverse(below).Select(id => names.GetValueOrDefault(id, "")));
         return JobOutcome.Ok(new RestoreFileVersionsView(found.NodeId, path, found.Trashed, found.Versions));

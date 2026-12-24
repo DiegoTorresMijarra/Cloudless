@@ -1333,6 +1333,7 @@ Reglas **(decisiones locales)**:
 - **Límite de examen**: cada página examina como mucho `RestoreListingMaxScan` Nodos (10 000, **propuesta local**, configuración), legibles o no; si se alcanza sin llenar la página, devuelve lo que tenga con `nextCursor` (páginas incompletas, como §12.2).
 - **Contenido**: `OpenVersionAsync` devuelve un flujo de `IBlobStore.OpenReadAsync` con soporte de rangos; si el Blob falta, `BlobMissing` (`500 blob_missing`), registrado como en §6.9.
 - Las lecturas no se auditan en Storage: Backup audita la descarga agregada ([backup.md §15.6](backup.md#156-auditoría-de-e6)). Sí se audita `storage.access.denied` como en el resto de lecturas.
+- **Sin `history`, el listado solo enseña la Versión actual** (con y sin `at`): un `File` cuya Versión elegida por `at` no es la actual se omite, y `versionCount` vale 1. Se comprueba en bloque y no se audita, porque es una respuesta más estrecha, no una denegación.
 - Tests: tabla de autorización (propietario, ACL con `read` sin `history`, Dispositivo dentro y fuera de su `DeviceRoot`, papelera con y sin `includeTrash`), `at` con Versiones purgadas y con `MakeCurrent`, cursor manipulado, límite de examen (issue 0183); rutas cerradas a la Sesión `Device` (issue 0217).
 
 ## 14. Ampliaciones de E8

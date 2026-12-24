@@ -113,6 +113,12 @@ public sealed partial class RestoreEndpointsTests
         "POST /api/devices/me/unlink",
         "GET /api/agent-releases",
         "GET /api/agent-releases/packages/{fileName}",
+        // Served by a middleware (MountedAsMiddleware): the Device uploads with tus and may revoke its own token.
+        "POST /uploads",
+        "HEAD /uploads/{uploadId}",
+        "PATCH /uploads/{uploadId}",
+        "DELETE /uploads/{uploadId}",
+        "POST /connect/revoke",
         // Not in the list of the issue: they only tell the principal who it is (identity.md, GET /api/me and userinfo), no Node data.
         "GET /api/me",
         "GET /connect/userinfo",
@@ -129,6 +135,21 @@ public sealed partial class RestoreEndpointsTests
         "GET /health",
         "GET /health/ready",
         "GET /connect/authorize",
+        "OPTIONS /uploads",
+    ];
+
+    /// <summary>
+    /// Routes served by a middleware, which the endpoint table does not list: tus at /uploads (ingest.md 6) and the revocation of OpenIddict.
+    /// A new middleware that answers a route has to be added here by hand.
+    /// </summary>
+    private static readonly (string Method, string Pattern)[] MountedAsMiddleware =
+    [
+        ("OPTIONS", "/uploads"),
+        ("POST", "/uploads"),
+        ("HEAD", "/uploads/{uploadId}"),
+        ("PATCH", "/uploads/{uploadId}"),
+        ("DELETE", "/uploads/{uploadId}"),
+        ("POST", "/connect/revoke"),
     ];
 
     private static readonly string[] SessionKindCodes = ["session_kind_not_allowed", "interactive_session_required", "device_session_required"];
@@ -140,6 +161,7 @@ public sealed partial class RestoreEndpointsTests
             .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"])
                 .Select(method => (Method: method, Pattern: "/" + e.RoutePattern.RawText!.TrimStart('/'))))
             .Where(r => !r.Pattern.StartsWith("/test/", StringComparison.Ordinal))
+            .Concat(MountedAsMiddleware)
             .Distinct()
             .OrderBy(r => r.Pattern.EndsWith("/unlink", StringComparison.Ordinal)) // unlinking ends the Session: last
             .ThenBy(r => r.Pattern, StringComparer.Ordinal)

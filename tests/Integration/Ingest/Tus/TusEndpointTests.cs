@@ -104,6 +104,75 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal(Absolute(client, first), Absolute(client, second));
     }
 
+    // ---- an expired resource that the sweep has not reached yet (ingest.md 6.2, I17) ---------------------------------
+
+    private static Task ExpireAsync(TusWorld w, string uploadId) =>
+        w.ScalarAsync($"UPDATE ingest.uploads SET \"LastActivityAt\" = now() - interval '25 hours' WHERE \"Id\" = '{uploadId}'");
+
+    private static string[] StagingFiles(TusWorld w) => Directory.GetFiles(w.StagingRoot, "*", SearchOption.AllDirectories);
+
+    [Fact]
+    public async Task Creating_over_an_expired_resource_that_was_not_swept_starts_a_new_one_and_drops_the_old_staging()
+    {
+        await using var w = await TusWorld.StartAsync(fixture);
+        var client = w.Client(w.MovilToken);
+        var (old, upload) = await w.CreateAsync(client, w.Movil, 1000);
+        using (var patch = await client.PatchAsync(old, 0, upload.Data.OpenAt(0).Limit(100), 100)) Assert.Equal(HttpStatusCode.NoContent, patch.StatusCode);
+        var oldFile = Assert.Single(StagingFiles(w));
+        await ExpireAsync(w, upload.UploadId);
+        using (var head = await client.HeadAsync(old)) Assert.Equal(HttpStatusCode.NotFound, head.StatusCode);
+
+        using var response = await client.CreateAsync("/uploads", 1000, TusWorld.Metadata(upload));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = Absolute(client, response);
+        Assert.NotEqual(Absolute(client, response), new Uri(client.Http.BaseAddress!, old));
+        Assert.Equal("Receiving", await w.StateAsync(upload.UploadId));
+        Assert.Equal(0, await client.OffsetAsync(created));
+        Assert.NotEqual(oldFile, Assert.Single(StagingFiles(w)));
+        using (var head = await client.HeadAsync(old)) Assert.Equal(HttpStatusCode.NotFound, head.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_expired_resource_is_released_even_when_the_new_creation_is_refused()
+    {
+        await using var w = await TusWorld.StartAsync(fixture);
+        var client = w.Client(w.MovilToken);
+        var (_, upload) = await w.CreateAsync(client, w.Movil, 1000);
+        await ExpireAsync(w, upload.UploadId);
+        var metadata = TusWorld.Metadata(upload);
+        metadata["sha256"] = "sha256:" + new string('b', 64);
+
+        using var response = await client.CreateAsync("/uploads", 1000, metadata);
+
+        await TusWorld.AssertProblemAsync(response, HttpStatusCode.BadRequest, "upload_metadata_mismatch");
+        Assert.Equal("Ready", await w.StateAsync(upload.UploadId));
+        Assert.Empty(StagingFiles(w));
+    }
+
+    /// <summary>I6: the PATCH touches LastActivityAt under the row lock; a creation that waits for that lock sees the fresh value.</summary>
+    [Fact]
+    public async Task A_creation_that_waits_for_the_row_while_the_resource_is_renewed_is_still_409()
+    {
+        await using var w = await TusWorld.StartAsync(fixture);
+        var client = w.Client(w.MovilToken);
+        var (_, upload) = await w.CreateAsync(client, w.Movil, 1000);
+        await ExpireAsync(w, upload.UploadId);
+        await using var connection = new Npgsql.NpgsqlConnection(w.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var renew = new Npgsql.NpgsqlCommand($"UPDATE ingest.uploads SET \"LastActivityAt\" = now() WHERE \"Id\" = '{upload.UploadId}'", connection, transaction))
+            await renew.ExecuteNonQueryAsync();
+
+        var creating = client.CreateAsync("/uploads", 1000, TusWorld.Metadata(upload));
+        await w.WaitForBlockedBackendAsync();
+        await transaction.CommitAsync();
+        using var response = await creating;
+
+        await TusWorld.AssertProblemAsync(response, HttpStatusCode.Conflict, "upload_in_progress");
+        Assert.Single(StagingFiles(w));
+    }
+
     [Fact]
     public async Task The_fifth_simultaneous_PATCH_of_a_Device_is_429_too_many_uploads_with_Retry_After()
     {

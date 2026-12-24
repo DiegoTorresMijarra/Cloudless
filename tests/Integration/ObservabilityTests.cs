@@ -384,7 +384,7 @@ public class ObservabilityTests
         // so under load the line can still be queued after the host is gone: wait for our own (marker-tagged) line.
         var marker = $"marker-{Guid.NewGuid():N}";
         var original = Console.Out;
-        var captured = new StringWriter();
+        var captured = new CapturedText();
         Console.SetOut(captured);
         try
         {

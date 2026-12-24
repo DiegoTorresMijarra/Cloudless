@@ -201,9 +201,11 @@ internal sealed class TusWorld : IAsyncDisposable
     public async Task<long> RemainingOfAsync(Guid? reservation) =>
         Convert.ToInt64(await ScalarAsync($"SELECT \"RemainingBytes\" FROM storage.quota_reservations WHERE \"Id\" = '{reservation}'"));
 
+    public string ConnectionString => Host.Factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:DeviceCloud"]!;
+
     public async Task<object?> ScalarAsync(string sql)
     {
-        await using var connection = new NpgsqlConnection(Host.Factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:DeviceCloud"]);
+        await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         return await command.ExecuteScalarAsync();

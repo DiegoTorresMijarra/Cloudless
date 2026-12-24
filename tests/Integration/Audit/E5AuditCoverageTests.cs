@@ -329,9 +329,8 @@ public sealed class E5TicketLeakTests(IdentityDatabaseFixture fixture) : IClassF
     public async Task No_download_ticket_reaches_the_audit_table_or_the_logs()
     {
         var original = Console.Out;
-        var written = new StringWriter();
-        var sink = TextWriter.Synchronized(written);
-        Console.SetOut(sink);
+        var written = new CapturedText();
+        Console.SetOut(written);
         try
         {
             var tickets = new List<string>();
@@ -386,6 +385,6 @@ public sealed class E5TicketLeakTests(IdentityDatabaseFixture fixture) : IClassF
         }
 
         // The synchronized writer locks itself: read under the same lock, the logger may still be flushing.
-        string Logs() { lock (sink) return written.ToString(); }
+        string Logs() => written.ToString();
     }
 }

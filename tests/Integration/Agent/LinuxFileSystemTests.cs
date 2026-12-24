@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Platform.Linux;
@@ -162,7 +164,79 @@ public sealed class LinuxFileSystemTests : IDisposable
     {
         var destination = Folder("destination");
         Assert.Equal(0, Shell.Run("chmod", mode, destination).Code);
-        var fileSystem = FileSystem();
+        var fileSystem = Accounts(destination, otherPrimaryUser: true);
+
+        var error = await Record.ExceptionAsync(async () =>
+        {
+            await using var handle = await fileSystem.OpenDestinationRootAsync(new LocalPath(destination), default);
+        });
+
+        Assert.Equal(accepted ? null : UnsafePathReason.WritableByOthers, (error as UnsafePathException)?.Reason);
+        if (accepted)
+            Assert.Null(error);
+    }
+
+    [LinuxTheory]
+    [InlineData("")]
+    [InlineData("me")]
+    public async Task A_destination_writable_by_the_private_group_of_the_user_is_accepted(string members)
+    {
+        var destination = Folder("destination");
+        Assert.Equal(0, Shell.Run("chmod", "770", destination).Code);
+        var fileSystem = Accounts(destination, members: members);
+
+        await using var root = await fileSystem.OpenDestinationRootAsync(new LocalPath(destination), default);
+        await using var child = await fileSystem.OpenOrCreateChildDirectoryAsync(root, "photos", default);
+        Assert.Equal(0, Shell.Run("chmod", "775", child.Path.Value).Code);
+        await using var existing = await fileSystem.OpenOrCreateChildDirectoryAsync(root, "photos", default);
+    }
+
+    [LinuxTheory]
+    [InlineData("primary group of another user")]
+    [InlineData("another member of the group")]
+    [InlineData("another member in a second entry of the gid")]
+    [InlineData("not the primary group of the user")]
+    [InlineData("user not in passwd")]
+    [InlineData("group not in group")]
+    [InlineData("no account files")]
+    [InlineData("writable by others too")]
+    public async Task A_group_writable_destination_is_rejected_unless_the_group_is_provably_private(string shape)
+    {
+        var destination = Folder("destination");
+        Assert.Equal(0, Shell.Run("chmod", shape == "writable by others too" ? "772" : "770", destination).Code);
+        var fileSystem = shape switch
+        {
+            "primary group of another user" => Accounts(destination, otherPrimaryUser: true),
+            "another member of the group" => Accounts(destination, members: "me,guest"),
+            "another member in a second entry of the gid" => Accounts(destination, secondEntryMembers: "guest"),
+            "not the primary group of the user" => Accounts(destination, primaryGidOffset: 1),
+            "user not in passwd" => Accounts(destination, listUser: false),
+            "group not in group" => Accounts(destination, listGroup: false),
+            "no account files" => new LinuxFileSystem(new LinuxFileSystemOptions
+            {
+                PasswdPath = Path.Combine(_work, "absent-passwd"),
+                GroupPath = Path.Combine(_work, "absent-group"),
+            }),
+            _ => Accounts(destination),
+        };
+
+        var error = await Assert.ThrowsAsync<UnsafePathException>(async () =>
+        {
+            await using var handle = await fileSystem.OpenDestinationRootAsync(new LocalPath(destination), default);
+        });
+
+        Assert.Equal(UnsafePathReason.WritableByOthers, error.Reason);
+    }
+
+    /// <summary>With an extended ACL the group bits are its mask: someone outside the group may be the one who writes.</summary>
+    [LinuxTheory]
+    [InlineData(7, false)]
+    [InlineData(5, true)]
+    public async Task A_destination_with_an_extended_acl_is_accepted_only_if_the_acl_grants_no_write(int mask, bool accepted)
+    {
+        var destination = Folder("destination");
+        SetAcl(destination, namedUser: 65534, mask);
+        var fileSystem = Accounts(destination);
 
         var error = await Record.ExceptionAsync(async () =>
         {
@@ -219,6 +293,66 @@ public sealed class LinuxFileSystemTests : IDisposable
 
         return device;
     }
+
+    /// <summary>
+    /// Injected <c>passwd</c> and <c>group</c> where the user running the tests is "me" and, unless told otherwise, the
+    /// group of the folder is private to it.
+    /// </summary>
+    private LinuxFileSystem Accounts(
+        string folder,
+        string members = "",
+        string? secondEntryMembers = null,
+        bool otherPrimaryUser = false,
+        int primaryGidOffset = 0,
+        bool listUser = true,
+        bool listGroup = true)
+    {
+        // A folder the tests have just created belongs to the user running them.
+        var owner = Shell.Run("stat", "--format=%u %g", folder).Output.Trim().Split(' ');
+        var (uid, gid) = (long.Parse(owner[0], CultureInfo.InvariantCulture), long.Parse(owner[1], CultureInfo.InvariantCulture));
+        var passwd = Path.Combine(_work, "passwd");
+        var group = Path.Combine(_work, "group");
+        File.WriteAllLines(passwd,
+        [
+            listUser ? $"me:x:{uid}:{gid + primaryGidOffset}::/home/me:/bin/sh" : "nobody:x:65534:65534::/:/bin/false",
+            $"guest:x:{uid + 1000}:{(otherPrimaryUser ? gid : gid + 1000)}::/home/guest:/bin/sh",
+        ]);
+        List<string> groups = [listGroup ? $"me:x:{gid}:{members}" : $"other:x:{gid + 2000}:"];
+        if (secondEntryMembers is not null)
+            groups.Add($"alias:x:{gid}:{secondEntryMembers}");
+        File.WriteAllLines(group, groups);
+        return new LinuxFileSystem(new LinuxFileSystemOptions { PasswdPath = passwd, GroupPath = group });
+    }
+
+    /// <summary>Writes <c>system.posix_acl_access</c> as <c>setfacl -m u:ID:rwx</c> would, without needing the tool.</summary>
+    private static void SetAcl(string folder, uint namedUser, int mask)
+    {
+        using var value = new MemoryStream();
+        using var writer = new BinaryWriter(value);
+        writer.Write(2u); // POSIX_ACL_XATTR_VERSION
+        foreach (var (tag, permissions, id) in new (ushort, int, uint)[]
+        {
+            (0x01, 7, uint.MaxValue), (0x02, 7, namedUser), (0x04, 0, uint.MaxValue),
+            (0x10, mask, uint.MaxValue), (0x20, 0, uint.MaxValue),
+        })
+        {
+            writer.Write(tag);
+            writer.Write((ushort)permissions);
+            writer.Write(id);
+        }
+
+        var bytes = value.ToArray();
+        var result = SetXattr(folder, "system.posix_acl_access", bytes, bytes.Length, 0);
+        Assert.True(result == 0, $"setxattr failed with errno {Marshal.GetLastPInvokeError()}.");
+    }
+
+    [DllImport("libc", EntryPoint = "setxattr", SetLastError = true)]
+    private static extern int SetXattr(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        byte[] value,
+        nint size,
+        int flags);
 
     private static string Escape(string path) => path.Replace("\\", "\\134").Replace(" ", "\\040");
 

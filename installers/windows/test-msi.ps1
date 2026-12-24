@@ -297,6 +297,17 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
     $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)
     Check ($running -and $after -notcontains $before) 'the agent is running again' "before=$before after=$($after -join ',')"
     if (-not $running -or $script:bad -gt 0) { Show-Log $msi }
+    # Windows Installer itself leaves its hash of the failed package behind, and then refuses that same package to a standard
+    # user (1603 in RegisterProduct, STG_E_ACCESSDENIED). The README says how to go on; here the administrator removes it.
+    $code = @(Read-Msi $new "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductCode'")[0]
+    $hash = Join-Path $env:SystemRoot "Installer\SourceHash$code"
+    if (Test-Path -LiteralPath $hash) {
+        Write-Host "     left by Windows Installer: $hash owner=$((Get-Acl -LiteralPath $hash).Owner)"
+        $msi = Invoke-Msi $lucia "/i `"$new`"" 'upgrade-retried'
+        if ($msi.Code -eq 0) { Fail 'Windows no longer refuses the package: remove this workaround and the note of the README' }
+        Check (Wait-Agent 'dc-lucia' $true) 'a refused retry leaves the agent running'
+        Remove-Item -LiteralPath $hash -Force
+    }
 
     Write-Host '== upgrade'
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })

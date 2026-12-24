@@ -37,7 +37,11 @@ internal sealed class RunUploader(
     private const int MaxReplans = 5;
     private const long MinChunkBytes = 256 * 1024;
 
+    // So many retryable rejections with no success between them are the server, not the files.
+    private const int MaxFailuresInARow = 3;
+
     private int _issueSeq;
+    private int _failuresInARow;
     private ProtocolException? _retryable;
 
     /// <summary>Whether the answer may mean that the whole run is over.</summary>
@@ -54,7 +58,8 @@ internal sealed class RunUploader(
         {
             var left = (await state.GetRunEntriesAsync(run.Id, ct))
                 .Where(e => e.Result == FileEntryResults.Upload && e.Attempts < MaxAttempts)
-                .OrderBy(e => e.Seq)
+                // Those never tried go first: a few broken files must not keep the rest from their turn.
+                .OrderBy(e => e.Attempts).ThenBy(e => e.Seq)
                 .ToList();
             if (left.Count == 0)
                 return;
@@ -104,7 +109,8 @@ internal sealed class RunUploader(
 
         async Task Work()
         {
-            while (Volatile.Read(ref fatal) is null && queue.TryDequeue(out var entry))
+            while (Volatile.Read(ref fatal) is null && Volatile.Read(ref _failuresInARow) < MaxFailuresInARow
+                && queue.TryDequeue(out var entry))
             {
                 try
                 {
@@ -294,6 +300,7 @@ internal sealed class RunUploader(
         {
             await CountAsync(entry, ct);
             _retryable = e;
+            Interlocked.Increment(ref _failuresInARow);
         }
         else
         {
@@ -321,6 +328,7 @@ internal sealed class RunUploader(
     /// <summary>The index takes what was sent; the identity of the file only if it still was that content.</summary>
     private Task ConfirmAsync(LocalRun run, LocalRunEntry entry, string result, FsEntry found, CancellationToken ct)
     {
+        Interlocked.Exchange(ref _failuresInARow, 0);
         var same = found.Size == entry.Size && Milliseconds(found.LastWriteTimeUtc) == Milliseconds(entry.MTimeUtc!.Value);
         return state.SaveEntryResultsAsync(
             [entry with { Result = result }],

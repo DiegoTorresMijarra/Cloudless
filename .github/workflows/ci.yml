@@ -181,6 +181,16 @@ jobs:
       - name: Build the contract tests and the agent adapters
         shell: pwsh
         run: dotnet build tests/Contracts -c Release
+      # A second account, to prove that DPAPI keeps the credential from other users of the machine.
+      - name: Create a second local user
+        shell: pwsh
+        run: |
+          $password = "Dc1!" + [guid]::NewGuid().ToString("N").Substring(0, 24)
+          Write-Output "::add-mask::$password"
+          New-LocalUser -Name dc-second -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group Users -Member dc-second
+          "DC_SECOND_USER=dc-second" >> $env:GITHUB_ENV
+          "DC_SECOND_PASSWORD=$password" >> $env:GITHUB_ENV
       - name: Contract tests of category Windows
         shell: pwsh
         run: dotnet test tests/Contracts -c Release --no-build --filter "Category=Windows" --logger "trx;LogFileName=windows-agent.trx"

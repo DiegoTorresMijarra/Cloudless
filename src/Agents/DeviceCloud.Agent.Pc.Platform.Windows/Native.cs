@@ -114,6 +114,61 @@ internal static partial class Native
     [LibraryImport("kernel32.dll")]
     public static partial nint LocalFree(nint memory);
 
+    public const uint ProcessModeBackgroundBegin = 0x00100000;
+
+    // SHFileOperationW
+    public const uint OperationDelete = 0x3;
+    public const ushort Silent = 0x4;
+    public const ushort NoConfirmation = 0x10;
+    public const ushort AllowUndo = 0x40;
+    public const ushort NoErrorUi = 0x400;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PowerStatus
+    {
+        public byte AcLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
+    }
+
+    /// <summary><c>SHFILEOPSTRUCTW</c> with the alignment of x64 and Arm64.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileOperation
+    {
+        public nint Window;
+        public uint Function;
+        public nint From;
+        public nint To;
+        public ushort Flags;
+        public int AnyOperationsAborted;
+        public nint NameMappings;
+        public nint ProgressTitle;
+    }
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetSystemPowerStatus(out PowerStatus status);
+
+    [LibraryImport("kernel32.dll")]
+    public static partial nint GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetPriorityClass(nint process, uint priorityClass);
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CreateHardLinkW(string name, string existing, nint security);
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    public static partial uint GetLongPathNameW(string shortPath, [Out] char[] longPath, uint size);
+
+    [LibraryImport("shell32.dll")]
+    public static partial int SHFileOperationW(ref FileOperation operation);
+
     /// <summary>The exception the rest of the agent expects for a Win32 error.</summary>
     public static Exception Error(int code, LocalPath path)
     {

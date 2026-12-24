@@ -24,9 +24,8 @@ namespace DeviceCloud.Canaries.Adapters.BlobStore.S3 { public class S3Store; pub
 namespace DeviceCloud.Canaries.Adapters.BlobStore.FileSystem { public class FsUsesOtherModule { public Backup.Infrastructure.BackupUsesStorageApplication? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Contracts { public class SharedUsesDomain { public Storage.Domain.Entity? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Agent.Pc { public class AgentUsesApplication { public Storage.Application.AppService? Dep { get; init; } } }
-// Issue 0186 (agente-pc.md 2.2): the PC agent. The two stubs below stand for packages the test project does not reference.
+// Issue 0186 (agente-pc.md 2.2): the PC agent. The stub below stands for a package the test project does not reference.
 namespace Microsoft.Data.Sqlite.Canary { public class FakeConnection; }
-namespace System.Security.Cryptography { public class ProtectedData; }
 namespace DeviceCloud.Canaries.Agent.Pc.State.Sqlite { public class SqliteState; }
 namespace DeviceCloud.Canaries.Agent.Pc.Platform.Windows { public class WindowsAdapter; public class WindowsUsesLinux { public Linux.LinuxAdapter? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Agent.Pc.Platform.Linux { public class LinuxAdapter; public class LinuxUsesWindows { public Windows.WindowsAdapter? Dep { get; init; } } }
@@ -36,8 +35,9 @@ namespace DeviceCloud.Canaries.Agent.Pc.Core
     public class CoreUsesLinuxAdapter { public Platform.Linux.LinuxAdapter? Dep { get; init; } }
     public class CoreUsesSqliteState { public State.Sqlite.SqliteState? Dep { get; init; } }
     public class CoreUsesSqliteLibrary { public global::Microsoft.Data.Sqlite.Canary.FakeConnection? Dep { get; init; } }
-    public class CoreUsesDpapi { public global::System.Security.Cryptography.ProtectedData? Dep { get; init; } }
 #pragma warning disable CA1416
+    // The real type (it reaches this project through Platform.Windows) is static, so the canary calls it.
+    public class CoreUsesDpapi { public byte[] Protect() => global::System.Security.Cryptography.ProtectedData.Protect([], null, global::System.Security.Cryptography.DataProtectionScope.CurrentUser); }
     public class CoreUsesRegistry { public object? Read() => global::Microsoft.Win32.Registry.CurrentUser.GetValue("x"); }
     public class CoreUsesWinRt { public global::Windows.Networking.Connectivity.NetworkCostType Cost { get; init; } }
 #pragma warning restore CA1416

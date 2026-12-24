@@ -211,6 +211,33 @@ public sealed class WindowsPlatformTests : IDisposable
     }
 
     [WindowsFact]
+    public async Task A_file_the_shell_deletes_for_good_stays_at_its_place()
+    {
+        var file = Path.Combine(_sandbox.Work, "kept.txt");
+        File.WriteAllText(file, "content");
+        var trash = new WindowsTrashBin { Shell = path => File.Delete(path.Value) };
+
+        var result = await trash.MoveToTrashAsync(new LocalPath(file), CancellationToken.None);
+
+        Assert.Equal(TrashResult.NotAvailable, result);
+        Assert.Equal("content", File.ReadAllText(file));
+        Assert.Equal(["kept.txt"], Directory.GetFiles(_sandbox.Work).Select(Path.GetFileName));
+    }
+
+    [WindowsFact]
+    public async Task A_read_only_file_is_recycled_without_leaving_a_copy()
+    {
+        var file = Path.Combine(_sandbox.Work, $"{Guid.NewGuid():N}.txt");
+        File.WriteAllText(file, "content");
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        var result = await new WindowsTrashBin().MoveToTrashAsync(new LocalPath(file), CancellationToken.None);
+
+        Assert.Equal(TrashResult.Moved, result);
+        Assert.Empty(Directory.GetFiles(_sandbox.Work));
+    }
+
+    [WindowsFact]
     public async Task Recycling_nothing_fails() =>
         await Assert.ThrowsAsync<FileNotFoundException>(() => new WindowsTrashBin()
             .MoveToTrashAsync(new LocalPath(Path.Combine(_sandbox.Work, "absent")), CancellationToken.None));

@@ -1,4 +1,4 @@
-# Stand-in for the server, on loopback: link and refresh of tokens only. Codes starting with GOOD are accepted.
+# Stand-in for the server, on loopback: link, refresh of tokens and an empty list of Jobs. Codes starting with GOOD are accepted.
 param([Parameter(Mandatory)][int]$Port, [Parameter(Mandatory)][string]$Requests)
 
 $listener = [System.Net.HttpListener]::new()
@@ -34,6 +34,17 @@ while ($true) {
             $reply = @{ access_token = "access-$rotation"; refresh_token = "refresh-$rotation"; token_type = 'Bearer'
                 expires_in = 3600; device_id = '11111111-2222-3333-4444-555555555555' } | ConvertTo-Json
         }
+    }
+
+    # Without this answer "link" would retry for minutes before ending.
+    # The probe the client makes before using an address.
+    if ($request.Url.AbsolutePath -eq '/.well-known/openid-configuration') {
+        $status = 200
+    }
+    if ($request.Url.AbsolutePath.EndsWith('/device/jobs')) {
+        $status = 200
+        $reply = @{ deviceId = '11111111-2222-3333-4444-555555555555'; serverTime = [DateTimeOffset]::UtcNow.ToString('o'); jobs = @() } |
+            ConvertTo-Json
     }
 
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($reply)

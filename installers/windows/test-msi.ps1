@@ -21,9 +21,12 @@ function Hide-Codes([string]$text) {
 
 function Fail([string]$message) { throw (Hide-Codes "FAIL: $message") }
 
-function Check([bool]$condition, [string]$message) {
-    if (-not $condition) { Fail $message }
-    Write-Host "ok   $message"
+$script:bad = 0
+function Check([bool]$condition, [string]$message, [string]$detail = '') {
+    if ($condition) { Write-Host "ok   $message"; return }
+    # The rest still runs: one execution shows everything that is wrong.
+    Write-Host (Hide-Codes "BAD  $message $detail")
+    $script:bad++
 }
 
 function New-StandardUser([string]$name) {
@@ -184,11 +187,12 @@ $task = Get-ScheduledTask -TaskName 'DeviceCloud Agent' -ErrorAction SilentlyCon
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent'
 "startup=$(if ($task) { 'task' } elseif ($run) { 'run' } else { 'none' })"
 "path=$([Environment]::GetEnvironmentVariable('Path', 'User'))"
-"hklm=$(@(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'DeviceCloud*' }).Count)"
+$names = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' | ForEach-Object { $_.GetValue('DisplayName') }
+"hklm=$(@($names | Where-Object { $_ -like 'DeviceCloud*' }).Count)"
 '@
     Check ($user.Output -match 'startup=(task|run)') "start at sign-in is registered ($([regex]::Match($user.Output, 'startup=\w+').Value))"
     Check ($user.Output -match [regex]::Escape("$programs")) 'the program folder is in the PATH of the user'
-    Check ($user.Output -match 'hklm=0') 'nothing is installed for the whole machine'
+    Check ($user.Output -match 'hklm=0') 'nothing is installed for the whole machine' $user.Output
 
     $agent = (Get-Agent 'dc-lucia')[0]
     $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($agent.ParentProcessId)"
@@ -204,8 +208,8 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
 "run=`$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent')"
 "installed=`$(Test-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\DeviceCloud Agent'))"
 "@
-    Check ($other.Output -match 'read=no') 'pedro cannot read the agent folder of lucia'
-    Check ($other.Output -match 'run=\s*(\r|\n|$)' -and $other.Output -match 'installed=False') 'pedro got no agent'
+    Check ($other.Output -match 'read=no') 'pedro cannot read the agent folder of lucia' $other.Output
+    Check ($other.Output -match 'run=\s*(\r|\n|$)' -and $other.Output -match 'installed=False') 'pedro got no agent' $other.Output
     Check ((Get-Agent 'dc-pedro').Count -eq 0) 'no agent process of pedro'
 
     Write-Host '== upgrade'
@@ -237,7 +241,7 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
 "run=$([bool](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent')"
 "path=$([Environment]::GetEnvironmentVariable('Path', 'User'))"
 '@
-    Check ($user.Output -match 'task=False' -and $user.Output -match 'run=False') 'start at sign-in is removed'
+    Check ($user.Output -match 'task=False' -and $user.Output -match 'run=False') 'start at sign-in is removed' $user.Output
     Check ($user.Output -notmatch 'DeviceCloud Agent') 'the folder is out of the PATH'
 
     Write-Host '== invalid code'
@@ -249,6 +253,7 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     Check (@(Get-ChildItem $state -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'credential' }).Count -eq 0) 'the device is not linked'
     $msi = Invoke-Msi $lucia "/x `"$new`"" 'uninstall-again'
     Check ($msi.Code -eq 0) 'and it uninstalls'
+    if ($script:bad -gt 0) { Fail "$script:bad checks did not pass" }
     Write-Host 'ALL CHECKS PASSED'
 }
 finally {

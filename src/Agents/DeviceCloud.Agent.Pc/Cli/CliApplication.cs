@@ -20,6 +20,7 @@ public static class CliApplication
         root.Add(LinkCommand.Create(context));
         root.Add(StatusCommand.Create(context));
         root.Add(RunNowCommand.Create(context));
+        root.Add(RestoreCommand.Create(context));
         root.Add(StartupCommand.Create(context));
         root.Add(VersionCommand.Create(context));
 

@@ -26,6 +26,9 @@ public sealed record BackgroundAgentServices(
     /// <summary>Speeds up the scans; without it every scan is a full one.</summary>
     public IChangeWatcher? ChangeWatcher { get; init; }
 
+    /// <summary>Where a restore that overwrites leaves what was there.</summary>
+    public ITrashBin? TrashBin { get; init; }
+
     /// <summary>Orders that need no connection with the server: link and unlink.</summary>
     public IReadOnlyList<ILocalCommandHandler> CommandHandlers { get; init; } = [];
 

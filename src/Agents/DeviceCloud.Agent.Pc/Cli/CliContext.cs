@@ -13,6 +13,7 @@ public static class CliExit
     public const int Busy = 3;
     public const int Relink = 4;
     public const int ProtocolUnsupported = 5;
+    public const int RestoreFailed = 6;
     public const int Interrupted = 130;
 }
 
@@ -36,6 +37,12 @@ public sealed record CliContext(BackgroundAgentServices Services, BackgroundAgen
     public string MachineName { get; init; } = Environment.MachineName;
 
     public string? SigningPublicKey { get; init; }
+
+    /// <summary>Folder that relative paths of the command line start from.</summary>
+    public string CurrentDirectory { get; init; } = Environment.CurrentDirectory;
+
+    /// <summary>Zone of the dates typed and shown.</summary>
+    public TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Local;
 
     /// <summary>How long a background process has to take an order before it is taken for a CLI in the foreground.</summary>
     public TimeSpan BackgroundAnswer { get; init; } = TimeSpan.FromSeconds(15);

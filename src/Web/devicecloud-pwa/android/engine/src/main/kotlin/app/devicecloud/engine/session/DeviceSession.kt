@@ -55,8 +55,6 @@ private const val OWNER_DISPLAY = "session.owner_display_name"
 
 /** The Device the index on this phone belongs to: another one starts without a baseline. */
 private const val INDEX_DEVICE = "session.index_device_id"
-private const val PENDING = "pending_confirmation"
-private const val ACTIVE = "active"
 private const val RELINK = "relink_required"
 private const val OUTCOME_UNKNOWN = "link_outcome_unknown"
 
@@ -75,6 +73,9 @@ private const val FAILED_LOADS_BEFORE_OFFERING_RELINK = 3
 /**
  * Link, refresh and unlink of the Device (app-android.md §8), with the rules of agente-pc.md §7.2: the new refresh token is saved
  * before it is used, there is one refresh at a time, and only the server or an unreadable credential end the link.
+ *
+ * Whether the link is pending or confirmed is saved in the credential itself; the local state only holds what can be lost without
+ * harm when `state.db` is made again.
  *
  * Everything that touches the credential runs on threads of its own, so a caller that blocks in [accessToken] never holds the
  * thread the work needs, and a cancelled caller does not stop a refresh half way.
@@ -110,46 +111,46 @@ class DeviceSession(
     private var failedLoads = 0
     private var linkNotSaved = false
 
+    /** The credential is known to be confirmed, so that a token at hand needs no read of the store. */
+    private var confirmed = false
+
     private var inFlight: Deferred<String>? = null
 
+    /** Throws [CredentialNotLoaded] when the credential cannot be read just now and nothing is known about it yet. */
     suspend fun status(): SessionStatus = locked {
         var phase = config(PHASE)
-        if (phase == PENDING || phase == ACTIVE || phase == null) {
+        var credential: StoredCredential? = null
+        if (phase != RELINK) {
             try {
-                if (load() == null) {
-                    if (phase != null) clearPhase()
-                    phase = null
-                } else if (phase == null) {
-                    // A credential without its state: nobody knows whether it was ever confirmed.
-                    write { putConfig(PHASE, PENDING) }
-                    phase = PENDING
-                }
+                credential = load()
             } catch (e: RelinkRequired) {
                 phase = RELINK
             } catch (e: CredentialNotLoaded) {
-                // Counted by load(); the state that is already known stands.
+                if (phase == null && !confirmed && failedLoads < FAILED_LOADS_BEFORE_OFFERING_RELINK) throw e
             }
         }
+        // An unconfirmed credential proves that the exchange went well, whatever was written before it.
+        val pending = credential?.confirmed == false
+        val active = credential?.confirmed == true || (credential == null && confirmed)
         val current = when {
             channel.protocolUnsupported != null -> SessionState.ProtocolUnsupported
             unsaved != null || linkNotSaved -> SessionState.CredentialNotPersisted
             phase == RELINK -> SessionState.RelinkRequired
             failedLoads >= FAILED_LOADS_BEFORE_OFFERING_RELINK -> SessionState.CredentialUnreadable
-            phase == PENDING -> SessionState.LinkPendingConfirmation
-            phase == ACTIVE -> SessionState.Active
+            pending -> SessionState.LinkPendingConfirmation
             phase == OUTCOME_UNKNOWN -> SessionState.LinkOutcomeUnknown
+            active -> SessionState.Active
             else -> SessionState.None
         }
-        val hasAccount = phase == PENDING || phase == ACTIVE || phase == RELINK
-        SessionStatus(current, config(DEVICE)?.takeIf { hasAccount }?.let { LinkedAccount(it, config(OWNER_USER), config(OWNER_DISPLAY)) })
+        val hasAccount = pending || phase == RELINK || (phase == null && active)
+        val device = credential?.deviceId ?: config(DEVICE)
+        SessionStatus(current, device?.takeIf { hasAccount }?.let { LinkedAccount(it, config(OWNER_USER), config(OWNER_DISPLAY)) })
     }
 
     /** The exchange of the link code; it is sent once, whatever happens. */
     suspend fun link(code: String, deviceName: String): LinkedAccount = locked {
         val before = config(PHASE)
-        check(before != PENDING && (before != ACTIVE || failedLoads >= FAILED_LOADS_BEFORE_OFFERING_RELINK) && unsaved == null) {
-            "The Device is already linked."
-        }
+        check(unsaved == null && !alreadyLinked(before)) { "The Device is already linked." }
         // Written first: a process that dies from here on does not know whether the code was spent.
         write { putConfig(PHASE, OUTCOME_UNKNOWN) }
         linkNotSaved = false
@@ -169,15 +170,16 @@ class DeviceSession(
             issued.answer.optString("dc_owner_display_name").ifEmpty { null },
         )
         try {
-            // The old credential is of no use any more, and must not pass for the pending one if the process dies now.
+            // The old credential is of no use any more, and must not survive a failure to save the new one.
             credentials.delete()
+            confirmed = false
+            credentials.save(StoredCredential(issued.refresh, account.deviceId, servers.urls.map { it.toString() }, clock.wallNow()))
             write {
-                putConfig(PHASE, PENDING)
+                putConfig(PHASE, null)
                 putConfig(DEVICE, account.deviceId)
                 putConfig(OWNER_USER, account.ownerUserName)
                 putConfig(OWNER_DISPLAY, account.ownerDisplayName)
             }
-            credentials.save(StoredCredential(issued.refresh, account.deviceId, servers.urls.map { it.toString() }, clock.wallNow()))
         } catch (e: Exception) {
             runCatching { credentials.delete() }
             clearPhase()
@@ -191,10 +193,11 @@ class DeviceSession(
     }
 
     suspend fun confirmLink() = locked {
-        if (config(PHASE) == ACTIVE) return@locked
-        check(config(PHASE) == PENDING) { "There is no link to confirm." }
+        val credential = if (config(PHASE) == RELINK) null else load()
+        checkNotNull(credential) { "There is no link to confirm." }
+        if (credential.confirmed) return@locked
         write {
-            val device = config(DEVICE)
+            val device = credential.deviceId
             val indexed = config(INDEX_DEVICE)
             if (indexed != null && indexed != device) {
                 val owner = config(OWNER_USER)
@@ -205,8 +208,14 @@ class DeviceSession(
                 putConfig(OWNER_DISPLAY, display)
             }
             putConfig(INDEX_DEVICE, device)
-            putConfig(PHASE, ACTIVE)
+            putConfig(PHASE, null)
         }
+        try {
+            credentials.save(credential.copy(confirmed = true))
+        } catch (e: Exception) {
+            throw CredentialNotPersisted(e)
+        }
+        confirmed = true
     }
 
     /**
@@ -214,7 +223,7 @@ class DeviceSession(
      * false when the server could not be told; the credential is gone either way, and the Device stays on the web until revoked.
      */
     suspend fun rejectLink(): Boolean = locked {
-        if (config(PHASE) != PENDING) return@locked true
+        if (config(PHASE) == RELINK || load()?.confirmed != false) return@locked true
         val revoked = try {
             tellServer(revoke = true)
             true
@@ -229,11 +238,34 @@ class DeviceSession(
 
     /** Fails, keeping everything, when the server has to be told and cannot; [UnlinkMode.Local] never asks it. */
     suspend fun unlink(mode: UnlinkMode) = locked {
-        if (mode != UnlinkMode.Local && config(PHASE) != null && config(PHASE) != OUTCOME_UNKNOWN) {
+        if (mode != UnlinkMode.Local && serverHasToBeTold()) {
             tellServer(revoke = mode == UnlinkMode.Revoke)
         }
         forgetCredential()
         write { deleteAll() }
+    }
+
+    /** A link that waits for its confirmation, is confirmed or needs renewing is in the way of a new one. */
+    private suspend fun alreadyLinked(phase: String?): Boolean {
+        if (phase == RELINK || failedLoads >= FAILED_LOADS_BEFORE_OFFERING_RELINK) return false
+        val credential = try {
+            load()
+        } catch (e: RelinkRequired) {
+            return false
+        }
+        // With an unknown outcome, a confirmed credential is the one the lost exchange was meant to replace.
+        return credential != null && !(phase == OUTCOME_UNKNOWN && credential.confirmed)
+    }
+
+    private suspend fun serverHasToBeTold(): Boolean {
+        val phase = config(PHASE)
+        if (phase == RELINK) return true
+        val credential = try {
+            load()
+        } catch (e: RelinkRequired) {
+            return false
+        }
+        return credential != null && (phase != OUTCOME_UNKNOWN || !credential.confirmed)
     }
 
     override fun accessToken(): String = blocking {
@@ -264,7 +296,7 @@ class DeviceSession(
 
     /** The token at hand, when the Device may use it and it is not about to expire. */
     private suspend fun usable(): String? {
-        if (config(PHASE) != ACTIVE) return null
+        if (config(PHASE) != null || !confirmed) return null
         if (unsaved != null) throw CredentialNotPersisted()
         return tokens?.takeIf { fresh(it) }?.access
     }
@@ -278,9 +310,9 @@ class DeviceSession(
         inFlight?.takeIf { it.isActive } ?: scope.async {
             turn.withLock {
                 when (config(PHASE)) {
-                    ACTIVE -> Unit
                     RELINK -> throw RelinkRequired()
-                    else -> throw NotLinked()
+                    OUTCOME_UNKNOWN -> if (unsaved == null) throw NotLinked()
+                    else -> if (unsaved == null && !confirmed && load()?.confirmed != true) throw NotLinked()
                 }
                 renew(rejected)
             }
@@ -492,6 +524,7 @@ class DeviceSession(
             throw CredentialNotLoaded(e)
         }
         failedLoads = 0
+        confirmed = credential?.confirmed == true
         return credential
     }
 
@@ -500,6 +533,7 @@ class DeviceSession(
         forgetRefreshState()
         tokens = null
         failedLoads = 0
+        confirmed = false
     }
 
     private suspend fun forgetCredential() {
@@ -510,6 +544,7 @@ class DeviceSession(
         tokens = null
         failedLoads = 0
         linkNotSaved = false
+        confirmed = false
     }
 
     private fun forgetRefreshState() {

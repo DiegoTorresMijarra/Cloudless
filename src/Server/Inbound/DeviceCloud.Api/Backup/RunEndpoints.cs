@@ -174,7 +174,8 @@ public static class RunEndpoints
                 if (!result.IsOk) return CloseProblem(result);
                 var v = result.Value!;
                 var status = v.Phase == "uploading" ? StatusCodes.Status200OK : StatusCodes.Status202Accepted;
-                return Results.Json(new ClosePlanResponse(v.Phase, v.Linked, v.Remaining, v.PendingUploads, v.ConvertedToUpload), ProtocolJson.Options, statusCode: status);
+                return Results.Json(new ClosePlanResponse(v.Phase, v.Linked, v.Remaining, v.PendingUploads, v.ConvertedToUpload,
+                    v.Deletions is { } d ? new DeletionSummary(d.Trashed, d.PendingConfirmation, d.NotFound) : null), ProtocolJson.Options, statusCode: status);
             })
             .RequireDeviceSession("runs.plan_close");
 

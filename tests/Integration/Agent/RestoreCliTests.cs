@@ -282,4 +282,41 @@ public sealed partial class BackgroundAgentTests
         Assert.Contains("--to", cli.Error.ToString());
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(cloud.Device.Home, "r")));
     }
+
+    [Fact]
+    public async Task What_a_dead_command_line_left_is_dropped_if_only_read_and_finished_if_it_restores()
+    {
+        await using var cloud = await Cloud.StartAsync(fixture);
+        await LinkWithDocsAsync(cloud);
+        await BackUpAsync(cloud);
+        var folder = Path.Combine(cloud.Device.Home, "orphan");
+        await using var state = await cloud.Device.TryClientStateAsync() ?? throw new InvalidOperationException("No state.");
+        var list = await OrphanAsync(state, new RestoreArgs("Docs", List: true));
+        var dryRun = await OrphanAsync(state, new RestoreArgs("Docs", Folder: folder, DryRun: true));
+        var real = await OrphanAsync(state, new RestoreArgs("Docs", Folder: folder));
+        // Its output cannot be written: the order ends as failed, it is not run again and again.
+        var unwritable = await OrphanAsync(state, new RestoreArgs("Docs", Folder: folder + "-2"));
+        Directory.CreateDirectory(RestoreFiles.Output(cloud.Device.Paths.State, unwritable) + ".tmp");
+
+        await using var agent = await Running.StartAsync(cloud.Device);
+        await UntilAsync(
+            async () => (await state.GetCommandAsync(unwritable, Ct))!.State is LocalCommandState.Failed or LocalCommandState.Succeeded,
+            "the restore whose output cannot be written");
+
+        Assert.Equal(LocalCommandState.Cancelled, (await state.GetCommandAsync(list, Ct))!.State);
+        Assert.Equal(LocalCommandState.Cancelled, (await state.GetCommandAsync(dryRun, Ct))!.State);
+        Assert.Equal(LocalCommandState.Succeeded, (await state.GetCommandAsync(real, Ct))!.State);
+        Assert.Equal("alpha", await File.ReadAllTextAsync(Path.Combine(folder, "a.txt"), Ct));
+        Assert.Equal(LocalCommandState.Failed, (await state.GetCommandAsync(unwritable, Ct))!.State);
+    }
+
+    private static async Task<Guid> OrphanAsync(IAgentStateStore state, RestoreArgs args)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var command = new LocalCommand(
+            Guid.CreateVersion7(), LocalCommandKind.Restore, JsonSerializer.Serialize(args, ProtocolJson.Options),
+            LocalCommandState.Queued, null, null, now, now, int.MaxValue);
+        await state.AddCommandAsync(command, Ct);
+        return command.Id;
+    }
 }

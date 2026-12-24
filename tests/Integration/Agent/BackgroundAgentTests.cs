@@ -224,7 +224,8 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
         await using var server = await Server.StartAsync(fixture, device);
         using var process = AgentProcess.Start(device);
 
-        await UntilAsync(() => process.HasExited || File.Exists(Path.Combine(device.Paths.State.Value, "state.db")), "the state database");
+        // The first poll of the jobs, when the schema of the state is already there.
+        await UntilAsync(() => process.HasExited || server.Front.Count("GET", "/api/backup/device/jobs", 200) >= 1, "the first poll");
         Assert.False(process.HasExited, process.Output);
         await using var state = await device.ClientStateAsync();
         var id = await AddRunNowAsync(state, "Fotos");

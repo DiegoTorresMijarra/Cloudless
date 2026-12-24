@@ -549,7 +549,7 @@ No hay puerto ni *socket* local (ADR-0031) **(mecanismo: decisión local)**:
 - **Sin proceso en segundo plano**: el CLI intenta tomar el bloqueo. Si lo consigue, ejecuta la orden **él mismo en primer plano** (con la misma lógica y el mismo estado) y suelta el bloqueo al terminar. Así `link`, `restore` o `run-now --wait` funcionan aunque el agente no esté arrancado.
 - Solo el propietario usa la credencial: nunca hay dos procesos refrescando el mismo refresh token (lo que el servidor vería como reutilización).
 
-Notas de estado del proceso en segundo plano (clave; las lee `status`): `relinkRequired`, `protocolUnsupported`, `runRejected:{jobId}` (`jobId`, `job`, `code`) y `unreadableSchedule:{jobId}` (`jobId`, `job`). El resultado de una orden `RunNow` es `{"runs":[{"jobId","status","code"}]}` o, si no se llega a lanzar, `{"code"}` (`job_not_found`, `job_disabled`).
+Notas de estado del proceso en segundo plano (clave; las lee `status`): `relinkRequired`, `protocolUnsupported`, `runRejected:{jobId}` (`jobId`, `job`, `code`), `unreadableSchedule:{jobId}` (`jobId`, `job`) y `caCertificate` (sin datos: `ca.pem` falta o no es el fijado; se retira al arreglarlo). El resultado de una orden `RunNow` es `{"code","runs":[{"jobId","status","code"}]}` (el `code` de la orden solo si hay un único Job y se rechaza) o, si no se llega a lanzar, `{"code"}` (`job_not_found`, `job_disabled`). Solo la satisface una Ejecución empezada después de pedirla; sin conexión espera en `Queued`, y cancelarla cierra como cancelada la Ejecución que abrió.
 
 ### 8.3 Códigos de salida
 

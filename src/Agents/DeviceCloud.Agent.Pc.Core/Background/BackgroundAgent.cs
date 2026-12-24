@@ -18,6 +18,7 @@ namespace DeviceCloud.Agent.Pc.Core.Background;
 public sealed class BackgroundAgent(BackgroundAgentServices services, BackgroundAgentOptions options)
 {
     private const string RelinkKey = "relinkRequired";
+    private const string CaKey = "caCertificate";
     private static readonly TimeSpan LongestPause = TimeSpan.FromMinutes(5);
 
     public async Task<BackgroundExit> RunAsync(CancellationToken stopping)
@@ -104,37 +105,53 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         }
     }
 
-    // One connection after another: a new one when the device is linked again, or after an unexpected failure.
+    // One connection after another: a new one when the device is linked again, or after an unexpected failure. The queue of commands is
+    // served all along, also without a connection.
     private async Task ServeAsync(IAgentStateStore state, CancellationToken hard, CancellationToken stopping)
     {
-        string? dead = null;
-        var pause = options.RetryPause;
-        var told = false;
-        while (!stopping.IsCancellationRequested)
+        using var commands = new CommandQueue(state, services.Time, Log);
+        using var wake = new SemaphoreSlim(0);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        var listening = ListenAsync(state, commands, wake, over.Token);
+        try
         {
-            try
+            string? dead = null;
+            var pause = options.RetryPause;
+            var told = false;
+            while (!stopping.IsCancellationRequested)
             {
-                var credential = await services.Credentials.LoadAsync(stopping);
-                if (credential is null || credential.MachineId != services.Environment.MachineId || credential.RefreshToken == dead)
+                try
                 {
-                    if (!told)
-                        await AskToLinkAsync(state, stopping);
-                    told = true;
-                    await Task.Delay(options.Scheduler.TickInterval, services.Time, stopping);
-                    continue;
-                }
+                    var credential = await services.Credentials.LoadAsync(stopping);
+                    if (credential is null || credential.MachineId != services.Environment.MachineId || credential.RefreshToken == dead)
+                    {
+                        if (!told)
+                            await AskToLinkAsync(state, stopping);
+                        told = true;
+                        await wake.WaitAsync(options.Scheduler.TickInterval, stopping);
+                        continue;
+                    }
 
-                told = false;
-                if (await ConnectAsync(state, credential, hard, stopping) is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
-                    dead = (await services.Credentials.LoadAsync(stopping))?.RefreshToken ?? credential.RefreshToken;
-                pause = options.RetryPause;
+                    told = false;
+                    var sink = new CredentialStoreSink(services.Credentials, services.Environment.MachineId);
+                    var gaveUp = await ConnectAsync(state, credential, sink, commands, wake, hard, stopping);
+                    // The dead one is the last one that was used, not the one there is now: it may already be a new one.
+                    if (gaveUp is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
+                        dead = sink.LastToken ?? credential.RefreshToken;
+                    pause = options.RetryPause;
+                }
+                catch (Exception e) when (!stopping.IsCancellationRequested)
+                {
+                    Log($"Error inesperado; se reintenta en {pause.TotalSeconds:0} s: {e}");
+                    await Task.Delay(pause, services.Time, stopping);
+                    pause = pause * 2 < LongestPause ? pause * 2 : LongestPause;
+                }
             }
-            catch (Exception e) when (!stopping.IsCancellationRequested)
-            {
-                Log($"Error inesperado; se reintenta en {pause.TotalSeconds:0} s: {e}");
-                await Task.Delay(pause, services.Time, stopping);
-                pause = pause * 2 < LongestPause ? pause * 2 : LongestPause;
-            }
+        }
+        finally
+        {
+            await over.CancelAsync();
+            await listening;
         }
     }
 
@@ -147,7 +164,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
 
     // Returns why the scheduler gave up, or null when the credential changed or the process stops.
     private async Task<PollResult?> ConnectAsync(
-        IAgentStateStore state, StoredCredential credential, CancellationToken hard, CancellationToken stopping)
+        IAgentStateStore state, StoredCredential credential, CredentialStoreSink sink, CommandQueue commands, SemaphoreSlim wake,
+        CancellationToken hard, CancellationToken stopping)
     {
         await state.SetConfigAsync(new Dictionary<string, string?>
         {
@@ -157,25 +175,23 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         }, stopping);
         await state.RemoveStatusNoteAsync(RelinkKey, stopping);
 
-        using var root = await ExtraRootAsync(credential, stopping);
+        using var root = await NotedExtraRootAsync(state, credential, stopping);
         using var channel = new DeviceCloudChannel(
             new DeviceCloudClientOptions(
                 [.. credential.ServerUrls.Select(u => new Uri(u))], options.Product, options.Version, options.Platform, options.Architecture,
                 root),
-            new CredentialStoreSink(services.Credentials, services.Environment.MachineId), services.Time, Log);
+            sink, services.Time, Log);
         var client = new BackupProtocolClient(channel);
         var executor = new RunExecutor(
             client, new TusUploader(channel), state, services.Files, services.Environment, services.Conditions,
             new BandwidthLimiter(null, services.Time), services.Time, options.Run, Log);
-        using var commands = new CommandQueue(state, services.Time, Log);
-        var launcher = new JobLauncher(client, executor, state, services.Time, commands.EndedAsync, hard, stopping);
+        var launcher = new JobLauncher(
+            client, executor, state, services.Time, commands.SettleBeforeLaunchAsync, commands.EndedAsync, hard, stopping);
         var scheduler = new JobScheduler(
             new JobsPoller(client, state, services.Time, options.Scheduler, Log), state, services.Conditions, launcher, new JobRunGate(),
             services.Time, options.Scheduler);
 
-        using var wake = new SemaphoreSlim(0);
-        using var over = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-        var listening = ListenAsync(commands, scheduler, launcher, wake, over.Token);
+        await commands.AttachAsync(scheduler, launcher, client);
         try
         {
             while (!stopping.IsCancellationRequested && scheduler.StoppedBy is null)
@@ -191,15 +207,14 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         }
         finally
         {
-            await over.CancelAsync();
-            await listening;
+            // Before the channel is disposed: nothing else may use it.
+            await commands.DetachAsync();
         }
 
         return scheduler.StoppedBy;
     }
 
-    private async Task ListenAsync(
-        CommandQueue commands, JobScheduler scheduler, JobLauncher launcher, SemaphoreSlim wake, CancellationToken ct)
+    private async Task ListenAsync(IAgentStateStore state, CommandQueue commands, SemaphoreSlim wake, CancellationToken ct)
     {
         using var signal = new SemaphoreSlim(0);
         // The signal only brings the reading forward; the poll finds the commands without it.
@@ -217,11 +232,11 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         {
             try
             {
-                await commands.PickUpAsync(scheduler, launcher, ct);
-                if (wake.CurrentCount == 0)
+                var changed = await commands.PickUpAsync(ct);
+                changed |= await HandleOfflineAsync(state, ct);
+                if (changed && wake.CurrentCount == 0)
                     wake.Release();
                 await signal.WaitAsync(options.CommandPollInterval, ct);
-                // Wake the scheduler only when something was signalled or waits.
                 while (signal.Wait(0, ct))
                 {
                 }
@@ -235,6 +250,28 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
                 await Task.Delay(options.CommandPollInterval, services.Time, ct).ContinueWith(_ => { }, TaskScheduler.Default);
             }
         }
+    }
+
+    // The commands that need no connection, each carried out by its handler.
+    private async Task<bool> HandleOfflineAsync(IAgentStateStore state, CancellationToken ct)
+    {
+        if (services.CommandHandlers.Count == 0)
+            return false;
+
+        var waiting = (await state.GetCommandsAsync(LocalCommandState.Queued, ct))
+            .Concat(await state.GetCommandsAsync(LocalCommandState.Running, ct))
+            .OrderBy(c => c.CreatedAt)
+            .ToList();
+        var changed = false;
+        foreach (var command in waiting)
+        {
+            if (services.CommandHandlers.FirstOrDefault(h => h.Kind == command.Kind) is not { } handler)
+                continue;
+            await handler.HandleAsync(command, ct);
+            changed |= (await state.GetCommandAsync(command.Id, ct))?.State != command.State;
+        }
+
+        return changed;
     }
 
     private async Task NoteUnreadableSchedulesAsync(IAgentStateStore state, CancellationToken ct)
@@ -251,6 +288,22 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
                     JsonSerializer.Serialize(new { jobId = job.Id, job = job.Name }, ProtocolJson.Options), services.Time.GetUtcNow()), ct);
             else if (!unreadable && notes.Contains(key))
                 await state.RemoveStatusNoteAsync(key, ct);
+        }
+    }
+
+    // The failure is retried with longer pauses, so the user has to be able to see it.
+    private async Task<X509Certificate2?> NotedExtraRootAsync(IAgentStateStore state, StoredCredential credential, CancellationToken ct)
+    {
+        try
+        {
+            var root = await ExtraRootAsync(credential, ct);
+            await state.RemoveStatusNoteAsync(CaKey, ct);
+            return root;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            await state.SaveStatusNoteAsync(new StatusNote(CaKey, StatusSeverity.Error, "{}", services.Time.GetUtcNow()), ct);
+            throw;
         }
     }
 

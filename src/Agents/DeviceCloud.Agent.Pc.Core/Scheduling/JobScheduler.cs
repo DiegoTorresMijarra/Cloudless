@@ -28,9 +28,13 @@ public sealed class JobScheduler(
     // Jobs whose Run could not be opened: until a moment, or until the next periodic query.
     private readonly Dictionary<Guid, DateTimeOffset?> _held = [];
 
-    // When the Run of a Job was last deferred: those go after the rest, so one that keeps failing does not take every turn.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> _requested = new();
+    // What has been asked for on this device, each time with a new number, so that a launch only satisfies what was asked before it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, long> _requested = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<Guid> _asked = new();
+    private long _requests;
+    private Dictionary<Guid, long> _taken = [];
+
+    // When the Run of a Job was last deferred: those go after the rest, so one that keeps failing does not take every turn.
     private readonly Dictionary<Guid, DateTimeOffset> _deferredAt = [];
     private DateTimeOffset? _polledAt;
 
@@ -102,7 +106,9 @@ public sealed class JobScheduler(
             else
             {
                 _deferredAt.Remove(jobId);
-                _requested.TryRemove(jobId, out _);
+                // A Run that was already open may have been past what has been asked for since: another one follows it.
+                if (due.Resume is null && _taken.TryGetValue(jobId, out var asked))
+                    _requested.TryRemove(new KeyValuePair<Guid, long>(jobId, asked));
                 await _queue.MarkLaunchedAsync(jobId, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
                 if (due is { Trigger: RunTrigger.Manual, Resume: null })
                     await ConsumeRequestAsync(jobId, cancellationToken).ConfigureAwait(false);
@@ -115,10 +121,10 @@ public sealed class JobScheduler(
         return false;
     }
 
-    /// <summary>Makes a job due at once, as asked for on this device. It stays asked for until a Run of it is opened.</summary>
+    /// <summary>Makes a job due at once, as asked for on this device. It stays asked for until a new Run of it is launched.</summary>
     public void RequestRun(Guid jobId)
     {
-        _requested[jobId] = 0;
+        _requested[jobId] = Interlocked.Increment(ref _requests);
         _asked.Enqueue(jobId);
     }
 
@@ -129,7 +135,8 @@ public sealed class JobScheduler(
     {
         while (_asked.TryDequeue(out var jobId))
             _held.Remove(jobId);
-        return [.. _requested.Keys];
+        _taken = _requested.ToArray().ToDictionary();
+        return [.. _taken.Keys];
     }
 
     // False when the scheduler has to stop.

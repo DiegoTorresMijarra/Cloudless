@@ -177,7 +177,7 @@ public sealed partial class BackgroundAgentTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(3)]
+    [InlineData(2)]
     public async Task Cancelling_a_command_cancels_its_run_here_and_in_the_server(int failures)
     {
         using var device = new Device();
@@ -196,10 +196,15 @@ public sealed partial class BackgroundAgentTests
         await UntilAsync(() => device.Logged($"Orden {id} cancelada"), "the cancellation to be seen");
         server.Front.Release();
 
-        await UntilAsync(() => server.Front.Count("POST", "/cancel", 200) == 1, "the run to be cancelled in the server");
+        await UntilAsync(() => server.Front.Count("POST", "/cancel", 204) == 1, "the run to be cancelled in the server");
         await UntilAsync(async () => (await agent.State.GetLatestRunAsync(server.JobId, Ct))!.Phase == LocalRunPhase.Cancelled,
             "the local run to be cancelled");
         Assert.Equal(failures + 1, server.Front.Count("POST", "/cancel"));
+        // Nor is another run opened in its place by the pass that found it still open.
+        var jobsAsked = server.Front.Count("GET", "/api/backup/device/jobs");
+        await UntilAsync(() => server.Front.Count("GET", "/api/backup/device/jobs") >= jobsAsked + 3, "three more polls");
+        // Those of the first run and of the command.
+        Assert.Equal(2, server.Front.Count("POST", "/api/backup/runs", 201));
         Assert.Equal(1, server.Front.Count("POST", "/complete", 200));
     }
 
@@ -271,8 +276,8 @@ public sealed partial class BackgroundAgentTests
 
         await UntilStateAsync(agent.State, id, LocalCommandState.Failed);
         await UntilNoteAsync(agent.State, $"runRejected:{server.JobId}");
-        var jobsAsked = server.Front.Count("GET", "/api/backup/jobs");
-        await UntilAsync(() => server.Front.Count("GET", "/api/backup/jobs") >= jobsAsked + 3, "three more polls");
+        var jobsAsked = server.Front.Count("GET", "/api/backup/device/jobs");
+        await UntilAsync(() => server.Front.Count("GET", "/api/backup/device/jobs") >= jobsAsked + 3, "three more polls");
         Assert.Equal(1, server.Front.Count("POST", "/api/backup/runs", 403));
     }
 
@@ -313,18 +318,19 @@ public sealed partial class BackgroundAgentTests
     public async Task A_command_poll_that_changes_nothing_does_not_wake_the_scheduler()
     {
         using var device = new Device();
-        using var server = new Silent();
-        await device.SaveCredentialAsync(server.Url, "refresh", Guid.NewGuid());
+        await using var server = await Server.StartAsync(fixture, device);
         var watched = new Watched(new LinuxCredentialStore(device.Paths.Config));
         await using var agent = await Running.StartAsync(device, device.Agent(
             replace: s => s with { Credentials = watched },
             tune: o => o with { CommandPollInterval = TimeSpan.FromMilliseconds(50) }));
-        await UntilAsync(() => watched.Loads >= 2, "the connection");
+        await UntilAsync(() => server.Front.Count("GET", "/api/backup/device/jobs") >= 1, "the first poll");
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        var loads = watched.Loads;
 
-        // Nothing should happen here: there is no event to wait for.
+        // Nothing should happen here: there is no event to wait for. The credential is read once in each pass of the scheduler.
         await Task.Delay(TimeSpan.FromSeconds(1));
 
-        Assert.InRange(watched.Loads, 2, 4);
+        Assert.InRange(watched.Loads - loads, 0, 1);
     }
 
     [Fact]
@@ -383,7 +389,8 @@ public sealed partial class BackgroundAgentTests
         server.Front.HoldUploads();
         using (var process = AgentProcess.Start(device))
         {
-            await UntilAsync(() => File.Exists(Path.Combine(device.Paths.State.Value, "state.db")), "the state database");
+            // A poll of the jobs means that the state is ready.
+            await UntilAsync(() => server.Front.Count("GET", "/api/backup/device/jobs", 200) >= 1, "the first poll");
             await using (var state = await device.ClientStateAsync())
                 await AddRunNowAsync(state, "Fotos");
             await UntilAsync(() => server.Front.Held > 0, "an upload in progress");
@@ -564,6 +571,7 @@ public sealed partial class BackgroundAgentTests
 
         public void Release() => Interlocked.Exchange(ref _hold, null)?.TrySetResult();
 
+        /// <summary>With a status that the client does not retry by itself, so that the retry under test is that of the agent.</summary>
         public void Fail(string suffix, int times) => _fail = (suffix, times);
 
         public void Unavailable(string method, string path) => _unavailable = $"{method} {path}";
@@ -613,7 +621,7 @@ public sealed partial class BackgroundAgentTests
         {
             var body = new MemoryStream();
             await context.Request.Body.CopyToAsync(body, context.RequestAborted);
-            var jobs = method == "GET" && path == "/api/backup/jobs" ? _jobs : null;
+            var jobs = method == "GET" && path == "/api/backup/device/jobs" ? _jobs : null;
             if (method == "PATCH" && _hold is { } hold)
             {
                 Interlocked.Increment(ref _held);
@@ -623,7 +631,7 @@ public sealed partial class BackgroundAgentTests
             if (_fail.Times > 0 && path.EndsWith(_fail.Suffix, StringComparison.Ordinal))
             {
                 _fail.Times--;
-                context.Response.StatusCode = 503;
+                context.Response.StatusCode = 500;
                 return;
             }
 

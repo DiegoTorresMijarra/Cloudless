@@ -21,6 +21,7 @@ public static class CliApplication
         root.Add(StatusCommand.Create(context));
         root.Add(RunNowCommand.Create(context));
         root.Add(StartupCommand.Create(context));
+        root.Add(StopCommand.Create(context));
         root.Add(VersionCommand.Create(context));
 
         var parse = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });

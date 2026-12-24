@@ -4,12 +4,16 @@
   <!-- UpgradeCode never changes: it is what makes a new version replace the installed one. -->
   <Package Name="DeviceCloud Agent" Manufacturer="DeviceCloud" Version="$(Version)" Language="3082" Codepage="1252"
            UpgradeCode="8d0f4b7e-3c61-4f0a-9a57-1e2b6c4d9a10" Scope="perUser" InstallerVersion="500">
-    <MajorUpgrade DowngradeErrorMessage="Ya hay instalada una versión más nueva de DeviceCloud Agent. Desinstálala antes de instalar esta." />
+    <!-- AllowSameVersionUpgrades: 1.5.0-rc.1 and 1.5.0 have the same ProductVersion, and without it both stay installed in one folder. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Ya hay instalada una versión más nueva de DeviceCloud Agent. Desinstálala antes de instalar esta." />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- The agent is stopped in order by the actions below: the Restart Manager must neither kill it nor ask for a restart. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
     <Property Id="REBOOT" Value="ReallySuppress" />
+    <!-- "a": copy every file. Their FileVersion does not tell two builds of one version apart, so costing would leave out the
+         ones already there, and removing the old product would then delete them. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
     <Property Id="SERVERURL" Secure="yes" />
     <Property Id="LINKCODE" Secure="yes" Hidden="yes" />
     <!-- PURGEDATA=1: uninstalling also unlinks and erases the data of the agent. -->

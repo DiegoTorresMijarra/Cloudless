@@ -479,6 +479,7 @@ jobs:
         shell: pwsh
         run: |
           ./installers/windows/build-msi.ps1 -Version 1.4.2 -Output artifacts/msi -TestBuild
+          ./installers/windows/build-msi.ps1 -Version 1.5.0-rc.1 -Output artifacts/msi -TestBuild
           ./installers/windows/build-msi.ps1 -Version 1.5.0 -Output artifacts/msi -TestBuild
 
       # The runner is a Windows Server, where a standard user may not install per-user packages unless the policy says so (error 1625).
@@ -497,6 +498,8 @@ jobs:
           -OldMsi artifacts/msi/devicecloud-agent-1.4.2-test-x64.msi
           -NewMsi artifacts/msi/devicecloud-agent-1.5.0-test-x64.msi
           -NewVersion 1.5.0
+          -RcMsi artifacts/msi/devicecloud-agent-1.5.0-rc.1-test-x64.msi
+          -NewPublish artifacts/msi/publish-1.5.0
 
       - uses: actions/upload-artifact@v4
         with:

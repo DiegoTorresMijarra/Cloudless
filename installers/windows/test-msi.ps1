@@ -4,6 +4,9 @@ param(
     [Parameter(Mandatory)][string]$OldMsi,
     [Parameter(Mandatory)][string]$NewMsi,
     [Parameter(Mandatory)][string]$NewVersion,
+    # A pre-release of $NewVersion, and the folder $NewMsi was built from.
+    [Parameter(Mandatory)][string]$RcMsi,
+    [Parameter(Mandatory)][string]$NewPublish,
     [string]$Work = 'C:\dc-msi-test',
     [int]$Port = 18765
 )
@@ -149,6 +152,19 @@ Copy-Item $OldMsi (Join-Path $Work 'old.msi') -Force
 Copy-Item $NewMsi (Join-Path $Work 'new.msi') -Force
 $old = Join-Path $Work 'old.msi'
 $new = Join-Path $Work 'new.msi'
+Copy-Item $RcMsi (Join-Path $Work 'rc.msi') -Force
+$rc = Join-Path $Work 'rc.msi'
+$NewPublish = (Resolve-Path $NewPublish).Path
+
+# The published files that are not installed, or are installed with other contents.
+function Get-Differences([string]$publish, [string]$installed) {
+    @(foreach ($file in Get-ChildItem $publish -Recurse -File) {
+        $name = $file.FullName.Substring($publish.Length + 1)
+        $there = Join-Path $installed $name
+        if (-not (Test-Path $there)) { "missing $name" }
+        elseif ((Get-FileHash $there).Hash -ne (Get-FileHash $file.FullName).Hash) { "different $name" }
+    })
+}
 
 $lucia = New-StandardUser 'dc-lucia'
 $pedro = New-StandardUser 'dc-pedro'
@@ -283,6 +299,37 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     Check (-not (Test-Path $exe)) 'the binaries are gone'
     $left = @(Get-ChildItem $state -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object Name)
     Check (@($left | Where-Object { $_ -match 'credential|state\.db|ca\.pem|restore-' }).Count -eq 0) 'the credential and the state are erased' ($left -join ', ')
+
+    Write-Host '== upgrade from a pre-release to its release (same ProductVersion)'
+    $msi = Invoke-Msi $lucia "/i `"$rc`" SERVERURL=$server LINKCODE=GOOD-0002" 'rc-install'
+    if ($msi.Code -ne 0) { Show-Log $msi; Fail "install of the pre-release ended with $($msi.Code)" }
+    Check (Wait-Agent 'dc-lucia' $true) 'the pre-release is running'
+    $differences = @(Get-Differences $NewPublish $programs)
+    Check ($differences.Count -gt 0) 'the pre-release has other files than the release' "differences=$($differences.Count)"
+    $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
+    Check ($credential.Count -gt 0) 'the pre-release is linked'
+    $linked = (Get-FileHash $credential[0].FullName).Hash
+    $before = @(Get-Agent 'dc-lucia')[0].ProcessId
+    $msi = Invoke-Msi $lucia "/i `"$new`"" 'rc-upgrade'
+    if ($msi.Code -ne 0) { Show-Log $msi; Fail "upgrade from the pre-release ended with $($msi.Code)" }
+    $user = Invoke-As $lucia (@'
+$task = Get-ScheduledTask -TaskName 'DeviceCloud Agent' -ErrorAction SilentlyContinue
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent'
+"startup=$(if ($task) { 'task' } elseif ($run) { 'run' } else { 'none' })"
+& (Join-Path $env:LOCALAPPDATA 'Programs\DeviceCloud Agent\devicecloud-agent.exe') version
+'@ + $products)
+    Check ($user.Output -match 'assigned=\[0\]') 'one product is registered' $user.Output
+    $said = [regex]::Match($user.Output, 'Versi[^:]*:\s*(\S+)').Groups[1].Value
+    Check ($said -eq $NewVersion -or $said.StartsWith("$NewVersion+")) "devicecloud-agent version says $NewVersion" "it says '$said'"
+    $differences = @(Get-Differences $NewPublish $programs)
+    Check ($differences.Count -eq 0) 'every published file is installed, and is the new one' "$($differences.Count): $(($differences | Select-Object -First 10) -join ', ')"
+    Check ((Test-Path $credential[0].FullName) -and (Get-FileHash $credential[0].FullName).Hash -eq $linked) 'the credential is kept'
+    Check ($user.Output -match 'startup=(task|run)') 'start at sign-in stays registered' $user.Output
+    Check (Wait-Agent 'dc-lucia' $true) 'the agent is running again'
+    $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)
+    Check ($after.Count -gt 0 -and $after -notcontains $before) 'it is a new process' "before=$before after=$($after -join ',')"
+    $msi = Invoke-Msi $lucia "/x `"$new`"" 'rc-uninstall'
+    Check ($msi.Code -eq 0) 'and it uninstalls' "code $($msi.Code)"
     if ($script:bad -gt 0) { Fail "$script:bad checks did not pass" }
     Write-Host 'ALL CHECKS PASSED'
 }

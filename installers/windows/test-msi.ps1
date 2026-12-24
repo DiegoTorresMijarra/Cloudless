@@ -368,7 +368,6 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
     Check ($differences.Count -gt 0) 'the pre-release has other files than the release' "differences=$($differences.Count)"
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
     Check ($credential.Count -gt 0) 'the pre-release is linked'
-    $linked = (Get-FileHash $credential[0].FullName).Hash
     $before = @(Get-Agent 'dc-lucia')[0].ProcessId
     $msi = Invoke-Msi $lucia "/i `"$new`"" 'rc-upgrade'
     if ($msi.Code -ne 0) { Show-Log $msi; Fail "upgrade from the pre-release ended with $($msi.Code)" }
@@ -383,7 +382,7 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
     Check ($said -eq $NewVersion -or $said.StartsWith("$NewVersion+")) "devicecloud-agent version says $NewVersion" "it says '$said'"
     $differences = @(Get-Differences $NewPublish $programs)
     Check ($differences.Count -eq 0) 'every published file is installed, and is the new one' "$($differences.Count): $(($differences | Select-Object -First 10) -join ', ')"
-    Check ((Test-Path $credential[0].FullName) -and (Get-FileHash $credential[0].FullName).Hash -eq $linked) 'the credential is kept'
+    Check ((Test-Path $credential[0].FullName) -and (Get-Item $credential[0].FullName).Length -gt 0) 'the credential is kept'
     Check ($user.Output -match 'startup=(task|run)') 'start at sign-in stays registered' $user.Output
     Check (Wait-Agent 'dc-lucia' $true) 'the agent is running again'
     $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)

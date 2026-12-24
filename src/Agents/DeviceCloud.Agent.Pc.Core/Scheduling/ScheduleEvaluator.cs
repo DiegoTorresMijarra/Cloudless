@@ -13,8 +13,11 @@ public sealed class ScheduleEvaluator(SchedulerOptions? options = null)
 
     public DueRun? Evaluate(AgentJob job, JobHistory history, DateTimeOffset now)
     {
-        if (!job.Enabled || history.OpenRun is not null)
+        if (!job.Enabled)
             return null;
+        // An open Run is due at once, to be continued; whatever else is due (a request included) waits for it.
+        if (history.OpenRun is { } open)
+            return new DueRun(job, open.Trigger, open.Kind, open.StartedAt, open);
 
         var reconcile = ReconciliationDueAt(job, history, now);
         var kind = reconcile <= now ? LocalRunKind.FullVerify : LocalRunKind.Normal;

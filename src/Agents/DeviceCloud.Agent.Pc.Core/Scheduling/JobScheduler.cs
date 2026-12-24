@@ -25,6 +25,9 @@ public sealed class JobScheduler(
 
     // Jobs whose Run could not be opened: until a moment, or until the next periodic query.
     private readonly Dictionary<Guid, DateTimeOffset?> _held = [];
+
+    // When the Run of a Job was last deferred: those go after the rest, so one that keeps failing does not take every turn.
+    private readonly Dictionary<Guid, DateTimeOffset> _deferredAt = [];
     private DateTimeOffset? _polledAt;
 
     /// <summary>Why nothing else will be done until the agent is linked again or updated; null while working.</summary>
@@ -55,7 +58,8 @@ public sealed class JobScheduler(
                 return false;
         }
 
-        foreach (var due in await _queue.GetDueAsync(now, cancellationToken).ConfigureAwait(false))
+        var queue = await _queue.GetDueAsync(now, cancellationToken).ConfigureAwait(false);
+        foreach (var due in queue.OrderBy(d => _deferredAt.GetValueOrDefault(d.Job.Id)))
         {
             var jobId = due.Job.Id;
             if (_held.TryGetValue(jobId, out var until) && (until is null || now < until))
@@ -69,11 +73,15 @@ public sealed class JobScheduler(
             _held.Remove(jobId);
             var outcome = await LaunchAsync(due, cancellationToken).ConfigureAwait(false);
             if (outcome.Kind == RunOutcomeKind.Deferred)
+            {
                 _held[jobId] = outcome.RetryAfter is { } wait ? time.GetUtcNow() + wait : null;
+                _deferredAt[jobId] = time.GetUtcNow();
+            }
             else
             {
+                _deferredAt.Remove(jobId);
                 await _queue.MarkLaunchedAsync(jobId, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-                if (due.Trigger == RunTrigger.Manual)
+                if (due is { Trigger: RunTrigger.Manual, Resume: null })
                     await ConsumeRequestAsync(jobId, cancellationToken).ConfigureAwait(false);
                 await PollAsync(cancellationToken).ConfigureAwait(false);
             }

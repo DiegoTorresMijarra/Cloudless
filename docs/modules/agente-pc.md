@@ -353,7 +353,7 @@ Además, el envoltorio fija dos reglas que E4 no detallaba: un patrón de **`exc
 | Prefijos de Windows | `\\?\`, `\\?\UNC\` y la letra de unidad nunca llegan al protocolo: la ruta relativa se calcula respecto a la raíz del origen ya normalizada (mayúsculas de la unidad, sin separador final) |
 | Rutas largas | Admitidas en el disco (Windows con rutas extendidas); en el protocolo, como mucho `pathMaxChars` (1024) caracteres y `pathMaxSegments` (64) segmentos: si no, `client_path_too_long` sin enviar |
 | Nombres | Cada segmento: 1–255 caracteres tras NFC, sin NUL ni caracteres de control. Un nombre de Linux que no es UTF-8 válido no se puede representar: `client_invalid_name` |
-| Mayúsculas y NFC | El agente envía el nombre tal cual. Dos rutas que solo difieren en mayúsculas o en normalización (posible en Linux) las resuelve el servidor (`name_conflict` a la segunda, sin renombrar) |
+| Mayúsculas y NFC | El agente envía el nombre tal cual y compara como el servidor: NFC y mayúsculas invariantes (`NodeName.Normalize`). De varias rutas vistas con la misma clave solo se copia una: la `Confirmed`; si no hay, la que no fue rechazada por el nombre; si no, la primera por orden ordinal. Las demás son `name_conflict` en la Ejecución local y no viajan. Una entrada del índice cuya clave tiene ahora otra ruta vista se olvida y nunca se propone como borrado (tampoco si solo cambió una carpeta), y un borrado contestado `ignored_conflicts_with_file` también la olvida (decisión del agente, 0196) |
 | `ClientPath` de Windows | Se compara la ruta de la raíz sin distinguir mayúsculas (`C:\Users\Lucia` = `c:\users\lucia`) **(decisión local)** |
 | `mtime` | UTC, RFC 3339 con `Z` y milisegundos (truncados, no redondeados). Las fechas futuras se envían tal cual: el servidor las anota como `future_mtime` |
 
@@ -423,11 +423,12 @@ Regla de E4: se actualiza **al recibir** el resultado de cada entrada, en la mis
 | Resultado | Índice |
 |---|---|
 | `unchanged` (lote o `replan`) | `Confirmed` con el tamaño, `mtime`, hash e identidad enviados |
-| `link` | `Pending` hasta que el cierre devuelve `200` sin convertirla en `upload`; entonces `Confirmed`. Si hay entradas `link`, antes de confirmar se listan siempre las subidas pendientes: las que aparezcan pasan a `upload` y siguen `Pending` (decisión del agente, 0198) |
+| `link` | `Pending` hasta que `complete` devuelve el informe: `Confirmed` solo si su ruta no aparece en `Issues`; con 1000 incidencias (informe quizá truncado), ninguna. Si el corte llega antes de guardarlo, la Ejecución se completa otra vez y el informe es el mismo. Las que el cierre convierte en `upload` (se listan siempre las subidas pendientes) siguen el caso de la subida (decisión del agente, 0198) |
 | Subida `created`, `unchanged` o `superseded` | `Confirmed` |
 | `upload`, `error` o `denied` del lote sobre una entrada `Confirmed` | `Pending`, en la misma transacción que guarda el resultado (decisión del agente, 0198) |
 | `error` por entrada, `denied`, `not_uploaded`, `skipped` (resto de casos) | Sin cambios (sigue siendo candidato la próxima vez) |
 | Borrado `accepted` | `DeletionReported` tras el cierre (§4.7) |
+| Borrado `ignored_conflicts_with_file` | La entrada se olvida (§4.5) |
 
 ### 4.10 Incidencias del cliente (`client_*`)
 

@@ -1,4 +1,5 @@
 using DeviceCloud.Backup.Application.Jobs;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Protocol;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Contracts;
@@ -21,10 +22,18 @@ public sealed class RestoreAccess(JobSupport support, IStorageQueries storage)
         return (await storage.ListDeviceRootIdsAsync(principal.PrincipalId, ct), null);
     }
 
-    /// <summary>Audits what the Device may not see and answers <c>node_not_found</c>, the same as for what does not exist.</summary>
+    /// <summary>Whether the Device still reads the Node; asking audits nothing.</summary>
+    public async Task<bool> CanReadAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
+        await support.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is AuthorizationDecision.Allowed;
+
+    /// <summary>
+    /// Audits what the Device may not see and answers <c>node_not_found</c>, the same as for what does not exist. The entry names the Node
+    /// only if it exists: the identifier comes from the client and is part of the aggregation key (authorization.md 8.3).
+    /// </summary>
     public async Task<string> NotFoundAsync(CurrentPrincipal principal, string operation, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
-        await support.DeniedAsync(principal, operation, JobErrorCodes.NodeNotFound, nodeId, principal.PrincipalId, sourceAddress, ct);
+        var known = await storage.GetNodeLocationAsync(nodeId, ct) is null ? (Guid?)null : nodeId;
+        await support.DeniedAsync(principal, operation, JobErrorCodes.NodeNotFound, known, principal.PrincipalId, sourceAddress, ct);
         return JobErrorCodes.NodeNotFound;
     }
 }

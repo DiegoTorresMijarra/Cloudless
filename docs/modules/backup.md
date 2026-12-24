@@ -884,9 +884,9 @@ Casos de uso nuevos (Sesión `Device`; si no, `403 device_session_required`), en
 
 | Caso de uso | Qué hace | Errores |
 |---|---|---|
-| `ListRestoreRoots` | `IStorageQueries.ListDeviceRootIdsAsync(deviceId)` y, de cada uno, su ubicación (`GetNodeLocationAsync`): solo los **activos**, con el nombre del Espacio | - |
+| `ListRestoreRoots` | `IStorageQueries.ListDeviceRootIdsAsync(deviceId)` y, de cada uno, su ubicación (`GetNodeLocationAsync`): solo los **activos**, con el nombre del Espacio; los que el Dispositivo ya no puede leer (`read` retirado) no se listan | - |
 | `ListRestoreEntries` | Comprueba que `rootNodeId` es uno de los `DeviceRoot` activos del Dispositivo; resuelve `path` segmento a segmento con `IStorageRestoreReads.ResolvePathAsync` y lista con `ListAsync` ([storage.md §13](storage.md#13-ampliaciones-de-e6)) | `404 node_not_found`, `400 invalid_path`, `400 invalid_cursor`, `400 invalid_at` |
-| `ListRestoreVersions` | Comprueba que el `File` está en el subárbol de un `DeviceRoot` activo del Dispositivo (`IsInSubtreeAsync`) y llama a `ListVersionsAsync` | `404 node_not_found`, `400 not_a_file` |
+| `ListRestoreVersions` | Comprueba que el `File` está en el subárbol de un `DeviceRoot` activo del Dispositivo (`IsInSubtreeAsync`) y llama a `ListVersionsAsync`; sin `read` responde `node_not_found` también si el Nodo no es un `File`, y si al montar la ruta ya no cuelga de ningún `DeviceRoot`, `node_not_found`. La auditoría de un `node_not_found` solo nombra el Nodo si existe | `404 node_not_found`, `400 not_a_file` |
 | `OpenRestoreContent` | `IStorageQueries.GetVersionNodeIdAsync(versionId)` (aditivo); comprueba el subárbol igual (para un Nodo en la papelera, que cuelga de un `DeviceRoot` activo por su padre original); `OpenVersionAsync` con el principal del Dispositivo (`read` o `history`) | `404 version_not_found`, `416`, `429 too_many_downloads` |
 
 - La comprobación del `DeviceRoot` va **antes** de la autorización de Storage y, si falla, responde `404` igual que «no existe», y se audita `backup.access.denied` (agregado). Así el límite es explícito aunque algún día exista una implementación de `IDeviceReachContributor` **(decisión local)**.

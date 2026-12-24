@@ -481,6 +481,8 @@ jobs:
           ./installers/windows/build-msi.ps1 -Version 1.4.2 -Output artifacts/msi -TestBuild
           ./installers/windows/build-msi.ps1 -Version 1.5.0-rc.1 -Output artifacts/msi -TestBuild
           ./installers/windows/build-msi.ps1 -Version 1.5.0 -Output artifacts/msi -TestBuild
+          # As a release is built, only to look into it: a dummy key in the right format, never installed or uploaded.
+          ./installers/windows/build-msi.ps1 -Version 1.5.0 -Output artifacts/release-check -PublicKey ('RW' + 'A' * 54)
 
       # The runner is a Windows Server, where a standard user may not install per-user packages unless the policy says so (error 1625).
       # A desktop Windows allows it by default: this gives the throwaway runner that same default.
@@ -500,6 +502,7 @@ jobs:
           -NewVersion 1.5.0
           -RcMsi artifacts/msi/devicecloud-agent-1.5.0-rc.1-test-x64.msi
           -NewPublish artifacts/msi/publish-1.5.0
+          -ReleaseMsi artifacts/release-check/devicecloud-agent-1.5.0-x64.msi
 
       - uses: actions/upload-artifact@v4
         with:

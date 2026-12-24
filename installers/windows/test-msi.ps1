@@ -7,6 +7,8 @@ param(
     # A pre-release of $NewVersion, and the folder $NewMsi was built from.
     [Parameter(Mandatory)][string]$RcMsi,
     [Parameter(Mandatory)][string]$NewPublish,
+    # A package built as a release is (without -TestBuild): only looked into, never installed.
+    [Parameter(Mandatory)][string]$ReleaseMsi,
     [string]$Work = 'C:\dc-msi-test',
     [int]$Port = 18765
 )
@@ -146,6 +148,29 @@ $agent = @(foreach ($code in (Get-Installer 'RelatedProducts' @('{8D0F4B7E-3C61-
 "assigned=[$(@($agent | ForEach-Object { Get-Installer 'ProductInfo' ([object[]]@([string]$_, 'AssignmentType')) }) -join ',')]"
 '@
 
+# The first column of the rows of a query to the tables of a package.
+function Read-Msi([string]$path, [string]$query) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    function Invoke-Com($on, [string]$name, [object[]]$arguments, [string]$how = 'InvokeMethod') { $on.GetType().InvokeMember($name, $how, $null, $on, $arguments) }
+    $database = Invoke-Com $installer 'OpenDatabase' @($path, 0)
+    $view = Invoke-Com $database 'OpenView' @($query)
+    $null = Invoke-Com $view 'Execute' $null
+    while ($null -ne ($record = Invoke-Com $view 'Fetch' $null)) { Invoke-Com $record 'StringData' @(1) 'GetProperty' }
+    $null = Invoke-Com $view 'Close' $null
+}
+
+Write-Host '== package of a release'
+$release = (Resolve-Path $ReleaseMsi).Path
+$actions = @(Read-Msi $release 'SELECT `Action` FROM `CustomAction`')
+$properties = @(Read-Msi $release 'SELECT `Property` FROM `Property`')
+$tested = @(Read-Msi (Resolve-Path $NewMsi).Path 'SELECT `Action` FROM `CustomAction`')
+Check ($actions -contains 'DcRestart') 'it restarts the agent on rollback' ($actions -join ',')
+Check ($tested -contains 'DcTestFail') 'the test build has the action that makes it fail' ($tested -join ',')
+Check ($actions -notcontains 'DcTestFail' -and $properties -notcontains 'DC_TESTFAIL') 'the release package does not' ($actions -join ',')
+$sequence = @(Read-Msi $release 'SELECT `Action` FROM `InstallExecuteSequence` ORDER BY `Sequence`')
+$order = @('InstallInitialize', 'DcRestart', 'RemoveExistingProducts', 'InstallFinalize' | ForEach-Object { [array]::IndexOf($sequence, $_) })
+Check ($order[0] -ge 0 -and $order[0] -lt $order[1] -and $order[1] -lt $order[2] -and $order[2] -lt $order[3]) 'the old version is removed inside the transaction' "positions=$($order -join ',')"
+
 New-Item -ItemType Directory -Force $Work | Out-Null
 icacls $Work /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 Copy-Item $OldMsi (Join-Path $Work 'old.msi') -Force
@@ -238,6 +263,33 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     Check ($other.Output -match 'run=\s*(\r|\n|$)' -and $other.Output -match 'installed=False' -and $other.Output -match 'all=[1-9]' -and $other.Output -match 'assigned=\[\]') 'pedro got no agent' $other.Output
     Check (@(Get-Agent 'dc-pedro').Count -eq 0) 'no agent process of pedro'
 
+    Write-Host '== upgrade that fails'
+    $files = @(Get-ChildItem $programs -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object)
+    $version = (Get-Item $exe).VersionInfo.ProductVersion
+    $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
+    Check ($credential.Count -gt 0) 'there is a saved credential'
+    $linked = (Get-FileHash $credential[0].FullName).Hash
+    $before = @(Get-Agent 'dc-lucia')[0].ProcessId
+    $msi = Invoke-Msi $lucia "/i `"$new`" DC_TESTFAIL=1" 'upgrade-fails'
+    Check ($msi.Code -eq 1603) 'the upgrade fails' "code $($msi.Code)"
+    Check ($msi.Log -match 'RemoveExistingProducts' -and $msi.Log -match 'fallo provocado') 'after removing the old version'
+    $left = @(Get-ChildItem $programs -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object)
+    Check (($left -join "`n") -eq ($files -join "`n")) 'the files of the old version are back' "files before=$($files.Count) after=$($left.Count)"
+    $now = if (Test-Path $exe) { (Get-Item $exe).VersionInfo.ProductVersion } else { 'none' }
+    Check ($now -eq $version) 'the old version is installed' "before=$version now=$now"
+    $user = Invoke-As $lucia (@'
+$task = Get-ScheduledTask -TaskName 'DeviceCloud Agent' -ErrorAction SilentlyContinue
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent'
+"startup=$(if ($task) { 'task' } elseif ($run) { 'run' } else { 'none' })"
+'@ + $products)
+    Check ($user.Output -match 'assigned=\[0\]') 'one product is registered' $user.Output
+    Check ($user.Output -match 'startup=(task|run)') 'start at sign-in stays registered' $user.Output
+    Check ((Test-Path $credential[0].FullName) -and (Get-FileHash $credential[0].FullName).Hash -eq $linked) 'it stays linked'
+    $running = Wait-Agent 'dc-lucia' $true
+    $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)
+    Check ($running -and $after -notcontains $before) 'the agent is running again' "before=$before after=$($after -join ',')"
+    if (-not $running -or $script:bad -gt 0) { Show-Log $msi }
+
     Write-Host '== upgrade'
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
     Check ($credential.Count -gt 0) 'there is a saved credential'
@@ -316,7 +368,7 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
 $task = Get-ScheduledTask -TaskName 'DeviceCloud Agent' -ErrorAction SilentlyContinue
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DeviceCloud Agent'
 "startup=$(if ($task) { 'task' } elseif ($run) { 'run' } else { 'none' })"
-& (Join-Path $env:LOCALAPPDATA 'Programs\DeviceCloud Agent\devicecloud-agent.exe') version
+& (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\DeviceCloud Agent\devicecloud-agent.exe') version
 '@ + $products)
     Check ($user.Output -match 'assigned=\[0\]') 'one product is registered' $user.Output
     $said = [regex]::Match($user.Output, 'Versi[^:]*:\s*(\S+)').Groups[1].Value

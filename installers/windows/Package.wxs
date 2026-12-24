@@ -4,8 +4,10 @@
   <!-- UpgradeCode never changes: it is what makes a new version replace the installed one. -->
   <Package Name="DeviceCloud Agent" Manufacturer="DeviceCloud" Version="$(Version)" Language="3082" Codepage="1252"
            UpgradeCode="8d0f4b7e-3c61-4f0a-9a57-1e2b6c4d9a10" Scope="perUser" InstallerVersion="500">
-    <!-- AllowSameVersionUpgrades: 1.5.0-rc.1 and 1.5.0 have the same ProductVersion, and without it both stay installed in one folder. -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Ya hay instalada una versión más nueva de DeviceCloud Agent. Desinstálala antes de instalar esta." />
+    <!-- afterInstallInitialize: removing the old version is part of the transaction, so a failed upgrade brings it back.
+         AllowSameVersionUpgrades: 1.5.0-rc.1 and 1.5.0 have the same ProductVersion, and without it both stay installed in one folder. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="Ya hay instalada una versión más nueva de DeviceCloud Agent. Desinstálala antes de instalar esta." />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- The agent is stopped in order by the actions below: the Restart Manager must neither kill it nor ask for a restart. -->
@@ -42,11 +44,24 @@
     <CustomAction Id="DcStart" BinaryRef="Actions" JScriptCall="dcStart" Execute="immediate" Return="check" />
     <CustomAction Id="DcDisableStartup" BinaryRef="Actions" JScriptCall="dcDisableStartup" Execute="immediate" Return="check" />
 
+    <!-- An operation that fails after DcStop is rolled back, and the agent that was running is started again. -->
+    <CustomAction Id="DcRestart" BinaryRef="Actions" JScriptCall="dcRestart" Execute="rollback" Return="ignore" />
+<?if $(TestBuild) = 1 ?>
+    <!-- Test builds only: DC_TESTFAIL=1 fails the installation at its end, to prove the rollback (test-msi.ps1). -->
+    <Property Id="DC_TESTFAIL" Secure="yes" />
+    <CustomAction Id="DcTestFail" BinaryRef="Actions" JScriptCall="dcTestFail" Execute="deferred" Return="check" />
+<?endif?>
+
     <InstallExecuteSequence>
       <!-- UPGRADINGPRODUCTCODE: the old version being removed by an upgrade does nothing, the new one has already done it. -->
       <Custom Action="DcStop" Before="InstallValidate" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT UPGRADINGPRODUCTCODE" />
       <!-- Never on an upgrade. Before anything is removed: a failure leaves the product as it was. -->
       <Custom Action="DcPurge" After="DcStop" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- Before anything that changes the system: rollback runs backwards, so it runs once the old files are back. -->
+      <Custom Action="DcRestart" Before="RemoveExistingProducts" Condition="DC_WASRUNNING" />
+<?if $(TestBuild) = 1 ?>
+      <Custom Action="DcTestFail" Before="InstallFinalize" Condition="DC_TESTFAIL = 1" />
+<?endif?>
       <Custom Action="DcDisableStartup" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <!-- An upgrade keeps the registration as the user left it, and starts the agent only if it was running. -->
       <Custom Action="DcLink" After="InstallFinalize" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />

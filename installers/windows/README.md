@@ -18,7 +18,7 @@ En Windows **Server**, un usuario estándar no puede instalar paquetes por usuar
 
 ## Actualizar y desinstalar
 
-Instalar una versión más nueva detiene el agente, sustituye los binarios y lo vuelve a arrancar si estaba en marcha; la credencial, el estado y el índice se conservan. Instalar una versión anterior se rechaza. Windows Installer solo compara tres números: `1.5.0-rc.1` y `1.5.0` se sustituyen entre sí en cualquier orden, así que instalar la prerelease encima de la versión final no se rechaza. Si el agente no se detiene, la operación se cancela sin cambiar nada.
+Instalar una versión más nueva detiene el agente, sustituye los binarios y lo vuelve a arrancar si estaba en marcha; la credencial, el estado y el índice se conservan. Instalar una versión anterior se rechaza. Windows Installer solo compara tres números: `1.5.0-rc.1` y `1.5.0` se sustituyen entre sí en cualquier orden, así que instalar la prerelease encima de la versión final no se rechaza. Si el agente no se detiene, la operación se cancela sin cambiar nada. La versión anterior se quita dentro de la misma transacción: si la actualización falla, vuelve a quedar instalada y vinculada, y el agente se arranca de nuevo si estaba en marcha. Si la operación se interrumpe justo después de detenerlo, antes de empezar a cambiar nada (por ejemplo, por falta de espacio), queda parado hasta el siguiente inicio de sesión.
 
 Desinstalar quita los binarios, la entrada del `PATH` y el arranque al iniciar sesión. Conserva la credencial y el estado (`%LOCALAPPDATA%\DeviceCloud\Agent`), salvo que se pida borrarlos.
 

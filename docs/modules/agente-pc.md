@@ -387,7 +387,7 @@ Los renombrados no se detectan (E4): la ruta nueva va como fichero nuevo (normal
 ### 4.8 Plan, cierre y subidas
 
 Sigue el [protocolo §4](protocolo-backup.md#4-endpoints) con [`DeviceCloud.Client`](cliente-dotnet.md):
-- **Apertura**: `POST /api/backup/runs {jobId, trigger}` (`manual` si viene de `runRequested` o de `run-now`). Si responde `resumed: true`, el agente continúa por la fase del servidor (`GET /api/backup/runs/{id}`) y por su `LocalRun`; si su `LocalRun` no corresponde (otro `runId`), descarta el local y empieza el plan en esa Ejecución.
+- **Apertura**: `POST /api/backup/runs {jobId, trigger}` (`manual` si viene de `runRequested` o de `run-now`). Si responde `resumed: true`, el agente continúa por la fase del servidor (`GET /api/backup/runs/{id}`) y por su `LocalRun`; si su `LocalRun` no corresponde (otro `runId`), descarta el local y empieza el plan en esa Ejecución; si esa Ejecución ya tiene lotes aceptados, la cancela (`failed: false`) y abre otra, porque los totales del cierre no cuadrarían (decisión del agente, 0198).
 - **Lotes**: de `min(limits.batchMaxEntries, 1000)` entradas y por debajo de `batchMaxBytes`; cada `batchId` (UUID v4) se **guarda antes** de enviarlo, y un reintento reenvía el mismo lote con el mismo `batchId` (E4 devuelve la respuesta guardada). `409 batch_id_reused` no debería ocurrir: si ocurre, el lote local se rehace con otro `batchId` y se registra un error del agente.
 - **Plan demasiado grande**: si los candidatos más los borrados superan `limits.planMaxEntries`, el agente envía en esta Ejecución los primeros `planMaxEntries` ficheros en un orden estable (por origen y ruta) **sin borrados**, guarda **en `LocalPendingPlan` todo lo que queda** (ficheros con su hash y borrados), la completa y abre una Ejecución de continuación en cuanto termine (contando en el límite diario de 10). La continuación envía lo pendiente sin volver a escanear (si `LocalPendingPlan` se pierde, la siguiente Ejecución hace un escaneo completo). Si solo quedan borrados, se envían repartidos en lotes de la misma Ejecución, como cualquier plan; nunca hay una Ejecución vacía ni un bucle de continuaciones: una continuación que no avanza (0 entradas aceptadas) no abre otra **(decisión local, revisión del PR #14, N7)**.
 - **Cierre**: `POST …/plan/close` con los totales enviados. Con `202` repite con espera de 1–5 s (`Retry-After` si lo hay). Con `409 plan_incomplete` reenvía los lotes que falten según `received`. Con `507 quota_exceeded`, la Ejecución ya está `failed`: anota `missingBytes` en `status` y no reintenta hasta la siguiente pauta.
@@ -404,9 +404,10 @@ Regla de E4: se actualiza **al recibir** el resultado de cada entrada, en la mis
 | Resultado | Índice |
 |---|---|
 | `unchanged` (lote o `replan`) | `Confirmed` con el tamaño, `mtime`, hash e identidad enviados |
-| `link` | `Pending` hasta que el cierre devuelve `200` sin convertirla en `upload`; entonces `Confirmed` |
+| `link` | `Pending` hasta que el cierre devuelve `200` sin convertirla en `upload`; entonces `Confirmed`. Si hay entradas `link`, antes de confirmar se listan siempre las subidas pendientes: las que aparezcan pasan a `upload` y siguen `Pending` (decisión del agente, 0198) |
 | Subida `created`, `unchanged` o `superseded` | `Confirmed` |
-| `error` por entrada, `denied`, `not_uploaded`, `skipped` | Sin cambios (sigue siendo candidato la próxima vez) |
+| `upload`, `error` o `denied` del lote sobre una entrada `Confirmed` | `Pending`, en la misma transacción que guarda el resultado (decisión del agente, 0198) |
+| `error` por entrada, `denied`, `not_uploaded`, `skipped` (resto de casos) | Sin cambios (sigue siendo candidato la próxima vez) |
 | Borrado `accepted` | `DeletionReported` tras el cierre (§4.7) |
 
 ### 4.10 Incidencias del cliente (`client_*`)

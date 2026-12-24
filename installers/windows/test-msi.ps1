@@ -281,6 +281,14 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     Check (@(Get-Agent 'dc-pedro').Count -eq 0) 'no agent process of pedro'
 
     Write-Host '== upgrade that fails'
+    # The same package again: right away, and after the service of Windows Installer has ended.
+    $code = @(Read-Msi $new "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductCode'")[0]
+    function Show-Cache([string]$when) {
+        Write-Host "     cache $when ($code):"
+        Get-ChildItem "$env:SystemRoot\Installer" -Force -File | ForEach-Object { Write-Host "       $($_.Name) $($_.Length) $($_.CreationTime.ToString('HH:mm:ss')) $((Get-Acl -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Owner)" }
+        Write-Host "       msiexec: $(@(Get-Process msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
+    }
+    Show-Cache 'before'
     $files = @(Get-ChildItem $programs -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object)
     $version = (Get-Item $exe).VersionInfo.ProductVersion
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })
@@ -306,13 +314,6 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
     $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)
     Check ($running -and $after -notcontains $before) 'the agent is running again' "before=$before after=$($after -join ',')"
     if (-not $running -or $script:bad -gt 0) { Show-Log $msi }
-    # The same package again: right away, and after the service of Windows Installer has ended.
-    $code = @(Read-Msi $new "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductCode'")[0]
-    function Show-Cache([string]$when) {
-        Write-Host "     cache $when ($code):"
-        Get-ChildItem "$env:SystemRoot\Installer" -Force -File | Where-Object CreationTime -gt (Get-Date).AddMinutes(-15) | ForEach-Object { Write-Host "       $($_.Name) $($_.Length) $($_.CreationTime.ToString('HH:mm:ss')) $((Get-Acl -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Owner)" }
-        Write-Host "       msiexec: $(@(Get-Process msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
-    }
     Show-Cache 'after the failure'
     $again = Invoke-Msi $lucia "/i `"$new`"" 'retry-at-once'
     Show-Cache 'after the retry'

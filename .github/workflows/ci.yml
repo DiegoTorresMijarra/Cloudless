@@ -504,6 +504,13 @@ jobs:
           -NewPublish artifacts/msi/publish-1.5.0
           -ReleaseMsi artifacts/release-check/devicecloud-agent-1.5.0-x64.msi
 
+      # Temporary: the logs of Windows Installer (only test accounts and test codes).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: msi-logs
+          path: C:/dc-msi-test/*.log
+
       - uses: actions/upload-artifact@v4
         with:
           name: windows-msi-test-build

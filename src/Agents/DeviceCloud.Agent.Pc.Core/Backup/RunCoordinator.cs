@@ -44,6 +44,8 @@ public sealed class RunCoordinator(
     public async Task<PlanningResult> RunAsync(AgentJob job, ProtocolLimits limits, RunTrigger trigger, CancellationToken ct,
         CancellationToken stop = default)
     {
+        // What one scan saw says nothing about the next one.
+        _identities.Clear();
         // A plan can be cut anywhere, it is made again; a batch in course is finished.
         using var planning = CancellationTokenSource.CreateLinkedTokenSource(ct, stop);
         for (var attempt = 1; attempt <= MaxOpenAttempts; attempt++)
@@ -426,8 +428,13 @@ public sealed class RunCoordinator(
             var source = await state.GetSourceStateAsync(job.Id, group.Key, ct);
             if (source is null)
                 continue;
-            var paths = group.Select(e => e.RelativePath).ToHashSet(StringComparer.Ordinal);
-            var candidates = (await state.GetIndexEntriesAsync(job.Id, group.Key, ct)).Where(e => paths.Contains(e.RelativePath)).ToList();
+            var candidates = new List<IndexEntry>();
+            foreach (var entry in group)
+            {
+                if (await state.GetIndexEntryAsync(job.Id, group.Key, entry.RelativePath, ct) is { } known)
+                    candidates.Add(known);
+            }
+
             foreach (var entry in await _verifier.VerifyAsync(new LocalPath(source.ClientPath), source, candidates, ct))
                 gone.Add((group.Key, entry.RelativePath));
         }

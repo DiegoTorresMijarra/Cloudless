@@ -15,9 +15,13 @@ class FakeEngineClock(start: Instant = Instant.parse("2026-01-01T00:00:00Z")) : 
 
     /** Time passes: both clocks move. */
     fun advance(by: Duration) {
+        require(!by.isNegative) { "Time does not go back; use setWall" }
+        wall = wall.plus(by)
+        elapsed = elapsed.plus(by)
     }
 
     /** Somebody changes the time of the device: the monotonic clock does not move. */
     fun setWall(now: Instant) {
+        wall = now
     }
 }

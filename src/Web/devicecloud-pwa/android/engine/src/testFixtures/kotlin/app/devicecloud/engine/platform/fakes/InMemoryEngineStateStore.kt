@@ -15,50 +15,200 @@ import app.devicecloud.engine.platform.RunLease
 import app.devicecloud.engine.platform.SourceState
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
+/** Every transaction works on a copy of the tables, which replaces them only when it ends well. */
 class InMemoryEngineStateStore : EngineStateStore {
-    override suspend fun <T> transaction(block: StateTransaction.() -> T): T = Skeleton().block()
+    private val mutex = Mutex()
+    private var tables = Tables()
 
-    private class Skeleton : StateTransaction {
-        override fun config(key: String): String? = null
-        override fun putConfig(key: String, value: String?) = Unit
-        override fun jobs(): List<JobCopy> = emptyList()
-        override fun replaceJobs(jobs: List<JobCopy>) = Unit
-        override fun sourceStates(jobId: String): List<SourceState> = emptyList()
-        override fun putSourceState(state: SourceState) = Unit
-        override fun deleteSource(jobId: String, sourceName: String) = Unit
-        override fun indexEntry(jobId: String, sourceName: String, relativePath: String): IndexEntry? = null
+    override suspend fun <T> transaction(block: StateTransaction.() -> T): T = mutex.withLock {
+        val work = tables.copy()
+        val result = work.block()
+        tables = work
+        result
+    }
+
+    private class Tables(
+        val config: MutableMap<String, String> = HashMap(),
+        val jobs: MutableMap<String, JobCopy> = LinkedHashMap(),
+        val sources: MutableMap<Pair<String, String>, SourceState> = HashMap(),
+        val index: MutableMap<Triple<String, String, String>, IndexEntry> = HashMap(),
+        val runs: MutableMap<String, LocalRun> = HashMap(),
+        val batches: MutableMap<Pair<String, Long>, LocalRunBatch> = HashMap(),
+        val entries: MutableMap<Pair<String, Long>, LocalRunEntry> = HashMap(),
+        val issues: MutableMap<Pair<String, Long>, LocalRunIssue> = HashMap(),
+        val plan: MutableMap<String, List<PendingPlanItem>> = HashMap(),
+        var lease: RunLease? = null,
+        val userRuns: MutableMap<String, PendingUserRun> = HashMap(),
+        val alerts: MutableMap<Pair<AlertKind, String>, AlertState> = HashMap(),
+        val updates: MutableMap<String, String> = HashMap(),
+        val notes: MutableMap<String, StatusNote> = LinkedHashMap(),
+    ) : StateTransaction {
+        fun copy() = Tables(
+            HashMap(config), LinkedHashMap(jobs), HashMap(sources), HashMap(index), HashMap(runs),
+            HashMap(batches), HashMap(entries), HashMap(issues), HashMap(plan), lease, HashMap(userRuns),
+            HashMap(alerts), HashMap(updates), LinkedHashMap(notes),
+        )
+
+        override fun config(key: String) = config[key]
+
+        override fun putConfig(key: String, value: String?) {
+            if (value == null) config.remove(key) else config[key] = value
+        }
+
+        override fun jobs() = jobs.values.toList()
+
+        override fun replaceJobs(jobs: List<JobCopy>) {
+            this.jobs.clear()
+            jobs.forEach { this.jobs[it.jobId] = it }
+        }
+
+        override fun sourceStates(jobId: String) =
+            sources.values.filter { it.jobId == jobId }.sortedBy { it.sourcePosition }
+
+        override fun putSourceState(state: SourceState) {
+            sources[state.jobId to state.sourceName] = state
+        }
+
+        override fun deleteSource(jobId: String, sourceName: String) {
+            sources.remove(jobId to sourceName)
+            index.keys.removeAll { it.first == jobId && it.second == sourceName }
+        }
+
+        override fun indexEntry(jobId: String, sourceName: String, relativePath: String) =
+            index[Triple(jobId, sourceName, relativePath)]
+
         override fun indexEntries(jobId: String, sourceName: String, afterPath: String?, limit: Int) =
-            emptyList<IndexEntry>()
-        override fun putIndexEntry(entry: IndexEntry) = Unit
-        override fun deleteIndexEntry(jobId: String, sourceName: String, relativePath: String) = Unit
-        override fun run(id: String): LocalRun? = null
-        override fun runs(jobId: String): List<LocalRun> = emptyList()
-        override fun unfinishedRuns(): List<LocalRun> = emptyList()
-        override fun putRun(run: LocalRun) = Unit
-        override fun deleteRun(id: String) = Unit
-        override fun runBatches(localRunId: String): List<LocalRunBatch> = emptyList()
-        override fun putRunBatch(batch: LocalRunBatch) = Unit
-        override fun runEntries(localRunId: String, afterSeq: Long?, limit: Int) = emptyList<LocalRunEntry>()
-        override fun putRunEntry(entry: LocalRunEntry) = Unit
-        override fun runIssues(localRunId: String): List<LocalRunIssue> = emptyList()
-        override fun putRunIssue(issue: LocalRunIssue) = Unit
-        override fun pendingPlan(jobId: String): List<PendingPlanItem> = emptyList()
-        override fun replacePendingPlan(jobId: String, items: List<PendingPlanItem>) = Unit
-        override fun runLease(): RunLease? = null
-        override fun putRunLease(lease: RunLease?) = Unit
-        override fun pendingUserRuns(): List<PendingUserRun> = emptyList()
-        override fun putPendingUserRun(run: PendingUserRun) = Unit
-        override fun deletePendingUserRun(jobId: String) = Unit
-        override fun alertState(kind: AlertKind, key: String): AlertState? = null
-        override fun putAlertState(state: AlertState) = Unit
-        override fun deleteAlertState(kind: AlertKind, key: String) = Unit
-        override fun updateState(key: String): String? = null
-        override fun putUpdateState(key: String, value: String?) = Unit
-        override fun statusNotes(): List<StatusNote> = emptyList()
-        override fun putStatusNote(note: StatusNote) = Unit
-        override fun deleteStatusNote(key: String) = Unit
-        override fun deleteJobData(jobId: String) = Unit
-        override fun deleteAll() = Unit
+            index.values
+                .filter { it.jobId == jobId && it.sourceName == sourceName }
+                .filter { afterPath == null || compareUtf8(it.relativePath, afterPath) > 0 }
+                .sortedWith { a, b -> compareUtf8(a.relativePath, b.relativePath) }
+                .take(limit)
+
+        override fun putIndexEntry(entry: IndexEntry) {
+            index[Triple(entry.jobId, entry.sourceName, entry.relativePath)] = entry
+        }
+
+        override fun deleteIndexEntry(jobId: String, sourceName: String, relativePath: String) {
+            index.remove(Triple(jobId, sourceName, relativePath))
+        }
+
+        override fun run(id: String) = runs[id]
+
+        override fun runs(jobId: String) =
+            runs.values.filter { it.jobId == jobId }.sortedByDescending { it.startedAt }
+
+        override fun unfinishedRuns() = runs.values.filterNot { it.phase.isFinal }.sortedBy { it.startedAt }
+
+        override fun putRun(run: LocalRun) {
+            runs[run.id] = run
+        }
+
+        override fun deleteRun(id: String) {
+            runs.remove(id)
+            batches.keys.removeAll { it.first == id }
+            entries.keys.removeAll { it.first == id }
+            issues.keys.removeAll { it.first == id }
+        }
+
+        override fun runBatches(localRunId: String) =
+            batches.values.filter { it.localRunId == localRunId }.sortedBy { it.seq }
+
+        override fun putRunBatch(batch: LocalRunBatch) {
+            batches[batch.localRunId to batch.seq] = batch
+        }
+
+        override fun runEntries(localRunId: String, afterSeq: Long?, limit: Int) = entries.values
+            .filter { it.localRunId == localRunId && (afterSeq == null || it.seq > afterSeq) }
+            .sortedBy { it.seq }
+            .take(limit)
+
+        override fun putRunEntry(entry: LocalRunEntry) {
+            entries[entry.localRunId to entry.seq] = entry
+        }
+
+        override fun runIssues(localRunId: String) =
+            issues.values.filter { it.localRunId == localRunId }.sortedBy { it.seq }
+
+        override fun putRunIssue(issue: LocalRunIssue) {
+            issues[issue.localRunId to issue.seq] = issue
+        }
+
+        override fun pendingPlan(jobId: String) = plan[jobId].orEmpty()
+
+        override fun replacePendingPlan(jobId: String, items: List<PendingPlanItem>) {
+            require(items.all { it.jobId == jobId }) { "Items of another Job" }
+            plan[jobId] = items.sortedBy { it.seq }
+        }
+
+        override fun runLease() = lease
+
+        override fun putRunLease(lease: RunLease?) {
+            this.lease = lease
+        }
+
+        override fun pendingUserRuns() = userRuns.values.sortedBy { it.requestedAt }
+
+        override fun putPendingUserRun(run: PendingUserRun) {
+            userRuns[run.jobId] = run
+        }
+
+        override fun deletePendingUserRun(jobId: String) {
+            userRuns.remove(jobId)
+        }
+
+        override fun alertState(kind: AlertKind, key: String) = alerts[kind to key]
+
+        override fun putAlertState(state: AlertState) {
+            alerts[state.kind to state.key] = state
+        }
+
+        override fun deleteAlertState(kind: AlertKind, key: String) {
+            alerts.remove(kind to key)
+        }
+
+        override fun updateState(key: String) = updates[key]
+
+        override fun putUpdateState(key: String, value: String?) {
+            if (value == null) updates.remove(key) else updates[key] = value
+        }
+
+        override fun statusNotes() = notes.values.toList()
+
+        override fun putStatusNote(note: StatusNote) {
+            notes[note.key] = note
+        }
+
+        override fun deleteStatusNote(key: String) {
+            notes.remove(key)
+        }
+
+        override fun deleteJobData(jobId: String) {
+            jobs.remove(jobId)
+            sources.keys.removeAll { it.first == jobId }
+            index.keys.removeAll { it.first == jobId }
+            runs.values.filter { it.jobId == jobId }.map { it.id }.forEach { deleteRun(it) }
+            plan.remove(jobId)
+            userRuns.remove(jobId)
+        }
+
+        override fun deleteAll() {
+            listOf(config, jobs, sources, index, runs, batches, entries, issues, plan, userRuns, alerts, updates, notes)
+                .forEach { it.clear() }
+            lease = null
+        }
+
+        /** SQLite `BINARY` order. */
+        private fun compareUtf8(a: String, b: String): Int {
+            val left = a.toByteArray()
+            val right = b.toByteArray()
+            for (i in 0 until minOf(left.size, right.size)) {
+                val difference = (left[i].toInt() and 0xff) - (right[i].toInt() and 0xff)
+                if (difference != 0) return difference
+            }
+            return left.size - right.size
+        }
     }
 }

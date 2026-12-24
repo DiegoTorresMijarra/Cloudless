@@ -175,11 +175,12 @@ abstract class EngineStateStoreContract {
 
     @Test
     fun indexIsPagedInUtf8OrderWithExactPaths() {
+        // Both forms of an accented letter are different paths.
         // U+FF61 sorts before U+1F600 in UTF-8 (and after it in UTF-16).
-        val paths = listOf("B", "a", "é", "é", "｡", "\uD83D\uDE00")
+        val paths = listOf("B", "a", "e\u0301", "\u00e9", "｡", "\uD83D\uDE00")
         tx { paths.shuffled().forEach { putIndexEntry(anEntry("j1", "docs", it)) } }
 
-        val expected = listOf("B", "a", "é", "é", "｡", "\uD83D\uDE00")
+        val expected = listOf("B", "a", "e\u0301", "\u00e9", "｡", "\uD83D\uDE00")
         val firstPage = tx { indexEntries("j1", "docs", null, 3) }.map { it.relativePath }
         val rest = tx { indexEntries("j1", "docs", firstPage.last(), 10) }.map { it.relativePath }
 

@@ -11,7 +11,7 @@ import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 
 /** The media collection over every volume of a [FakeFileSystem], with a version per volume. */
 class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader {
@@ -21,16 +21,64 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
 
     override val kind = SourceKind.MediaStore
 
-    override fun accepts(clientPath: String): Boolean = false
+    override fun accepts(clientPath: String): Boolean = clientPath == CLIENT_PATH
 
-    override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe = SourceProbe.Unsupported
+    override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe {
+        if (failProbe) throw IOException("Injected probe failure")
+        if (!accepts(source.clientPath)) return SourceProbe.Unsupported
+        if (!accessGranted) return SourceProbe.AccessLost
+        val identity = RootIdentity(
+            volumes = files.mountedVolumes().associateWith { files.mediaStoreVersion(it)!! },
+        )
+        val known = baseline?.volumes.orEmpty()
+        val absent = known.keys - identity.volumes.keys
+        val changed = (known.keys - absent).filter { known[it] != identity.volumes[it] }.toSet()
+        return when {
+            known.isNotEmpty() && absent.size == known.size -> SourceProbe.NotFound
+            known.isNotEmpty() && absent.size + changed.size == known.size ->
+                SourceProbe.Changed(identity, absent, partialAccess)
+            else -> SourceProbe.Ok(identity, absent, changed, partialAccess)
+        }
+    }
 
-    override fun enumerate(source: SourceRef): Flow<SourceEntry> = emptyFlow()
+    override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
+        if (!accepts(source.clientPath) || !accessGranted) return@flow
+        for (volume in files.mountedVolumes()) {
+            walk(files, files.find(volume, "")!!, "${prefix(volume)}/", volume, hidden = false) { it.indexed }
+        }
+    }
 
-    override suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache) =
-        MissingCheck.Unknown
+    override suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck {
+        val baseline = probe.baseline(source) ?: return MissingCheck.Unknown
+        val fresh = try {
+            probe.probe(source, null) { probe(source, baseline) }
+        } catch (_: IOException) {
+            return MissingCheck.Unknown
+        }
+        if (fresh !is SourceProbe.Ok || fresh.partialAccess || partialAccess || !accessGranted) {
+            return MissingCheck.Unknown
+        }
+        val segments = relativePath.split('/')
+        val volume = volumeOf(segments.first())
+        val version = baseline.volumes[volume] ?: return MissingCheck.Unknown
+        if (volume in fresh.absentVolumes || volume in fresh.changedVolumes) return MissingCheck.Unknown
+        if (files.mediaStoreVersion(volume) != version) return MissingCheck.Unknown
+        // The disk, not only the index, must confirm it.
+        val root = files.find(volume, "") ?: return MissingCheck.Unknown
+        return files.lookUp(root, segments.drop(1))
+    }
 
-    override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle = throw IOException("skeleton")
+    override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle {
+        if (!accessGranted) throw IOException("Access lost")
+        val volume = volumeOf(relativePath.substringBefore('/'))
+        val node = files.find(volume, relativePath.substringAfter('/', ""))?.takeIf { it.indexed }
+        return openFile(node, relativePath)
+    }
+
+    private fun prefix(volume: String) = if (volume == PRIMARY_VOLUME) PRIMARY_PREFIX else "sd-$volume"
+
+    private fun volumeOf(prefix: String) =
+        if (prefix == PRIMARY_PREFIX) PRIMARY_VOLUME else prefix.removePrefix("sd-")
 
     companion object {
         const val CLIENT_PATH = "content://media/external/file"

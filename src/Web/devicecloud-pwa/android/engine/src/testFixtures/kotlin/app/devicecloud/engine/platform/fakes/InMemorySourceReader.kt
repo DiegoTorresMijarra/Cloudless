@@ -11,7 +11,7 @@ import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 
 /** Folder and document sources over a [FakeFileSystem], like the SAF adapter. */
 class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
@@ -20,20 +20,71 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
 
     override val kind = SourceKind.Saf
 
-    override fun accepts(clientPath: String): Boolean = false
+    override fun accepts(clientPath: String): Boolean =
+        clientPath.startsWith(TREE) || clientPath.startsWith(DOCUMENT)
 
-    override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe = SourceProbe.Unsupported
+    override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe {
+        if (failProbe) throw IOException("Injected probe failure")
+        val location = locate(source) ?: return SourceProbe.Unsupported
+        if (location.volume !in files.mountedVolumes()) return SourceProbe.NotFound
+        if (!accessGranted) return SourceProbe.AccessLost
+        val root = root(location) ?: return SourceProbe.NotFound
+        val identity = RootIdentity("${location.volume}:${root.inode}")
+        return if (baseline != null && baseline != identity) SourceProbe.Changed(identity) else SourceProbe.Ok(identity)
+    }
 
-    override fun enumerate(source: SourceRef): Flow<SourceEntry> = emptyFlow()
+    override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
+        val location = locate(source) ?: return@flow
+        val root = root(location).takeIf { accessGranted } ?: return@flow
+        if (location.document) {
+            emit(SourceEntry(root.name, root.size, root.mtime, root.name.startsWith("."), volume = location.volume))
+        } else {
+            walk(files, root, "", location.volume, hidden = false) { true }
+        }
+    }
 
-    override suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache) =
-        MissingCheck.Unknown
+    override suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck {
+        val baseline = probe.baseline(source) ?: return MissingCheck.Unknown
+        val fresh = try {
+            probe.probe(source, null) { probe(source, baseline) }
+        } catch (_: IOException) {
+            return MissingCheck.Unknown
+        }
+        if (fresh !is SourceProbe.Ok || !accessGranted) return MissingCheck.Unknown
+        val location = locate(source) ?: return MissingCheck.Unknown
+        val root = root(location) ?: return MissingCheck.Unknown
+        // A document cannot list its parent: its absence proves nothing.
+        if (location.document) {
+            return if (relativePath == root.name) MissingCheck.Present else MissingCheck.Unknown
+        }
+        return files.lookUp(root, relativePath.split('/'))
+    }
 
-    override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle = throw IOException("skeleton")
+    override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle {
+        if (!accessGranted) throw IOException("Access lost")
+        val location = locate(source) ?: throw IOException("Unsupported source")
+        val path = if (location.document) location.path else "${location.path}/$relativePath"
+        return openFile(files.find(location.volume, path), relativePath)
+    }
+
+    private data class Location(val document: Boolean, val volume: String, val path: String)
+
+    private fun locate(source: SourceRef): Location? {
+        if (!accepts(source.clientPath)) return null
+        val document = source.clientPath.startsWith(DOCUMENT)
+        val rest = source.clientPath.removePrefix(if (document) DOCUMENT else TREE)
+        return Location(document, rest.substringBefore('/'), rest.substringAfter('/', ""))
+    }
+
+    private fun root(location: Location) =
+        files.find(location.volume, location.path)?.takeIf { it.isDirectory != location.document }
 
     companion object {
-        fun folder(volume: String, path: String) = SourceRef("mem-tree://$volume/$path")
+        private const val TREE = "mem-tree://"
+        private const val DOCUMENT = "mem-doc://"
 
-        fun document(volume: String, path: String) = SourceRef("mem-doc://$volume/$path")
+        fun folder(volume: String, path: String) = SourceRef("$TREE$volume/$path")
+
+        fun document(volume: String, path: String) = SourceRef("$DOCUMENT$volume/$path")
     }
 }

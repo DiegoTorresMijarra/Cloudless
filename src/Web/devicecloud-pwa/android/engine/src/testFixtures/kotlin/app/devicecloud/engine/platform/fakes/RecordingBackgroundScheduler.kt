@@ -10,11 +10,14 @@ class RecordingBackgroundScheduler : BackgroundScheduler {
     val userInitiatedRuns = mutableListOf<RunRequest>()
 
     override fun ensurePeriodicTick(intervalMinutes: Int) {
+        periodicTicks += intervalMinutes
     }
 
     override fun enqueueRun(request: RunRequest) {
+        runs += request
     }
 
     override fun enqueueUserInitiatedRun(request: RunRequest) {
+        userInitiatedRuns += request
     }
 }

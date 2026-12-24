@@ -9,11 +9,11 @@ class FakeDeviceConditions : DeviceConditions {
     var batteryExempt = false
     var saveOrIdle = false
 
-    override fun unmeteredNetwork(): ConditionState = ConditionState.Unknown
+    override fun unmeteredNetwork(): ConditionState = network
 
-    override fun externalPower(): ConditionState = ConditionState.Unknown
+    override fun externalPower(): ConditionState = power
 
-    override fun batteryOptimizationExempt(): Boolean = false
+    override fun batteryOptimizationExempt(): Boolean = batteryExempt
 
-    override fun powerSaveOrIdle(): Boolean = false
+    override fun powerSaveOrIdle(): Boolean = saveOrIdle
 }

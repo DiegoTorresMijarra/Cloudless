@@ -1,0 +1,79 @@
+package app.devicecloud.engine.platform
+
+/** Local state (app-android.md §5.2). The plugin implements it on the framework SQLite. */
+interface EngineStateStore {
+    /**
+     * Runs [block] atomically and isolated from every other transaction (`BEGIN IMMEDIATE`): if it
+     * throws, nothing changes and the exception is rethrown. The receiver is not valid afterwards.
+     */
+    suspend fun <T> transaction(block: StateTransaction.() -> T): T
+}
+
+/**
+ * Rows are upserted by primary key. Text keys sort by their UTF-8 bytes (SQLite `BINARY`).
+ */
+interface StateTransaction {
+    fun config(key: String): String?
+    /** A null [value] removes the key. */
+    fun putConfig(key: String, value: String?)
+
+    fun jobs(): List<JobCopy>
+    fun replaceJobs(jobs: List<JobCopy>)
+
+    /** In `sourcePosition` order. */
+    fun sourceStates(jobId: String): List<SourceState>
+    fun putSourceState(state: SourceState)
+    /** Removes the source and its index entries. */
+    fun deleteSource(jobId: String, sourceName: String)
+
+    fun indexEntry(jobId: String, sourceName: String, relativePath: String): IndexEntry?
+    /** Ordered by path, starting after [afterPath]. */
+    fun indexEntries(jobId: String, sourceName: String, afterPath: String?, limit: Int): List<IndexEntry>
+    fun putIndexEntry(entry: IndexEntry)
+    fun deleteIndexEntry(jobId: String, sourceName: String, relativePath: String)
+
+    fun run(id: String): LocalRun?
+    /** Every run of the Job, newest `startedAt` first. */
+    fun runs(jobId: String): List<LocalRun>
+    /** Runs whose phase is not final, oldest first. */
+    fun unfinishedRuns(): List<LocalRun>
+    fun putRun(run: LocalRun)
+    /** Removes the run with its batches, entries and issues. */
+    fun deleteRun(id: String)
+
+    fun runBatches(localRunId: String): List<LocalRunBatch>
+    fun putRunBatch(batch: LocalRunBatch)
+
+    /** Ordered by `seq`, starting after [afterSeq]. */
+    fun runEntries(localRunId: String, afterSeq: Long?, limit: Int): List<LocalRunEntry>
+    fun putRunEntry(entry: LocalRunEntry)
+
+    fun runIssues(localRunId: String): List<LocalRunIssue>
+    fun putRunIssue(issue: LocalRunIssue)
+
+    fun pendingPlan(jobId: String): List<PendingPlanItem>
+    fun replacePendingPlan(jobId: String, items: List<PendingPlanItem>)
+
+    fun runLease(): RunLease?
+    fun putRunLease(lease: RunLease?)
+
+    /** Oldest request first. */
+    fun pendingUserRuns(): List<PendingUserRun>
+    fun putPendingUserRun(run: PendingUserRun)
+    fun deletePendingUserRun(jobId: String)
+
+    fun alertState(kind: AlertKind, key: String): AlertState?
+    fun putAlertState(state: AlertState)
+    fun deleteAlertState(kind: AlertKind, key: String)
+
+    fun updateState(key: String): String?
+    fun putUpdateState(key: String, value: String?)
+
+    fun statusNotes(): List<StatusNote>
+    fun putStatusNote(note: StatusNote)
+    fun deleteStatusNote(key: String)
+
+    /** Removes everything of one Job: sources, index, runs, pending plan and pending user run. */
+    fun deleteJobData(jobId: String)
+    fun deleteAll()
+}

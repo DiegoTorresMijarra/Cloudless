@@ -22,4 +22,17 @@ expect_ok v0.2.0-rc.1 0.2.0-rc.1 true
 expect_ok v1.0.0-beta 1.0.0-beta true
 for bad in v1.2 1.2.3 v1.2.3.4 v01.2.3 v1.2.3- v1.2.3-rc..1 "v1.2.3 " vX.Y.Z "" latest v1.2.3+build; do expect_bad "$bad"; done
 
+# A hyphen inside the pre-release would pass here and fail later in the package builds.
+for bad in v1.0.0-rc-1 v1.0.0-rc.1-2; do expect_bad "$bad"; done
+out="$("$here/validate-release-tag.sh" v1.0.0-rc-1 2>&1)"
+if grep -qF 'v1.0.0-rc.1' <<<"$out"; then echo "ok: the message proposes rc.1"; else echo "FAIL: no proposal in: $out"; failures=$((failures+1)); fi
+
+# The exit code of the validator is lost in "| tee" unless the step runs with pipefail ("shell: bash").
+if awk '/^      - /{sh=0} /^        shell: bash$/{sh=1} /^        run: .*[^|]\|[^|]/ && !sh {bad=1; print} END{exit bad}' \
+  "$here/../.github/workflows/release.yml"; then
+  echo "ok: every one-line pipe of release.yml runs with pipefail"
+else
+  echo "FAIL: a pipe of release.yml without 'shell: bash'"; failures=$((failures+1))
+fi
+
 if [[ $failures -eq 0 ]]; then echo "all passed"; else echo "$failures failure(s)"; exit 1; fi

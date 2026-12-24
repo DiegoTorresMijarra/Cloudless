@@ -15,7 +15,17 @@ class StopController : StopSignal {
     override var isStopped = false
         private set
 
-    fun stop(): Unit = TODO()
+    fun stop() {
+        val pending = synchronized(actions) {
+            isStopped = true
+            actions.toList().also { actions.clear() }
+        }
+        pending.forEach { it() }
+    }
 
-    override fun onStop(action: () -> Unit): AutoCloseable = TODO()
+    override fun onStop(action: () -> Unit): AutoCloseable {
+        val kept = synchronized(actions) { !isStopped && actions.add(action) }
+        if (!kept) action()
+        return AutoCloseable { synchronized(actions) { actions.remove(action) } }
+    }
 }

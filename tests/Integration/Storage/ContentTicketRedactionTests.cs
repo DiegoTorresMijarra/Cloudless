@@ -112,8 +112,8 @@ public sealed class ContentTicketRedactionTests(IdentityDatabaseFixture fixture)
         }
         var capture = new CapturingProcessor();
         var original = Console.Out;
-        var written = new StringWriter();
-        Console.SetOut(TextWriter.Synchronized(written));
+        var written = new CapturedText();
+        Console.SetOut(written);
         try
         {
             await using (var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,

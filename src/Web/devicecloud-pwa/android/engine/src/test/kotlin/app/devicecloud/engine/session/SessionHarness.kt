@@ -64,7 +64,15 @@ class SessionHarness : ExternalResource() {
     val wire = VirtualClock()
     val clock = FakeEngineClock()
     val store = FlakyCredentialStore()
-    val db = InMemoryEngineStateStore()
+    var db = InMemoryEngineStateStore()
+        private set
+
+    /** `state.db` was found corrupt and made again: what it held is gone (app-android.md §6). */
+    fun rebuildState() {
+        db = InMemoryEngineStateStore()
+    }
+
+    fun confirmed(): Boolean? = runBlocking { store.real.load()?.confirmed }
     val log = ConcurrentLinkedQueue<String>()
     val server = FakeServer(wire)
 

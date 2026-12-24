@@ -75,6 +75,15 @@ abstract class CredentialStoreContract {
     }
 
     @Test
+    fun theConfirmationOfTheLinkIsSavedWithTheCredential() {
+        save(first)
+        assertEquals(false, load()?.confirmed)
+        save(first.copy(confirmed = true))
+
+        assertEquals(true, load()?.confirmed)
+    }
+
+    @Test
     fun saveReplacesThePreviousCredential() {
         save(first)
         save(second)

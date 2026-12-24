@@ -170,6 +170,74 @@ class DeviceSessionLinkTest {
     }
 
     @Test
+    fun `the confirmation is saved in the credential`() {
+        val session = h.session()
+        runBlocking { session.link("CODE-1234", "phone") }
+        assertEquals(false, h.confirmed())
+
+        runBlocking { session.confirmLink() }
+
+        assertEquals(true, h.confirmed())
+    }
+
+    @Test
+    fun `a confirmation that cannot be saved leaves the link pending`() {
+        val session = h.session()
+        runBlocking { session.link("CODE-1234", "phone") }
+        h.store.failingSaves = 1
+
+        assertTrue(failure { session.confirmLink() } is CredentialNotPersisted)
+
+        assertEquals(SessionState.LinkPendingConfirmation, h.state(session))
+        runBlocking { session.confirmLink() }
+        assertEquals(SessionState.Active, h.state(session))
+    }
+
+    @Test
+    fun `a rebuilt state neither asks to confirm again nor activates a link that was not confirmed`() {
+        runBlocking { h.session().link("CODE-1234", "phone") }
+        h.rebuildState()
+
+        val pending = h.session()
+        assertEquals(
+            SessionStatus(SessionState.LinkPendingConfirmation, LinkedAccount("device-1", null, null)),
+            runBlocking { pending.status() },
+        )
+        assertTrue(failure { pending.accessToken() } is NotLinked)
+        runBlocking { pending.confirmLink() }
+        h.rebuildState()
+
+        assertEquals(SessionState.Active, h.state(h.session()))
+        assertEquals("access-2", h.session().accessToken())
+    }
+
+    @Test
+    fun `losing what only the state holds does no harm`() {
+        val session = h.linked()
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+        session.refreshAccessToken(session.accessToken())
+        h.rebuildState()
+
+        // The server says it again.
+        val restarted = h.session()
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+        assertTrue(failure { restarted.accessToken() } is RelinkRequired)
+        assertEquals(SessionState.RelinkRequired, h.state(restarted))
+
+        h.tokenAnswers += { h.status(502) }
+        assertTrue(failure { restarted.link("LOST-CODE", "phone") } is LinkOutcomeUnknown)
+        assertEquals(SessionState.LinkOutcomeUnknown, h.state(h.session()))
+        h.rebuildState()
+
+        // The old credential is still there: it is tried again, and the server decides again.
+        val again = h.session()
+        assertEquals(SessionState.Active, h.state(again))
+        runBlocking { again.unlink(UnlinkMode.Local) }
+        runBlocking { again.link("CODE-AGAIN", "phone") }
+        assertEquals(SessionState.LinkPendingConfirmation, h.state(again))
+    }
+
+    @Test
     fun `neither the code nor the tokens reach logs, exceptions or descriptions`() {
         val session = h.session()
         val texts = mutableListOf<String>()

@@ -9,6 +9,8 @@ data class StoredCredential(
     val serverUrls: List<String>,
     val issuedAt: Instant,
     val formatVersion: Int = 1,
+    /** The user confirmed the owner account: false from the exchange until then (app-android.md §8.1). */
+    val confirmed: Boolean = false,
 ) {
     override fun toString(): String = "StoredCredential(deviceId=$deviceId, refreshToken=<redacted>)"
 }

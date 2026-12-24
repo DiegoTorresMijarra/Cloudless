@@ -97,8 +97,23 @@ public sealed class LinuxDeviceConditionsTests : IDisposable
         Assert.Equal(ConditionState.Unknown, await Network(nmcli.WithTimeout(TimeSpan.FromSeconds(1))));
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30));
         var pid = File.ReadAllText(nmcli.PidFile).Trim();
-        // Gone, or a zombie about to be reaped.
-        Assert.True(!File.Exists($"/proc/{pid}/stat") || File.ReadAllText($"/proc/{pid}/stat").Contains(") Z "));
+        // The kill is not waited for: it takes a moment on a busy machine, far less than the sleep would.
+        while (IsAlive(pid) && watch.Elapsed < TimeSpan.FromSeconds(30))
+            await Task.Delay(20);
+        Assert.False(IsAlive(pid));
+    }
+
+    // Gone, or a zombie about to be reaped, counts as dead.
+    private static bool IsAlive(string pid)
+    {
+        try
+        {
+            return !File.ReadAllText($"/proc/{pid}/stat").Contains(") Z ");
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     [Fact]

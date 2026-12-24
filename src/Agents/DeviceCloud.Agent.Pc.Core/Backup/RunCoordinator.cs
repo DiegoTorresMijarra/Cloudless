@@ -125,7 +125,6 @@ public sealed class RunCoordinator(
             return uploading;
         }
 
-        // A plan the server already holds in part cannot be rebuilt: the totals of the close would not match.
         // The agent works with an older Job: its sources and destination may not be the ones of the run.
         if (server.JobRevision > job.Revision)
             throw new JobOutdatedException(job.Id);
@@ -135,6 +134,7 @@ public sealed class RunCoordinator(
             return null;
         }
 
+        // A plan the server already holds in part cannot be rebuilt: the totals of the close would not match.
         if (server.AcceptedBatches > 0)
         {
             // What the run got is unknown here: whatever was left of a plan is scanned again.

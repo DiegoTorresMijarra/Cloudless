@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using DeviceCloud.Contracts.Backup.V1;
 
 namespace DeviceCloud.Agent.E2E;
@@ -28,6 +30,12 @@ public sealed class ProtocolProxy : IDisposable
     public bool Reject { get; set; }
 
     public int Rejected { get; private set; }
+
+    /// <summary>Everything that crossed the proxy (headers and bodies, both ways): where a test learns the real secrets.</summary>
+    public ConcurrentQueue<string> Traffic { get; } = new();
+
+    /// <summary>Answers the protocol paths with a 500 that reflects the request, as a careless error page would.</summary>
+    public bool Echo { get; set; }
 
     public void Dispose()
     {
@@ -66,14 +74,28 @@ public sealed class ProtocolProxy : IDisposable
             return;
         }
 
+        if (Echo && ProtocolPaths.Any(p => request.Url!.AbsolutePath.StartsWith(p, StringComparison.Ordinal)))
+        {
+            var reflected = $"Authorization: {request.Headers["Authorization"]}";
+            Traffic.Enqueue("REFLECTED " + reflected);
+            response.StatusCode = 500;
+            response.ContentType = "application/problem+json";
+            await response.OutputStream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(
+                new { title = reflected, detail = reflected, code = reflected }));
+            response.Close();
+            return;
+        }
+
         using var forwarded = new HttpRequestMessage(new HttpMethod(request.HttpMethod), request.RawUrl);
         if (request.HasEntityBody)
         {
             var buffer = new MemoryStream();
             await request.InputStream.CopyToAsync(buffer);
             forwarded.Content = new ByteArrayContent(buffer.ToArray());
+            Traffic.Enqueue(Encoding.Latin1.GetString(buffer.ToArray()));
         }
 
+        Traffic.Enqueue($"Authorization: {request.Headers["Authorization"]}");
         foreach (var name in request.Headers.AllKeys)
             if (name is not null && name is not ("Host" or "Connection" or "Content-Length" or "Transfer-Encoding" or "Expect")
                 && !forwarded.Headers.TryAddWithoutValidation(name, request.Headers[name]))
@@ -84,6 +106,7 @@ public sealed class ProtocolProxy : IDisposable
             if (header.Key is not ("Transfer-Encoding" or "Content-Length" or "Connection" or "Keep-Alive"))
                 response.Headers[header.Key] = string.Join(", ", header.Value);
         var content = await answer.Content.ReadAsByteArrayAsync();
+        Traffic.Enqueue(Encoding.Latin1.GetString(content));
         if (content.Length > 0)
             await response.OutputStream.WriteAsync(content);
         response.Close();

@@ -278,6 +278,17 @@ check "the data is kept" test -f "$home/.config/devicecloud-agent/credential.jso
 check "the agent that was running is started again" test -f "$FAKE_ACTIVE"
 check "it says how to go on" said 'unlink --local-only'
 
+echo "# tampered signature (issue 0215)"
+installed_user badsig
+mkdir -p "$work/bad"
+cp "$new" "$work/bad/badsig.tar.gz"
+sign "$work/bad/badsig.tar.gz"
+# One character in the middle of the signature of the package (second line).
+awk 'NR == 2 { c = substr($0, 40, 1); $0 = substr($0, 1, 39) (c == "A" ? "B" : "A") substr($0, 41) } { print }' \
+  "$work/bad/badsig.tar.gz.minisig" > "$work/bad/altered" && mv "$work/bad/altered" "$work/bad/badsig.tar.gz.minisig"
+refused "a package whose signature has a changed byte" "$work/bad/badsig.tar.gz"
+check "it says the signature is not valid" said firma
+
 # The real 'link', 'startup enable' and systemd of user are in test-system.sh.
 
 echo "failures: $failures"

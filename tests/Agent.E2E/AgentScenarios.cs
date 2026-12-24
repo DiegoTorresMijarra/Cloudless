@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace DeviceCloud.Agent.E2E;
 
 /// <summary>Issue 0212: the published Linux agent against the server in a container.</summary>
-public sealed class AgentScenarios(ServerFixture server) : IClassFixture<ServerFixture>
+public sealed partial class AgentScenarios(ServerFixture server) : IClassFixture<ServerFixture>
 {
     [Fact]
     public async Task First_copy_and_incremental()

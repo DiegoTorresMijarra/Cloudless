@@ -161,6 +161,9 @@ public sealed class JobScheduler(
         {
             if (e is ProtocolException { Status: HttpStatusCode.UpgradeRequired })
                 StoppedBy = PollResult.ProtocolUnsupported;
+            // A rejected credential: the next pass asks for the Jobs at once, which records it and stops (agente-pc.md 12).
+            if (e is ProtocolException { Code: "invalid_grant" } or ProtocolException { Status: HttpStatusCode.Unauthorized })
+                _polledAt = null;
             return new RunOutcome(RunOutcomeKind.Deferred, (e as ProtocolException)?.RetryAfter);
         }
     }

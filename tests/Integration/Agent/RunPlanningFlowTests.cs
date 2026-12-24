@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
@@ -17,7 +19,7 @@ using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
 namespace DeviceCloud.Integration.Tests.Agent;
 
-/// <summary>Issue 0198, integration layer: planning and closing against the server in process, with a real state database.</summary>
+/// <summary>Issues 0198 and 0199, integration layer: whole runs against the server in process, with a real state database.</summary>
 public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string Folder = "/mnt/disk/docs";
@@ -32,27 +34,69 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         public Task ClearAsync(CancellationToken ct) { _stored = null; return Task.CompletedTask; }
     }
 
-    private sealed class Content(byte[] bytes) : IUploadSource
+    /// <summary>Simulated time: a wait moves the clock to the end of it and fires at once.</summary>
+    private sealed class Clock : TimeProvider
     {
-        public Task<Stream> OpenAsync(long offset, CancellationToken ct) =>
-            Task.FromResult<Stream>(new MemoryStream(bytes, (int)offset, bytes.Length - (int)offset));
+        private readonly Lock _gate = new();
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            lock (_gate)
+                return _now;
+        }
+
+        public override long GetTimestamp() => GetUtcNow().UtcTicks;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime == Timeout.InfiniteTimeSpan)
+                return System.CreateTimer(callback, state, dueTime, period);
+            lock (_gate)
+                _now += dueTime;
+            return System.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 
-    private sealed class NoLimit : IBandwidthLimiter
-    {
-        public ValueTask WaitAsync(int bytes, CancellationToken ct) => ValueTask.CompletedTask;
-    }
-
-    /// <summary>Records the batches; can drop the response of one or let the process die before sending it.</summary>
+    /// <summary>Records the calls; can drop the response of a batch, let the process die before it, or act before a PATCH.</summary>
     private sealed class Proxy(HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         public readonly List<string> Batches = [];
         public int? DropResponseOf;
         public int? DieAt;
 
+        public Func<int, CancellationToken, Task>? BeforePatch;
+        public int Patches;
+        public int PeakPatches;
+        public int Replans;
+        private int _inFlight;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (!request.RequestUri!.AbsolutePath.EndsWith("/manifest", StringComparison.Ordinal) || request.Method != HttpMethod.Post)
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Patch)
+            {
+                var patch = Interlocked.Increment(ref Patches);
+                var now = Interlocked.Increment(ref _inFlight);
+                lock (Batches)
+                    PeakPatches = Math.Max(PeakPatches, now);
+                try
+                {
+                    if (BeforePatch is not null)
+                        await BeforePatch(patch, cancellationToken);
+                    return await base.SendAsync(request, cancellationToken);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _inFlight);
+                }
+            }
+
+            if (path.EndsWith("/replans", StringComparison.Ordinal))
+                Interlocked.Increment(ref Replans);
+            if (!path.EndsWith("/manifest", StringComparison.Ordinal) || request.Method != HttpMethod.Post)
                 return await base.SendAsync(request, cancellationToken);
 
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
@@ -77,6 +121,10 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         public required Proxy Proxy { get; init; }
         public required DeviceCloudChannel Channel { get; init; }
         public required string Pwa { get; init; }
+        public required string Lucia { get; init; }
+
+        /// <summary>Who owns the shared folder that is the destination, when it is not lucia's own.</summary>
+        public string? Pablo { get; init; }
         public readonly InMemoryFileSystem Files = new();
         public readonly string StateFolder = Directory.CreateTempSubdirectory("run-flow-").FullName;
 
@@ -101,33 +149,40 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
             return (await coordinator.RunAsync(job, limits, RunTrigger.Manual, Ct), job);
         }
 
-        /// <summary>The uploading phase, which the agent does not have yet: uploads, completes and confirms.</summary>
-        public async Task UploadAndCompleteAsync()
+        /// <summary>The whole entry of the engine: plans or resumes, uploads and completes.</summary>
+        public async Task<RunOutcome> ExecuteAsync(
+            TimeProvider? time = null, IDeviceConditions? conditions = null, int parallel = 4, long? limit = null, CancellationToken ct = default)
+        {
+            var job = await JobAsync();
+            var limits = (await Backup.GetProtocolAsync(Ct)).Limits with { MaxConcurrentUploads = parallel };
+            await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(StateFolder), null);
+            await state.SetConfigAsync(
+                new Dictionary<string, string?> { [AgentConfigKeys.UploadBandwidthLimitBytesPerSecond] = limit?.ToString(CultureInfo.InvariantCulture) }, Ct);
+            var executor = new RunExecutor(Backup, new TusUploader(Channel), state, Files, new FakeProcessEnvironment(),
+                conditions ?? new FakeDeviceConditions(), new BandwidthLimiter(null, time), time ?? TimeProvider.System);
+            return await executor.RunAsync(job, limits, RunTrigger.Manual, ct);
+        }
+
+        public async Task<AgentJob> JobAsync() => Assert.Single((await Backup.GetJobsAsync(null, Ct)).Value!.Jobs);
+
+        public async Task<IReadOnlyList<IndexEntry>> IndexAsync()
+        {
+            var job = await JobAsync();
+            await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(StateFolder), null);
+            return await state.GetIndexEntriesAsync(job.Id, "Docs", Ct);
+        }
+
+        public async Task<LocalRun> LocalRunAsync(RunOutcome outcome)
         {
             await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(StateFolder), null);
-            var run = Assert.Single(await state.GetUnfinishedRunsAsync(Ct));
-            var entries = await state.GetRunEntriesAsync(run.Id, Ct);
-            var pending = new List<PendingUploadDto>();
-            await foreach (var item in Backup.ListPendingUploadsAsync(run.ServerRunId!.Value, Ct))
-                pending.Add(item);
-            foreach (var upload in pending)
-            {
-                var entry = entries.Single(e => e.RelativePath == upload.Path);
-                var content = Encoding.UTF8.GetBytes($"content {upload.Path[1]}");
-                var outcome = await new TusUploader(Channel).UploadAsync(
-                    new TusUploadRequest(upload.UploadId, run.ServerRunId.Value, $"{upload.Source}/{upload.Path}", ContentHash.Prefix + upload.Sha256,
-                        upload.Size, entry.MTimeUtc!.Value, 1 << 23, 1 << 23),
-                    new Content(content), new NoLimit(), null, Ct);
-                Assert.Equal(TusUploadResult.Created, outcome.Result);
-                await state.SaveIndexEntriesAsync(
-                    [new IndexEntry(run.JobId, upload.Source, upload.Path, upload.Size, entry.MTimeUtc.Value, entry.Sha256!, null,
-                        IndexEntryState.Confirmed, "created", run.ScanId, DateTimeOffset.UtcNow)],
-                    Ct);
-            }
-
-            await Backup.CompleteAsync(run.ServerRunId!.Value, new CompleteRunRequest([]), Ct);
-            await state.SaveRunAsync(run with { Phase = LocalRunPhase.Done, FinishedAt = DateTimeOffset.UtcNow }, Ct);
+            return (await state.GetRunAsync(outcome.LocalRunId!.Value, Ct))!;
         }
+
+        /// <summary>The files of the source in the destination, by name.</summary>
+        public async Task<IReadOnlyDictionary<string, Guid>> DocsAsync() =>
+            await ChildrenAsync((await ChildrenAsync((await JobAsync()).DeviceRootNodeId))["Docs"]);
+
+        public void Write(string name, string content) => Files.WriteFile(new LocalPath($"{Folder}/{name}"), Encoding.UTF8.GetBytes(content));
 
         public async Task<IReadOnlyDictionary<string, Guid>> ChildrenAsync(Guid node)
         {
@@ -138,7 +193,7 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         }
     }
 
-    private async Task<World> StartAsync()
+    private async Task<World> StartAsync(string[]? otherSources = null, bool shared = false, int files = 5, int? size = null)
     {
         var database = $"runflow_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -164,19 +219,41 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         var linked = await channel.Session.LinkAsync(Server, (await JsonAsync(code)).GetProperty("code").GetString()!, "Portátil", "linux", Ct);
         var space = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Docs", ownerUserId = lucia }, admin2);
         Assert.Equal(HttpStatusCode.Created, space.StatusCode);
+        var target = (await JsonAsync(space)).GetProperty("rootNodeId").GetGuid();
+        string? pabloPwa = null;
+        if (shared)
+        {
+            var pablo = (await SeedUserAsync(host, "pablo", IdentityRole.User)).Value;
+            pabloPwa = await LoginAsync(host, "pablo");
+            var other = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Pablo", ownerUserId = pablo }, admin2);
+            var folder = await SendAsync(host, HttpMethod.Post, $"/api/nodes/{(await JsonAsync(other)).GetProperty("rootNodeId").GetGuid()}/folders",
+                new { name = "Compartida" }, pabloPwa);
+            target = (await JsonAsync(folder)).GetProperty("id").GetGuid();
+            var grant = await SendAsync(host, HttpMethod.Put, $"/api/nodes/{target}/acl/entries/user/{lucia}",
+                new { allow = new[] { "read", "write", "backup.manage" } }, pabloPwa);
+            Assert.True(grant.IsSuccessStatusCode, await grant.Content.ReadAsStringAsync());
+        }
+
         var job = await SendAsync(host, HttpMethod.Post, "/api/backup/jobs", new
         {
-            deviceId = linked.DeviceId, name = "Docs", targetFolderId = (await JsonAsync(space)).GetProperty("rootNodeId").GetGuid(),
-            sources = new[] { new { name = "Docs", clientPath = Folder } },
+            deviceId = linked.DeviceId, name = "Docs", targetFolderId = target,
+            sources = new[] { new { name = "Docs", clientPath = Folder } }
+                .Concat((otherSources ?? []).Select(n => new { name = n, clientPath = $"/mnt/disk/{n}" })).ToArray(),
             schedule = new { kind = "interval", intervalMinutes = 60, timeZone = "Europe/Madrid", wifiOnly = false, chargingOnly = false },
             deleteMode = "propagate",
         }, pwa);
         Assert.Equal(HttpStatusCode.Created, job.StatusCode);
 
-        var world = new World { Host = host, Proxy = proxy, Channel = channel, Pwa = pwa };
+        var world = new World { Host = host, Proxy = proxy, Channel = channel, Pwa = pwa, Lucia = lucia.ToString(), Pablo = pabloPwa };
         world.Files.AddDirectory(new LocalPath(Folder));
-        for (var i = 0; i < 5; i++)
-            world.Files.WriteFile(new LocalPath($"{Folder}/f{i}.txt"), Encoding.UTF8.GetBytes($"content {i}"));
+        for (var i = 0; i < files; i++)
+        {
+            var content = Encoding.UTF8.GetBytes($"content {i}");
+            if (size is { } bytes)
+                Array.Resize(ref content, bytes);
+            world.Files.WriteFile(new LocalPath($"{Folder}/f{i}.txt"), content);
+        }
+
         return world;
     }
 
@@ -213,7 +290,7 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
     {
         await using var w = await StartAsync();
         var (_, job) = await w.RunAsync();
-        await w.UploadAndCompleteAsync();
+        Assert.Equal(RunStatus.Completed, (await w.ExecuteAsync()).Status);
         var docs = (await w.ChildrenAsync(job.DeviceRootNodeId))["Docs"];
         var trashed = await SendAsync(w.Host, HttpMethod.Delete, $"/api/nodes/{(await w.ChildrenAsync(docs))["f0.txt"]}", null, w.Pwa);
         Assert.True(trashed.IsSuccessStatusCode);
@@ -225,5 +302,165 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         Assert.Contains("f0.txt", (await w.ChildrenAsync(docs)).Keys);
         await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(w.StateFolder), null);
         Assert.All(await state.GetIndexEntriesAsync(job.Id, "Docs", Ct), e => Assert.Equal(IndexEntryState.Confirmed, e.State));
+    }
+
+    [Fact]
+    public async Task A_full_copy_is_uploaded_and_completed_and_a_deletion_leaves_the_index()
+    {
+        await using var w = await StartAsync();
+
+        var first = await w.ExecuteAsync();
+
+        Assert.Equal(RunStatus.Completed, first.Status);
+        Assert.Equal(RunState.Completed, first.Report!.State);
+        Assert.Equal(5, (await w.DocsAsync()).Count);
+        Assert.All(await w.IndexAsync(), e => Assert.Equal(IndexEntryState.Confirmed, e.State));
+        Assert.Equal(5, (await w.IndexAsync()).Count);
+        Assert.Equal(LocalRunPhase.Done, (await w.LocalRunAsync(first)).Phase);
+
+        w.Files.Remove(new LocalPath($"{Folder}/f0.txt"));
+        var second = await w.ExecuteAsync();
+
+        Assert.Equal(RunStatus.Completed, second.Status);
+        Assert.DoesNotContain("f0.txt", (await w.DocsAsync()).Keys);
+        Assert.Equal(["f1.txt", "f2.txt", "f3.txt", "f4.txt"], (await w.IndexAsync()).Select(e => e.RelativePath).Order());
+    }
+
+    [Fact]
+    public async Task A_run_cut_while_uploading_goes_on_and_sends_only_what_is_missing()
+    {
+        await using var w = await StartAsync();
+        using var cut = new CancellationTokenSource();
+        w.Proxy.BeforePatch = (patch, ct) =>
+        {
+            if (patch != 3)
+                return Task.CompletedTask;
+            cut.Cancel();
+            return Task.FromException(new OperationCanceledException(cut.Token));
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => w.ExecuteAsync(parallel: 1, ct: cut.Token));
+        w.Proxy.BeforePatch = null;
+        w.Proxy.Patches = 0;
+
+        var outcome = await w.ExecuteAsync(parallel: 1);
+
+        Assert.Equal(RunStatus.Completed, outcome.Status);
+        Assert.Equal(3, w.Proxy.Patches);
+        Assert.Equal(5, (await w.DocsAsync()).Count);
+        Assert.Equal(5, (await w.IndexAsync()).Count(e => e.State == IndexEntryState.Confirmed));
+    }
+
+    // Escenario: fichero que cambia durante la subida
+    [Fact]
+    public async Task A_file_changed_after_its_hash_gets_a_hash_mismatch_and_is_replanned()
+    {
+        await using var w = await StartAsync();
+        var (planned, _) = await w.RunAsync();
+        Assert.Equal(PlanningStatus.ReadyToUpload, planned.Status);
+        w.Write("f0.txt", "a different content");
+
+        var outcome = await w.ExecuteAsync();
+
+        Assert.Equal(RunStatus.Completed, outcome.Status);
+        Assert.Equal(1, w.Proxy.Replans);
+        Assert.Equal(RunState.Completed, outcome.Report!.State);
+        var entry = (await w.IndexAsync()).Single(e => e.RelativePath == "f0.txt");
+        Assert.Equal(IndexEntryState.Confirmed, entry.State);
+        Assert.Equal(19, entry.Size);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("a different content"))), entry.Sha256);
+    }
+
+    // Escenario: completar con incidencias
+    [Fact]
+    public async Task A_locked_file_and_a_missing_source_complete_with_errors()
+    {
+        await using var w = await StartAsync(otherSources: ["Gone"]);
+        await w.RunAsync();
+        using var locked = w.Files.Lock(new LocalPath($"{Folder}/f0.txt"));
+
+        var outcome = await w.ExecuteAsync();
+
+        Assert.Equal(RunStatus.Completed, outcome.Status);
+        Assert.Equal(RunState.CompletedWithErrors, outcome.Report!.State);
+        Assert.Contains(outcome.Report.Issues, i => i.Code == ClientIssueCodes.FileLocked);
+        Assert.Contains(outcome.Report.Issues, i => i.Code == ClientIssueCodes.SourceNotFound);
+        Assert.Equal(4, (await w.DocsAsync()).Count);
+        Assert.DoesNotContain(await w.IndexAsync(), e => e.RelativePath == "f0.txt" && e.State == IndexEntryState.Confirmed);
+    }
+
+    // Escenario: error, la Ejecucion se cancelo en la PWA
+    [Fact]
+    public async Task A_run_cancelled_in_the_PWA_while_uploading_is_closed_as_cancelled()
+    {
+        await using var w = await StartAsync();
+        await w.RunAsync();
+        Guid serverRun;
+        await using (var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(w.StateFolder), null))
+            serverRun = Assert.Single(await state.GetUnfinishedRunsAsync(Ct)).ServerRunId!.Value;
+        w.Proxy.BeforePatch = async (patch, _) =>
+        {
+            if (patch != 1)
+                return;
+            var cancelled = await SendAsync(w.Host, HttpMethod.Post, $"/api/backup/runs/{serverRun}/cancel", null, w.Pwa);
+            Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
+        };
+
+        var outcome = await w.ExecuteAsync(parallel: 1);
+
+        Assert.Equal(RunStatus.RunEnded, outcome.Status);
+        Assert.Equal(LocalRunPhase.Cancelled, (await w.LocalRunAsync(outcome)).Phase);
+        Assert.Equal(1, w.Proxy.Patches);
+        Assert.Empty(await w.DocsAsync());
+    }
+
+    // Escenario: permiso denegado al escribir un fichero protegido
+    [Fact]
+    public async Task A_deny_write_on_the_existing_File_leaves_the_index_and_the_rest_goes_on()
+    {
+        await using var w = await StartAsync(shared: true, files: 2);
+        Assert.Equal(RunStatus.Completed, (await w.ExecuteAsync()).Status);
+        var before = (await w.IndexAsync()).Single(e => e.RelativePath == "f0.txt");
+        w.Write("f0.txt", "protected, changed");
+        w.Write("f1.txt", "free, changed");
+        await w.RunAsync();
+        var file = (await w.DocsAsync())["f0.txt"];
+        var deny = await SendAsync(w.Host, HttpMethod.Put, $"/api/nodes/{file}/acl/entries/user/{w.Lucia}",
+            new { allow = Array.Empty<string>(), deny = new[] { "write" } }, w.Pablo!);
+        Assert.True(deny.IsSuccessStatusCode, await deny.Content.ReadAsStringAsync());
+
+        var outcome = await w.ExecuteAsync();
+
+        Assert.Equal(RunStatus.Completed, outcome.Status);
+        Assert.Equal(RunState.CompletedWithErrors, outcome.Report!.State);
+        Assert.Contains(outcome.Report.Issues, i => i.Code == "denied");
+        var index = await w.IndexAsync();
+        Assert.Equal(before.Sha256, index.Single(e => e.RelativePath == "f0.txt").Sha256);
+        Assert.Equal(13, index.Single(e => e.RelativePath == "f1.txt").Size);
+    }
+
+    // Escenario: subidas en paralelo con limite de ancho de banda
+    [Fact]
+    public async Task Ten_files_go_four_at_a_time_and_no_faster_than_the_limit()
+    {
+        const int Size = 8 * 1024 * 1024;
+        await using var w = await StartAsync(files: 10, size: Size);
+        await w.RunAsync();
+        var four = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        w.Proxy.BeforePatch = async (patch, ct) =>
+        {
+            if (patch == 4)
+                four.TrySetResult();
+            await four.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        };
+        var time = new Clock();
+        var start = time.GetUtcNow();
+
+        var outcome = await w.ExecuteAsync(time, limit: 4 * 1024 * 1024);
+
+        Assert.Equal(RunStatus.Completed, outcome.Status);
+        Assert.Equal(4, w.Proxy.PeakPatches);
+        // 80 MiB at 4 MiB/s, less the second of burst the limiter starts with.
+        Assert.True(time.GetUtcNow() - start >= TimeSpan.FromSeconds(19), $"Sent in {time.GetUtcNow() - start}.");
+        Assert.Equal(10, (await w.IndexAsync()).Count(e => e.State == IndexEntryState.Confirmed));
     }
 }

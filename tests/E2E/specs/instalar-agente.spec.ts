@@ -59,7 +59,8 @@ test.describe('Instalar el agente', () => {
     await windows.getByRole('button', { name: 'Descargar la firma (.minisig) de Windows (MSI)', exact: true }).click();
     expect((await signature).suggestedFilename()).toBe(`${MSI}.minisig`);
 
-    expect(await page.evaluate(async () => [Object.keys(localStorage), (await indexedDB.databases()).map((d) => d.name).filter((n) => n?.includes('agent'))])).toEqual([[], []]);
+    // Only the session of the PWA is persisted (pwa.md 2.4): nothing of the download.
+    expect(await page.evaluate(async () => [Object.keys(localStorage), (await indexedDB.databases()).map((d) => d.name).filter((n) => n?.includes('agent'))])).toEqual([['dc.auth.dc'], []]);
     await axe(page, 'install');
 
     await page.getByRole('button', { name: 'Generar código', exact: true }).click();
@@ -67,15 +68,20 @@ test.describe('Instalar el agente', () => {
     await expect(page.getByTestId('link-server-url')).toHaveText(new URL(pwaUrl).origin);
   });
 
-  test('con el catálogo vacío dice que el servidor no tiene paquetes', async ({ page }) => {
-    await page.route('**/api/agent-releases', (route) =>
-      route.fulfill({ json: { version: null, publishedAt: null, protocol: null, packages: [], signingPublicKey: null } }),
-    );
-    const user = await createActiveUser('user', 'e2e-lucia');
-    await openInstall(page, user.userName);
-    await expect(page.getByText('Este servidor no tiene paquetes del agente')).toBeVisible();
-    await expect(cards(page)).toHaveCount(0);
-    await axe(page, 'install empty');
+  test.describe('sin paquetes', () => {
+    // page.route does not see the requests that the service worker forwards: it is blocked here.
+    test.use({ serviceWorkers: 'block' });
+
+    test('con el catálogo vacío dice que el servidor no tiene paquetes', async ({ page }) => {
+      await page.route('**/api/agent-releases', (route) =>
+        route.fulfill({ json: { version: null, publishedAt: null, protocol: null, packages: [], signingPublicKey: null } }),
+      );
+      const user = await createActiveUser('user', 'e2e-lucia');
+      await openInstall(page, user.userName);
+      await expect(page.getByText('Este servidor no tiene paquetes del agente')).toBeVisible();
+      await expect(cards(page)).toHaveCount(0);
+      await axe(page, 'install empty');
+    });
   });
 
   test('el Dispositivo muestra la versión del agente, la versión nueva y el protocolo rechazado', async ({ page }) => {

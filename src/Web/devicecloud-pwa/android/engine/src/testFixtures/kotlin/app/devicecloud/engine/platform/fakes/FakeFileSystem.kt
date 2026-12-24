@@ -17,6 +17,7 @@ class FakeFileSystem {
         internal var content = ByteArray(0)
         internal var failContent = false
         internal var listingFailure: ListingFailure? = null
+        internal var afterListing: (() -> Unit)? = null
         var mtime: Instant = Instant.EPOCH
             internal set
         var indexed = true
@@ -68,7 +69,16 @@ class FakeFileSystem {
             ListingFailure.SecurityError -> throw SecurityException("Injected listing failure")
             else -> throw IOException("Injected listing failure: ${folder.listingFailure}")
         }
-        return folder.children.toList()
+        return folder.children.toList().also {
+            val action = folder.afterListing
+            folder.afterListing = null
+            action?.invoke()
+        }
+    }
+
+    /** Runs [action] once, between reading the next listing of the folder and returning it. */
+    fun duringNextListing(volume: String, path: String, action: () -> Unit) {
+        existing(volume, path).afterListing = action
     }
 
     fun write(volume: String, path: String, content: ByteArray, mtime: Instant) {

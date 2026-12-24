@@ -151,7 +151,8 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
 
         /// <summary>The whole entry of the engine: plans or resumes, uploads and completes.</summary>
         public async Task<RunOutcome> ExecuteAsync(
-            TimeProvider? time = null, IDeviceConditions? conditions = null, int parallel = 4, long? limit = null, CancellationToken ct = default)
+            TimeProvider? time = null, IDeviceConditions? conditions = null, int parallel = 4, long? limit = null, CancellationToken ct = default,
+            RunOptions? options = null, CancellationToken stop = default)
         {
             var job = await JobAsync();
             var limits = (await Backup.GetProtocolAsync(Ct)).Limits with { MaxConcurrentUploads = parallel };
@@ -159,8 +160,8 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
             await state.SetConfigAsync(
                 new Dictionary<string, string?> { [AgentConfigKeys.UploadBandwidthLimitBytesPerSecond] = limit?.ToString(CultureInfo.InvariantCulture) }, Ct);
             var executor = new RunExecutor(Backup, new TusUploader(Channel), state, Files, new FakeProcessEnvironment(),
-                conditions ?? new FakeDeviceConditions(), new BandwidthLimiter(null, time), time ?? TimeProvider.System);
-            return await executor.RunAsync(job, limits, RunTrigger.Manual, ct);
+                conditions ?? new FakeDeviceConditions(), new BandwidthLimiter(null, time), time ?? TimeProvider.System, options);
+            return await executor.RunAsync(job, limits, RunTrigger.Manual, ct, stop);
         }
 
         public async Task<AgentJob> JobAsync() => Assert.Single((await Backup.GetJobsAsync(null, Ct)).Value!.Jobs);
@@ -257,6 +258,23 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
         }
 
         return world;
+    }
+
+    [Fact]
+    public async Task An_orderly_stop_finishes_the_current_patch_keeps_the_location_and_sends_no_more()
+    {
+        await using var w = await StartAsync(files: 1, size: 3 * 1024 * 1024);
+        using var stop = new CancellationTokenSource();
+        w.Proxy.BeforePatch = async (_, _) => await stop.CancelAsync();
+        var options = new RunOptions { UploadChunkMaxBytes = 1024 * 1024 };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => w.ExecuteAsync(options: options, stop: stop.Token));
+
+        Assert.Equal(1, w.Proxy.Patches);
+        w.Proxy.BeforePatch = null;
+        var outcome = await w.ExecuteAsync(options: options);
+        Assert.Equal(RunStatus.Completed, outcome.Status);
+        Assert.Equal(3, w.Proxy.Patches);
     }
 
     [Fact]

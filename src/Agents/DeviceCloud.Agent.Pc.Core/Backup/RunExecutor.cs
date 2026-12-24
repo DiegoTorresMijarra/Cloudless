@@ -53,7 +53,8 @@ public sealed class RunExecutor(
     private readonly RunOptions _options = options ?? new();
     private readonly RunCoordinator _coordinator = new(client, state, files, environment, time, options, log);
 
-    public async Task<RunOutcome> RunAsync(AgentJob job, ProtocolLimits limits, RunTrigger trigger, CancellationToken ct)
+    public async Task<RunOutcome> RunAsync(AgentJob job, ProtocolLimits limits, RunTrigger trigger, CancellationToken ct,
+        CancellationToken stop = default)
     {
         var restarted = false;
         var outcome = new RunOutcome(RunStatus.RunEnded);

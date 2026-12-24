@@ -119,6 +119,15 @@ public sealed partial class BackgroundAgentTests
             return (await JsonAsync(code)).GetProperty("code").GetString()!;
         }
 
+        public async Task<string> RelinkCodeAsync(Guid deviceId)
+        {
+            // A relink code is only good for a Device that has to be linked again (Q34).
+            using var forced = await SendAsync(Host, HttpMethod.Post, $"/api/devices/{deviceId}/force-relink", null, Pwa);
+            Assert.True(forced.IsSuccessStatusCode, forced.StatusCode.ToString());
+            var code = await SendAsync(Host, HttpMethod.Post, "/api/devices/link-codes", new { deviceId }, Pwa);
+            return (await JsonAsync(code)).GetProperty("code").GetString()!;
+        }
+
         public async Task AddJobAsync(Guid deviceId, string name)
         {
             var root = await LoginAsync(Host, "root");

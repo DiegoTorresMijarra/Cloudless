@@ -55,7 +55,31 @@ public sealed partial class BackgroundAgentTests
         public async Task<int> RunAsync(params string[] args) =>
             await CliApplication.RunAsync(args, Context, CancellationToken.None).WaitAsync(Patience);
 
+        /// <summary>For commands that may never end: cancelled as with Ctrl+C.</summary>
+        public async Task<int> RunUntilAsync(CancellationToken ct, params string[] args) =>
+            await CliApplication.RunAsync(args, Context, ct).WaitAsync(Patience);
+
         public string All => Out.ToString() + Error;
+    }
+
+    private sealed class SpyWatcher : IChangeWatcher
+    {
+        public int Watched;
+
+        public IChangeSubscription Watch(LocalPath root)
+        {
+            Interlocked.Increment(ref Watched);
+            return new Subscription();
+        }
+
+        private sealed class Subscription : IChangeSubscription
+        {
+            public ChangeBatch Drain() => new([], Overflowed: false);
+
+            public void Dispose()
+            {
+            }
+        }
     }
 
     private sealed class Cloud : IAsyncDisposable
@@ -226,6 +250,7 @@ public sealed partial class BackgroundAgentTests
         await using var state = await SqliteAgentStateStore.OpenOwnerAsync(device.Paths.State, null, Ct);
         await state.SaveStatusNoteAsync(new StatusNote("protocolUnsupported", StatusSeverity.Error,
             """{"minimum":7,"current":9,"detail":"do-not-print"}""", DateTimeOffset.UtcNow), Ct);
+        await using var held = await device.Environment.TryAcquireInstanceLockAsync(Ct);
         var cli = new Cli(device);
 
         var exit = await cli.RunAsync("run-now");
@@ -250,11 +275,59 @@ public sealed partial class BackgroundAgentTests
         if (agent is not null)
             await UntilAsync(async () => (await agent.State.GetJobCopiesAsync(Ct)).Count == 1, "the copy of the jobs");
         var cli = new Cli(device);
+        var watcher = new SpyWatcher();
+        cli.Context = cli.Context with { Services = cli.Context.Services with { ChangeWatcher = watcher } };
+        if (!background)
+        {
+            // Left by an older version of the agent: in the foreground it must not stop this run.
+            await using var state = await SqliteAgentStateStore.OpenOwnerAsync(device.Paths.State, null, Ct);
+            await state.SaveStatusNoteAsync(new StatusNote("protocolUnsupported", StatusSeverity.Error,
+                """{"minimum":7,"current":9}""", DateTimeOffset.UtcNow.AddDays(-1)), Ct);
+        }
 
         var exit = await cli.RunAsync("run-now", "Fotos", "--wait");
 
         Assert.True(exit == CliExit.Ok, cli.All);
         Assert.Contains("Fotos: completada", cli.Out.ToString());
+        Assert.Equal(0, watcher.Watched);
+    }
+
+    [Fact]
+    public async Task Run_now_in_the_foreground_without_server_exits_with_2_and_leaves_nothing_queued()
+    {
+        using var device = new Device();
+        await device.SaveCredentialAsync(new Uri("http://127.0.0.1:1"), "refresh", Guid.NewGuid());
+        var cli = new Cli(device);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var exit = await cli.RunUntilAsync(stop.Token, "run-now");
+
+        Assert.True(exit == CliExit.Server, $"exit {exit}: {cli.All}");
+        Assert.Contains("No se puede conectar", cli.Error.ToString());
+        await using var state = await SqliteAgentStateStore.OpenOwnerAsync(device.Paths.State, null, Ct);
+        Assert.Empty(await state.GetCommandsAsync(LocalCommandState.Queued, Ct));
+    }
+
+    [Fact]
+    public async Task Run_now_wait_says_there_is_no_connection_and_keeps_waiting()
+    {
+        using var device = new Device();
+        await device.SaveCredentialAsync(new Uri("http://127.0.0.1:1"), "refresh", Guid.NewGuid());
+        await using var agent = await Running.StartAsync(device);
+        var cli = new Cli(device);
+        using var stop = new CancellationTokenSource();
+
+        var running = cli.RunUntilAsync(stop.Token, "run-now", "--wait");
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(20) && !cli.All.Contains("No se puede conectar", StringComparison.Ordinal))
+            await Task.Delay(100, Ct);
+        var stillWaiting = !running.IsCompleted;
+        var said = cli.All;
+        await stop.CancelAsync();
+
+        Assert.Contains("No se puede conectar", said);
+        Assert.True(stillWaiting, said);
+        Assert.Equal(CliExit.Interrupted, await running);
     }
 
     [Fact]

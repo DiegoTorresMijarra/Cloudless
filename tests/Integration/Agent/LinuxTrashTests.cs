@@ -51,6 +51,18 @@ public sealed class LinuxTrashTests : IDisposable
     }
 
     [Fact]
+    public async Task The_folders_the_user_already_had_keep_their_permissions()
+    {
+        var share = Folder("home/.local/share");
+        var mode = File.GetUnixFileMode(share) | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+        File.SetUnixFileMode(share, mode);
+
+        Assert.Equal(TrashResult.Moved, await Move(Write("a.txt", "x")));
+
+        Assert.Equal(mode, File.GetUnixFileMode(share));
+    }
+
+    [Fact]
     public async Task XDG_DATA_HOME_moves_the_home_trash()
     {
         var data = Path.Combine(_work, "data");

@@ -101,6 +101,7 @@ public static class ProtocolErrorCodes
 public static class ClientIssueCodes
 {
     public const string SourceNotFound = "client_source_not_found";
+    public const string ClientSourceAccessLost = "client_source_access_lost";
     public const string SourceUnsupported = "client_source_unsupported";
     public const string SourceChanged = "client_source_changed";
     public const string SourceSuspiciousEmpty = "client_source_suspicious_empty";

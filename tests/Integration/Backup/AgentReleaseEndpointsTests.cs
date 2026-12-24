@@ -17,6 +17,8 @@ public sealed class AgentReleaseEndpointsTests(IdentityDatabaseFixture fixture) 
     private const string Msi = "devicecloud-agent-1.5.0-win-x64.msi";
     private const string Deb = "devicecloud-agent_1.5.0_amd64.deb";
     private const string Rpm = "devicecloud-agent-1.5.0.x86_64.rpm";
+    private const string Apk = "devicecloud-android-1.1.0.apk";
+    private const string Certificate = "AB:CD:EF:01";
     private const string Catalog = "/api/agent-releases";
     private const string Packages = "/api/agent-releases/packages/";
 
@@ -58,13 +60,15 @@ public sealed class AgentReleaseEndpointsTests(IdentityDatabaseFixture fixture) 
     }
 
     /// <summary>Writes the three packages of 1.5.0 with their signatures; <paramref name="damage"/> alters the directory afterwards.</summary>
-    private async Task<World> StartAsync(bool manifest = true, Action<string>? damage = null, int downloadsPerMinute = 100)
+    private async Task<World> StartAsync(bool manifest = true, Action<string>? damage = null, int downloadsPerMinute = 100,
+        bool apk = false, bool apkComplete = true)
     {
         var directory = System.IO.Directory.CreateTempSubdirectory("agent-packages-");
         var files = new Dictionary<string, byte[]>
         {
             [Msi] = Bytes(5000, 1), [Deb] = Bytes(3000, 2), [Rpm] = Bytes(2000, 3),
         };
+        if (apk) files[Apk] = Bytes(4000, 4);
         foreach (var (name, content) in files.ToList())
             files[name + ".minisig"] = System.Text.Encoding.ASCII.GetBytes($"signature of {name}");
         foreach (var (name, content) in files)
@@ -76,12 +80,20 @@ public sealed class AgentReleaseEndpointsTests(IdentityDatabaseFixture fixture) 
                 product = "devicecloud-agent-pc", os, arch = "x64", kind, fileName = name, size = files[name].Length,
                 sha256 = Hash(files[name]), signatureFileName = name + ".minisig",
             };
+            var entries = new List<object> { Entry("windows", "msi", Msi), Entry("linux", "deb", Deb), Entry("linux", "rpm", Rpm) };
+            if (apk)
+                entries.Add(new
+                {
+                    product = "devicecloud-android", os = "android", arch = "universal", kind = "apk", fileName = Apk, size = files[Apk].Length,
+                    sha256 = Hash(files[Apk]), signatureFileName = Apk + ".minisig", androidVersionCode = 10100, androidMinSdk = 29,
+                    signingCertificateSha256 = apkComplete ? Certificate : null,
+                });
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "release-manifest.json"), JsonSerializer.Serialize(new
             {
-                version = "1.5.0",
+                version = apk ? "1.1.0" : "1.5.0",
                 publishedAt = "2026-11-20T10:00:00Z",
                 protocol = new { current = 1, minimum = 1 },
-                packages = new[] { Entry("windows", "msi", Msi), Entry("linux", "deb", Deb), Entry("linux", "rpm", Rpm) },
+                packages = entries,
             }));
         }
         damage?.Invoke(directory.FullName);
@@ -268,5 +280,96 @@ public sealed class AgentReleaseEndpointsTests(IdentityDatabaseFixture fixture) 
         var body = await JsonAsync(response);
         Assert.Equal("1.5.0", body.GetProperty("latestAgentVersion").GetString());
         Assert.True(body.GetProperty("updateAvailable").GetBoolean());
+    }
+
+    private static async Task<HttpResponseMessage> JobsAsync(World w, string agent)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/backup/device/jobs");
+        request.Headers.Authorization = new("Bearer", w.Device);
+        request.Headers.Add("DeviceCloud-Protocol", "1");
+        request.Headers.TryAddWithoutValidation("DeviceCloud-Agent", agent);
+        return await w.Host.SecureClient().SendAsync(request);
+    }
+
+    [Fact]
+    public async Task The_catalogue_lists_the_apk_with_its_Android_fields_and_the_PC_packages_without_them()
+    {
+        await using var w = await StartAsync(apk: true);
+
+        using var response = await w.GetAsync(Catalog, w.Pwa);
+
+        var body = await JsonAsync(response);
+        var apk = body.GetProperty("packages").EnumerateArray().Single(p => p.GetProperty("product").GetString() == "devicecloud-android");
+        Assert.Equal(("apk", "universal", "android"),
+            (apk.GetProperty("kind").GetString(), apk.GetProperty("arch").GetString(), apk.GetProperty("os").GetString()));
+        Assert.True(apk.TryGetProperty("androidVersionCode", out var code), "androidVersionCode is missing");
+        Assert.Equal(10100, code.GetInt32());
+        Assert.Equal(29, apk.GetProperty("androidMinSdk").GetInt32());
+        Assert.Equal(Certificate, apk.GetProperty("signingCertificateSha256").GetString());
+        Assert.Equal(Hash(w.Files[Apk]), apk.GetProperty("sha256").GetString());
+        Assert.Equal(Packages + Apk, apk.GetProperty("downloadUrl").GetString());
+        Assert.Equal(Packages + Apk + ".minisig", apk.GetProperty("signatureUrl").GetString());
+        Assert.False(body.GetProperty("packages")[0].TryGetProperty("androidVersionCode", out _));
+    }
+
+    [Fact]
+    public async Task An_apk_without_the_certificate_fingerprint_is_excluded_logged_and_warned_in_the_health_panel()
+    {
+        await using var w = await StartAsync(apk: true, apkComplete: false);
+
+        using var catalog = await w.GetAsync(Catalog, w.Pwa);
+        using var download = await w.GetAsync(Packages + Apk, w.Pwa);
+        await SeedUserAsync(w.Host, "root", IdentityRole.Superadmin);
+        using var health = await w.GetAsync("/api/admin/health/backup", await LoginAsync(w.Host, "root"));
+
+        Assert.Equal([Msi, Deb, Rpm], Names(await JsonAsync(catalog)));
+        await AssertCodeAsync(download, HttpStatusCode.NotFound, "package_not_found");
+        Assert.Contains(w.Logs.Messages, m => m.Contains(Apk, StringComparison.Ordinal));
+        Assert.Equal([(Apk, "invalid")], (await JsonAsync(health)).GetProperty("agentPackageWarnings").EnumerateArray()
+            .Select(x => (x.GetProperty("fileName").GetString()!, x.GetProperty("reason").GetString()!)).ToArray());
+    }
+
+    [Fact]
+    public async Task An_API_token_cannot_download_the_apk()
+    {
+        await using var w = await StartAsync(apk: true);
+
+        using var response = await w.GetAsync(Packages + Apk, await w.Host.MintAsync("oauth_client", userId: w.Lucia));
+
+        await AssertCodeAsync(response, HttpStatusCode.Forbidden, "session_kind_not_allowed");
+    }
+
+    [Fact]
+    public async Task The_status_of_an_Android_Device_reports_its_agent_and_the_universal_apk_as_the_update()
+    {
+        await using var w = await StartAsync(apk: true);
+        using var jobs = await JobsAsync(w, "devicecloud-android/1.0.0 (android; arm)");
+        Assert.Equal(HttpStatusCode.OK, jobs.StatusCode);
+
+        using var response = await w.GetAsync($"/api/backup/devices/{w.DeviceId}/status", w.Pwa);
+
+        var body = await JsonAsync(response);
+        var agent = body.GetProperty("agent");
+        Assert.Equal(JsonValueKind.Object, agent.ValueKind);
+        Assert.Equal(("devicecloud-android", "1.0.0", "android", "arm"), (agent.GetProperty("product").GetString(),
+            agent.GetProperty("version").GetString(), agent.GetProperty("os").GetString(), agent.GetProperty("arch").GetString()));
+        Assert.Equal("1.1.0", body.GetProperty("latestAgentVersion").GetString());
+        Assert.True(body.GetProperty("updateAvailable").GetBoolean());
+    }
+
+    [Fact]
+    public async Task An_unknown_architecture_is_served_ignored_and_warned_once()
+    {
+        await using var w = await StartAsync(apk: true);
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var jobs = await JobsAsync(w, "devicecloud-android/1.0.0 (android; mips)");
+            Assert.Equal(HttpStatusCode.OK, jobs.StatusCode);
+        }
+        using var response = await w.GetAsync($"/api/backup/devices/{w.DeviceId}/status", w.Pwa);
+
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(response)).GetProperty("agent").ValueKind);
+        Assert.Single(w.Logs.Messages, m => m.Contains("malformed DeviceCloud-Agent", StringComparison.Ordinal));
     }
 }

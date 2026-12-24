@@ -1,0 +1,33 @@
+{
+  "version": "1.1.0",
+  "publishedAt": "2026-11-20T10:00:00.000Z",
+  "protocol": { "current": 1, "minimum": 1 },
+  "packages": [
+    {
+      "product": "devicecloud-agent-pc",
+      "os": "windows",
+      "arch": "x64",
+      "kind": "msi",
+      "fileName": "devicecloud-agent-1.1.0-win-x64.msi",
+      "size": 5000,
+      "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "downloadUrl": "/api/agent-releases/packages/devicecloud-agent-1.1.0-win-x64.msi",
+      "signatureUrl": "/api/agent-releases/packages/devicecloud-agent-1.1.0-win-x64.msi.minisig"
+    },
+    {
+      "product": "devicecloud-android",
+      "os": "android",
+      "arch": "universal",
+      "kind": "apk",
+      "fileName": "devicecloud-android-1.1.0.apk",
+      "size": 4000,
+      "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "downloadUrl": "/api/agent-releases/packages/devicecloud-android-1.1.0.apk",
+      "signatureUrl": "/api/agent-releases/packages/devicecloud-android-1.1.0.apk.minisig",
+      "androidVersionCode": 10100,
+      "androidMinSdk": 29,
+      "signingCertificateSha256": "AB:CD:EF:01"
+    }
+  ],
+  "signingPublicKey": "RWQtest-public-key"
+}

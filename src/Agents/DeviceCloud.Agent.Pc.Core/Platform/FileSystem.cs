@@ -79,7 +79,8 @@ public sealed record FsEntry(
     long Size,
     DateTimeOffset LastWriteTimeUtc,
     FsEntryAttributes Attributes,
-    FileId? FileId);
+    FileId? FileId,
+    string? Device = null);
 
 /// <param name="VolumeId">UUID (Linux) or volume GUID and serial (Windows).</param>
 /// <param name="FileIdentityStable">False where ids change between mounts (vfat, exFAT, FAT).</param>
@@ -89,12 +90,16 @@ public sealed record VolumeInfo(string FileSystemType, string VolumeId, bool IsN
 public sealed record RootIdentity(string VolumeId, FileId FileId);
 
 /// <param name="IsEmptyMountPoint">The root is a mount point with nothing mounted on it and no content.</param>
+/// <param name="Device">
+/// The device the root is on where the platform has one (<c>st_dev</c>). Only good within one boot, so never stored.
+/// </param>
 public sealed record SourceRootProbe(
     bool Exists,
     FsEntryType? Type,
     VolumeInfo? Volume,
     RootIdentity? Identity,
-    bool IsEmptyMountPoint);
+    bool IsEmptyMountPoint,
+    string? Device = null);
 
 public class ReadHandle(Stream content) : IAsyncDisposable
 {

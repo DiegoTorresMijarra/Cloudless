@@ -154,6 +154,21 @@ public sealed class SourceSafeguardsTests : IDisposable
         Assert.Empty(second.ForgottenPaths);
     }
 
+    /// <summary>Two tmpfs have no UUID and their roots have the same inode, as ZFS datasets do.</summary>
+    [MountFact]
+    public async Task A_source_with_the_inode_of_an_agent_folder_on_another_device_is_backed_up()
+    {
+        var agent = Folder("agent");
+        Mount("-t", "tmpfs", "tmpfs", agent);
+        var source = Folder("data");
+        Mount("-t", "tmpfs", "tmpfs", source);
+        Write(source, "a.txt");
+
+        var result = await ScanAsync(source);
+
+        Assert.Equal(["a.txt"], result.Candidates.Select(c => c.RelativePath));
+    }
+
     [MountFact]
     public async Task Another_disk_on_the_same_device_is_noticed_by_its_identity()
     {

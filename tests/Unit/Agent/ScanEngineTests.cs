@@ -173,6 +173,28 @@ public sealed class ScanEngineTests
         Assert.Equal(["notes.txt"], Paths(result));
     }
 
+    /// <summary>The root of every btrfs subvolume is inode 256, and ZFS numbers each dataset on its own.</summary>
+    [Theory]
+    [InlineData("disk-uuid", "0:40", "0:41")]
+    [InlineData("", "0:40", "0:41")]
+    [InlineData("", null, null)]
+    public async Task A_folder_with_the_file_id_of_an_agent_folder_in_another_subvolume_is_backed_up(
+        string volume, string? agentDevice, string? otherDevice)
+    {
+        var id = new FileId("256");
+        _files.Mount(new LocalPath("/home"), new VolumeInfo("btrfs", volume, false, true));
+        _files.MakeSubvolumeRoot(new LocalPath("/home/user/.config/devicecloud-agent"), id, agentDevice);
+        _files.MakeSubvolumeRoot(new LocalPath("/home/user/photos"), id, otherDevice);
+        Write("a.jpg", "a", root: "/home/user/photos");
+        Write(".config/devicecloud-agent/credential", "secret", root: "/home/user");
+
+        var below = await ScanAsync(root: "/home/user");
+        var itself = await ScanAsync(root: "/home/user/photos");
+
+        Assert.Equal(["photos/a.jpg"], Paths(below));
+        Assert.Equal(["a.jpg"], Paths(itself));
+    }
+
     [Fact]
     public async Task A_source_inside_a_folder_of_the_agent_takes_nothing()
     {

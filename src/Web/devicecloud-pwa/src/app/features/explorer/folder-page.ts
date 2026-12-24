@@ -200,7 +200,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
                   />
                 </label>
                 @if (thumbnailOf(item); as url) {
-                  <img class="size-10 shrink-0 rounded object-cover" alt="" [src]="url" />
+                  <img crossorigin="anonymous" class="size-10 shrink-0 rounded object-cover" alt="" [src]="url" />
                 } @else {
                   <app-node-icon [kind]="item.kind" />
                 }

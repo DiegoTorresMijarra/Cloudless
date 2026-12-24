@@ -1,4 +1,5 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { SHELL } from '../../shared/native/shell';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -66,6 +67,7 @@ const SWIPE_PX = 50;
         }
         @case ('image') {
           <img
+            crossorigin="anonymous"
             data-testid="preview-image"
             class="mx-auto max-h-[65dvh] max-w-full touch-pan-y object-contain"
             draggable="false"
@@ -77,6 +79,7 @@ const SWIPE_PX = 50;
         }
         @case ('video') {
           <video
+            crossorigin="anonymous"
             data-testid="preview-video"
             class="max-h-[65dvh] w-full"
             controls
@@ -94,6 +97,7 @@ const SWIPE_PX = 50;
         }
         @case ('audio') {
           <audio
+            crossorigin="anonymous"
             data-testid="preview-audio"
             class="w-full"
             controls
@@ -144,6 +148,8 @@ export class PreviewPanel {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   protected readonly online = inject(ConnectivityService).online;
+  /** In the Android app a PDF opens in the system browser, whatever the WebView can show. */
+  private readonly native = inject(SHELL).native;
 
   private readonly index = signal(Math.max(0, this.data.items.findIndex((item) => item.id === this.data.id)));
   protected readonly item = computed(() => this.data.items[this.index()]);
@@ -245,7 +251,7 @@ export class PreviewPanel {
       return;
     }
     this.keep([]);
-    if (kind === 'download' || (kind === 'pdf' && navigator.pdfViewerEnabled === false)) {
+    if (kind === 'download' || (kind === 'pdf' && !this.native && navigator.pdfViewerEnabled === false)) {
       this.view.set({ kind: 'download', message: $localize`No hay vista previa de este fichero.` });
       return;
     }

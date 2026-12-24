@@ -143,6 +143,19 @@ const MESSAGES: Readonly<Record<string, string>> = {
 export const NETWORK_PATH_TEXT = $localize`Las unidades de red no se pueden copiar en esta versión: elige una carpeta de un disco del equipo`;
 export const PATH_FORMAT_TEXT = $localize`La ruta no tiene un formato válido`;
 
+/** Messages per `code` of the native bridge (app-android.md section 9, pwa.md section 6). */
+const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
+  invalid_server_url: $localize`La dirección no es válida: escribe una dirección que empiece por https://`,
+  server_not_reachable: $localize`No se pudo conectar con el servidor. Revisa la dirección, la red y el certificado`,
+  server_change_requires_unlink: $localize`Para cambiar de servidor, desvincula antes este dispositivo`,
+  cancelled_by_user: $localize`No se ha cambiado el servidor`,
+  bridge_unsupported: $localize`Actualiza «Android System WebView» (o Chrome) en este dispositivo y vuelve a abrir la app.`,
+};
+
+export function describeBridgeError(code: string | null): string {
+  return (code !== null ? BRIDGE_MESSAGES[code] : undefined) ?? $localize`No se pudo guardar la dirección del servidor`;
+}
+
 /** One line per `reasons` entry of `password_policy_violation`. */
 const PASSWORD_REASONS: Readonly<Record<string, string>> = {
   too_short: $localize`Debe tener al menos 12 caracteres.`,

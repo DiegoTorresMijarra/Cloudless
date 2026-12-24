@@ -1,5 +1,5 @@
 import { ApiError, toApiError } from './api-error';
-import { describeError } from './error-messages';
+import { describeBridgeError, describeError } from './error-messages';
 import { HttpErrorResponse } from '@angular/common/http';
 
 /** The `code` list of docs/modules/pwa.md section 6. Update both together. */
@@ -31,6 +31,16 @@ const text = (e: ApiError) => describeError(e).text;
 describe('error catalog (pwa.md section 6)', () => {
   it.each(DOCUMENTED_CODES)('has a Spanish text for %s', (code) => {
     expect(text(error(400, code))).not.toContain('Algo ha fallado');
+  });
+
+  it.each([
+    'invalid_server_url',
+    'server_not_reachable',
+    'server_change_requires_unlink',
+    'cancelled_by_user',
+    'bridge_unsupported',
+  ])('has an own Spanish text for the bridge code %s', (code) => {
+    expect(describeBridgeError(code)).not.toBe(describeBridgeError('algo_nuevo'));
   });
 
   it('shows the generic text with the code for an unknown code', () => {

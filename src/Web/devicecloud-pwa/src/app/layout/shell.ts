@@ -7,6 +7,7 @@ import { AppUpdate } from '../core/update/app-update';
 import { Button } from '../shared/ui/button';
 import { closeDialogsOnSignOut } from '../shared/ui/close-dialogs-on-sign-out';
 import { Notice } from '../shared/ui/notice';
+import { AppVersionNotice } from './app-version-notice';
 import { SecurityNotices } from './security-notices';
 import { UploadPanel } from './upload-panel';
 
@@ -14,7 +15,7 @@ import { UploadPanel } from './upload-panel';
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Button, Notice, UploadPanel],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Button, Notice, UploadPanel, AppVersionNotice],
   // A file dropped outside a drop zone would make the browser leave the application to open it.
   host: { '(window:dragover)': 'refuseFiles($event)', '(window:drop)': 'refuseFiles($event)' },
   template: `
@@ -77,6 +78,7 @@ import { UploadPanel } from './upload-panel';
           </div>
         }
         <dc-notice class="mx-auto max-w-5xl px-4" />
+        <app-version-notice />
         <!-- Outside the fieldset: pausing and cancelling also work without connection. -->
         <dc-upload-panel class="mx-auto block max-w-5xl px-4" />
         <!-- Without connection every control of the page is disabled at once; links keep working. -->

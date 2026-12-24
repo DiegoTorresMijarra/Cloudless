@@ -1,26 +1,28 @@
 import { EnvironmentProviders, Provider, isDevMode } from '@angular/core';
 import { AbstractSecurityStorage, LogLevel, OpenIdConfiguration, provideAuth } from 'angular-auth-oidc-client';
+import { BROWSER_SHELL, ShellState } from '../../shared/native/shell';
 import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
 
 /** First-party public client of the PWA (docs/modules/identity.md, `FirstPartyClients`). */
 export const PWA_CLIENT_ID = 'devicecloud-pwa';
 
 /**
- * OIDC configuration (pwa.md section 4). The authority is the origin that served the PWA. Every endpoint is fixed to
- * that origin, whatever the discovery document says: the issuer is the first PublicUrl and may be another host, but
- * the CSP only allows `connect-src 'self'`.
+ * OIDC configuration (pwa.md section 4). The authority is the origin that served the PWA; in the Android app, the
+ * configured server. Every endpoint is fixed to it, whatever the discovery document says: the issuer is the first
+ * PublicUrl and may be another host, but the CSP only allows that origin. The redirect URIs are pages of the PWA.
  */
-export function oidcConfiguration(origin: string): OpenIdConfiguration {
+export function oidcConfiguration(origin: string, shell: ShellState = BROWSER_SHELL): OpenIdConfiguration {
+  const server = shell.apiBaseUrl || origin;
   return {
     configId: AUTH_CONFIG_ID,
-    authority: origin,
-    authWellknownEndpointUrl: `${origin}/.well-known/openid-configuration`,
+    authority: server,
+    authWellknownEndpointUrl: `${server}/.well-known/openid-configuration`,
     authWellknownEndpoints: {
-      authorizationEndpoint: `${origin}/connect/authorize`,
-      tokenEndpoint: `${origin}/connect/token`,
-      revocationEndpoint: `${origin}/connect/revoke`,
-      userInfoEndpoint: `${origin}/connect/userinfo`,
-      jwksUri: `${origin}/.well-known/jwks`,
+      authorizationEndpoint: `${server}/connect/authorize`,
+      tokenEndpoint: `${server}/connect/token`,
+      revocationEndpoint: `${server}/connect/revoke`,
+      userInfoEndpoint: `${server}/connect/userinfo`,
+      jwksUri: `${server}/.well-known/jwks`,
     },
     strictIssuerValidationOnWellKnownRetrievalOff: true,
     redirectUrl: `${origin}/auth/callback`,
@@ -48,9 +50,9 @@ export function oidcConfiguration(origin: string): OpenIdConfiguration {
   };
 }
 
-export function provideDeviceCloudAuth(origin = window.location.origin): (Provider | EnvironmentProviders)[] {
+export function provideDeviceCloudAuth(origin = window.location.origin, shell: ShellState = BROWSER_SHELL): (Provider | EnvironmentProviders)[] {
   return [
-    provideAuth({ config: oidcConfiguration(origin) }),
+    provideAuth({ config: oidcConfiguration(origin, shell) }),
     // After provideAuth, so that it replaces the default sessionStorage.
     { provide: AbstractSecurityStorage, useExisting: DeviceCloudSecurityStorage },
   ];

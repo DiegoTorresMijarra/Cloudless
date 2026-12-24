@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { API_BASE_URL } from '../../shared/api/api-base-url';
 import { IssuedLinkCode } from '../../shared/api/device-api';
 import { deadlineOf, formatRemaining } from '../../shared/devices/device-rules';
 
@@ -49,7 +50,7 @@ export class LinkCodePanel {
   readonly dismiss = output<void>();
 
   /** The Host serves the PWA and the API on the same origin (Q30): it is the address the Device needs. */
-  protected readonly serverUrl = inject(DOCUMENT).location.origin;
+  protected readonly serverUrl = inject(API_BASE_URL) || inject(DOCUMENT).location.origin;
 
   private readonly now = signal(Date.now());
   private readonly deadline = signal(0);

@@ -79,11 +79,9 @@ public static class AgentHost
 
     private static async Task SaveFileAsync(string path, string content, CancellationToken ct)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
-        await File.WriteAllTextAsync(temporary, content, ct);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        await using (var file = new StreamWriter(PrivateFile.Create(temporary)))
+            await file.WriteAsync(content.AsMemory(), ct);
         File.Move(temporary, path, overwrite: true);
     }
 

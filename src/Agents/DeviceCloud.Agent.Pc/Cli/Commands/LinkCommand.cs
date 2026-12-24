@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using DeviceCloud.Agent.Pc.Core.Commands;
@@ -102,6 +103,8 @@ internal static class LinkCommand
             new Core.Background.CredentialStoreSink(context.Services.Credentials, credential.MachineId), context.Services.Time, _ => { });
         var poll = await new JobsPoller(new BackupProtocolClient(channel), state, context.Services.Time, context.Options.Scheduler, _ => { })
             .PollAsync(ct);
+        if (poll == PollResult.ProtocolUnsupported)
+            return await UnsupportedAsync(context, state, DateTimeOffset.MinValue, ct) ?? CliExit.ProtocolUnsupported;
         if (poll is PollResult.Updated or PollResult.NotModified)
             await ShowJobsAsync(context, state, ct);
         else
@@ -119,6 +122,7 @@ internal static class LinkCommand
             return CliExit.Busy;
         }
 
+        var since = context.Services.Time.GetUtcNow();
         var (exit, credential) = await ExchangeAsync(context, request, ct);
         if (credential is null)
             return exit;
@@ -135,11 +139,24 @@ internal static class LinkCommand
                 return CliExit.Ok;
             }
 
+            if (await UnsupportedAsync(context, state, since, ct) is { } unsupported)
+                return unsupported;
+
             await Task.Delay(200, ct);
         }
 
         context.Out.WriteLine("El agente en marcha recogerá los Jobs; consúltalos con «devicecloud-agent status».");
         return CliExit.Ok;
+    }
+
+    // Only a refusal noted from this link on: an older one says nothing about this server.
+    private static async Task<int?> UnsupportedAsync(
+        CliContext context, IAgentStateStore state, DateTimeOffset since, CancellationToken ct)
+    {
+        if ((await state.GetStatusNotesAsync(ct)).FirstOrDefault(n => n.Key == "protocolUnsupported" && n.At >= since) is not { } note)
+            return null;
+        context.Error.WriteLine($"El equipo ha quedado vinculado, pero no puede trabajar todavía. {Notes.Describe(note, [])}");
+        return CliExit.ProtocolUnsupported;
     }
 
     private static async Task<bool> AnsweredAsync(CliContext context, IAgentStateStore state, CancellationToken ct)
@@ -166,6 +183,20 @@ internal static class LinkCommand
             var credential = await DeviceLink.LinkAsync(context.Services, context.Options, request, context.SaveServerCa, ct);
             context.Out.WriteLine($"Equipo vinculado: {Text.Clean(request.DeviceName)} (Dispositivo {credential.DeviceId}).");
             return (CliExit.Ok, credential);
+        }
+        catch (ProtocolException e) when (e.Status == HttpStatusCode.UpgradeRequired)
+        {
+            var note = new StatusNote(
+                "protocolUnsupported", StatusSeverity.Error, e.Problem?.GetRawText() ?? "{}", context.Services.Time.GetUtcNow());
+            context.Error.WriteLine(Notes.Describe(note, []));
+            return (CliExit.ProtocolUnsupported, null);
+        }
+        catch (CredentialNotSavedException e)
+        {
+            context.Error.WriteLine(
+                $"El código ya se ha usado, pero no se ha podido guardar la credencial ({Text.Clean(e.Message)}). Corrige el problema, "
+                + "genera otro código en la PWA y repite «devicecloud-agent link».");
+            return (CliExit.Usage, null);
         }
         catch (ProtocolException e)
         {

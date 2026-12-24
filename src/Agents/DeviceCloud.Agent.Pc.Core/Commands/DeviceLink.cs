@@ -41,17 +41,24 @@ public static class DeviceLink
             request.ServerCa is null ? null : Convert.ToHexStringLower(SHA256.HashData(request.ServerCa.RawData)),
             services.Environment.MachineId, services.Time.GetUtcNow());
         var previousCa = request.ServerCa is null ? null : await ReadPreviousCaAsync(services, ct);
-        if (request.ServerCa is not null)
-            await saveServerCa(request.ServerCa.ExportCertificatePem(), CancellationToken.None);
         try
         {
             // The code is spent: from here on a Ctrl+C must not lose the credential.
-            await services.Credentials.SaveAsync(credential, CancellationToken.None);
+            if (request.ServerCa is not null)
+                await saveServerCa(request.ServerCa.ExportCertificatePem(), CancellationToken.None);
+            try
+            {
+                await services.Credentials.SaveAsync(credential, CancellationToken.None);
+            }
+            catch when (previousCa is not null)
+            {
+                await saveServerCa(previousCa, CancellationToken.None);
+                throw;
+            }
         }
-        catch when (previousCa is not null)
+        catch (Exception e)
         {
-            await saveServerCa(previousCa, CancellationToken.None);
-            throw;
+            throw new CredentialNotSavedException(e);
         }
 
         return credential;
@@ -101,3 +108,6 @@ public static class DeviceLink
         public Task ClearAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }
+
+/// <summary>The server linked the device and spent the code, but the credential could not be kept.</summary>
+public sealed class CredentialNotSavedException(Exception inner) : Exception(inner.Message, inner);

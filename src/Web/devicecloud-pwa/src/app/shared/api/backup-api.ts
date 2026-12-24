@@ -174,6 +174,12 @@ export interface ConfirmResult {
   readonly skipped: readonly SkippedDeletion[];
 }
 
+/** What the owner configures of a Device (backup.md section 15.1). */
+export interface DeviceSettings {
+  readonly uploadBandwidthLimitBytesPerSecond: number | null;
+  readonly version: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class BackupApi {
   private readonly http = inject(HttpClient);
@@ -227,6 +233,19 @@ export class BackupApi {
 
   deviceStatus(deviceId: string): Observable<DeviceStatus> {
     return this.http.get<DeviceStatus>(`/api/backup/devices/${encodeURIComponent(deviceId)}/status`);
+  }
+
+  deviceSettings(deviceId: string): Observable<DeviceSettings> {
+    return this.http.get<DeviceSettings>(`/api/backup/devices/${encodeURIComponent(deviceId)}/settings`);
+  }
+
+  /** Only the owner; `version` is the one read, sent as `If-Match`. */
+  updateDeviceSettings(deviceId: string, uploadBandwidthLimitBytesPerSecond: number | null, version: number): Observable<unknown> {
+    return this.http.put(
+      `/api/backup/devices/${encodeURIComponent(deviceId)}/settings`,
+      { uploadBandwidthLimitBytesPerSecond },
+      { headers: { 'If-Match': `"${version}"` } },
+    );
   }
 
   /** All the states: the caller keeps the pending one. Only the owner; anyone else gets 404 (Q83). */

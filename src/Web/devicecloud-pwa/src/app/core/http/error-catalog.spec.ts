@@ -15,6 +15,7 @@ const DOCUMENTED_CODES = [
   'invalid_schedule', 'invalid_filter', 'job_name_taken', 'source_name_taken', 'job_limit_reached', 'device_not_active',
   'device_root_in_trash', 'too_many_sources', 'job_disabled',
   'package_not_found', 'session_kind_not_allowed',
+  'invalid_bandwidth_limit', 'device_settings_not_manageable',
 ];
 
 const error = (status: number, code: string | null, extra: Partial<ApiError> = {}): ApiError => ({

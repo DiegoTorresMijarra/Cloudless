@@ -58,12 +58,14 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
 
   const noAgent = { lastContactAt: null, jobs: [], agent: null, protocolRejectedAt: null, latestAgentVersion: null, updateAvailable: false };
   const statusRequests = () => backend.match((r) => r.url === '/api/backup/devices/d1/status');
+  const settingsRequests = () => backend.match((r) => r.url === '/api/backup/devices/d1/settings');
   const pendingRequests = () => backend.match((r) => r.url.endsWith('/pending-deletions'));
 
   afterEach(() => {
     // Reloading the list after an action asks again; the specs about the marks check these requests themselves.
     pendingRequests().forEach((r) => r.flush([]));
     statusRequests().forEach((r) => r.flush(noAgent));
+    settingsRequests().forEach((r) => r.flush({ uploadBandwidthLimitBytesPerSecond: null, version: 1 }));
     backend.verify();
   });
 
@@ -127,6 +129,25 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     expect(row).toContain('Docs');
     expect(row).not.toContain('C:\\');
     for (const name of ['Nuevo Job', 'Editar', 'Ejecutar ahora', 'Desactivar', 'Eliminar']) expect(button(name), name).toBeUndefined();
+  });
+
+  it('says next to «Ejecutar ahora» that the agent runs it even without Wi-Fi or charging (issue 0211)', async () => {
+    await open([job()]);
+    const help = root().querySelector(`#${button('Ejecutar ahora')!.getAttribute('aria-describedby')!.split(' ').at(-1)}`);
+    expect(help?.textContent?.replace(/\s+/g, ' ').trim()).toBe('El agente lo ejecuta aunque no se cumplan «solo Wi-Fi» y «solo cargando».');
+  });
+
+  it.each([
+    [undefined, true],
+    ['u2', false],
+  ])('shows the upload limit of the Device (user %s), editable: %s (issue 0211)', async (userId, editable) => {
+    await open([], userId);
+    const requests = settingsRequests();
+    expect(requests).toHaveLength(1);
+    requests[0].flush({ uploadBandwidthLimitBytesPerSecond: 1250000, version: 2 });
+    await settle(harness.fixture);
+    expect(text(harness.fixture, '[data-testid=bandwidth-current]')).toContain('10 Mbit/s');
+    expect(button('Guardar límite') !== undefined).toBe(editable);
   });
 
   it('rejects a UNC path next to its field and sends nothing', async () => {

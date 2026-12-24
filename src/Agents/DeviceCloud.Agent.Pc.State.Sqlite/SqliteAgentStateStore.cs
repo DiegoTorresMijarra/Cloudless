@@ -413,6 +413,24 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
                 ("@command", commandId)),
             cancellationToken);
 
+    public Task PruneAsync(IReadOnlyCollection<Guid> listedJobIds, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(listedJobIds);
+        return ReadAsync(
+            () =>
+            {
+                InTransaction(() =>
+                {
+                    PruneRuns();
+                    PruneJobs(listedJobIds.ToHashSet(), now);
+                    PruneRestores(now - StateRetention.Age);
+                });
+                ReleaseFreePages();
+                return true;
+            },
+            cancellationToken);
+    }
+
     public Task SaveStatusNoteAsync(StatusNote note, CancellationToken cancellationToken = default) =>
         WriteAsync(
             () => Execute(
@@ -499,6 +517,8 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
         var connection = StateDatabase.Open(path, SqliteOpenMode.ReadWriteCreate);
         try
         {
+            // Only takes effect on a database with nothing in it yet; one from before reuses its free pages instead.
+            StateDatabase.Execute(connection, "PRAGMA auto_vacuum = INCREMENTAL");
             StateDatabase.Execute(connection, "PRAGMA journal_mode = WAL");
             Configure(connection);
             StateDatabase.Migrate(connection, now, generation, options.BeforeCommit);
@@ -628,6 +648,84 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
                 ("@mtime", entry.MTimeUtc), ("@hash", entry.Sha256), ("@file", entry.FileIdentity?.Value),
                 ("@state", entry.State), ("@result", entry.LastResult), ("@scan", entry.LastSeenScanId),
                 ("@confirmed", entry.ConfirmedAt));
+        }
+    }
+
+    private void PruneRuns()
+    {
+        (string, object?)[] finished =
+            [("@done", LocalRunPhase.Done), ("@failed", LocalRunPhase.Failed), ("@cancelled", LocalRunPhase.Cancelled)];
+        const string Finished = "SELECT Id FROM LocalRun WHERE Phase IN (@done, @failed, @cancelled)";
+        Execute($"DELETE FROM LocalRunEntry WHERE LocalRunId IN ({Finished})", finished);
+        Execute($"DELETE FROM LocalRunBatch WHERE LocalRunId IN ({Finished})", finished);
+        Execute(
+            """
+            DELETE FROM LocalRun WHERE Phase IN (@done, @failed, @cancelled) AND Id IN (SELECT Id FROM (
+                SELECT Id, ROW_NUMBER() OVER (PARTITION BY JobId ORDER BY StartedAt DESC, rowid DESC) AS Age FROM LocalRun)
+                WHERE Age > @keep)
+            """,
+            [.. finished, ("@keep", StateRetention.RunsPerJob)]);
+    }
+
+    private void PruneJobs(HashSet<Guid> listed, DateTimeOffset now)
+    {
+        const string Mark = "jobAbsentSince:";
+        var marks = Query(
+                "SELECT Key, Value FROM AgentConfig WHERE Key LIKE 'jobAbsentSince:%'",
+                r => (Job: Guid.Parse(r.GetString(0)[Mark.Length..]), Since: Time(r, 1)))
+            .ToDictionary(m => m.Job, m => m.Since);
+        foreach (var job in marks.Keys.Where(listed.Contains))
+            SetConfig(Mark + job.ToString("D"), null);
+
+        // IndexEntry is large and its key starts with the Job: it is walked from one Job to the next instead of read whole.
+        var withState = Query(
+            """
+            WITH RECURSIVE Indexed(Id) AS (
+                SELECT MIN(JobId) FROM IndexEntry
+                UNION ALL
+                SELECT (SELECT MIN(JobId) FROM IndexEntry WHERE JobId > Indexed.Id) FROM Indexed WHERE Id IS NOT NULL)
+            SELECT Id FROM Indexed WHERE Id IS NOT NULL
+            UNION SELECT JobId FROM SourceState
+            UNION SELECT JobId FROM LocalRun
+            UNION SELECT JobId FROM LocalPendingPlan
+            """,
+            r => Id(r, 0));
+
+        foreach (var job in withState.Where(j => !listed.Contains(j)))
+        {
+            var key = Mark + job.ToString("D");
+            if (!marks.TryGetValue(job, out var since))
+            {
+                SetConfig(key, now.ToString("O", CultureInfo.InvariantCulture));
+                continue;
+            }
+
+            var unfinished = Query(
+                "SELECT 1 FROM LocalRun WHERE JobId = @job AND Phase NOT IN (@done, @failed, @cancelled) LIMIT 1",
+                _ => true,
+                ("@job", job), ("@done", LocalRunPhase.Done), ("@failed", LocalRunPhase.Failed), ("@cancelled", LocalRunPhase.Cancelled));
+            if (now - since < StateRetention.Age || unfinished.Count > 0)
+                continue;
+
+            foreach (var table in (string[])["SourceState", "IndexEntry", "LocalRun", "LocalPendingPlan"])
+                Execute($"DELETE FROM {table} WHERE JobId = @job", ("@job", job));
+            SetConfig(key, null);
+        }
+    }
+
+    // The items go with their command.
+    private void PruneRestores(DateTimeOffset before) => Execute(
+        "DELETE FROM LocalCommand WHERE Kind = @kind AND State IN (@succeeded, @failed, @cancelled) AND UpdatedAt <= @before",
+        ("@kind", LocalCommandKind.Restore), ("@succeeded", LocalCommandState.Succeeded), ("@failed", LocalCommandState.Failed),
+        ("@cancelled", LocalCommandState.Cancelled), ("@before", before));
+
+    // Gives back the pages the deletions left, without rewriting the database as VACUUM does. Each row read frees one page.
+    private void ReleaseFreePages()
+    {
+        using var command = Command("PRAGMA incremental_vacuum", []);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
         }
     }
 

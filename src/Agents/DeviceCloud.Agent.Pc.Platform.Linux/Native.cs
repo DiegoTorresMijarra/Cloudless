@@ -88,7 +88,8 @@ internal static partial class Native
             DateTimeOffset.UnixEpoch.AddTicks((seconds * TimeSpan.TicksPerSecond) + (nanoseconds / 100)),
             (BinaryPrimitives.ReadUInt64LittleEndian(buffer[8..]) & STATX_ATTR_MOUNT_ROOT) != 0,
             BinaryPrimitives.ReadUInt64LittleEndian(buffer[144..]),
-            (BinaryPrimitives.ReadUInt32LittleEndian(buffer[128..]), BinaryPrimitives.ReadUInt32LittleEndian(buffer[132..])));
+            (BinaryPrimitives.ReadUInt32LittleEndian(buffer[128..]), BinaryPrimitives.ReadUInt32LittleEndian(buffer[132..])),
+            (BinaryPrimitives.ReadUInt32LittleEndian(buffer[136..]), BinaryPrimitives.ReadUInt32LittleEndian(buffer[140..])));
     }
 
     public static Stat StatOf(SafeFileHandle handle, string shown) =>
@@ -225,10 +226,13 @@ internal static partial class Native
     public static partial long Syscall(long number, long first, long second, long third);
 }
 
-/// <summary>What <c>statx</c> says about a path.</summary>
+/// <summary>
+/// What <c>statx</c> says about a path. <c>Device</c> is the device a device node stands for (<c>st_rdev</c>);
+/// <c>FileSystemDevice</c> is the one the entry lives on (<c>st_dev</c>).
+/// </summary>
 internal sealed record Stat(
     int Mode, uint Owner, uint Group, ulong Inode, long Size, DateTimeOffset ModifiedAt, bool IsMountRoot, ulong MountId,
-    (uint Major, uint Minor) Device)
+    (uint Major, uint Minor) Device, (uint Major, uint Minor) FileSystemDevice)
 {
     private const int TypeMask = 0xF000;
 

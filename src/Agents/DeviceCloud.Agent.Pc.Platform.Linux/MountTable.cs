@@ -4,7 +4,9 @@ using System.Text;
 namespace DeviceCloud.Agent.Pc.Platform.Linux;
 
 /// <summary>A line of <c>/proc/self/mountinfo</c>.</summary>
-internal sealed record Mount(ulong Id, (uint Major, uint Minor) Device, string Point, string Type, string Source);
+/// <param name="Options">The options of the superblock, which for btrfs name the subvolume.</param>
+internal sealed record Mount(
+    ulong Id, (uint Major, uint Minor) Device, string Point, string Type, string Source, string Options);
 
 /// <summary>The mounts of the process at one moment.</summary>
 internal sealed class MountTable
@@ -33,7 +35,8 @@ internal sealed class MountTable
                 (uint.Parse(device[0], CultureInfo.InvariantCulture), uint.Parse(device[1], CultureInfo.InvariantCulture)),
                 Unescape(fields[4]),
                 fields[separator + 1],
-                Unescape(fields[separator + 2])));
+                Unescape(fields[separator + 2]),
+                fields.Length > separator + 3 ? fields[separator + 3] : ""));
         }
 
         return new MountTable(mounts);

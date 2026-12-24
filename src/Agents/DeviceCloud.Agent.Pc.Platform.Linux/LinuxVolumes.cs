@@ -20,9 +20,18 @@ internal static class LinuxVolumes
     public static VolumeInfo Describe(Mount mount, string byUuidPath)
     {
         var network = NetworkTypes.Contains(mount.Type);
-        return new VolumeInfo(
-            mount.Type, network ? "" : Uuid(mount, byUuidPath), network, !UnstableIdentityTypes.Contains(mount.Type));
+        var id = network ? "" : Uuid(mount, byUuidPath);
+        if (id.Length > 0 && mount.Type == "btrfs")
+            id = Subvolume(mount) is { } subvolume ? $"{id}/{subvolume}" : "";
+        return new VolumeInfo(mount.Type, id, network, !UnstableIdentityTypes.Contains(mount.Type));
     }
+
+    /// <summary>
+    /// Every subvolume of a btrfs shares its UUID and numbers its files on its own. The id is never given to another
+    /// subvolume of the file system, and renaming the subvolume keeps it.
+    /// </summary>
+    private static string? Subvolume(Mount mount) =>
+        mount.Options.Split(',').FirstOrDefault(o => o.StartsWith("subvolid=", StringComparison.Ordinal));
 
     /// <summary>The by-uuid link of the device of the mount; empty for tmpfs, overlay and the like.</summary>
     private static string Uuid(Mount mount, string byUuidPath)

@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
+using DeviceCloud.Agent.Pc.Core.State;
 using DeviceCloud.Agent.Pc.Platform.Linux;
+using DeviceCloud.Contracts.Backup.V1;
 using Xunit;
 
 namespace DeviceCloud.Integration.Tests.Agent;
@@ -276,6 +279,104 @@ public sealed class LinuxFileSystemTests : IDisposable
             ["free.txt", "taken.txt"],
             Directory.GetFileSystemEntries(destination).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Assert.Equal("new", File.ReadAllText(Path.Combine(destination, "free.txt")));
+    }
+
+    [LinuxFact]
+    public async Task The_identity_of_a_btrfs_root_names_its_subvolume()
+    {
+        var root = Folder("photos");
+
+        var first = await FileSystem(Btrfs(_work, "rw,space_cache=v2,subvolid=256,subvol=/@home"))
+            .ProbeSourceRootAsync(new LocalPath(root), default);
+        var other = await FileSystem(Btrfs(_work, "rw,space_cache=v2,subvolid=257,subvol=/@home"))
+            .ProbeSourceRootAsync(new LocalPath(root), default);
+
+        Assert.Contains(Uuid, first.Identity?.VolumeId);
+        Assert.NotEqual(first.Identity?.VolumeId, other.Identity?.VolumeId);
+        Assert.Equal(first.Identity?.VolumeId, first.Volume?.VolumeId);
+    }
+
+    [LinuxFact]
+    public async Task A_btrfs_mount_that_does_not_say_its_subvolume_gives_no_identity()
+    {
+        var root = Folder("photos");
+
+        var probe = await FileSystem(Btrfs(_work, "rw")).ProbeSourceRootAsync(new LocalPath(root), default);
+
+        Assert.Equal("", probe.Identity?.VolumeId);
+    }
+
+    /// <summary>
+    /// A subvolume nested below the mount point has its own <c>st_dev</c> and no line of its own; any other real device
+    /// (<c>/dev/shm</c>) stands for it.
+    /// </summary>
+    [LinuxFact]
+    public async Task A_btrfs_root_in_a_subvolume_below_the_mount_point_gives_no_identity()
+    {
+        var nested = Directory.CreateDirectory($"/dev/shm/dc-subvolume-{Guid.NewGuid():N}").FullName;
+        try
+        {
+            var fileSystem = FileSystem(Btrfs("/", "rw,subvolid=5,subvol=/"));
+
+            var probe = await fileSystem.ProbeSourceRootAsync(new LocalPath(nested), default);
+            var above = await fileSystem.ProbeSourceRootAsync(new LocalPath("/"), default);
+
+            Assert.NotEqual(above.Device, probe.Device);
+            Assert.NotEqual("", above.Identity?.VolumeId);
+            Assert.Equal("", probe.Identity?.VolumeId);
+            Assert.Equal("", probe.Volume?.VolumeId);
+        }
+        finally
+        {
+            Directory.Delete(nested);
+        }
+    }
+
+    /// <summary>An index kept with the plain UUID, as before, must not turn into deletions.</summary>
+    [LinuxFact]
+    public async Task A_btrfs_baseline_of_the_old_format_deletes_nothing()
+    {
+        var root = Folder("photos");
+        File.WriteAllText(Path.Combine(root, "kept.txt"), "k");
+        var fileSystem = FileSystem(Btrfs(_work, "rw,subvolid=256,subvol=/@home"));
+        var inode = (await fileSystem.ProbeSourceRootAsync(new LocalPath(root), default)).Identity!.FileId;
+        var job = Guid.NewGuid();
+        var previous = new SourceState(
+            job, 0, "Docs", root, Guid.Empty, new RootIdentity(Uuid, inode), BaselineState.Established,
+            DateTimeOffset.UtcNow, true, null, false, SourceProbeState.Ok, 1);
+        var gone = new IndexEntry(
+            job, "Docs", "gone.txt", 1, DateTimeOffset.UtcNow, new string('a', 64), null, IndexEntryState.Confirmed,
+            null, Guid.Empty, DateTimeOffset.UtcNow);
+        var agent = new LocalPath(Path.Combine(_work, "agent"));
+
+        var result = await new SafeSourceScanner(fileSystem, new AgentAt(agent), TimeProvider.System).ScanAsync(
+            new SourceScanRequest(
+                job, 0, "Docs", root, Guid.Empty, DeleteMode.Propagate, new AgentFilters([], [], null, false),
+                new ScanLimits(1_000_000), 1, previous, [gone]),
+            default);
+
+        Assert.Equal(SourceProbeState.Changed, result.State.LastProbe);
+        Assert.Empty(result.DeletionCandidates);
+        Assert.Equal(["gone.txt"], result.ForgottenPaths);
+        Assert.NotEqual(Uuid, result.State.RootIdentity?.VolumeId);
+    }
+
+    private string Btrfs(string point, string options) =>
+        $"/ {Escape(point)} rw,relatime shared:1 - btrfs {Escape(Device())} {options}";
+
+    private sealed class AgentAt(LocalPath folder) : IProcessEnvironment
+    {
+        public bool IsPrivilegedUser => false;
+
+        public string MachineId => "machine";
+
+        public AgentPaths Paths => new(folder, folder, folder, folder);
+
+        public void EnterLowPriority()
+        {
+        }
+
+        public Task<IAsyncDisposable?> TryAcquireInstanceLockAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     private string Folder(string relative) => Directory.CreateDirectory(Path.Combine(_work, relative)).FullName;

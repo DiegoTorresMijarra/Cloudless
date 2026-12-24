@@ -103,4 +103,21 @@ public interface IAgentStateStore : IAsyncDisposable
     Task RemoveStatusNoteAsync(string key, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<StatusNote>> GetStatusNotesAsync(CancellationToken cancellationToken = default);
+
+    // Retention.
+
+    /// <summary>
+    /// Forgets what is not needed any more and gives its space back (agente-pc.md 3.2). Called each time the list of Jobs is received
+    /// well, and only then. Finished Runs lose their entries and batches, and each Job keeps its last <see cref="StateRetention.RunsPerJob"/>.
+    /// A Job that has not been listed for <see cref="StateRetention.Age"/> and has no unfinished Run loses all its state, and so do the
+    /// restores that finished that long ago.
+    /// </summary>
+    Task PruneAsync(IReadOnlyCollection<Guid> listedJobIds, DateTimeOffset now, CancellationToken cancellationToken = default);
+}
+
+public static class StateRetention
+{
+    public const int RunsPerJob = 100;
+
+    public static readonly TimeSpan Age = TimeSpan.FromDays(30);
 }

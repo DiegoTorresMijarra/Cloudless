@@ -220,6 +220,155 @@ public sealed class AgentStateStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_finished_run_loses_its_entries_and_batches_and_keeps_its_summary()
+    {
+        var done = Guid.NewGuid();
+        var open = Guid.NewGuid();
+        await using var store = await _folder.OpenAsync();
+        foreach (var (id, phase) in new[] { (done, LocalRunPhase.Done), (open, LocalRunPhase.Uploading) })
+        {
+            await store.SaveRunAsync(StateFolder.Run(id, phase));
+            await store.SaveRunBatchAsync(new LocalRunBatch(id, 1, Guid.NewGuid(), 1, 0, LocalRunBatchState.Accepted));
+            await store.SaveRunEntriesAsync([StateFolder.RunEntry(id, 1, "a.txt", "upload")]);
+            await store.AddRunIssuesAsync([new LocalRunIssue(id, 1, "Docs", null, "client_unreadable")]);
+        }
+
+        await store.PruneAsync([StateFolder.Job], StateFolder.Now);
+
+        Assert.Equal((0, 0), ((await store.GetRunEntriesAsync(done)).Count, (await store.GetRunBatchesAsync(done)).Count));
+        Assert.NotNull(await store.GetRunAsync(done));
+        Assert.Single(await store.GetRunIssuesAsync(done));
+        Assert.Single(await store.GetRunEntriesAsync(open));
+        Assert.Single(await store.GetRunBatchesAsync(open));
+    }
+
+    [Fact]
+    public async Task Each_job_keeps_its_last_hundred_runs()
+    {
+        var other = Guid.NewGuid();
+        var runs = Enumerable.Range(0, 103).Select(_ => Guid.NewGuid()).ToList();
+        var lone = Guid.NewGuid();
+        await using var store = await _folder.OpenAsync();
+        for (var i = 0; i < runs.Count; i++)
+        {
+            // The oldest is still unfinished.
+            var phase = i == 0 ? LocalRunPhase.Uploading : LocalRunPhase.Done;
+            await store.SaveRunAsync(StateFolder.Run(runs[i], phase) with { StartedAt = StateFolder.Now.AddHours(i) });
+        }
+
+        await store.SaveRunAsync(StateFolder.Run(lone, LocalRunPhase.Failed) with { JobId = other });
+        await store.AddRunIssuesAsync([new LocalRunIssue(runs[1], 1, "Docs", null, "client_unreadable")]);
+
+        await store.PruneAsync([StateFolder.Job, other], StateFolder.Now);
+
+        var kept = new List<int>();
+        for (var i = 0; i < runs.Count; i++)
+        {
+            if (await store.GetRunAsync(runs[i]) is not null)
+                kept.Add(i);
+        }
+
+        Assert.Equal([0, .. Enumerable.Range(3, 100)], kept);
+        Assert.Empty(await store.GetRunIssuesAsync(runs[1]));
+        Assert.NotNull(await store.GetRunAsync(lone));
+    }
+
+    [Fact]
+    public async Task A_job_loses_its_state_after_thirty_days_without_being_listed()
+    {
+        await using var store = await _folder.OpenAsync();
+        await SaveJobStateAsync(store, LocalRunPhase.Done);
+        var now = StateFolder.Now;
+
+        await store.PruneAsync([], now);
+        await store.PruneAsync([], now.AddDays(29));
+        Assert.Equal((1, 1, 1, 1), await JobStateAsync(store));
+
+        // Listed again: the count starts over.
+        await store.PruneAsync([StateFolder.Job], now.AddDays(29));
+        await store.PruneAsync([], now.AddDays(31));
+        await store.PruneAsync([], now.AddDays(60));
+        Assert.Equal((1, 1, 1, 1), await JobStateAsync(store));
+
+        await store.PruneAsync([], now.AddDays(61));
+        Assert.Equal((0, 0, 0, 0), await JobStateAsync(store));
+        Assert.Equal(0L, _folder.Scalar("SELECT COUNT(*) FROM AgentConfig WHERE Key LIKE 'jobAbsentSince:%'"));
+    }
+
+    [Fact]
+    public async Task A_job_with_an_unfinished_run_is_not_forgotten()
+    {
+        await using var store = await _folder.OpenAsync();
+        await SaveJobStateAsync(store, LocalRunPhase.Uploading);
+
+        await store.PruneAsync([], StateFolder.Now);
+        await store.PruneAsync([], StateFolder.Now.AddDays(90));
+
+        Assert.Equal((1, 1, 1, 1), await JobStateAsync(store));
+    }
+
+    private static async Task SaveJobStateAsync(SqliteAgentStateStore store, LocalRunPhase phase)
+    {
+        await store.SaveSourceStateAsync(StateFolder.Source());
+        await store.SaveIndexEntriesAsync([StateFolder.Index("a", Guid.NewGuid())]);
+        await store.SaveRunAsync(StateFolder.Run(Guid.NewGuid(), phase));
+        await store.ReplacePendingPlanAsync(
+            StateFolder.Job, [new PendingPlanEntry(StateFolder.Job, 1, "Docs", "p", PlanEntryKind.Deletion, null, null, null)]);
+    }
+
+    private static async Task<(int, int, int, int)> JobStateAsync(SqliteAgentStateStore store) => (
+        (await store.GetSourceStatesAsync()).Count,
+        (await store.GetIndexEntriesAsync(StateFolder.Job, "Docs")).Count,
+        await store.GetLatestRunAsync(StateFolder.Job) is null ? 0 : 1,
+        (await store.GetPendingPlanAsync(StateFolder.Job)).Count);
+
+    [Fact]
+    public async Task Restores_finished_thirty_days_ago_are_forgotten_with_their_items()
+    {
+        var old = Restore(LocalCommandState.Succeeded, -31);
+        var recent = Restore(LocalCommandState.Failed, -29);
+        var waiting = Restore(LocalCommandState.Running, -90);
+        var other = Restore(LocalCommandState.Succeeded, -90) with { Kind = LocalCommandKind.Link };
+        await using var store = await _folder.OpenAsync();
+        foreach (var command in new[] { old, recent, waiting, other })
+        {
+            await store.AddCommandAsync(command);
+            await store.SaveRestoreItemsAsync(
+                [new RestoreItem(command.Id, 1, "Docs/a", Guid.NewGuid(), Guid.NewGuid(), new string('b', 64), 4,
+                    StateFolder.Now, "/tmp/a", RestoreItemState.Skipped, "exists")]);
+        }
+
+        await store.PruneAsync([], StateFolder.Now);
+
+        Assert.Null(await store.GetCommandAsync(old.Id));
+        Assert.Empty(await store.GetRestoreItemsAsync(old.Id));
+        foreach (var command in new[] { recent, waiting, other })
+            Assert.Single(await store.GetRestoreItemsAsync(command.Id));
+
+        static LocalCommand Restore(LocalCommandState state, int days) => new(
+            Guid.NewGuid(), LocalCommandKind.Restore, "{}", state, "{}", null,
+            StateFolder.Now.AddDays(days), StateFolder.Now.AddDays(days), 1);
+    }
+
+    [Fact]
+    public async Task Pruning_gives_the_space_back_without_rewriting_the_database()
+    {
+        var run = Guid.NewGuid();
+        await using var store = await _folder.OpenAsync();
+        await store.SaveRunAsync(StateFolder.Run(run, LocalRunPhase.Done));
+        await store.SaveRunEntriesAsync(
+            [.. Enumerable.Range(1, 3000).Select(i => StateFolder.RunEntry(run, i, new string('x', 200) + i, "upload"))]);
+        var before = (long)_folder.Scalar("PRAGMA page_count")!;
+
+        await store.PruneAsync([StateFolder.Job], StateFolder.Now);
+
+        // 2 is incremental.
+        Assert.Equal(2L, _folder.Scalar("PRAGMA auto_vacuum"));
+        Assert.Equal(0L, _folder.Scalar("PRAGMA freelist_count"));
+        Assert.True((long)_folder.Scalar("PRAGMA page_count")! < before / 4);
+    }
+
+    [Fact]
     public async Task A_finished_command_is_not_overwritten()
     {
         await using var store = await _folder.OpenAsync();

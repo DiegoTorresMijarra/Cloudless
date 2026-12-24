@@ -18,10 +18,12 @@ public sealed class JobScheduler(
     IRunLauncher runs,
     IJobRunGate gate,
     TimeProvider time,
-    SchedulerOptions? options = null)
+    SchedulerOptions? options = null,
+    Action<string>? log = null)
 {
     private readonly SchedulerOptions _options = options ?? new();
     private readonly DueJobQueue _queue = new(store, options);
+    private readonly Action<string>? _log = log;
 
     // Jobs whose Run could not be opened: until a moment, or until the next periodic query.
     private readonly Dictionary<Guid, DateTimeOffset?> _held = [];
@@ -35,11 +37,29 @@ public sealed class JobScheduler(
     /// <summary>Why nothing else will be done until the agent is linked again or updated; null while working.</summary>
     public PollResult? StoppedBy { get; private set; }
 
+    /// <summary>
+    /// Passes until the agent has to be linked again or updated, or the token is cancelled. A pass that fails does not end the loop: it
+    /// is logged and the next one waits longer each time, up to the interval of the query of Jobs.
+    /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        var wait = _options.TickInterval;
         while (StoppedBy is null)
         {
-            await TickAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await TickAsync(cancellationToken).ConfigureAwait(false);
+                wait = _options.TickInterval;
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // Only the type: the message of an unknown failure may carry secrets.
+                _log?.Invoke($"A pass of the scheduler failed and will be retried: {e.GetType().Name}");
+                await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
+                wait = TimeSpan.FromTicks(Math.Min(wait.Ticks * 2, Math.Max(_options.JobsPollInterval.Ticks, _options.TickInterval.Ticks)));
+                continue;
+            }
+
             await Task.Delay(_options.TickInterval, time, cancellationToken).ConfigureAwait(false);
         }
     }

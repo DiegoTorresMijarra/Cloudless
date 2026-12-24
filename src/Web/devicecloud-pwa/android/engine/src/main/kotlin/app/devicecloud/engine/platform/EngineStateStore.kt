@@ -9,6 +9,11 @@ interface EngineStateStore {
     suspend fun <T> transaction(block: StateTransaction.() -> T): T
 }
 
+/** The state was written by a newer APK: it is left as is and the engine does not start (§5.3). */
+class NewerStateSchema(val found: Int, val supported: Int) : Exception(
+    "The local state has schema $found and this app supports $supported: install the current version",
+)
+
 /**
  * Rows are upserted by primary key. Text keys sort by their UTF-8 bytes (SQLite `BINARY`).
  */
@@ -51,8 +56,10 @@ interface StateTransaction {
     fun runIssues(localRunId: String): List<LocalRunIssue>
     fun putRunIssue(issue: LocalRunIssue)
 
-    fun pendingPlan(jobId: String): List<PendingPlanItem>
-    fun replacePendingPlan(jobId: String, items: List<PendingPlanItem>)
+    /** Ordered by `seq`, starting after [afterSeq]. */
+    fun pendingPlan(jobId: String, afterSeq: Long?, limit: Int): List<PendingPlanItem>
+    fun putPendingPlanItem(item: PendingPlanItem)
+    fun deletePendingPlan(jobId: String)
 
     fun runLease(): RunLease?
     fun putRunLease(lease: RunLease?)

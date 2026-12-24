@@ -27,6 +27,7 @@ import app.devicecloud.engine.platform.SourceState
 import app.devicecloud.engine.platform.SourceStateKind
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -241,28 +242,47 @@ abstract class EngineStateStoreContract {
     }
 
     @Test
-    fun pendingPlanIsReplacedPerJob() {
+    fun pendingPlanIsPagedAndClearedPerJob() {
         fun item(jobId: String, seq: Long) =
             PendingPlanItem(jobId, seq, "docs", "f$seq", PlanItemKind.Deletion, null, null, null)
         tx {
-            replacePendingPlan("j1", listOf(item("j1", 2), item("j1", 1)))
-            replacePendingPlan("j2", listOf(item("j2", 1)))
+            listOf(3L, 1L, 2L).forEach { putPendingPlanItem(item("j1", it)) }
+            putPendingPlanItem(item("j2", 1))
         }
-        assertEquals(listOf(1L, 2L), tx { pendingPlan("j1").map { it.seq } })
+        assertEquals(listOf(1L, 2L), tx { pendingPlan("j1", null, 2).map { it.seq } })
+        assertEquals(listOf(item("j1", 3)), tx { pendingPlan("j1", 2, 2) })
 
-        tx { replacePendingPlan("j1", emptyList()) }
+        tx { deletePendingPlan("j1") }
 
-        assertEquals(emptyList<PendingPlanItem>(), tx { pendingPlan("j1") })
-        assertEquals(listOf(item("j2", 1)), tx { pendingPlan("j2") })
+        assertEquals(emptyList<PendingPlanItem>(), tx { pendingPlan("j1", null, 10) })
+        assertEquals(listOf(item("j2", 1)), tx { pendingPlan("j2", null, 10) })
+    }
+
+    @Test
+    fun instantsKeepTheirPrecisionAndOrder() {
+        val instants = listOf(
+            Instant.parse("1601-01-01T00:00:00Z"),
+            Instant.parse("2026-06-07T08:09:10Z"),
+            Instant.parse("2026-06-07T08:09:10.000000001Z"),
+            Instant.parse("3000-01-01T00:00:00.5Z"),
+        )
+        tx {
+            instants.forEachIndexed { i, start -> putRun(run("r$i", "j1", start, RunPhase.Done)) }
+            putIndexEntry(anEntry("j1", "docs", "a").copy(mtimeUtc = instants[2], changeSeenAtUtc = instants[0]))
+        }
+
+        assertEquals(instants.reversed(), tx { runs("j1").map { it.startedAt } })
+        assertEquals(instants[2], tx { indexEntry("j1", "docs", "a") }?.mtimeUtc)
+        assertEquals(instants[0], tx { indexEntry("j1", "docs", "a") }?.changeSeenAtUtc)
     }
 
     @Test
     fun leaseIsASingleRow() {
         assertNull(tx { runLease() })
-        val lease = RunLease("o1", "boot-1", LeaseKind.Worker, at, at)
+        val lease = RunLease("o1", "boot-1", LeaseKind.Worker, at, at, Duration.ofSeconds(90))
         tx { putRunLease(lease) }
         tx { putRunLease(lease.copy(ownerId = "o2")) }
-        assertEquals("o2", tx { runLease() }?.ownerId)
+        assertEquals(lease.copy(ownerId = "o2"), tx { runLease() })
 
         tx { putRunLease(null) }
 
@@ -305,7 +325,7 @@ abstract class EngineStateStoreContract {
                 putIndexEntry(anEntry(job, "a", "x"))
                 putRun(run("run-$job", job, at, RunPhase.Done))
                 putRunEntry(runEntry("run-$job", 1))
-                replacePendingPlan(job, listOf(PendingPlanItem(job, 1, "a", "x", PlanItemKind.File, 1, at, null)))
+                putPendingPlanItem(PendingPlanItem(job, 1, "a", "x", PlanItemKind.File, 1, at, null))
                 putPendingUserRun(PendingUserRun(job, at))
             }
         }
@@ -315,7 +335,7 @@ abstract class EngineStateStoreContract {
         assertNull(tx { indexEntry("j1", "a", "x") })
         assertEquals(emptyList<LocalRun>(), tx { runs("j1") })
         assertEquals(emptyList<LocalRunEntry>(), tx { runEntries("run-j1", null, 10) })
-        assertEquals(emptyList<PendingPlanItem>(), tx { pendingPlan("j1") })
+        assertEquals(emptyList<PendingPlanItem>(), tx { pendingPlan("j1", null, 10) })
         assertEquals(listOf("j2"), tx { pendingUserRuns().map { it.jobId } })
         assertEquals(1, tx { sourceStates("j2").size })
         assertEquals(1, tx { runEntries("run-j2", null, 10).size })
@@ -327,7 +347,7 @@ abstract class EngineStateStoreContract {
             putConfig("deviceId", "d-1")
             replaceJobs(listOf(job("j1")))
             putIndexEntry(anEntry("j1", "a", "x"))
-            putRunLease(RunLease("o1", "b", LeaseKind.Foreground, at, at))
+            putRunLease(RunLease("o1", "b", LeaseKind.Foreground, at, at, Duration.ZERO))
         }
         tx { deleteAll() }
 

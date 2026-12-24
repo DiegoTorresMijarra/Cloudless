@@ -1,5 +1,6 @@
 package app.devicecloud.engine.platform
 
+import java.time.Duration
 import java.time.Instant
 
 data class JobCopy(val jobId: String, val revision: Long, val enabled: Boolean, val json: String, val receivedAt: Instant)
@@ -123,7 +124,10 @@ data class RunLease(
     val ownerBootId: String,
     val kind: LeaseKind,
     val acquiredAt: Instant,
+    /** For people and logs; expiry is measured with [heartbeatElapsed]. */
     val heartbeatAt: Instant,
+    /** `elapsedRealtime` of the last heartbeat; only comparable within the boot [ownerBootId]. */
+    val heartbeatElapsed: Duration,
 )
 
 data class PendingUserRun(val jobId: String, val requestedAt: Instant)

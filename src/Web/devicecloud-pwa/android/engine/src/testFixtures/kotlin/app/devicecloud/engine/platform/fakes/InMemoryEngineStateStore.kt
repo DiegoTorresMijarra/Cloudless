@@ -39,7 +39,7 @@ class InMemoryEngineStateStore : EngineStateStore {
         val batches: MutableMap<Pair<String, Long>, LocalRunBatch> = HashMap(),
         val entries: MutableMap<Pair<String, Long>, LocalRunEntry> = HashMap(),
         val issues: MutableMap<Pair<String, Long>, LocalRunIssue> = HashMap(),
-        val plan: MutableMap<String, List<PendingPlanItem>> = HashMap(),
+        val plan: MutableMap<Pair<String, Long>, PendingPlanItem> = HashMap(),
         var lease: RunLease? = null,
         val userRuns: MutableMap<String, PendingUserRun> = HashMap(),
         val alerts: MutableMap<Pair<AlertKind, String>, AlertState> = HashMap(),
@@ -136,11 +136,17 @@ class InMemoryEngineStateStore : EngineStateStore {
             issues[issue.localRunId to issue.seq] = issue
         }
 
-        override fun pendingPlan(jobId: String) = plan[jobId].orEmpty()
+        override fun pendingPlan(jobId: String, afterSeq: Long?, limit: Int) = plan.values
+            .filter { it.jobId == jobId && (afterSeq == null || it.seq > afterSeq) }
+            .sortedBy { it.seq }
+            .take(limit)
 
-        override fun replacePendingPlan(jobId: String, items: List<PendingPlanItem>) {
-            require(items.all { it.jobId == jobId }) { "Items of another Job" }
-            plan[jobId] = items.sortedBy { it.seq }
+        override fun putPendingPlanItem(item: PendingPlanItem) {
+            plan[item.jobId to item.seq] = item
+        }
+
+        override fun deletePendingPlan(jobId: String) {
+            plan.keys.removeAll { it.first == jobId }
         }
 
         override fun runLease() = lease
@@ -190,7 +196,7 @@ class InMemoryEngineStateStore : EngineStateStore {
             sources.keys.removeAll { it.first == jobId }
             index.keys.removeAll { it.first == jobId }
             runs.values.filter { it.jobId == jobId }.map { it.id }.forEach { deleteRun(it) }
-            plan.remove(jobId)
+            deletePendingPlan(jobId)
             userRuns.remove(jobId)
         }
 

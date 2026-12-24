@@ -6,6 +6,7 @@ using DeviceCloud.Contracts.Backup.V1;
 using Microsoft.AspNetCore.Http;
 using System.Text.Json;
 using Xunit;
+using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
 namespace DeviceCloud.Integration.Tests.Agent;
 
@@ -13,6 +14,34 @@ namespace DeviceCloud.Integration.Tests.Agent;
 public sealed partial class BackgroundAgentTests
 {
     private const string Summary = "Restaurados: ";
+
+    /// <summary>Sends to the server trash the file of that name, walking down from the roots of the Spaces.</summary>
+    private static async Task TrashAsync(Cloud cloud, string name)
+    {
+        var spaces = await JsonAsync(await SendAsync(cloud.Host, HttpMethod.Get, "/api/spaces", null, cloud.Pwa));
+        var folders = new Queue<Guid>(Items(spaces).Select(s => s.GetProperty("rootNodeId").GetGuid()));
+        while (folders.TryDequeue(out var folder))
+        {
+            var children = await JsonAsync(await SendAsync(cloud.Host, HttpMethod.Get, $"/api/nodes/{folder}/children", null, cloud.Pwa));
+            foreach (var child in Items(children))
+            {
+                var id = child.GetProperty("id").GetGuid();
+                if (child.GetProperty("name").GetString() == name)
+                {
+                    var trashed = await SendAsync(cloud.Host, HttpMethod.Delete, $"/api/nodes/{id}", null, cloud.Pwa);
+                    Assert.True(trashed.IsSuccessStatusCode, trashed.StatusCode.ToString());
+                    return;
+                }
+
+                folders.Enqueue(id);
+            }
+        }
+
+        Assert.Fail($"{name} is not on the server");
+
+        static IEnumerable<JsonElement> Items(JsonElement body) =>
+            (body.ValueKind == JsonValueKind.Array ? body : body.GetProperty("items")).EnumerateArray();
+    }
 
     private static async Task<int> BackUpAsync(Cloud cloud)
     {
@@ -108,8 +137,9 @@ public sealed partial class BackgroundAgentTests
             await File.WriteAllTextAsync(Source(cloud, $"f{i}.txt"), $"content {i}", Ct);
         await File.WriteAllTextAsync(Source(cloud, "viejo.txt"), "old content", Ct);
         await BackUpAsync(cloud);
-        File.Delete(Source(cloud, "viejo.txt"));
-        await BackUpAsync(cloud);
+        // Trashed on the server: the agent only propagates deletions where the disk has a volume id, which not every
+        // machine that runs these tests gives.
+        await TrashAsync(cloud, "viejo.txt");
 
         var (_, plain) = await RestoreAsync(cloud.Device, "Docs", "--list");
         Assert.DoesNotContain("viejo.txt", plain.Out.ToString());
@@ -227,7 +257,7 @@ public sealed partial class BackgroundAgentTests
         await using var cloud = await Cloud.StartAsync(fixture, answered: async context =>
         {
             if (!Volatile.Read(ref holding) || context.Request.Method != "GET"
-                || !context.Request.Path.Value!.EndsWith("/content", StringComparison.Ordinal))
+                || !context.Request.Path.Value!.Contains("/restore/content/", StringComparison.Ordinal))
             {
                 return false;
             }

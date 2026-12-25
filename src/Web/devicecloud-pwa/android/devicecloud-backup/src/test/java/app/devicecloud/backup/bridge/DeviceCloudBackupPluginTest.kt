@@ -30,7 +30,9 @@ class DeviceCloudBackupPluginTest {
     private val settings = mutableListOf<Intent>()
     private val sources = SourceDialogs(
         context,
-        PathAccess(context),
+        object : PathAccess(context) {
+            override fun canRead() = false
+        },
         AtomicBoolean(),
         launchPicker = { _, intent -> pickers.add(intent) },
         requestMedia = { _, _ -> },

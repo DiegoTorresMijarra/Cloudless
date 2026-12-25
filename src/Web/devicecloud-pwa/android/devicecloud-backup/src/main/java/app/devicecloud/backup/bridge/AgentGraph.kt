@@ -106,7 +106,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** One dialog of `configure`, `link` or `unlink` in the process, whatever instance of the plugin asks. */
-    private val dialogOpen = AtomicBoolean()
+    internal val dialogOpen = AtomicBoolean()
 
     /** How long `unlink` waits for the live Run to stop. */
     internal var unlinkWait: java.time.Duration = java.time.Duration.ofSeconds(30)

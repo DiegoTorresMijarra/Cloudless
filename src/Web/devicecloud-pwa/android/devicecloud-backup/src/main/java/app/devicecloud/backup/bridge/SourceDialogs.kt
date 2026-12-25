@@ -40,6 +40,8 @@ internal class SourceDialogs(
     /** The dialog on screen; [kind] is null for the one of the media permission. */
     private class Pending(val call: PluginCall, val kind: PickKind?, val regrantFor: String?)
 
+    /** Set on the thread of the plugin and read on the main one, where Android answers. */
+    @Volatile
     private var pending: Pending? = null
 
     fun pick(call: PluginCall, kind: PickKind) {

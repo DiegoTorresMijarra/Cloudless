@@ -26,6 +26,14 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         val pending = mutableMapOf<String, JSONObject>()
     }
 
+    /** As the server: the open uploads a Device may have. */
+    var maxOpenUploads = 8
+
+    /** The path of an upload whose resource has just been created. */
+    var created: (String) -> Unit = {}
+
+    val openUploads get() = resources.values.count { it.bytes.size < it.length }
+
     private class Resource(val sha256: String, val length: Long) {
         var bytes = ByteArray(0)
     }
@@ -44,6 +52,7 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
     val uploaded = CopyOnWriteArrayList<String>()
     val issues = CopyOnWriteArrayList<String>()
     private val resources = mutableMapOf<String, Resource>()
+    private var resourceNumber = 0
 
     fun job(
         id: String,
@@ -170,13 +179,21 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
             val (key, value) = it.split(" ")
             key to String(Base64.getDecoder().decode(value))
         }
-        val location = "/uploads/r${resources.size + 1}"
+        if (openUploads >= maxOpenUploads) return problem(429, "too_many_open_uploads")
+        val location = "/uploads/r${++resourceNumber}"
         resources[location] = Resource(metadata.getValue("sha256"), request.getHeader("Upload-Length")!!.toLong())
+        runs.firstNotNullOfOrNull { it.pending[metadata["uploadId"]] }?.let { created(it.getString("path")) }
         return MockResponse().setResponseCode(201).setHeader("Location", location)
     }
 
     private fun upload(request: RecordedRequest, path: String): MockResponse {
         val resource = resources[path] ?: return problem(404, "upload_not_found")
+        if (request.method == "DELETE") {
+            resources.remove(path)
+            // Given up: the run completes without it.
+            runs.forEach { run -> run.pending.values.removeIf { it.getString("sha256") == resource.sha256 } }
+            return MockResponse().setResponseCode(204)
+        }
         if (request.method == "HEAD") {
             return MockResponse().setHeader("Upload-Offset", resource.bytes.size).setHeader("Upload-Length", resource.length)
         }

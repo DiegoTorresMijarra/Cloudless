@@ -105,6 +105,27 @@ class BackupSliceTest {
     }
 
     @Test
+    fun filesThatDisappearAfterThePlanDoNotHoldTheOpenUploadsOfTheDevice() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        val gone = (0..9).map { "0-gone-$it.jpg" }
+        // The two that stay go after them.
+        listOf("a.jpg", "b.jpg").forEach { files.delete("v", "DCIM/$it") }
+        gone.forEach { files.write("v", "DCIM/$it", it.toByteArray(), Instant.parse("2026-01-01T10:00:00Z")) }
+        listOf("a.jpg", "b.jpg").forEach {
+            files.write("v", "DCIM/$it", "kept $it".toByteArray(), Instant.parse("2026-01-01T10:00:00Z"))
+        }
+        server.created = { path -> if (path in gone) files.delete("v", "DCIM/$path") }
+        refresh()
+
+        copyNow(JOB)
+
+        assertEquals("open uploads", 0, server.openUploads)
+        assertEquals(setOf("a.jpg", "b.jpg"), server.uploaded.toSet())
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
     fun aSliceCutShortIsContinuedByTheNextOne() {
         server.jobs = listOf(server.job(JOB, PHOTOS))
         val uploading = CompletableDeferred<Unit>()

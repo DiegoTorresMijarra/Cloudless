@@ -80,7 +80,8 @@ class Scheduler(
     suspend fun defer(retryAfter: kotlin.time.Duration?) = store.transaction { hold(RUN_HOLD, retryAfter?.toJavaDuration()) }
 
     /** The upload limit of the Device as of the last answer of Jobs, in bytes per second; null without one. */
-    suspend fun uploadBandwidthLimit(): Long? = null
+    suspend fun uploadBandwidthLimit(): Long? =
+        store.transaction { config(UPLOAD_LIMIT)?.toLongOrNull()?.takeIf { it > 0 } }
 
     /** The server accepted the run of the Job: its request to run is spent. */
     suspend fun runOpened(jobId: String) = store.transaction {
@@ -165,6 +166,7 @@ class Scheduler(
         val device = result.value.deviceId
         if (config(DEVICE).let { it != null && it != device }) putConfig(RUN_HOLD, null)
         putConfig(DEVICE, device)
+        putConfig(UPLOAD_LIMIT, result.value.device?.uploadBandwidthLimitBytesPerSecond?.toString())
         val ids = copies.map { it.jobId }.toSet()
         (ids - before).forEach {
             putConfig(REGISTERED + it, now.toString())
@@ -333,6 +335,8 @@ class Scheduler(
         private val PROTOCOL_RECHECK: Duration = Duration.ofDays(1)
 
         private const val ETAG = "scheduler.jobsEtag"
+
+        private const val UPLOAD_LIMIT = "scheduler.uploadBandwidthLimit"
         private const val DEVICE = "scheduler.deviceId"
         private const val REGISTERED = "scheduler.registeredAt:"
         private const val CLOCK_ANCHOR = "scheduler.clockAnchor:"

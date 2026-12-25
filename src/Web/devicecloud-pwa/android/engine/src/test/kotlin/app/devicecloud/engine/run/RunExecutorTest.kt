@@ -115,10 +115,16 @@ private class UploadWorld {
         }
     }
 
-    fun entries(): List<LocalRunEntry> = world.read { runEntries(world.runs().last().id, -1, 10_000) }
+    fun entries(): List<LocalRunEntry> {
+        val first = world.runs().last().id
+        return world.read { runEntries(first, -1, 10_000) }
+    }
     fun entry(path: String) = entries().first { it.relativePath == path }
     fun state(path: String) = scan.entry(path)?.state
-    fun issues() = world.read { runIssues(world.lastRun().id) }
+    fun issues(): List<app.devicecloud.engine.platform.LocalRunIssue> {
+        val last = world.lastRun().id
+        return world.read { runIssues(last) }
+    }
     fun uploaded() = requests.map { it.nodePath.removePrefix("docs/") }.sorted()
 }
 
@@ -252,7 +258,6 @@ class RunExecutorTest {
         assertTrue("$first", first is RunOutcome.Interrupted)
         assertEquals(3, u.requests.size)
 
-        u.run()
         u.run()
         u.run()
         u.run()

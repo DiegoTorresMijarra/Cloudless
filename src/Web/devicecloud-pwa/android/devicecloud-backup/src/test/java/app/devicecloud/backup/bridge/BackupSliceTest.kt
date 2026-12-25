@@ -69,6 +69,8 @@ class BackupSliceTest {
         AgentGraph.replaceForTest(context, vault)
         graph = AgentGraph.of(context)
         graph.sourceReaders = { listOf(InMemorySourceReader(files)) }
+        // In the background, so that a slice has its time limit.
+        graph.appVisible = { false }
         files.mount("v")
         files.write("v", "DCIM/a.jpg", "first".toByteArray(), Instant.parse("2026-01-01T10:00:00Z"))
         files.write("v", "DCIM/b.jpg", "second".toByteArray(), Instant.parse("2026-01-01T10:00:00Z"))
@@ -90,6 +92,7 @@ class BackupSliceTest {
     fun aDueJobIsCopiedAndTheIndexIsConfirmed() {
         server.jobs = listOf(server.job(JOB, PHOTOS))
 
+        makeDue(JOB)
         startTheTick()
         runTheWork()
 
@@ -115,6 +118,7 @@ class BackupSliceTest {
             }
         }
 
+        makeDue(JOB)
         startTheTick()
         val first = runTheWork()
         assertEquals(emptyList<String>(), server.completed)
@@ -141,7 +145,7 @@ class BackupSliceTest {
     @Test
     fun aDueJobWithoutItsConditionsWaitsAndTheOtherIsCopied() {
         server.jobs = listOf(server.job(JOB, PHOTOS, wifiOnly = true), server.job(OTHER, PHOTOS))
-        refresh()
+        makeDue(JOB)
         workManager.cancelAllWork().result.get()
 
         copyNow(OTHER)
@@ -157,13 +161,14 @@ class BackupSliceTest {
     fun aJobTheServerRejectsDoesNotStopTheOthers() {
         server.jobs = listOf(server.job(JOB, PHOTOS), server.job(OTHER, PHOTOS))
         server.override = { request ->
-            if (request.path == "/api/backup/runs" && request.body.clone().readUtf8().contains(JOB)) {
+            if (request.path == "/api/backup/runs" && request.body.clone().readUtf8().contains("\"$JOB\"")) {
                 server.problem(403, "job_not_authorized")
             } else {
                 null
             }
         }
 
+        makeDue(JOB, OTHER)
         startTheTick()
         runTheWork()
 
@@ -176,7 +181,7 @@ class BackupSliceTest {
         refresh()
         workManager.cancelAllWork().result.get()
         server.override = { request ->
-            if (request.path!!.endsWith("/manifest")) server.problem(503, "unavailable") else null
+            if (request.path!!.endsWith("/manifest")) server.problem(500, "unavailable") else null
         }
 
         copyNow(JOB)
@@ -191,12 +196,13 @@ class BackupSliceTest {
     fun aSourceNobodyReadsIsAnIssueAndTheRestIsCopied() {
         server.jobs = listOf(server.job(JOB, PHOTOS, "nothing://here"))
 
+        makeDue(JOB)
         startTheTick()
         runTheWork()
 
         assertEquals(listOf(JOB), server.completed)
         assertEquals(2, server.uploaded.size)
-        assertEquals(listOf("source_not_found"), server.issues)
+        assertEquals(listOf("client_source_not_found"), server.issues)
     }
 
     @Test
@@ -216,7 +222,7 @@ class BackupSliceTest {
     @Test
     fun theJobIsAnnouncedBeforeItsRunAndItsProgressFollowsAtABoundedPace() {
         server.jobs = listOf(server.job(JOB, PHOTOS))
-        refresh()
+        makeDue(JOB)
         graph.progressWait = { delay(20) }
         server.override = { request ->
             if (request.method == "PATCH") Thread.sleep(300)
@@ -243,6 +249,7 @@ class BackupSliceTest {
         }
 
         assertEquals(SliceOutcome.Done, outcome)
+        assertTrue("The Job is announced", calls.isNotEmpty())
         assertEquals("promote with 0 runs", calls.first().first)
         val reported = calls.filter { it.first == "report" }.map { it.second }
         assertTrue("Bytes are reported: $reported", reported.any { it.phase == RunPhase.Uploading && it.bytesDone > 0 })
@@ -250,6 +257,13 @@ class BackupSliceTest {
     }
 
     private fun refresh() = runBlocking { graph.jobs.refresh() }
+
+    /** A Job just known is not due until its interval has passed: it is made known two hours ago. */
+    private fun makeDue(vararg jobIds: String) = runBlocking {
+        graph.jobs.refresh()
+        val knownAt = Instant.now().minusSeconds(7200).toString()
+        graph.store.transaction { jobIds.forEach { putConfig("scheduler.registeredAt:$it", knownAt) } }
+    }
 
     private fun copyNow(jobId: String) = runBlocking { graph.copyNow(jobId, context, StopController()) }
 

@@ -30,6 +30,8 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         var bytes = ByteArray(0)
     }
 
+    private val committed = mutableMapOf<String, Long>()
+
     var jobs = listOf<AgentJob>()
 
     /** Answers in place of the server; null leaves the normal answer. */
@@ -97,6 +99,7 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
                 run.state = "cancelled"
                 MockResponse().setResponseCode(204)
             }
+            path.startsWith("/api/uploads/") && request.method == "GET" -> status(path.removePrefix("/api/uploads/"))
             path == "/uploads" && request.method == "POST" -> create(request)
             path.startsWith("/uploads/") -> upload(request, path)
             else -> violation("Unknown request ${request.method} $path")
@@ -183,10 +186,20 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         runs.forEach { run ->
             run.pending.values.firstOrNull { it.getString("sha256") == resource.sha256 }?.let {
                 run.pending.remove(it.getString("uploadId"))
+                committed[it.getString("uploadId")] = resource.length
                 uploaded += it.getString("path")
             }
         }
         return answer.setHeader("DeviceCloud-Upload-Result", "created")
+    }
+
+    /** Asked by a client that lost the answer to the last chunk of an upload. */
+    private fun status(uploadId: String): MockResponse {
+        val size = committed[uploadId] ?: return violation("Status of the unfinished upload $uploadId")
+        return json(
+            JSONObject().put("uploadId", uploadId).put("state", "committed").put("offset", size).put("size", size)
+                .put("result", "created"),
+        )
     }
 
     private fun complete(run: Run, body: JSONObject): MockResponse {

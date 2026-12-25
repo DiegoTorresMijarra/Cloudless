@@ -62,7 +62,6 @@ class AgentGraph private constructor(context: Context, private val vault: Creden
     /** Whether an activity of the app is on screen, one of the cases that may start a foreground service. */
     internal var appVisible: () -> Boolean = ::processVisible
 
-    /** The slice of the engine; empty until it is wired. */
     /** The readers of the sources; a test puts its own. */
     internal var sourceReaders: () -> List<SourceReader> = {
         listOf(MediaStoreSourceReader(context), SafSourceReader(context), PathSourceReader(context))
@@ -72,7 +71,7 @@ class AgentGraph private constructor(context: Context, private val vault: Creden
     internal var deadlineWait: suspend (Duration) -> Unit = { delay(it) }
     internal var progressWait: suspend () -> Unit = { delay(1.seconds) }
 
-    internal var runSlice = RunSlice { _, _ -> SliceOutcome.Done }
+    internal var runSlice: RunSlice = RunSlice { permit, context -> BackupSlice(this).run(permit, context) }
     internal val jobs by lazy {
         JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp, conditions)
     }

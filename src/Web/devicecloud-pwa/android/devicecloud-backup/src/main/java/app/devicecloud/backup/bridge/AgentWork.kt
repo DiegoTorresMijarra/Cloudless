@@ -12,6 +12,7 @@ import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.http.AgentIdentity
+import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.BackgroundScheduler
@@ -23,6 +24,7 @@ import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.platform.StopReason
+import app.devicecloud.engine.protocol.BackupProtocolClient
 import app.devicecloud.engine.protocol.HttpBackupProtocolClient
 import app.devicecloud.engine.schedule.RunConditions
 import app.devicecloud.engine.schedule.Scheduler
@@ -32,6 +34,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
+
+/** The linked server as the engine asks it. */
+internal class ServerLink(val channel: HttpChannel, val client: BackupProtocolClient, val scheduler: Scheduler)
 
 /** The scheduler of the linked Device; without a link there is nothing to ask. */
 internal class JobTicks(
@@ -62,11 +67,16 @@ internal class JobTicks(
         return JobInfo(name, RunConditions.NONE)
     }
 
-    private suspend fun scheduler(): Scheduler? {
+    /** What a slice talks to the server with; null without a link. */
+    suspend fun link(): ServerLink? {
         val session = session() ?: return null
         val client = HttpBackupProtocolClient(session.channel)
-        return Scheduler(store, clock, client::getJobs, { session.status().state }, background(), environment.appVersion, device)
+        val scheduler =
+            Scheduler(store, clock, client::getJobs, { session.status().state }, background(), environment.appVersion, device)
+        return ServerLink(session.channel, client, scheduler)
     }
+
+    private suspend fun scheduler(): Scheduler? = link()?.scheduler
 
     /** One session for as long as the addresses of the server stay. */
     @Synchronized

@@ -294,6 +294,8 @@ Mensajes propios de E5 (además de los de E1–E4): `move_requires_superadmin`, 
 
 Mensajes de E6 (0210 y 0211): `package_not_found`, `session_kind_not_allowed`, `invalid_bandwidth_limit`, `device_settings_not_manageable`.
 
+Códigos del puente de la app Android (E7, [app-android.md §9](app-android.md#9-puente-api-del-plugin)); no llegan como Problem Details, sino como `code` del rechazo, y van en el mismo catálogo. Con 0244: `invalid_server_url`, `server_not_reachable`, `server_change_requires_unlink`, `cancelled_by_user` y `bridge_unsupported`; cualquier otro `code` de `configureServer` muestra «No se pudo guardar la dirección del servidor». Los demás se añaden con los issues que usan sus métodos.
+
 **Nombres de usuario en los mensajes**: siempre por interpolación de Angular (escapada), nunca como HTML.
 
 ## 7. Vista previa y descargas seguras

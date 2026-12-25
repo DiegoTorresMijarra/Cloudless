@@ -1,12 +1,20 @@
 import { HttpErrorResponse, HttpHandlerFn, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { catchError, from, switchMap, throwError } from 'rxjs';
+import { API_BASE_URL } from '../../shared/api/api-base-url';
 import { ANONYMOUS_REQUEST } from '../../shared/api/identity-api';
 import { AuthService } from './auth.service';
 
-/** Only the API of the same origin gets the bearer: never another host, never the OIDC endpoints. */
-function isApiRequest(req: HttpRequest<unknown>): boolean {
-  return req.url.startsWith('/api/') && !req.context.get(ANONYMOUS_REQUEST);
+/** The path of a URL of the configured server, compared by exact origin (never by prefix); otherwise the URL. */
+function pathAt(url: string, baseUrl: string): string {
+  if (!baseUrl || !URL.canParse(url)) return url;
+  const target = new URL(url);
+  return target.origin === new URL(baseUrl).origin ? target.pathname : url;
+}
+
+/** Only the API of the server gets the bearer: never another host, never the OIDC endpoints. */
+function isApiRequest(req: HttpRequest<unknown>, baseUrl: string): boolean {
+  return pathAt(req.url, baseUrl).startsWith('/api/') && !req.context.get(ANONYMOUS_REQUEST);
 }
 
 function withBearer(req: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> {
@@ -18,7 +26,7 @@ function withBearer(req: HttpRequest<unknown>, token: string | null): HttpReques
  * A second 401, or a failed refresh, ends the session in the PWA (pwa.md section 6).
  */
 export const authInterceptor: HttpInterceptorFn = (req: HttpRequest<unknown>, next: HttpHandlerFn) => {
-  if (!isApiRequest(req)) return next(req);
+  if (!isApiRequest(req, inject(API_BASE_URL))) return next(req);
   const auth = inject(AuthService);
 
   return from(auth.getValidAccessToken()).pipe(

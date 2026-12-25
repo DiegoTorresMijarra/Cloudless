@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
+import { API_BASE_URL } from '../../shared/api/api-base-url';
 import { AgentPackage, AgentReleaseApi, AgentReleaseCatalog, PC_AGENT } from '../../shared/api/agent-release-api';
 import { DeviceApi, IssuedLinkCode } from '../../shared/api/device-api';
 import { Button } from '../../shared/ui/button';
@@ -160,7 +161,7 @@ export class InstallPage {
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly online = inject(ConnectivityService).online;
-  protected readonly serverUrl = this.document.location.origin;
+  protected readonly serverUrl = inject(API_BASE_URL) || this.document.location.origin;
   // Commands and the name of the algorithm: the same in every language.
   protected readonly hashName = 'SHA-256';
   protected readonly startupCommand = 'devicecloud-agent startup enable';

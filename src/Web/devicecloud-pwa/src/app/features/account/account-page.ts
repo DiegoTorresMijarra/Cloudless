@@ -208,6 +208,8 @@ export class AccountPage implements OnInit {
   }
 
   protected kindLabel(session: OwnSession): string {
+    // The Android app also signs in with a `pwa` Session: only its client tells it apart from a browser.
+    if (session.kind === 'pwa' && session.clientId === 'devicecloud-android') return $localize`App Android`;
     const label = SESSION_KIND_LABELS[session.kind] ?? session.kind;
     return session.kind === 'oauth_client' ? `${label} (${session.clientId})` : label;
   }

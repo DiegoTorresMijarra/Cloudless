@@ -1,4 +1,5 @@
-import { InjectionToken } from '@angular/core';
+import { InjectionToken, inject } from '@angular/core';
+import { SHELL } from '../../shared/native/shell';
 
 export interface TransferFailure {
   /** HTTP status of the last answer, 0 when there was none. */
@@ -42,5 +43,9 @@ export interface TusUploader {
 /** Loaded on the first upload, so `tus-js-client` stays out of the initial bundle. */
 export const TUS_UPLOADER = new InjectionToken<() => Promise<TusUploader>>('TUS_UPLOADER', {
   providedIn: 'root',
-  factory: () => () => import('./tus-js-client-uploader').then((m) => new m.TusJsClientUploader()),
+  factory: () => {
+    const shell = inject(SHELL);
+    const server = { baseUrl: shell.apiBaseUrl, native: shell.native };
+    return () => import('./tus-js-client-uploader').then((m) => new m.TusJsClientUploader(undefined, server));
+  },
 });

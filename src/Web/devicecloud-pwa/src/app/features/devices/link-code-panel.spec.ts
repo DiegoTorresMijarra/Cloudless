@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../../shared/api/api-base-url';
 import { DOCUMENT } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { IssuedLinkCode } from '../../shared/api/device-api';
@@ -44,6 +45,14 @@ describe('LinkCodePanel (countdown of the link code, issue 0037)', () => {
     expect(text(fixture, '[data-testid="link-code"]')).toBe('ABCD-EF12');
     expect(text(fixture, '[data-testid="link-server-url"]')).toBe(TestBed.inject(DOCUMENT).location.origin);
     expect(text(fixture, '[data-testid="link-code-countdown"]')).toContain('Caduca en 10:00');
+  });
+
+  it('in the Android app shows the address of the server, not the one of the page (issue 0244)', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: API_BASE_URL, useValue: 'https://nas.local:8443' }] });
+    fixture = TestBed.createComponent(LinkCodePanel);
+    show(code());
+    expect(text(fixture, '[data-testid="link-server-url"]')).toBe('https://nas.local:8443');
   });
 
   it('counts down every second', () => {

@@ -115,6 +115,12 @@ interface SourceReader {
     fun enumerate(source: SourceRef): Flow<SourceEntry>
 
     /**
+     * Like [enumerate], without what is under a folder that [descend] refuses (`relativePath` of the
+     * folder, no trailing `/`). Adapters that walk folders override it so as not to list them.
+     */
+    fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean): Flow<SourceEntry> = enumerate(source)
+
+    /**
      * Rule B2 (§4.5). [MissingCheck.Missing] only when a probe of this batch is `Ok` with the baseline
      * identity, the permission is still granted and the parent folder, or the nearest existing ancestor
      * up to an existing root, is listed without the name. Everything else, I/O errors included, is

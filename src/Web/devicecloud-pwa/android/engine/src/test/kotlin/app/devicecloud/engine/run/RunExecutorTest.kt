@@ -353,6 +353,16 @@ class RunExecutorTest {
     }
 
     @Test
+    fun `an open manual Run is still manual for the scheduler`() {
+        u.world.write("a")
+        u.server.completeError = { IOException("cut") }
+
+        assertTrue(u.run(RunTrigger.MANUAL) is RunOutcome.Interrupted)
+
+        assertEquals(RunTrigger.MANUAL.wire, u.world.lastRun().trigger)
+    }
+
+    @Test
     fun `a lost answer of complete repeats it without opening another Run`() {
         u.world.write("a")
         u.server.completeError = { if (it == 1) IOException("cut") else null }

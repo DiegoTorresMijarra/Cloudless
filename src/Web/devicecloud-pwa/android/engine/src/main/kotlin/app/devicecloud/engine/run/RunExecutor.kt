@@ -168,7 +168,7 @@ class RunExecutor(
         val rate = scheduler.uploadBandwidthLimit()
         // Setting it again would forget what was just sent.
         if (limiter.bytesPerSecond != rate) limiter.setRate(rate)
-        val manual = trigger == RunTrigger.MANUAL || run.trigger == RunTrigger.MANUAL.name
+        val manual = trigger == RunTrigger.MANUAL || run.trigger == RunTrigger.MANUAL.wire
         if (!manual && !conditionsHold(job) && pending(run, permit)) return RunOutcome.Paused
 
         var paused = false

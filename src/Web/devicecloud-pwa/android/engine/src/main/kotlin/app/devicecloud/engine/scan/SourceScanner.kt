@@ -40,6 +40,10 @@ data class DeletionScope(
     val volumes: Set<String>?,
 )
 
+/**
+ * `result.complete` is false when the root changed or could not be examined again after the scan: its
+ * candidates must not be used.
+ */
 data class SourceScanOutcome(val result: ScanResult, val deletions: DeletionScope?)
 
 /**
@@ -65,7 +69,9 @@ class SourceScanner(
                     val first = Found(probe)
                     val known = scan.invalidate(before, first)
                     result = engine.scan(request, permit, sink)
-                    SourceScanOutcome(result, scan.conclude(known, first, result))
+                    val deletions = scan.conclude(known, first, result)
+                    if (scan.voided) result = result.copy(complete = false)
+                    SourceScanOutcome(result, deletions)
                 }
                 else -> {
                     scan.unusable(probe)
@@ -113,6 +119,10 @@ class SourceScanner(
         private val byVolume = reader.kind == SourceKind.MediaStore
         private val singleDocument = reader.isSingleDocument(reference)
         private val noteKey = "source_suspicious_empty:$jobId:$sourceName"
+
+        /** The last probe says that what was read may not be of the source: the scan does not count. */
+        var voided = false
+            private set
 
         /**
          * Forgets what belongs to sources that left the Job, and what was known of this one under another
@@ -226,6 +236,7 @@ class SourceScanner(
         suspend fun conclude(known: RootIdentity?, first: Found, result: ScanResult): DeletionScope? {
             val again = probe(known)
             if (again !is SourceProbe.Ok && again !is SourceProbe.Changed) {
+                voided = true
                 unusable(again)
                 return null
             }
@@ -239,10 +250,12 @@ class SourceScanner(
                 }.toSet()
                 excluded += first.absent + second.absent + swapped + (first.identity.volumes.keys - second.identity.volumes.keys)
                 if (swapped.isNotEmpty()) {
+                    voided = true
                     baseline = known?.let { RootIdentity(it.root, it.volumes - swapped) }
                     update { it.copy(rootIdentity = baseline, lastScanComplete = false) }
                 }
             } else if (second.identity != first.identity) {
+                voided = true
                 update {
                     it.copy(
                         rootIdentity = null,

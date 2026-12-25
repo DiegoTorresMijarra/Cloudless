@@ -33,11 +33,11 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
         val identity = RootIdentity(
             volumes = files.mountedVolumes().associateWith { files.mediaStoreVersion(it)!! },
         )
+        if (identity.volumes.isEmpty()) return SourceProbe.NotFound
         val known = baseline?.volumes.orEmpty()
         val absent = known.keys - identity.volumes.keys
         val changed = (known.keys - absent).filter { known[it] != identity.volumes[it] }.toSet()
         return when {
-            known.isNotEmpty() && absent.size == known.size -> SourceProbe.NotFound
             known.isNotEmpty() && absent.size + changed.size == known.size ->
                 SourceProbe.Changed(identity, absent, partialAccess)
             else -> SourceProbe.Ok(identity, absent, changed, partialAccess)

@@ -13,6 +13,7 @@ import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
 import app.devicecloud.engine.platform.sameName
 import java.io.IOException
+import java.text.Normalizer
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +67,6 @@ class MediaStoreSourceReader internal constructor(private val platform: MediaPla
         val changed = known.filter { (volume, version) -> volume !in absent && identity.volumes[volume] != version }.keys
         val partial = access == MediaAccess.Partial
         return when {
-            known.isNotEmpty() && absent == known.keys -> SourceProbe.NotFound
             changed.isNotEmpty() && absent.size + changed.size == known.size ->
                 SourceProbe.Changed(identity, absent, partial)
 
@@ -154,7 +154,11 @@ class MediaStoreSourceReader internal constructor(private val platform: MediaPla
         val indexed = platform.folderRows(volume, relative)?.use { rows ->
             generateSequence(rows::next).toList().takeIf { it.size == rows.count }
         } ?: return null
-        val onDisk = lookUp(volume, relative, names) ?: return null
+        val listed = lookUp(volume, relative, names) ?: return null
+        // Since API 30 a listing only shows what the index shows: before a Missing, the exact path is asked for.
+        val onDisk = listed.mapValues { (name, result) ->
+            if (result == MissingCheck.Missing) statusOf(volume, join(relative, name)) else result
+        }
         if (!stillHolds()) return null
 
         return onDisk.mapValues { (name, result) ->
@@ -185,6 +189,20 @@ class MediaStoreSourceReader internal constructor(private val platform: MediaPla
                 children.any { isPendingFileOf(it, name) } -> MissingCheck.Unknown
                 else -> MissingCheck.Missing
             }
+        }
+    }
+
+    /** Missing only if the file system says that no form of the name is there. */
+    private fun statusOf(volume: String, path: String): MissingCheck {
+        val answers = setOf(
+            path,
+            Normalizer.normalize(path, Normalizer.Form.NFC),
+            Normalizer.normalize(path, Normalizer.Form.NFD),
+        ).map { platform.exists(volume, it) }
+        return when {
+            true in answers -> MissingCheck.Present
+            null in answers -> MissingCheck.Unknown
+            else -> MissingCheck.Missing
         }
     }
 

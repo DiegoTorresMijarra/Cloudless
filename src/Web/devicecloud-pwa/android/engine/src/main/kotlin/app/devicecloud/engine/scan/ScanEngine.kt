@@ -28,7 +28,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.withContext
 
-/** One source of a Job, to be scanned by a Run identified by [scanId]. */
+/**
+ * One source of a Job to be scanned.
+ *
+ * [scanId] identifies this scan and is new every time, also when a `LocalRun` is resumed: with a repeated one,
+ * what an earlier attempt saw would count as seen.
+ */
 data class ScanRequest(
     val job: AgentJob,
     val source: AgentJobSource,
@@ -114,6 +119,9 @@ class ScanEngine(
         private val matcher = JobFilterMatcher.forSource(request.job, request.source)
         private val marks = mutableListOf<String>()
         private val forgotten = mutableListOf<String>()
+
+        /** Hashes of the server keys of the files seen: the whole paths would weigh far more. */
+        private val seenKeys = HashSet<Long>()
         private var incomplete = false
         var entriesFound = 0L
             private set
@@ -128,7 +136,7 @@ class ScanEngine(
                 flush()
                 true
             }
-            if (!stopped) forgetUnseenExcluded()
+            if (!stopped) forgetUnseen()
             val complete = !stopped && !incomplete
             if (complete) recordInSource { it.copy(lastScanComplete = true) }
             return ScanResult(complete, stopped, entriesFound, volumesFound)
@@ -181,6 +189,7 @@ class ScanEngine(
             }
             if (isOwn(path)) return forget(path)
             entriesFound++
+            seenKeys.add(serverKeyHash(path))
             entry.volume?.let(volumesFound::add)
             val size = entry.size ?: 0
             when {
@@ -278,8 +287,11 @@ class ScanEngine(
             Content.Changing
         }
 
-        /** Entries under folders that are no longer walked never show up: they are forgotten, not deleted. */
-        private suspend fun forgetUnseenExcluded() {
+        /**
+         * Entries under folders that are no longer walked never show up, and a file seen under a name that
+         * the server takes for that of an entry is the same Node: both are forgotten, never deleted.
+         */
+        private suspend fun forgetUnseen() {
             var afterPath: String? = null
             do {
                 val page = gate.transaction(permit) {
@@ -287,7 +299,7 @@ class ScanEngine(
                         entries.filter {
                             it.lastSeenScanId != request.scanId &&
                                 (!matcher.isFileIncluded(it.relativePath, it.size) || isOwn(it.relativePath) ||
-                                    !isWithinLimits(it.relativePath))
+                                    !isWithinLimits(it.relativePath) || serverKeyHash(it.relativePath) in seenKeys)
                         }.forEach { deleteIndexEntry(jobId, sourceName, it.relativePath) }
                     }
                 }
@@ -373,6 +385,16 @@ class ScanEngine(
         const val MAX_NAME_CHARS = 255
 
         fun Instant.toMillis(): Instant = truncatedTo(ChronoUnit.MILLIS)
+
+        /**
+         * How the server tells two names apart: NFC and upper case, one code point at a time (the rule of
+         * `NodeName.Normalize`). FNV-1a of 64 bits: a collision only forgets an entry, it never deletes.
+         */
+        fun serverKeyHash(path: String): Long {
+            var hash = -3750763034362895579L
+            nfc(path).codePoints().forEach { hash = (hash xor Character.toUpperCase(it).toLong()) * 1099511628211L }
+            return hash
+        }
 
         fun nfc(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
 

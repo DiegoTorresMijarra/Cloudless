@@ -260,9 +260,12 @@ class Scheduler(
     private suspend fun enqueue() {
         if (store.transaction { held(RUN_HOLD) }) return
         val due = due()
-        if (due.isEmpty()) return
-        val skips = due.any { it.trigger == RunTrigger.MANUAL }
-        val conditions = RunConditions.ofOneOf(due.map { it.conditions }, device)
+        // A «copy now» nobody has finished: the system lost it, or the process died with it (§7.1).
+        val ordered = store.transaction { pendingUserRuns().isNotEmpty() }
+        if (due.isEmpty() && !ordered) return
+        val skips = ordered || due.any { it.trigger == RunTrigger.MANUAL }
+        val conditions =
+            if (ordered) RunConditions.NONE else RunConditions.ofOneOf(due.map { it.conditions }, device)
         background.enqueueRun(
             RunRequest(
                 jobId = null,

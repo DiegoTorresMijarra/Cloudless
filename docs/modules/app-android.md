@@ -76,6 +76,7 @@ interface SourceReader {
     fun accepts(clientPath: String): Boolean
     suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe   // §4.5: NotFound | AccessLost | Unsupported | Changed | Ok (+ volúmenes ausentes)
     fun enumerate(source: SourceRef): Flow<SourceEntry>          // relativePath, size, mtimeUtc, hidden, virtual, volume; nunca lee contenido
+    fun enumerate(source: SourceRef, descend: (String) -> Boolean): Flow<SourceEntry>  // sin lo que hay bajo una carpeta rechazada; por defecto filtra el listado completo
     suspend fun confirmMissing(source: SourceRef, folder: String, names: Set<String>,
                                probe: ProbeCache): Map<String, MissingCheck>          // por carpeta padre; Missing | Present | Unknown; regla B2 de §4.5
     suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle        // InputStream con tamaño y mtime al abrir

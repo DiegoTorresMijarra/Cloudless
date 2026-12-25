@@ -4,16 +4,29 @@ import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.FakeServer
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.http.VirtualClock
+import app.devicecloud.engine.platform.CredentialKeyUnusable
 import app.devicecloud.engine.platform.CredentialStore
+import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.engine.platform.IndexEntry
+import app.devicecloud.engine.platform.IndexState
+import app.devicecloud.engine.platform.StateTransaction
+import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.StoredCredential
 import app.devicecloud.engine.platform.fakes.FakeEngineClock
 import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URLDecoder
+import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -38,16 +51,23 @@ class FlakyCredentialStore : CredentialStore {
         return real.load()
     }
 
+    /** Saves fail with [CredentialKeyUnusable] while there is a stored credential. */
+    var unusableKey = false
+    var afterSave: () -> Unit = {}
+
     override suspend fun save(credential: StoredCredential) {
+        if (unusableKey && real.load() != null) throw CredentialKeyUnusable()
         saves++
         if (failingSaves > 0) {
             failingSaves--
             throw IllegalStateException("disk full")
         }
         real.save(credential)
+        afterSave()
     }
 
     override suspend fun delete() {
+        unusableKey = false
         deletes++
         real.delete()
     }
@@ -60,7 +80,78 @@ fun RecordedRequest.form(body: String): Map<String, String> = body.split('&').fi
 }
 
 /** A server that links, rotates refresh tokens and unlinks; a test queues the answers that go wrong. */
+/** A state database whose disk can fill up: every write of the settings and notes fails while [full] says so. */
+class FullableStateStore(private val real: EngineStateStore, private val full: () -> Boolean) : EngineStateStore {
+    override suspend fun <T> transaction(block: StateTransaction.() -> T): T = real.transaction {
+        val inner = this
+        object : StateTransaction by inner {
+            private fun check() {
+                if (full()) throw IOException("disk full")
+            }
+
+            override fun putConfig(key: String, value: String?) = check().also { inner.putConfig(key, value) }
+
+            override fun putStatusNote(note: StatusNote) = check().also { inner.putStatusNote(note) }
+
+            override fun deleteStatusNote(code: String) = check().also { inner.deleteStatusNote(code) }
+        }.block()
+    }
+}
+
+/** Stands in front of the server so that a test can cut the network itself: while down, nothing connects. */
+class Relay(private val target: Int) : AutoCloseable {
+    private var listener = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    val port = listener.localPort
+    val url get() = "http://127.0.0.1:$port"
+    private val open = mutableListOf<Socket>()
+
+    init {
+        accept(listener)
+    }
+
+    private fun accept(server: ServerSocket) = thread(isDaemon = true) {
+        while (!server.isClosed) {
+            val client = runCatching { server.accept() }.getOrNull() ?: break
+            val upstream = Socket("127.0.0.1", target)
+            synchronized(open) { open += listOf(client, upstream) }
+            pipe(client, upstream)
+            pipe(upstream, client)
+        }
+    }
+
+    private fun pipe(from: Socket, to: Socket) = thread(isDaemon = true) {
+        runCatching { from.getInputStream().copyTo(to.getOutputStream()) }
+        runCatching { to.close() }
+        runCatching { from.close() }
+    }
+
+    fun down() {
+        listener.close()
+        synchronized(open) {
+            open.forEach { runCatching { it.close() } }
+            open.clear()
+        }
+    }
+
+    fun up() {
+        listener = ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"))
+        accept(listener)
+    }
+
+    override fun close() = down()
+}
+
 class SessionHarness : ExternalResource() {
+    /** Something of the account in the index, to see whether it survives. */
+    fun indexOne() = runBlocking {
+        db.transaction {
+            val at = Instant.parse("2026-03-04T05:06:07Z")
+            putIndexEntry(IndexEntry("job", "photos", "a.jpg", 10, at, "ab".repeat(32), IndexState.Confirmed, null, "scan-1", at, null))
+        }
+    }
+
+    fun indexed() = runBlocking { db.transaction { indexEntries("job", "photos", null, 10) } }.size
+
     val wire = VirtualClock()
     val clock = FakeEngineClock()
     val store = FlakyCredentialStore()
@@ -80,6 +171,7 @@ class SessionHarness : ExternalResource() {
     val tokenAnswers = ConcurrentLinkedQueue<() -> MockResponse>()
     val unlinkAnswers = ConcurrentLinkedQueue<() -> MockResponse>()
     val apiAnswers = ConcurrentLinkedQueue<() -> MockResponse>()
+    var diskFull = false
     var deviceId = "device-1"
     private var issued = 0
 
@@ -88,6 +180,7 @@ class SessionHarness : ExternalResource() {
     private val gate = Channel<Unit>(Channel.UNLIMITED)
 
     init {
+        wire.onSleep = { clock.advance(it.toJavaDuration()) }
         server.fallback = { request ->
             val path = request.path!!
             when {
@@ -123,7 +216,7 @@ class SessionHarness : ExternalResource() {
         ServerAddresses(primary, null, allowLoopbackHttp = true),
         AgentIdentity("1.0.0", "arm64-v8a"),
         store,
-        db,
+        FullableStateStore(db) { diskFull },
         clock,
         { log += it },
         wire,

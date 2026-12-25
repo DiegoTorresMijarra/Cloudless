@@ -23,10 +23,10 @@ class DeviceSessionUnlinkTest {
     private fun assertGone(session: DeviceSession) {
         assertNull(h.store.refreshToken())
         assertEquals(SessionState.None, h.state(session))
-        assertNull(runBlocking { h.db.transaction { config("index-marker") } })
+        assertEquals(0, h.indexed())
     }
 
-    private fun linked() = h.linked().also { runBlocking { h.db.transaction { putConfig("index-marker", "kept") } } }
+    private fun linked() = h.linked().also { h.indexOne() }
 
     @Test
     fun `each mode tells the server what it has to and forgets the link`() {

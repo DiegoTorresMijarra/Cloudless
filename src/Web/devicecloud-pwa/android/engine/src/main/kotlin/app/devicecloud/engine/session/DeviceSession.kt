@@ -8,17 +8,20 @@ import app.devicecloud.engine.http.OwnToken
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.http.SessionTokens
 import app.devicecloud.engine.http.SystemChannelClock
+import app.devicecloud.engine.platform.CredentialKeyUnusable
 import app.devicecloud.engine.platform.CredentialStore
 import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.Severity
+import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.StoredCredential
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toKotlinDuration
@@ -58,9 +61,22 @@ private const val INDEX_DEVICE = "session.index_device_id"
 private const val RELINK = "relink_required"
 private const val OUTCOME_UNKNOWN = "link_outcome_unknown"
 
+/** Set while [PHASE] is [OUTCOME_UNKNOWN] and the stored credential was already dead when the link was tried. */
+private const val DEAD_CREDENTIAL = "session.credential_dead"
+
+/** The id of the Device as the rest of the engine reads it. */
+private const val ENGINE_DEVICE = "deviceId"
+private val SESSION_KEYS = listOf(PHASE, DEVICE, OWNER_USER, OWNER_DISPLAY, INDEX_DEVICE, DEAD_CREDENTIAL, ENGINE_DEVICE)
+
 private const val SAVE_NOTE = "credential_not_persisted"
 
 private const val MAX_RETRIES_IN_GRACE = 2
+
+/** A `429` or a `503` that asks to wait is honoured this many times within one refresh. */
+private const val MAX_REFUSALS_IN_GRACE = 3
+
+/** When each retry leaves, counted from the request whose answer was lost: apart, so that a short cut of the network passes. */
+private val RETRY_AT = listOf(3.seconds, 6500.milliseconds)
 
 /** A second less than the server's 10 s, so that the last retry arrives inside them. */
 private val GRACE = 9.seconds
@@ -87,14 +103,18 @@ class DeviceSession(
     private val state: EngineStateStore,
     private val clock: EngineClock,
     private val log: (String) -> Unit = {},
-    channelClock: ChannelClock = SystemChannelClock,
+    private val channelClock: ChannelClock = SystemChannelClock,
     private val timeouts: SessionTimeouts = SessionTimeouts(),
     private val pause: suspend (Duration) -> Unit = { delay(it) },
 ) : SessionTokens {
     val channel = HttpChannel(servers, agent, this, log, channelClock)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(4))
-    private val turn = Mutex()
+
+    private companion object {
+        /** One for the whole process: two sessions over the same store must not present the same token at once. */
+        val turn = Mutex()
+    }
 
     private class Tokens(val access: String, val issuedAt: Duration, val lifetime: Duration)
 
@@ -144,15 +164,24 @@ class DeviceSession(
         }
         val hasAccount = pending || phase == RELINK || (phase == null && active)
         val device = credential?.deviceId ?: config(DEVICE)
-        SessionStatus(current, device?.takeIf { hasAccount }?.let { LinkedAccount(it, config(OWNER_USER), config(OWNER_DISPLAY)) })
+        // The names saved for another Device belong to another account.
+        val named = device != null && device == config(DEVICE)
+        val account = device?.takeIf { hasAccount }?.let {
+            LinkedAccount(it, config(OWNER_USER).takeIf { named }, config(OWNER_DISPLAY).takeIf { named })
+        }
+        SessionStatus(current, account)
     }
 
     /** The exchange of the link code; it is sent once, whatever happens. */
     suspend fun link(code: String, deviceName: String): LinkedAccount = locked {
         val before = config(PHASE)
+        val dead = credentialDead()
         check(unsaved == null && !alreadyLinked(before)) { "The Device is already linked." }
         // Written first: a process that dies from here on does not know whether the code was spent.
-        write { putConfig(PHASE, OUTCOME_UNKNOWN) }
+        write {
+            putConfig(PHASE, OUTCOME_UNKNOWN)
+            putConfig(DEAD_CREDENTIAL, "1".takeIf { dead })
+        }
         linkNotSaved = false
         val issued = try {
             exchange(code, deviceName)
@@ -160,7 +189,7 @@ class DeviceSession(
             tokens = null
             throw e
         } catch (e: IOException) {
-            write { putConfig(PHASE, before) }
+            restorePhase(before, dead)
             throw e
         }
         val deviceId = issued.answer.optString("device_id")
@@ -170,26 +199,53 @@ class DeviceSession(
             issued.answer.optString("dc_owner_display_name").ifEmpty { null },
         )
         try {
-            // The old credential is of no use any more, and must not survive a failure to save the new one.
-            credentials.delete()
-            confirmed = false
-            credentials.save(StoredCredential(issued.refresh, account.deviceId, servers.urls.map { it.toString() }, clock.wallNow()))
-            write {
-                putConfig(PHASE, null)
-                putConfig(DEVICE, account.deviceId)
-                putConfig(OWNER_USER, account.ownerUserName)
-                putConfig(OWNER_DISPLAY, account.ownerDisplayName)
-            }
+            replaceCredential(StoredCredential(issued.refresh, account.deviceId, servers.urls.map { it.toString() }, clock.wallNow()))
         } catch (e: Exception) {
-            runCatching { credentials.delete() }
-            clearPhase()
+            log("The credential of the new link could not be saved: ${e.javaClass.simpleName}.")
+            runCatching { restorePhase(before, dead) }
             tokens = null
             linkNotSaved = true
             throw CredentialNotPersisted(e)
         }
         forgetRefreshState()
+        confirmed = false
         tokens = issued.tokens
+        try {
+            write {
+                putConfig(PHASE, null)
+                putConfig(DEAD_CREDENTIAL, null)
+                putConfig(DEVICE, account.deviceId)
+                putConfig(OWNER_USER, account.ownerUserName)
+                putConfig(OWNER_DISPLAY, account.ownerDisplayName)
+            }
+        } catch (e: Exception) {
+            // The credential is saved and says by itself that the link waits for its confirmation.
+            log("The state of the new link could not be written: ${e.javaClass.simpleName}.")
+        }
         account
+    }
+
+    /** Saving is atomic, so the stored credential is only deleted first when its key no longer serves to save. */
+    private suspend fun replaceCredential(credential: StoredCredential) {
+        try {
+            credentials.save(credential)
+        } catch (e: CredentialKeyUnusable) {
+            credentials.delete()
+            confirmed = false
+            credentials.save(credential)
+        }
+    }
+
+    private suspend fun restorePhase(before: String?, dead: Boolean) = write {
+        putConfig(PHASE, before)
+        putConfig(DEAD_CREDENTIAL, "1".takeIf { dead && before == OUTCOME_UNKNOWN })
+    }
+
+    /** The server has already refused what is stored: it is never presented again. */
+    private suspend fun credentialDead(): Boolean = when (config(PHASE)) {
+        RELINK -> true
+        OUTCOME_UNKNOWN -> config(DEAD_CREDENTIAL) != null
+        else -> false
     }
 
     suspend fun confirmLink() = locked {
@@ -198,17 +254,16 @@ class DeviceSession(
         if (credential.confirmed) return@locked
         write {
             val device = credential.deviceId
-            val indexed = config(INDEX_DEVICE)
-            if (indexed != null && indexed != device) {
-                val owner = config(OWNER_USER)
-                val display = config(OWNER_DISPLAY)
-                deleteAll()
-                putConfig(DEVICE, device)
-                putConfig(OWNER_USER, owner)
-                putConfig(OWNER_DISPLAY, display)
+            // Unknown counts as another: after `state.db` is made again, what is indexed may be anyone's.
+            if (config(INDEX_DEVICE) != device) deleteBackupData()
+            if (config(DEVICE) != device) {
+                putConfig(OWNER_USER, null)
+                putConfig(OWNER_DISPLAY, null)
             }
+            putConfig(DEVICE, device)
             putConfig(INDEX_DEVICE, device)
             putConfig(PHASE, null)
+            putConfig(DEAD_CREDENTIAL, null)
         }
         try {
             credentials.save(credential.copy(confirmed = true))
@@ -236,13 +291,26 @@ class DeviceSession(
         revoked
     }
 
-    /** Fails, keeping everything, when the server has to be told and cannot; [UnlinkMode.Local] never asks it. */
+    /**
+     * Fails, keeping everything, when the server has to be told and cannot; [UnlinkMode.Local] never asks it. A credential the
+     * server has already refused is not presented: there is nothing to tell for [UnlinkMode.Relink], and [UnlinkMode.Revoke]
+     * fails with [RelinkRequired], since only the web can revoke that Device.
+     */
     suspend fun unlink(mode: UnlinkMode) = locked {
-        if (mode != UnlinkMode.Local && serverHasToBeTold()) {
-            tellServer(revoke = mode == UnlinkMode.Revoke)
+        if (mode != UnlinkMode.Local) {
+            val tell = serverHasToBeTold()
+            if (credentialDead()) {
+                if (mode == UnlinkMode.Revoke) throw RelinkRequired()
+            } else if (tell) {
+                tellServer(revoke = mode == UnlinkMode.Revoke)
+            }
         }
         forgetCredential()
-        write { deleteAll() }
+        // The settings of the app (addresses, origin, generation of the index) are not of the account.
+        write {
+            deleteBackupData()
+            SESSION_KEYS.forEach { putConfig(it, null) }
+        }
     }
 
     /** A link that waits for its confirmation, is confirmed or needs renewing is in the way of a new one. */
@@ -258,14 +326,12 @@ class DeviceSession(
     }
 
     private suspend fun serverHasToBeTold(): Boolean {
-        val phase = config(PHASE)
-        if (phase == RELINK) return true
-        val credential = try {
-            load()
+        if (credentialDead()) return false
+        return try {
+            load() != null
         } catch (e: RelinkRequired) {
-            return false
+            false
         }
-        return credential != null && (phase != OUTCOME_UNKNOWN || !credential.confirmed)
     }
 
     override fun accessToken(): String = blocking {
@@ -311,7 +377,8 @@ class DeviceSession(
             turn.withLock {
                 when (config(PHASE)) {
                     RELINK -> throw RelinkRequired()
-                    OUTCOME_UNKNOWN -> if (unsaved == null) throw NotLinked()
+                    // A link with no answer does not take away a credential that was working.
+                    OUTCOME_UNKNOWN -> if (unsaved == null && (credentialDead() || load()?.confirmed != true)) throw NotLinked()
                     else -> if (unsaved == null && !confirmed && load()?.confirmed != true) throw NotLinked()
                 }
                 renew(rejected)
@@ -347,7 +414,6 @@ class DeviceSession(
 
     private suspend fun keepUntilSaved(credential: StoredCredential, issued: Tokens, cause: Exception) {
         log("The new credential could not be saved: ${cause.javaClass.simpleName}. It is kept in memory and saved again.")
-        write { putStatusNote(StatusNote(SAVE_NOTE, Severity.Error, "{}", clock.wallNow())) }
         val retry = scope.launch {
             var wait = FIRST_SAVE_RETRY
             while (true) {
@@ -359,6 +425,13 @@ class DeviceSession(
         }
         tokens = null
         unsaved = Unsaved(credential, issued, retry)
+        // Only after the token is safe in memory, and without depending on it: a full disk fails here too.
+        note { putStatusNote(StatusNote(SAVE_NOTE, Severity.Error, "{}", clock.wallNow())) }
+    }
+
+    /** A write whose loss does no harm. */
+    private suspend fun note(block: StateTransaction.() -> Unit) {
+        runCatching { write(block) }.onFailure { log("The state could not be written: ${it.javaClass.simpleName}.") }
     }
 
     /** True when there is nothing left to save. */
@@ -369,44 +442,50 @@ class DeviceSession(
         } catch (e: Exception) {
             return false
         }
-        write { deleteStatusNote(SAVE_NOTE) }
         tokens = kept.tokens
         unsaved = null
+        note { deleteStatusNote(SAVE_NOTE) }
         return true
     }
 
-    /** One refresh with [refreshToken]: a lost answer is asked again with the same token while the grace lasts. */
+    /**
+     * One refresh with [refreshToken]. A lost answer is asked again with the same token while the grace lasts, at the moments of
+     * [RETRY_AT]. A retry that never left, or that was answered `429` or `503`, did not spend the token and is not counted. Once
+     * the grace is over, the next call presents the same token again: it is all the phone has (agente-pc.md §7.2).
+     */
     private fun refresh(refreshToken: String): Issued {
         val since = lostSince?.takeIf { now() - it < GRACE }
         if (since == null) {
-            lostSince = null
-            retriesInGrace = 0
+            forgetRefreshState()
             // Asked first, without the credential: a refresh that cannot arrive is not worth the risk of losing its answer.
             probe()
-        } else if (retriesInGrace >= MAX_RETRIES_IN_GRACE) {
-            throw TokenAnswerLost()
-        } else {
-            retriesInGrace++
         }
         val form = FormBody.Builder()
             .add("grant_type", "refresh_token")
             .add("client_id", AGENT_CLIENT)
             .add("refresh_token", refreshToken)
             .build()
+        var refusals = 0
         while (true) {
+            lostSince?.let { started ->
+                if (retriesInGrace >= MAX_RETRIES_IN_GRACE) throw TokenAnswerLost()
+                val wait = (started + RETRY_AT[retriesInGrace] - now()).coerceAtLeast(Duration.ZERO)
+                if (now() + wait - started >= GRACE) throw TokenAnswerLost()
+                if (wait > Duration.ZERO) channelClock.sleep(wait) { false }
+            }
             val sentAt = now()
             val answer = token(form, timeouts.token)
-            when {
-                answer.issued != null -> {
-                    lostSince = null
-                    return answer.issued
-                }
-                !answer.lost -> throw answer.failure
-                else -> {
-                    val started = lostSince ?: sentAt.also { lostSince = it }
-                    if (retriesInGrace >= MAX_RETRIES_IN_GRACE || now() - started >= GRACE) throw TokenAnswerLost()
-                    retriesInGrace++
-                }
+            if (answer.issued != null) {
+                lostSince = null
+                return answer.issued
+            }
+            if (answer.lost) {
+                if (lostSince == null) lostSince = sentAt else retriesInGrace++
+            } else {
+                val started = lostSince ?: throw answer.failure
+                val wait = (answer.failure as? ProtocolException)?.takeIf { it.status == 429 || it.status == 503 }?.retryAfter
+                if (wait == null || ++refusals > MAX_REFUSALS_IN_GRACE || now() + wait - started >= GRACE) throw answer.failure
+                channelClock.sleep(wait) { false }
             }
         }
     }
@@ -525,6 +604,8 @@ class DeviceSession(
         }
         failedLoads = 0
         confirmed = credential?.confirmed == true
+        // Missing when `state.db` was made again: recorded now, so that a link with another Device starts from nothing.
+        if (credential?.confirmed == true && config(INDEX_DEVICE) == null) note { putConfig(INDEX_DEVICE, credential.deviceId) }
         return credential
     }
 
@@ -561,7 +642,7 @@ class DeviceSession(
 
     private suspend fun config(key: String): String? = state.transaction { config(key) }
 
-    private suspend fun write(block: app.devicecloud.engine.platform.StateTransaction.() -> Unit) = state.transaction(block)
+    private suspend fun write(block: StateTransaction.() -> Unit) = state.transaction(block)
 
     /** Runs [block] with the turn, on the threads of the session; cancelling the caller does not interrupt it. */
     private suspend fun <T> locked(block: suspend () -> T): T {

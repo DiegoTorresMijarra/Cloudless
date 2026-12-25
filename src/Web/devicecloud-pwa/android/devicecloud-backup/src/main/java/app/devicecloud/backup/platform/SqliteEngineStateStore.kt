@@ -25,6 +25,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,6 +55,10 @@ class SqliteEngineStateStore internal constructor(
     constructor(context: Context, credentials: CredentialStore) : this(directoryOf(context), credentials)
 
     private val mutex = Mutex()
+
+    /** Its own threads: calls that wait for a server must not keep the state from being read. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val threads = Dispatchers.IO.limitedParallelism(1)
     private val main = File(directory, FILE_NAME)
     private val markFile = File(directory, "$FILE_NAME.mark")
     private val markTemp = File(directory, "$FILE_NAME.mark-${UUID.randomUUID()}")
@@ -97,7 +102,7 @@ class SqliteEngineStateStore internal constructor(
     }
 
     private suspend fun <T> locked(block: (SQLiteDatabase) -> T): T = mutex.withLock {
-        withContext(Dispatchers.IO) {
+        withContext(threads) {
             val db = database ?: open().also { database = it }
             try {
                 block(db)

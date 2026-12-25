@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.system.Os
 import android.system.OsConstants
+import app.devicecloud.engine.platform.CredentialKeyUnusable
 import app.devicecloud.engine.platform.CredentialStore
 import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.EnginePaths
@@ -14,6 +15,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.UnrecoverableKeyException
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import javax.crypto.AEADBadTagException
@@ -21,6 +23,7 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -85,12 +88,18 @@ class KeystoreCredentialStore internal constructor(
         keys.delete()
     }
 
-    private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> locked(block: () -> T): T = withContext(threads) {
         synchronized(lock) { block() }
     }
 
     private fun seal(plain: ByteArray): ByteArray {
-        val key = keys.existing() ?: keys.create()
+        val existing = try {
+            keys.existing()
+        } catch (failure: UnrecoverableKeyException) {
+            // Only deleting it helps, and that takes the stored credential: the caller decides.
+            throw CredentialKeyUnusable(failure)
+        }
+        val key = existing ?: keys.create()
         val cipher = try {
             encryptingWith(key)
         } catch (_: KeyPermanentlyInvalidatedException) {
@@ -167,6 +176,10 @@ class KeystoreCredentialStore internal constructor(
         private const val HEADER_BYTES = 2
         private const val IV_BYTES = 12
         private const val TAG_BITS = 128
+
+        /** Its own threads: calls that wait for a server must not keep the credential from being saved. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val threads = Dispatchers.IO.limitedParallelism(1)
 
         /** One per process, which is the only one that touches the file. */
         private val lock = Any()

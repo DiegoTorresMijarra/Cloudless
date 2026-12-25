@@ -82,5 +82,8 @@ interface StateTransaction {
 
     /** Removes everything of one Job: sources, index, runs, pending plan and pending user run. */
     fun deleteJobData(jobId: String)
+    /** Removes what was backed up and how: Jobs, sources, index, runs, plan, requests and notices. Keeps the rest. */
+    fun deleteBackupData()
+
     fun deleteAll()
 }

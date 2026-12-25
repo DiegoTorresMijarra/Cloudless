@@ -21,8 +21,6 @@ class DeviceSessionLinkTest {
 
     private fun config(key: String) = runBlocking { h.db.transaction { config(key) } }
 
-    private fun mark() = runBlocking { h.db.transaction { putConfig("index-marker", "kept") } }
-
     @Test
     fun `link saves the credential before returning and waits for the confirmation`() {
         val session = h.session()
@@ -116,15 +114,20 @@ class DeviceSessionLinkTest {
 
     @Test
     fun `a process that dies during the exchange comes back with an unknown outcome`() {
-        var seenByARestartedProcess: SessionState? = null
+        var written: String? = null
         h.tokenAnswers += {
-            seenByARestartedProcess = h.state(h.session())
+            written = config("session.phase")
             h.tokens()
         }
-
         runBlocking { h.session().link("CODE-1234", "phone") }
 
-        assertEquals(SessionState.LinkOutcomeUnknown, seenByARestartedProcess)
+        // What a process that died there would find: the phase and no credential.
+        runBlocking {
+            h.store.delete()
+            h.db.transaction { putConfig("session.phase", written) }
+        }
+
+        assertEquals(SessionState.LinkOutcomeUnknown, h.state(h.session()))
     }
 
     @Test
@@ -155,8 +158,8 @@ class DeviceSessionLinkTest {
     @Test
     fun `linking again to another Device drops the index when confirmed and the same Device keeps it`() {
         val session = h.linked()
-        mark()
-        for ((id, expected) in listOf("device-1" to "kept", "device-2" to null)) {
+        h.indexOne()
+        for ((id, expected) in listOf("device-1" to 1, "device-2" to 0)) {
             h.tokenAnswers += { h.oauthError("invalid_grant") }
             session.refreshAccessToken(session.accessToken())
             assertEquals(SessionState.RelinkRequired, h.state(session))
@@ -165,7 +168,7 @@ class DeviceSessionLinkTest {
             runBlocking { session.link("CODE-AGAIN", "phone") }
             runBlocking { session.confirmLink() }
 
-            assertEquals(expected, config("index-marker"))
+            assertEquals(expected, h.indexed())
         }
     }
 

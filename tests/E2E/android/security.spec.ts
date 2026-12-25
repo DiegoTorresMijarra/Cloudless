@@ -8,9 +8,10 @@ import { inflateSync } from 'node:zlib';
 import { api } from '../support/nodes';
 import { adb, appId, serial, shell, until } from './adb';
 import { mainWindow, settled } from './settle';
-import { App, keepEvidence, keepLogcat, launch, serverUrl, watchAppFailures } from './app';
+import { App, keepEvidence, keepLogcat, launch, resumedActivities, serverUrl, watchAppFailures } from './app';
 import { documentsFolder, seed, write } from './media';
 import { notified } from './notifications';
+import { atMostEvery, inFront } from './retry';
 import * as server from './server';
 import { content, Story } from './story';
 import { startTokenProxy, type TokenProxy } from './token-proxy';
@@ -130,6 +131,16 @@ async function withCookies(use: (send: Send) => Promise<void>): Promise<void> {
   } finally {
     await adb('forward', '--remove', `tcp:${port}`);
   }
+}
+
+/**
+ * Without the welcome screens of its first start, which take seconds and are not what is tested. Chrome reads its command
+ * line from there when it is the app being debugged; where it does not, the wait for it to be in front is enough.
+ */
+async function skipFirstRunOfTheBrowser(): Promise<void> {
+  await shell('echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line');
+  await shell('am set-debug-app --persistent com.android.chrome');
+  await shell('am force-stop com.android.chrome');
 }
 
 let forced = 0;
@@ -347,18 +358,23 @@ test('opens uploaded files in the system browser, away from the bridge', async (
   const uploaded = (await phone.onServer('Documentos')).filter((file) => hostileFiles.has(file.name));
   expect(uploaded).toHaveLength(hostileFiles.size);
 
+  await skipFirstRunOfTheBrowser();
   for (const file of uploaded) {
     const response = await api(phone.bearer, 'POST', `/api/nodes/${file.id}/content-tickets`, { disposition: 'attachment' });
     expect(response.ok, `ticket for ${file.name}`).toBe(true);
     const { url } = (await response.json()) as { url: string };
-    // What `Downloads.follow` does; the shell opens the browser at most once every two seconds, hence the retries.
-    await until(`${file.name} in the browser`, async () => {
-      await page.evaluate((target) => location.assign(target), `${serverUrl}${url}`);
-      const top = await shell('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" || true');
-      return top !== '' && !top.includes(appId);
-    });
+    // What `Downloads.follow` does, asked once: a browser slow to start would be opened again over the app.
+    const open = atMostEvery(15_000);
+    await until(
+      `${file.name} in the browser`,
+      async () => {
+        await open(file.name, () => page.evaluate((target) => location.assign(target), `${serverUrl}${url}`));
+        const top = await resumedActivities();
+        return top !== '' && !inFront(top, '0', appId);
+      },
+      90_000,
+    );
     await launch();
-    await until('the app in front', async () => (await shell('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"')).includes(appId));
   }
 
   await deviceStatus();

@@ -4,6 +4,7 @@ import { App } from './app';
 import { documentsFolder, write } from './media';
 import { notified } from './notifications';
 import { startProxy, type Proxy } from './proxy';
+import { atMostEvery } from './retry';
 import * as server from './server';
 import { content, independent } from './story';
 
@@ -118,8 +119,9 @@ test('dying before the rotated refresh token is saved ends in Â«relink requiredÂ
   const restored = proxy.requests.length;
   proxy.restore();
   await reopen();
+  const ask = atMostEvery(15_000);
   await until('the app has asked with the old token', async () => {
-    await phone.app.askForJobs().catch(() => undefined);
+    await ask('jobs', () => phone.app.askForJobs().catch(() => undefined));
     return tokenRequests(restored).length > 0;
   });
   await notified(ALERT);

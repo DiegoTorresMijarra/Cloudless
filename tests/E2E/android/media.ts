@@ -34,20 +34,37 @@ export async function write(folder: string, contents: Map<string, Buffer>): Prom
   return [...contents].map(([name, content]) => ({ name, sha256: sha256(content) })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Android 10 does not index by itself what adb writes. */
+export async function scan(folder: string): Promise<void> {
+  await shell(`for f in ${folder}/*; do am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$f >/dev/null; done`);
+}
+
+/** Waits until the media library has exactly this many photos. */
+export async function inMediaLibrary(photos: number): Promise<void> {
+  await until(`${photos} photos in the media library`, async () => {
+    const rows = await shell('content query --uri content://media/external/images/media --projection _display_name');
+    return rows.split('\n').filter((row) => row.startsWith('Row:')).length === photos;
+  });
+}
+
+/** Photos `prefix-01.jpg`... with different content each. */
+export function photoContents(count: number, prefix = 'photo'): Map<string, Buffer> {
+  return new Map(
+    Array.from({ length: count }, (_, i) => [`${prefix}-${String(i + 1).padStart(2, '0')}.jpg`, Buffer.concat([pixel, randomBytes(24)])]),
+  );
+}
+
 /** Leaves the phone with exactly these photos in its gallery and these documents. */
 export async function seed(photos: number, documents: number): Promise<{ photos: PhoneFile[]; documents: PhoneFile[] }> {
   await shell('rm -rf /sdcard/DCIM/* /sdcard/Pictures/* /sdcard/Movies/* /sdcard/Documents/*');
-  const named = (count: number, extension: string, content: () => Buffer) =>
-    new Map(Array.from({ length: count }, (_, i) => [`${extension === 'jpg' ? 'photo' : 'doc'}-${String(i + 1).padStart(2, '0')}.${extension}`, content()]));
+  const texts = new Map(
+    Array.from({ length: documents }, (_, i) => [`doc-${String(i + 1).padStart(2, '0')}.txt`, Buffer.from(`document ${randomBytes(24).toString('hex')}\n`)]),
+  );
   const seeded = {
-    photos: await write(photosFolder, named(photos, 'jpg', () => Buffer.concat([pixel, randomBytes(24)]))),
-    documents: await write(documentsFolder, named(documents, 'txt', () => Buffer.from(`document ${randomBytes(24).toString('hex')}\n`))),
+    photos: await write(photosFolder, photoContents(photos)),
+    documents: await write(documentsFolder, texts),
   };
-  // Android 10 does not index by itself what adb writes.
-  await shell(`for f in ${photosFolder}/*; do am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$f >/dev/null; done`);
-  await until(`${photos} photos in the media library`, async () => {
-    const rows = await shell("content query --uri content://media/external/images/media --projection _display_name");
-    return rows.split('\n').filter((row) => row.startsWith('Row:')).length === photos;
-  });
+  await scan(photosFolder);
+  await inMediaLibrary(photos);
   return seeded;
 }

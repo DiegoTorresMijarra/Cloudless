@@ -122,3 +122,12 @@ export interface Run {
 export async function runs(bearer: string, jobId: string): Promise<Run[]> {
   return (await json<{ items: Run[] }>(bearer, `/api/backup/jobs/${jobId}/runs?limit=200`)).items;
 }
+
+export async function runIssues(bearer: string, runId: string): Promise<{ source: string; path: string; code: string }[]> {
+  return (await json<{ items: { source: string; path: string; code: string }[] }>(bearer, `/api/backup/runs/${runId}/issues`)).items;
+}
+
+/** The folders directly under a folder, by name. */
+export async function folders(bearer: string, nodeId: string): Promise<Map<string, string>> {
+  return new Map((await children(bearer, nodeId)).filter((child) => child.kind !== 'file').map((child) => [child.name, child.id]));
+}

@@ -7,6 +7,7 @@ import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
 import app.devicecloud.engine.session.CredentialNotPersisted
 import app.devicecloud.engine.session.DeviceSession
+import app.devicecloud.engine.session.confirmLink
 import app.devicecloud.engine.session.RelinkRequired
 import app.devicecloud.engine.session.SessionState
 import app.devicecloud.engine.session.UnlinkMode

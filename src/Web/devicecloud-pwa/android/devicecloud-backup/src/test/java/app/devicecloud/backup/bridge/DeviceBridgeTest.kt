@@ -1,5 +1,11 @@
 package app.devicecloud.backup.bridge
 
+import java.time.Instant
+import java.net.ServerSocket
+import java.io.IOException
+import app.devicecloud.engine.platform.StoredCredential
+import app.devicecloud.engine.platform.StateTransaction
+import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.LocalRun
@@ -14,6 +20,8 @@ import app.devicecloud.engine.session.DeviceSession
 import app.devicecloud.engine.session.UnlinkMode
 import com.getcapacitor.JSObject
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +47,7 @@ private const val CODE = "LINKCODE-SECRET"
 
 @RunWith(RobolectricTestRunner::class)
 class DeviceBridgeTest {
+    private val TEST = Any()
     private val requests = ConcurrentLinkedQueue<Pair<String, String>>()
     private var tokenAnswer: () -> MockResponse = ::tokens
     private var unlinkAnswer: () -> MockResponse = { MockResponse().setBody("{}") }
@@ -59,17 +68,44 @@ class DeviceBridgeTest {
     private val store = InMemoryEngineStateStore()
     private val vault = InMemoryCredentialStore()
     private val clock = FakeEngineClock()
-    private val session = DeviceSession(
-        ServerAddresses(server.url("/").toString(), null, true),
-        AgentIdentity("0.1.0", "arm64-v8a"),
-        vault,
-        store,
-        clock,
-    )
+
+    /** An address nobody listens on, set as the primary one before the first use of [session]. */
+    private var deadPrimary: String? = null
+    private val session by lazy {
+        val answering = server.url("/").toString()
+        DeviceSession(
+            ServerAddresses(deadPrimary ?: answering, answering.takeIf { deadPrimary != null }, true),
+            AgentIdentity("0.1.0", "arm64-v8a"),
+            vault,
+            store,
+            clock,
+        )
+    }
+
+    /** The store of the bridge, which cannot write the name of the Device while [nameFails]. */
+    private var nameFails = false
+    private val bridgeStore = object : EngineStateStore {
+        override suspend fun <T> transaction(block: StateTransaction.() -> T): T = store.transaction {
+            val before = config(DeviceLinker.DEVICE_NAME)
+            val result = block()
+            if (nameFails && config(DeviceLinker.DEVICE_NAME) != before) throw IOException("The disk is full")
+            result
+        }
+    }
     private val questions = ConcurrentLinkedQueue<LinkQuestion>()
     private var answer: suspend () -> Boolean = { true }
     private val events = ConcurrentLinkedQueue<String>()
-    private val linkLock = Mutex()
+    /** Says when somebody asks for the lock, the only sign from outside that a call waits for it. */
+    private class WatchedMutex(private val real: Mutex = Mutex()) : Mutex by real {
+        val wanted = CountDownLatch(1)
+
+        override suspend fun lock(owner: Any?) {
+            if (owner == null && real.isLocked) wanted.countDown()
+            real.lock(owner)
+        }
+    }
+
+    private val linkLock = WatchedMutex()
     private var configured = true
     private var supported = true
     private var missing = emptyMap<String, List<String>>()
@@ -77,9 +113,15 @@ class DeviceBridgeTest {
     private val plugin by lazy { plugin() }
 
     private fun plugin(): DeviceCloudBackupPlugin {
-        val sessions: suspend () -> ServerSession? = { if (configured) ServerSession(session, "nas.local") else null }
+        val sessions: suspend () -> ServerSession? = {
+            when {
+                !configured -> null
+                deadPrimary == null -> ServerSession(session, "nas.local")
+                else -> ServerSession(session, "nas.local", "nas.example.org")
+            }
+        }
         val linker = DeviceLinker(
-            sessions, store, linkLock, ServerUrlCache(),
+            sessions, bridgeStore, linkLock, ServerUrlCache(),
             { question -> questions.add(question); events.add("asked"); answer() },
             AtomicBoolean(),
             stopWork = { events.add("stop:${requests.count { it.first.endsWith("unlink") }}") },
@@ -176,6 +218,13 @@ class DeviceBridgeTest {
     }
 
     @Test
+    fun theNameThatThePageGivesHasNoQuotes() {
+        link(data("code" to CODE, "deviceName" to "a\"b'c \u201cd\u201d \u2018e\u2019 \u300cf\u300d \uff02g\u301f h`\u00b4"))
+
+        assertEquals("abc d e f g h", (questions.peek() as LinkQuestion.Link).deviceName)
+    }
+
+    @Test
     fun revokesWhenTheUserRejectsTheAccount() {
         answer = { false }
 
@@ -208,6 +257,50 @@ class DeviceBridgeTest {
         assertTrue(questions.isEmpty())
         assertEquals("credential_not_persisted", status().opt("credentialState"))
     }
+
+    @Test
+    fun aNameThatCannotBeKeptDoesNotStopTheQuestion() {
+        nameFails = true
+
+        val call = link()
+
+        assertEquals("device-1" to null, call.resolved?.opt("deviceId") to call.code)
+        assertEquals(listOf(LinkQuestion.Link("Galaxy de Lucía", "Lucía (lucia)", "nas.local")), questions.toList())
+    }
+
+    @Test
+    fun aLinkThatCannotBeSavedAsConfirmedStaysPending() {
+        answer = { vault.failNextSave = true; true }
+
+        val call = link()
+
+        assertEquals("credential_not_persisted", call.code)
+        assertEquals("link_pending_confirmation", status().opt("credentialState"))
+    }
+
+    @Test
+    fun theDialogShowsTheServerThatAnswered() {
+        deadPrimary = closedAddress()
+
+        // The code travels once: the first try ends at the dead address.
+        assertEquals("network", link().code)
+        link()
+
+        assertEquals("nas.example.org", (questions.single() as LinkQuestion.Link).host)
+    }
+
+    @Test
+    fun theDialogShowsBothServersWhileNeitherHasAnswered() {
+        deadPrimary = closedAddress()
+        runBlocking { vault.save(StoredCredential("refresh", "device-1", emptyList(), Instant.EPOCH, confirmed = true)) }
+        answer = { false }
+
+        unlink("local")
+
+        assertEquals("nas.local o nas.example.org", (questions.single() as LinkQuestion.Unlink).host)
+    }
+
+    private fun closedAddress() = ServerSocket(0).use { "http://localhost:${it.localPort}/" }
 
     @Test
     fun passesOnASpentCode() {
@@ -255,14 +348,31 @@ class DeviceBridgeTest {
 
     @Test
     fun waitsForAConfigurationOfTheServer() {
-        runBlocking { linkLock.lock() }
+        runBlocking { linkLock.lock(TEST) }
 
         val call = startLink()
-        Thread.sleep(0)
 
+        assertTrue("link did not wait for the lock", linkLock.wanted.await(5, TimeUnit.SECONDS))
         assertEquals(0 to emptyList<String>(), call.ended to paths())
-        linkLock.unlock()
+        linkLock.unlock(TEST)
         assertEquals("device-1", call.await().resolved?.opt("deviceId"))
+    }
+
+    @Test
+    fun theAccountOfTheServerCannotWriteLinesInTheDialog() {
+        tokenAnswer = {
+            MockResponse().setBody(
+                JSONObject()
+                    .put("access_token", "access-secret").put("refresh_token", "refresh-secret")
+                    .put("expires_in", 3600).put("token_type", "Bearer").put("device_id", "device-1")
+                    .put("dc_owner_user_name", "lucia\u3164").put("dc_owner_display_name", "Lu\u202Ec\n\nServidor: otro")
+                    .toString(),
+            )
+        }
+
+        link()
+
+        assertEquals("Lu c Servidor: otro (lucia)", (questions.peek() as LinkQuestion.Link).account)
     }
 
     @Test

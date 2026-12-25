@@ -1,10 +1,13 @@
 package app.devicecloud.engine.session
 
+import app.devicecloud.engine.platform.JobCopy
+import java.time.Instant
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.toJavaDuration
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -110,6 +113,49 @@ class DeviceSessionUnlinkTest {
 
         assertGone(session)
         assertTrue(runCatching { session.accessToken() }.exceptionOrNull() is NotLinked)
+        assertNull(h.store.refreshToken())
+    }
+
+    @Test
+    fun `nothing the scheduler waited for or counted survives the unlink`() {
+        val keys = listOf(
+            "scheduler.jobsEtag", "scheduler.uploadBandwidthLimit", "scheduler.deviceId",
+            "scheduler.queryHold", "scheduler.runHold", "scheduler.registeredAt:job", "scheduler.clockAnchor:job",
+        )
+        val session = linked()
+        runBlocking {
+            h.db.transaction {
+                replaceJobs(listOf(JobCopy("job", 1, true, "{}", Instant.parse("2026-03-04T05:06:07Z"))))
+                keys.forEach { putConfig(it, "account A") }
+            }
+        }
+
+        assertNull(unlink(session, UnlinkMode.Local))
+
+        assertEquals(emptyList<String>(), runBlocking { h.db.transaction { keys.filter { config(it) != null } } })
+    }
+
+    @Test
+    fun `a revoke with a credential nobody knew was dead fails instead of passing for done`() {
+        val session = linked()
+        h.unlinkAnswers += { h.status(401) }
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+
+        assertTrue(unlink(session, UnlinkMode.Revoke) is RelinkRequired)
+
+        assertEquals(SessionState.RelinkRequired, h.state(session))
+        assertEquals(1, h.indexed())
+    }
+
+    @Test
+    fun `a rejected link whose credential is already dead is not said to be revoked`() {
+        val session = h.session()
+        runBlocking { session.link("CODE-1234", "Pixel") }
+        h.unlinkAnswers += { h.status(401) }
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+
+        assertFalse(runBlocking { session.rejectLink() })
+
         assertNull(h.store.refreshToken())
     }
 }

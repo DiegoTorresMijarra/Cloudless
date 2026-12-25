@@ -9,7 +9,7 @@
     <string name="server_confirmation_accept">Conectar</string>
     <string name="server_confirmation_cancel">Cancelar</string>
     <string name="link_confirmation_title">Confirma la cuenta</string>
-    <string name="link_confirmation_message">Este móvil se ha vinculado como «%1$s» a la cuenta «%2$s» en %3$s. ¿Hacer copias para esta cuenta?</string>
+    <string name="link_confirmation_message">Cuenta: %1$s\nServidor: %2$s\nEste móvil: %3$s\n\n¿Hacer copias para esta cuenta?</string>
     <string name="link_unknown_account">desconocida</string>
     <string name="link_confirmation_accept">Hacer copias</string>
     <string name="link_confirmation_reject">No es mi cuenta</string>

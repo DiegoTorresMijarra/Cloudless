@@ -24,10 +24,12 @@ import app.devicecloud.engine.session.CredentialNotLoaded
 import app.devicecloud.engine.session.LinkOutcomeUnknown
 import app.devicecloud.engine.session.NotLinked
 import app.devicecloud.engine.session.RelinkRequired
+import app.devicecloud.engine.session.SESSION_DEVICE
 import app.devicecloud.engine.session.SessionState
 import java.io.IOException
 import java.time.DateTimeException
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.time.toJavaDuration
@@ -118,6 +120,9 @@ class Scheduler(
         if (!mayAsk || (!asked && tooOld()) || store.transaction { held(QUERY_HOLD) }) return@withLock TickResult.Done
 
         // Without an answer nothing is enqueued: a run cannot be opened without the server either.
+        // The answer is of the Device linked now: once that one has changed, it is worth nothing.
+        val askedIn = generation.get()
+        val asker = store.transaction { config(SESSION_DEVICE) }
         val result = try {
             val etag = store.transaction { if (jobs().isEmpty()) null else config(ETAG) }
             withContext(Dispatchers.IO) { getJobs(etag) }
@@ -132,19 +137,29 @@ class Scheduler(
         } catch (_: CredentialNotLoaded) {
             return@withLock TickResult.Retry
         } catch (e: ProtocolException) {
-            return@withLock refused(e)
+            return@withLock writing.withLock {
+                if (stillLinked(asker, askedIn)) refused(e) else TickResult.Done
+            }
         } catch (_: IOException) {
             return@withLock TickResult.Retry
         }
 
-        store.transaction {
-            deleteStatusNote(PROTOCOL_NOTE)
-            putConfig(QUERY_HOLD, null)
-            if (result is JobsResult.Modified) keep(result)
+        writing.withLock {
+            if (stillLinked(asker, askedIn)) {
+                store.transaction {
+                    deleteStatusNote(PROTOCOL_NOTE)
+                    putConfig(QUERY_HOLD, null)
+                    if (result is JobsResult.Modified) keep(result)
+                }
+                enqueue()
+            }
         }
-        enqueue()
         TickResult.Done
     }
+
+    /** Call it holding [writing]: only then does the answer stay true while it is written. */
+    private suspend fun stillLinked(asker: String?, askedIn: Int): Boolean =
+        generation.get() == askedIn && store.transaction { config(SESSION_DEVICE) } == asker
 
     private suspend fun refused(error: ProtocolException): TickResult {
         if (error.status == UPGRADE_REQUIRED) {
@@ -369,7 +384,29 @@ class Scheduler(
         private const val UPGRADE_REQUIRED = 426
         private const val TOO_MANY_REQUESTS = 429
 
+        /** Forgets what was asked, counted and waited for on behalf of an account. Call before its Jobs are deleted. */
+        internal fun StateTransaction.forgetSchedule() {
+            jobs().forEach {
+                putConfig(REGISTERED + it.jobId, null)
+                putConfig(CLOCK_ANCHOR + it.jobId, null)
+            }
+            listOf(ETAG, UPLOAD_LIMIT, DEVICE, RUN_HOLD, QUERY_HOLD).forEach { putConfig(it, null) }
+        }
+
         /** The tick and `refreshJobs` share the process: one pass at a time. */
         private val turn = Mutex()
+
+        /** Held while the answer of a pass is written, never while it travels: that may take minutes of retries. */
+        private val writing = Mutex()
+        private val generation = AtomicInteger()
+
+        /**
+         * Runs [block] with no answer of the Jobs being written, so that none writes over what [block] leaves; the
+         * answers of the queries already under way are dropped.
+         */
+        suspend fun <T> withoutPassWrites(block: suspend () -> T): T = writing.withLock {
+            generation.incrementAndGet()
+            block()
+        }
     }
 }

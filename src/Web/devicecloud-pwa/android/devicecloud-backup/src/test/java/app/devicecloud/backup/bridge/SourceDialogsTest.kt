@@ -6,11 +6,16 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.Process
+import android.os.UserHandle
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import app.devicecloud.backup.platform.PathAccess
 import com.getcapacitor.JSObject
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.StorageVolumeBuilder
 
 private const val STORAGE = "com.android.externalstorage.documents"
 private const val DOWNLOADS = "com.android.providers.downloads.documents"
@@ -244,6 +250,36 @@ class SourceDialogsTest {
         dialogs.onPicked(Activity.RESULT_OK, Intent().setData(tree("primary:DCIM")))
 
         assertEquals(emptyList<String>(), held())
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun knowsTheFolderOfEachMountedVolume() {
+        val storage = shadowOf(context.getSystemService(StorageManager::class.java))
+        fun volume(id: String, folder: String, primary: Boolean, uuid: String?, state: String) = storage.addStorageVolume(
+            StorageVolumeBuilder(id, File(folder), id, UserHandle.getUserHandleForUid(Process.myUid()), state)
+                .setIsPrimary(primary).setFsUuid(uuid).build(),
+        )
+        volume("emulated", "/storage/emulated/0", true, null, Environment.MEDIA_MOUNTED)
+        volume("card", "/storage/1A2B-3C4D", false, "1A2B-3C4D", Environment.MEDIA_MOUNTED)
+        volume("gone", "/storage/0000-0000", false, "0000-0000", Environment.MEDIA_UNMOUNTED)
+        val internal = Environment.getExternalStorageDirectory().path
+
+        val roots = listOf("primary", "home", "1A2B-3C4D", "0000-0000", "FFFF-0000").map(PathAccess(context)::root)
+
+        assertEquals(listOf(internal, "$internal/Documents", "/storage/1A2B-3C4D", null, null), roots)
+    }
+
+    @Test
+    fun opensTheListOfAppsWhenTheScreenOfTheAppDoesNotExist() {
+        val started = mutableListOf<String?>()
+
+        dialogs.openAllFilesSettings {
+            started += it.action
+            if (started.size == 1) throw android.content.ActivityNotFoundException()
+        }
+
+        assertEquals(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION, started.last())
     }
 
     private fun answered(vararg granted: String): RecordingCall {

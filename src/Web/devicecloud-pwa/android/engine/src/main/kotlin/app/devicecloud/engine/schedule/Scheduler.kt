@@ -24,6 +24,7 @@ import app.devicecloud.engine.session.CredentialNotLoaded
 import app.devicecloud.engine.session.LinkOutcomeUnknown
 import app.devicecloud.engine.session.NotLinked
 import app.devicecloud.engine.session.RelinkRequired
+import app.devicecloud.engine.session.SESSION_DEVICE
 import app.devicecloud.engine.session.SessionState
 import java.io.IOException
 import java.time.DateTimeException
@@ -118,6 +119,8 @@ class Scheduler(
         if (!mayAsk || (!asked && tooOld()) || store.transaction { held(QUERY_HOLD) }) return@withLock TickResult.Done
 
         // Without an answer nothing is enqueued: a run cannot be opened without the server either.
+        // The answer is of the Device linked now: once that one has changed, it is worth nothing.
+        val asker = store.transaction { config(SESSION_DEVICE) }
         val result = try {
             val etag = store.transaction { if (jobs().isEmpty()) null else config(ETAG) }
             withContext(Dispatchers.IO) { getJobs(etag) }
@@ -132,17 +135,20 @@ class Scheduler(
         } catch (_: CredentialNotLoaded) {
             return@withLock TickResult.Retry
         } catch (e: ProtocolException) {
-            return@withLock refused(e)
+            val unchanged = store.transaction { config(SESSION_DEVICE) == asker }
+            return@withLock if (unchanged) refused(e) else TickResult.Done
         } catch (_: IOException) {
             return@withLock TickResult.Retry
         }
 
-        store.transaction {
+        val kept = store.transaction {
+            if (config(SESSION_DEVICE) != asker) return@transaction false
             deleteStatusNote(PROTOCOL_NOTE)
             putConfig(QUERY_HOLD, null)
             if (result is JobsResult.Modified) keep(result)
+            true
         }
-        enqueue()
+        if (kept) enqueue()
         TickResult.Done
     }
 
@@ -371,5 +377,8 @@ class Scheduler(
 
         /** The tick and `refreshJobs` share the process: one pass at a time. */
         private val turn = Mutex()
+
+        /** Runs [block] with no query of the Jobs under way, so that none writes over what [block] leaves. */
+        suspend fun <T> withoutPasses(block: suspend () -> T): T = turn.withLock { block() }
     }
 }

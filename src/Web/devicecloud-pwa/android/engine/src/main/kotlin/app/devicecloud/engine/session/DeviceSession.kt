@@ -52,7 +52,9 @@ private const val SCOPE = "offline_access dc.api"
 private const val LINK_GRANT = "urn:devicecloud:params:oauth:grant-type:device_link_code"
 
 private const val PHASE = "session.phase"
-private const val DEVICE = "session.device_id"
+/** Who is linked, for the writes of an answer that was asked in its name. */
+internal const val SESSION_DEVICE = "session.device_id"
+private const val DEVICE = SESSION_DEVICE
 private const val OWNER_USER = "session.owner_user_name"
 private const val OWNER_DISPLAY = "session.owner_display_name"
 

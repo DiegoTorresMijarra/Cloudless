@@ -2,6 +2,7 @@ package app.devicecloud.backup.bridge
 
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.protocol.v1.ProtocolException
+import app.devicecloud.engine.schedule.Scheduler
 import app.devicecloud.engine.session.CredentialNotPersisted
 import app.devicecloud.engine.session.DeviceSession
 import app.devicecloud.engine.session.LinkOutcomeUnknown
@@ -79,16 +80,18 @@ class DeviceLinker(
         if (!ask(LinkQuestion.Unlink(mode, server.host))) throw BridgeError("cancelled_by_user")
         var unlinked = false
         try {
-            stopWork()
-            try {
-                server.session.unlink(mode)
-            } catch (_: RelinkRequired) {
-                throw dead()
-            } catch (_: IOException) {
-                throw BridgeError("network")
+            Scheduler.withoutPasses {
+                stopWork()
+                try {
+                    server.session.unlink(mode)
+                } catch (_: RelinkRequired) {
+                    throw dead()
+                } catch (_: IOException) {
+                    throw BridgeError("network")
+                }
+                unlinked = true
+                store.transaction { putConfig(DEVICE_NAME, null) }
             }
-            unlinked = true
-            store.transaction { putConfig(DEVICE_NAME, null) }
         } finally {
             if (!unlinked) optional { startWork() }
         }

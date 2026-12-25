@@ -33,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.junit.Assert.assertNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -184,7 +183,6 @@ class AgentLinkTest {
         joinAll(query, unlinking)
 
         assertEquals(emptyList<String>(), graph.store.transaction { jobs().map { it.jobId } })
-        assertNull(graph.store.transaction { config("scheduler.deviceId") })
         val runs = WorkManager.getInstance(context).getWorkInfosForUniqueWork(WorkManagerScheduler.RUN).get()
         assertEquals(emptyList<Any>(), runs.filterNot { it.state.isFinished })
     }

@@ -262,4 +262,11 @@ describe('«Vincular este móvil» (issue 0247)', () => {
     const fixture = await render(LinkDevicePage, fake);
     expect(button(fixture, 'Vincular este móvil')!.disabled).toBe(true);
   });
+
+  it('moves the focus to the title once linked, as the form goes away', async () => {
+    const fake = fakes();
+    const fixture = await render(LinkDevicePage, fake);
+    await click(fixture, 'Vincular este móvil');
+    expect(document.activeElement).toBe(host(fixture).querySelector('h1'));
+  });
 });

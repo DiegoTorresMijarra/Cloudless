@@ -79,4 +79,10 @@ describe('«Desvincular este móvil» (issue 0247)', () => {
     expect(content(fixture)).toContain('Este móvil no está vinculado');
     expect(button(fixture, 'Desvincular')).toBeUndefined();
   });
+
+  it('moves the focus to the title once unlinked, as the options go away', async () => {
+    const fixture = await render(UnlinkDevicePage, mine());
+    await click(fixture, 'Desvincular');
+    expect(document.activeElement).toBe(host(fixture).querySelector('h1'));
+  });
 });

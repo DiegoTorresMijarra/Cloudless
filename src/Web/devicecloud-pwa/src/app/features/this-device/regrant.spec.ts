@@ -90,4 +90,11 @@ describe('«Este móvil»: volver a conceder (issue 0248)', () => {
     expect(content(fixture)).toContain('«Docs»');
     expect(button(fixture, AGAIN)).toBeUndefined();
   });
+
+  it('moves the focus to the title of the section once granted, as the button goes away', async () => {
+    const { fake } = setup(['folder_access']);
+    const fixture = await view(fake);
+    await click(fixture, AGAIN);
+    expect(document.activeElement?.textContent?.trim()).toBe('Copias');
+  });
 });

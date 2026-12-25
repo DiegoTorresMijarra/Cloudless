@@ -209,4 +209,18 @@ describe('«Versión de la app» (issue 0251)', () => {
     expect(content(fixture)).toContain('No se ha instalado nada');
     vi.restoreAllMocks();
   });
+
+  it('moves the focus to the result of the download, as «Descargar» gives way to «Instalar»', async () => {
+    const fixture = await open(setup());
+    await click(fixture, 'Descargar');
+    expect(document.activeElement?.textContent?.trim()).toBe('La actualización está descargada y comprobada.');
+  });
+
+  it('keeps the focus in the section when the download fails', async () => {
+    const fake = setup();
+    fake.bridge.downloadUpdate.mockRejectedValue(bridgeFailure('network'));
+    const fixture = await open(fake);
+    await click(fixture, 'Descargar');
+    expect(document.activeElement?.textContent?.trim()).toBe('Versión de la app');
+  });
 });

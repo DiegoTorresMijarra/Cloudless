@@ -7,7 +7,8 @@
     "hostname": "localhost"
   },
   "android": {
-    "useLegacyBridge": false
+    "useLegacyBridge": false,
+    "resolveServiceWorkerRequests": false
   },
   "plugins": {
     "CapacitorHttp": {

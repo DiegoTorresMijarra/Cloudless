@@ -50,6 +50,20 @@ class NativeServerConfirmationTest {
     )
 
     @Test
+    fun returnsFalseWhenTheActivityIsDestroyedWithTheDialogOpen() = runBlocking {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val result = async(Dispatchers.Unconfined) {
+            NativeServerConfirmation { controller.get() }.confirm(listOf("nas.local"))
+        }
+        shadowOf(activity.mainLooper).idle()
+
+        controller.pause().stop().destroy()
+        shadowOf(activity.mainLooper).idle()
+
+        assertEquals(false, result.await())
+    }
+
+    @Test
     fun returnsFalseWithoutAnActivity() =
         assertEquals(false, runBlocking { NativeServerConfirmation { null }.confirm(listOf("nas.local")) })
 }

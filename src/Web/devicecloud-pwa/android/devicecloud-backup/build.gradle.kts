@@ -32,6 +32,7 @@ dependencies {
     api(project(":engine"))
     api(project(":capacitor-android"))
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.webkit)
 
     testImplementation(testFixtures(project(":engine")))
     testImplementation(libs.junit)

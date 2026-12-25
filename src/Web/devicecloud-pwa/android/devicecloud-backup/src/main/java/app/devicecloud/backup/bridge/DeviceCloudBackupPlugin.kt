@@ -1,10 +1,18 @@
 package app.devicecloud.backup.bridge
 
+import android.app.Activity
+import androidx.webkit.WebViewFeature
+import com.getcapacitor.JSArray
+import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** What the plugin needs from the app; tests replace it. */
 class ShellHost(
@@ -21,8 +29,53 @@ class DeviceCloudBackupPlugin : Plugin() {
     var shell: ShellHost? = null
 
     @PluginMethod
-    fun getShellConfig(call: PluginCall) = call.resolve()
+    fun getShellConfig(call: PluginCall) = answer(call) { host ->
+        val urls = host.configurator.serverUrls()
+        JSObject()
+            .put("configured", urls.isNotEmpty())
+            .put("serverUrls", JSArray(urls))
+            .put("appVersion", host.appVersion)
+            .put("versionCode", host.versionCode.toInt())
+    }
 
     @PluginMethod
-    fun configureServer(call: PluginCall) = call.resolve()
+    fun configureServer(call: PluginCall) = answer(call) { host ->
+        host.configurator.configure(call.getString("url"), call.getString("altUrl"))
+        JSObject()
+    }
+
+    override fun handleOnDestroy() {
+        shell?.scope?.cancel()
+        shell = null
+    }
+
+    /** Without `WEB_MESSAGE_LISTENER` the bridge would fall back to an interface open to any frame (§3.5). */
+    private fun answer(call: PluginCall, action: suspend (ShellHost) -> JSObject) {
+        val host = shell ?: createHost().also { shell = it }
+        if (!host.bridgeSupported()) {
+            call.reject("bridge_unsupported", "bridge_unsupported")
+            return
+        }
+        host.scope.launch {
+            try {
+                call.resolve(action(host))
+            } catch (error: BridgeError) {
+                call.reject(error.code, error.code)
+            } catch (error: Exception) {
+                call.reject("Unexpected error: ${error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun createHost(): ShellHost {
+        val application = context.applicationContext
+        val info = application.packageManager.getPackageInfo(application.packageName, 0)
+        return ShellHost(
+            { WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) },
+            AgentGraph.of(application).configurator(NativeServerConfirmation { context as? Activity }),
+            info.versionName.orEmpty(),
+            info.longVersionCode,
+            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
+    }
 }

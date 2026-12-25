@@ -16,10 +16,13 @@ class LockedWebViewPluginTest {
     private val names = setOf("setServerAssetPath", "setServerBasePath", "getServerBasePath", "persistServerBasePath")
 
     @Test
-    fun takesTheNameOfCapacitorsPluginSoItReplacesIt() = assertEquals(
-        WebView::class.java.getAnnotation(CapacitorPlugin::class.java)?.name,
-        LockedWebViewPlugin::class.java.getAnnotation(CapacitorPlugin::class.java)?.name,
-    )
+    fun takesTheNameOfCapacitorsPluginSoItReplacesIt() {
+        // Capacitor names a plugin after its class when the annotation gives no name.
+        fun name(type: Class<*>) =
+            type.getAnnotation(CapacitorPlugin::class.java)?.name.orEmpty().ifEmpty { type.simpleName }
+
+        assertEquals(name(WebView::class.java), name(LockedWebViewPlugin::class.java))
+    }
 
     @Test
     fun coversEveryMethodOfCapacitorsPlugin() {

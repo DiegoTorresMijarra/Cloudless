@@ -23,9 +23,8 @@ class ShellWebTest {
     private fun intercept(
         url: String,
         isMainFrame: Boolean = true,
-        documentStartScript: Boolean = true,
         local: () -> WebResourceResponse? = { html() },
-    ) = ShellWeb.intercept(url, isMainFrame, { servers }, false, documentStartScript, local)
+    ) = ShellWeb.intercept(url, isMainFrame, { servers }, false, local)
 
     private fun csp(response: WebResourceResponse?) = response?.responseHeaders?.get("Content-Security-Policy")
 
@@ -42,9 +41,9 @@ class ShellWebTest {
         assertEquals("no-cache", intercept("https://localhost/")?.responseHeaders?.get("Cache-Control"))
 
     @Test
-    fun allowsTheInjectedBridgeScriptOnlyWithoutDocumentStartSupport() {
+    fun allowsTheBridgeScriptCapacitorInjectsIntoThePage() {
         val page = "<html><head>\n<script type=\"text/javascript\">bridge()</script>\n</head></html>"
-        val response = intercept("https://localhost/", documentStartScript = false, local = { html(page) })
+        val response = intercept("https://localhost/", local = { html(page) })
 
         assertEquals(
             ContentSecurityPolicy.build(servers, false, ContentSecurityPolicy.inlineScriptHash(page)),

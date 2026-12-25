@@ -2,16 +2,21 @@ package app.devicecloud.backup.bridge
 
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 
 /** Replaces Capacitor's `WebView` plugin so the app's origin is always served from the APK (§3.5). */
-@CapacitorPlugin(name = "LockedWebView")
+@CapacitorPlugin(name = "WebView")
 class LockedWebViewPlugin : Plugin() {
-    fun setServerAssetPath(call: PluginCall) = call.resolve()
+    @PluginMethod
+    fun setServerAssetPath(call: PluginCall) = call.unimplemented()
 
-    fun setServerBasePath(call: PluginCall) = call.resolve()
+    @PluginMethod
+    fun setServerBasePath(call: PluginCall) = call.unimplemented()
 
-    fun getServerBasePath(call: PluginCall) = call.resolve()
+    @PluginMethod
+    fun getServerBasePath(call: PluginCall) = call.unimplemented()
 
-    fun persistServerBasePath(call: PluginCall) = call.resolve()
+    @PluginMethod
+    fun persistServerBasePath(call: PluginCall) = call.unimplemented()
 }

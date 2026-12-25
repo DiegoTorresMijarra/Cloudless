@@ -294,6 +294,7 @@ Cómo se aplica **(mecanismo: decisión local)**:
 - Los nombres se comparan en **NFC y sin distinguir mayúsculas** (`sameName`), el del fichero y los de las carpetas padre.
 - Si el nombre lo ocupa ahora una carpeta, o un padre es ahora un fichero, la respuesta es `Unknown`. En MediaStore, un `.pending-<n>-<nombre>` en el disco da `Unknown`.
 - Cualquier fallo del listado (excepción, `SecurityException`, cursor nulo, `File.list()` nulo, `EXTRA_ERROR` o `EXTRA_LOADING`) da `Unknown`; en `enumerate`, una entrada `UnreadableDirectory`.
+- **En SAF, un listado vacío no es evidencia de ausencia** (decisión del usuario, 2026-12-25): el proveedor de almacenamiento local devuelve un cursor vacío, sin `EXTRA_ERROR`, cuando no ha podido leer la carpeta. Si el listado que probaría la ausencia (la carpeta padre o, si esta ya no está, el antepasado más cercano) viene vacío, la respuesta es `Unknown`. Una carpeta eliminada sigue dando `Missing` si ese antepasado lista algo. Consecuencia aceptada: vaciar una carpeta sin eliminarla (o eliminar la única entrada de su antepasado) no propaga esos borrados. La incidencia visible de esa carpeta está pendiente: `confirmMissing` no tiene todavía cómo informarla.
 - Si al enumerar no hay permiso, o se pierde a mitad, o falta la raíz (SAF y ruta), `enumerate` emite `UnreadableDirectory` con ruta `""`: una fuente sin acceso nunca parece una carpeta vacía.
 - La suite de contrato solo deja omitir a un adaptador las capacidades que su tipo de origen no tiene.
 

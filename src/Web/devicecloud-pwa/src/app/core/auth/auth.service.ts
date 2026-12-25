@@ -103,7 +103,7 @@ export class AuthService {
   }
 
   /** Redeems the code of `/auth/callback`. Returns the route to go to, or null if the sign in failed. */
-  async completeCallback(): Promise<string | null> {
+  async completeCallback(_url?: string): Promise<string | null> {
     try {
       const result = await firstValueFrom(this.oidc.checkAuth(undefined, AUTH_CONFIG_ID));
       if (!result.isAuthenticated || !(await this.loadUser())) return null;

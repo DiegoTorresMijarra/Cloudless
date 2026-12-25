@@ -1,3 +1,4 @@
+import { BROWSER_SHELL, SHELL } from '../shared/native/shell';
 import { Dialog } from '@angular/cdk/dialog';
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -80,6 +81,29 @@ describe('Shell', () => {
     user.set(me('admin'));
     await settle(fixture);
     expect(nav()).toContain('Administración');
+  });
+
+  it('cannot sign out offline in the browser, and can in the Android app (issue 0245)', async () => {
+    const button = () =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Cerrar sesión')!;
+    window.dispatchEvent(new Event('offline'));
+    fixture.detectChanges();
+    expect(button().disabled).toBe(true);
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: auth },
+        { provide: SecurityNotices, useValue: securityNotices },
+        { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } },
+      ],
+    });
+    fixture = TestBed.createComponent(Shell);
+    window.dispatchEvent(new Event('offline'));
+    fixture.detectChanges();
+    expect(button().disabled).toBe(false);
+    window.dispatchEvent(new Event('online'));
   });
 
   it('signs out', () => {

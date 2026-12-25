@@ -5,6 +5,10 @@ import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
 
 /** First-party public client of the PWA (docs/modules/identity.md, `FirstPartyClients`). */
 export const PWA_CLIENT_ID = 'devicecloud-pwa';
+/** Public client of the Android app (app-android.md section 3.3). */
+export const NATIVE_CLIENT_ID = 'devicecloud-android';
+/** Never loaded: the isolated sign-in screen of the app captures it (ADR-0034). */
+export const NATIVE_REDIRECT_URI = 'https://app.devicecloud.invalid/oauth/callback';
 
 /**
  * OIDC configuration (pwa.md section 4). The authority is the origin that served the PWA; in the Android app, the

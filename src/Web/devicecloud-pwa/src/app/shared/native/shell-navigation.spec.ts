@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { NavigationEnd, Router, provideRouter } from '@angular/router';
 import { App } from '../../app';
 import { authGuard } from '../../core/auth/guards';
 import { AuthService } from '../../core/auth/auth.service';
@@ -106,5 +106,16 @@ describe('the screen of a tapped notification', () => {
 
     await vi.waitFor(() => expect(auth.rememberReturnUrl).toHaveBeenCalledWith(`/runs/${RUN}`));
     expect(TestBed.inject(Router).url).toBe('/login');
+  });
+
+  it('navigates again to the screen it is already on, so that it is read again', async () => {
+    const router = await start(true);
+    await router.navigateByUrl(`/runs/${RUN}`);
+    const ended: string[] = [];
+    router.events.subscribe((e) => e instanceof NavigationEnd && ended.push(e.url));
+
+    navigate!({ route: 'job-runs', params: { runId: RUN } });
+
+    await vi.waitFor(() => expect(ended).toEqual([`/runs/${RUN}`]));
   });
 });

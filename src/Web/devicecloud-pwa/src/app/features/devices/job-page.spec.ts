@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { AuthService } from '../../core/auth/auth.service';
 import { RunSummary } from '../../shared/api/backup-api';
@@ -125,5 +125,38 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
     expect(pendingRequests()).toHaveLength(0);
     expect(root().querySelector('app-pending-deletion-section')).toBeNull();
     expect(text(harness.fixture, '[data-testid="run-row"]')).toContain('5 pendientes de borrar');
+  });
+
+  describe('read again', () => {
+    async function expectFreshRuns(): Promise<void> {
+      // What was on screen stays while it is read.
+      expect(rows()).toHaveLength(1);
+      await flush('/api/backup/jobs/j1', job);
+      await flush('/api/devices', [device]);
+      await flush('/api/backup/devices/d1/status', { lastContactAt: null, jobs: [] });
+      await flush('/api/backup/jobs/j1/runs', { items: [summary('r2'), summary('r1')], nextCursor: null });
+      // The deletions waiting are what a notification may be about.
+      const deletions = pendingRequests();
+      expect(deletions).toHaveLength(1);
+      deletions[0].flush([]);
+      await settle(harness.fixture);
+      expect(rows()).toHaveLength(2);
+      expect(text(harness.fixture, '[data-testid="job-device"]')).toContain('todavía no ha contactado');
+    }
+
+    it('when the app navigates to it again, as a tapped notification does', async () => {
+      await open([summary('r1')]);
+      await TestBed.inject(Router).navigateByUrl('/jobs/j1', { onSameUrlNavigation: 'reload' });
+      await settle(harness.fixture);
+      await expectFreshRuns();
+    });
+
+    it('when it comes back to the front', async () => {
+      await open([summary('r1')]);
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle(harness.fixture);
+      await expectFreshRuns();
+    });
   });
 });

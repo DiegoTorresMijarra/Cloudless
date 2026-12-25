@@ -1,4 +1,4 @@
-import { _android, expect, type AndroidDevice, type Page } from '@playwright/test';
+import { _android, expect, type AndroidDevice, type Locator, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
@@ -124,11 +124,33 @@ export class App {
     await expect(form).toBeHidden();
   }
 
+  /** A call to the plugin, as the web of the app makes it. */
+  private async bridge(method: string, options: object): Promise<void> {
+    await this.page.evaluate(
+      ([name, args]) => (window as unknown as { Capacitor: { nativePromise(p: string, m: string, o: object): Promise<unknown> } }).Capacitor.nativePromise('DeviceCloudBackup', name, args),
+      [method, options] as const,
+    );
+  }
+
+  /** The app asks the server for its Jobs, as «Este móvil» does. Needs no session of the web. */
+  askForJobs(): Promise<void> {
+    return this.bridge('refreshJobs', {});
+  }
+
+  /** The call behind «Copiar ahora», for when the button is disabled because a Run is going on. */
+  askForCopy(jobId: string): Promise<void> {
+    return this.bridge('runNow', { jobId });
+  }
+
   /** «Copiar ahora» of a Job in «Este móvil». */
   async copyNow(name: string): Promise<void> {
+    await (await this.copyNowButton(name)).click();
+  }
+
+  async copyNowButton(name: string): Promise<Locator> {
     await this.go('/this-device');
     const job = this.page.getByRole('listitem').filter({ has: this.page.getByRole('heading', { name, exact: true }) });
-    await job.getByRole('button', { name: 'Copiar ahora' }).click();
+    return job.getByRole('button', { name: 'Copiar ahora' });
   }
 }
 

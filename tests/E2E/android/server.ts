@@ -115,6 +115,7 @@ export async function jobs(bearer: string, deviceId: string): Promise<{ id: stri
 export interface Run {
   id: string;
   state: string;
+  startedAt: string;
   finishedAt: string | null;
   endReason: string | null;
   stats: { uploaded: number; linked: number; deleted: number; deletionPending: number; notUploaded: number };

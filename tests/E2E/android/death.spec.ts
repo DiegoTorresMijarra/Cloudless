@@ -1,10 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { api } from '../support/nodes';
 import { adb, appId, shell, until } from './adb';
 import { App } from './app';
 import { documentsFolder, write, type PhoneFile } from './media';
-import { startProxy, type PhoneRequest, type Proxy, type Trap } from './proxy';
+import { startProxy, type PhoneRequest, type Proxy } from './proxy';
 import * as server from './server';
 import { content, story } from './story';
 
@@ -43,36 +42,6 @@ async function kill(): Promise<{ at: number; how: string }> {
       `run-as ${appId} kill -9 $p && echo "kill -9"`,
   );
   return { at: Date.now(), how };
-}
-
-/** What «Ejecutar ahora» of the web does: the request on the server and the app asking for its Jobs. */
-async function runNow(): Promise<void> {
-  const response = await api(phone.bearer, 'POST', `/api/backup/jobs/${jobId}/run-now`);
-  expect(response.status).toBe(202);
-}
-
-const askForJobs = () =>
-  phone.app.page.evaluate(() =>
-    (window as unknown as { Capacitor: { nativePromise(p: string, m: string, o: object): Promise<unknown> } }).Capacitor.nativePromise('DeviceCloudBackup', 'refreshJobs', {}),
-  );
-
-/** Asks until the Run reaches the trap: the work of the previous Run may still be ending when first asked. */
-async function reach(trap: Trap): Promise<void> {
-  let caught = false;
-  void trap.caught.then(() => (caught = true));
-  let asked = 0;
-  await until(
-    'the Run reaches the point of the death',
-    async () => {
-      if (!caught && Date.now() - asked > 15_000) {
-        // Throws while the web of a just opened app is not loaded yet: asked again on the next round.
-        await askForJobs();
-        asked = Date.now();
-      }
-      return caught;
-    },
-    120_000,
-  );
 }
 
 async function newDocuments(phase: string, count: number): Promise<void> {
@@ -136,8 +105,8 @@ test('dies while scanning 200 files', async () => {
   const trap = proxy.trap('request', (line) => line === 'POST /api/backup/runs');
   jobId = await phone.documentsJob('keep');
   const before = new Set<string>();
-  await runNow();
-  await reach(trap);
+  await phone.runNow(jobId);
+  await phone.reach(trap);
   await shell('input keyevent KEYCODE_HOME');
   await trap.release();
   const death = await die('scanning', from, before);
@@ -152,8 +121,8 @@ function diesAt(phase: string, count: number, point: 'request' | 'answer', match
     const before = await known();
     const from = proxy.requests.length;
     const trap = proxy.trap(point, matches());
-    await runNow();
-    await reach(trap);
+    await phone.runNow(jobId);
+    await phone.reach(trap);
     const death = await die(phase, from, before);
     await check(death);
     await resumes(death);
@@ -178,8 +147,8 @@ test('dies while uploading and sends its first chunk again within a minute', asy
   const before = await known();
   const from = proxy.requests.length;
   const trap = proxy.trap('request', patch(2)());
-  await runNow();
-  await reach(trap);
+  await phone.runNow(jobId);
+  await phone.reach(trap);
   const death = await die('uploading', from, before);
   await stillOpen(death);
   const next = await until(
@@ -202,8 +171,8 @@ test('dies with complete not answered and does not open another Run', async () =
   const before = await known();
   const from = proxy.requests.length;
   const trap = proxy.trap('answer', ending('/complete')());
-  await runNow();
-  await reach(trap);
+  await phone.runNow(jobId);
+  await phone.reach(trap);
   const death = await die('completing', from, before);
   // The server has closed it already: what is left is the phone learning so.
   expect(await openRuns(death.before)).toEqual([true]);

@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test';
 import { shell, until } from './adb';
 import { App, deviceTime, expectNoAppFailures, keepEvidence } from './app';
 import { seed, type PhoneFile } from './media';
+import type { Trap } from './proxy';
 import * as server from './server';
+import { api } from '../support/nodes';
 import { chooseFolder } from './ui';
 
 /**
@@ -62,6 +64,36 @@ export class Story {
     const run = await this.run(jobName, jobId);
     expect(run.state.toLowerCase()).toBe('completed');
     return run;
+  }
+
+  /** What «Ejecutar ahora» of the web does on the server; the phone learns of it when it asks for its Jobs. */
+  async runNow(jobId: string): Promise<void> {
+    expect((await api(this.bearer, 'POST', `/api/backup/jobs/${jobId}/run-now`)).status).toBe(202);
+  }
+
+  /** Asks for the Jobs until `probe` answers: the work of the previous Run may still be ending when first asked. */
+  async asking<T>(what: string, probe: () => Promise<T | false | undefined>, timeoutMs = 120_000): Promise<T> {
+    let asked = 0;
+    return until(
+      what,
+      async () => {
+        const found = await probe();
+        if (!found && Date.now() - asked > 15_000) {
+          // Throws while the web of a just opened app is not loaded yet: asked again on the next round.
+          await this.app.askForJobs();
+          asked = Date.now();
+        }
+        return found;
+      },
+      timeoutMs,
+    );
+  }
+
+  /** Asks until a Run reaches the trap. */
+  async reach(trap: Trap): Promise<void> {
+    let caught = false;
+    void trap.caught.then(() => (caught = true));
+    await this.asking('the Run reaches the trap', async () => caught);
   }
 
   /** The files the server has of a source of this Device. */

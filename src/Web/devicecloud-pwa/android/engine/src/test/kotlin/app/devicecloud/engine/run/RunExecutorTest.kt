@@ -349,6 +349,53 @@ class RunExecutorTest {
     }
 
     @Test
+    fun `an adopted upload that was committed does not confirm a file that has another content now`() {
+        u.world.write("x")
+        u.scan.write("x", "other", u.scan.t0.plusSeconds(60))
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+        u.server.committed += "u-x"
+
+        completed(u.run())
+
+        assertEquals(IndexState.Pending, u.state("x"))
+        assertNull(u.scan.entry("x")!!.confirmedAt)
+    }
+
+    @Test
+    fun `an adopted upload of a content changed under the same date is planned again with the moment it was seen`() {
+        u.scan.write("x", "y")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+
+        completed(u.run())
+
+        assertEquals(u.scan.clock.wallNow(), u.server.replans.single().mtime)
+        assertEquals(IndexState.Confirmed, u.state("x"))
+        assertEquals(sha("y".toByteArray()), u.scan.entry("x")!!.sha256)
+    }
+
+    @Test
+    fun `an adopted upload of a file that does not stop changing is skipped and abandoned`() {
+        u.world.write("x")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+        val real = u.world.reader
+        var reads = 0L
+        u.world.reader = object : SourceReader by real {
+            override suspend fun openRead(source: SourceRef, path: String) =
+                u.scan.write(path, path, u.scan.t0.plusSeconds(++reads)).let { real.openRead(source, path) }
+        }
+
+        completed(u.run())
+
+        assertTrue(u.requests.isEmpty())
+        assertEquals("skipped", u.entry("x").result)
+        assertTrue(u.issues().any { it.code == ClientIssueCodes.FILE_CHANGING })
+        assertEquals(listOf("u-x"), u.abandoned.map { it.uploadId })
+    }
+
+    @Test
     fun `an upload refused for good is abandoned at its resource`() {
         u.world.write("a", "b")
         u.located = { if (it.nodePath == "docs/a") throw ProtocolException(400, "upload_metadata_mismatch") }

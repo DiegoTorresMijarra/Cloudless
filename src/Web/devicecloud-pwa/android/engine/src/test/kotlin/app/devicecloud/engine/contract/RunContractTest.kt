@@ -31,6 +31,7 @@ import app.devicecloud.engine.tus.BandwidthLimiter
 import app.devicecloud.engine.tus.TusUploader
 import app.devicecloud.engine.tus.UploadSource
 import java.io.FilterInputStream
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -49,7 +50,7 @@ class RunContractTest {
         RealServer.session,
     )
     private val protocol = HttpBackupProtocolClient(channel)
-    private val world = ScanWorld()
+    private var world = ScanWorld()
     private val limiter = BandwidthLimiter()
     private val tus = TusUploader(channel, limiter, chunkMaxBytes = RUN_CHUNK.toLong())
 
@@ -160,6 +161,33 @@ class RunContractTest {
 
         assertEquals("ready", protocol.getUpload(request.uploadId).state)
     }
+
+    @Test
+    fun `an adopted upload committed meanwhile does not confirm the content the file has now`() {
+        val (job, sourceName) = newJob()
+        val original = "${UUID.randomUUID()}"
+        world.write("doc", original)
+        beforeUpload = { throw IOException("the network is lost") }
+        val first = run(job, oneAtATime())
+        assertTrue("$first", first is RunOutcome.Interrupted)
+
+        // The local Run is lost, and the file is not the one that was planned any more.
+        world = ScanWorld()
+        world.write("doc", "${UUID.randomUUID()}", world.t0.plusSeconds(60))
+        beforeUpload = {
+            beforeUpload = {}
+            // Committed between the list of pending uploads and this one.
+            tus.upload(requests.last().copy(mtime = world.t0), bytes(original.toByteArray()))
+        }
+        completed(run(job, oneAtATime()))
+
+        assertEquals(IndexState.Pending, state(job.id, sourceName, "doc"))
+        completed(run(job, oneAtATime()))
+        assertEquals(IndexState.Confirmed, state(job.id, sourceName, "doc"))
+    }
+
+    private fun bytes(content: ByteArray) =
+        UploadSource { offset -> content.inputStream().apply { skip(offset) } }
 
     private fun run(job: AgentJob, limits: ProtocolLimits): RunOutcome {
         val executor = RunExecutor(

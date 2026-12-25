@@ -94,18 +94,21 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** One dialog of `configure`, `link` or `unlink` in the process, whatever instance of the plugin asks. */
     private val dialogOpen = AtomicBoolean()
 
-    /** Stops the live Run at a safe point; the Runs (0242) put theirs here. */
-    var stopLiveRun: suspend (StopReason) -> Unit = {}
-
     /** How long `unlink` waits for the live Run to stop. */
     internal var unlinkWait: Duration = Duration.ofSeconds(30)
 
     private var deviceSession: Pair<List<String>, ServerSession>? = null
 
+    /** Runs [block] once the live Run has stopped, keeping any other from starting (§8.5). */
+    private suspend fun withoutRuns(block: suspend () -> Unit) {
+        val ran = runGate.whileShut(unlinkWait, { runControl.stop(StopReason.Unlinked) }, block)
+        // None of the codes of §9 says that a Run did not stop in time.
+        if (!ran) throw BridgeError(null)
+    }
+
     fun linker(confirmation: LinkConfirmation, fallbackName: String) = DeviceLinker(
         ::serverSession, store, linkLock, serverUrlCache, confirmation, dialogOpen,
         stopWork = {
-            stopLiveRun(StopReason.Unlinked)
             withContext(Dispatchers.IO) {
                 val works = WorkManager.getInstance(context)
                 works.cancelUniqueWork(WorkManagerScheduler.TICK).result.get()
@@ -118,6 +121,7 @@ class AgentGraph private constructor(private val context: Context, private val v
             processScope.launch { runCatching { jobs.refresh() } }
         },
         fallbackName = fallbackName,
+        withoutRuns = ::withoutRuns,
     )
 
     fun statusReport() = DeviceStatusReport(

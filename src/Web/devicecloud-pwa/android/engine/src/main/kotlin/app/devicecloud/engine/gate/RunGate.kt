@@ -16,6 +16,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Proof of holding the lease. */
 data class RunPermit(val ownerId: String, val kind: LeaseKind, val request: PendingUserRun? = null)
@@ -34,6 +35,8 @@ class RunGate(
     private val newOwnerId: () -> String = { UUID.randomUUID().toString() },
     private val mutex: Mutex = processMutex,
 ) {
+    @Volatile private var shut = false
+
     /**
      * A "copy now" ([userJobId]) is noted before anything else and stays until [userRunDone]: a run
      * that dies or is rejected leaves it to the next owner. Null when another run holds the gate;
@@ -41,12 +44,11 @@ class RunGate(
      */
     suspend fun tryAcquire(kind: LeaseKind, userJobId: String? = null): RunPermit? {
         val permit = transaction {
+            if (shut) return@transaction null
             val now = clock.wallNow()
             val request = userJobId?.let { PendingUserRun(it, now) }?.also { putPendingUserRun(it) }
             val lease = runLease()
-            val free = lease == null || lease.ownerBootId != bootId ||
-                clock.elapsedRealtime() - lease.heartbeatElapsed >= EXPIRY
-            if (!free) return@transaction null
+            if (lease != null && !free(lease)) return@transaction null
             val permit = RunPermit(newOwnerId(), kind, request)
             putRunLease(RunLease(permit.ownerId, bootId, kind, now, now, clock.elapsedRealtime()))
             permit
@@ -89,11 +91,28 @@ class RunGate(
         do wait(HEARTBEAT_INTERVAL) while (renew(permit))
     }
 
-    /** Runs [block] with no Execution (§8.5). */
+    /**
+     * Runs [block] with no Execution (§8.5): from now on this instance gives the gate to nobody and notes no
+     * "copy now", [signal] tells the holder to stop and [block] waits for it to leave. False, without running
+     * [block], when it is still there after [limit].
+     */
     suspend fun whileShut(limit: Duration, signal: () -> Unit, block: suspend () -> Unit): Boolean {
-        block()
-        return true
+        shut = true
+        try {
+            signal()
+            withTimeoutOrNull(limit.toMillis()) {
+                while (transaction { runLease().let { it != null && !free(it) } }) delay(SHUT_POLL.toMillis())
+            } ?: return false
+            block()
+            return true
+        } finally {
+            shut = false
+        }
     }
+
+    /** Left behind by another boot of the process, or without a heartbeat for [EXPIRY]. */
+    private fun free(lease: RunLease): Boolean =
+        lease.ownerBootId != bootId || clock.elapsedRealtime() - lease.heartbeatElapsed >= EXPIRY
 
     private fun StateTransaction.heartbeat(permit: RunPermit): Boolean {
         val lease = runLease()
@@ -109,6 +128,8 @@ class RunGate(
     companion object {
         val HEARTBEAT_INTERVAL: Duration = Duration.ofSeconds(30)
         val EXPIRY: Duration = Duration.ofSeconds(90)
+
+        private val SHUT_POLL: Duration = Duration.ofMillis(50)
 
         private val processMutex = Mutex()
     }

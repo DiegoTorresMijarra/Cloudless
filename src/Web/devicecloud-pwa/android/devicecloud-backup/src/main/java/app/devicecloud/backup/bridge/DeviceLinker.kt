@@ -39,11 +39,13 @@ class DeviceLinker(
     private val confirmation: LinkConfirmation,
     /** One dialog at a time, for the whole process. */
     private val busy: AtomicBoolean,
-    /** Cancels the live Run and the work of WorkManager. */
+    /** Cancels the work of WorkManager. */
     private val stopWork: suspend () -> Unit,
     /** Schedules the work again; with a new link it also asks for the Jobs. */
     private val startWork: suspend () -> Unit,
     private val fallbackName: String,
+    /** Runs the block once no Run is live, and lets none start meanwhile. */
+    private val withoutRuns: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
     /**
      * Exchanges [code], asks the user about the account the server answered with and confirms or revokes the link. A link
@@ -90,17 +92,20 @@ class DeviceLinker(
         if (!ask(LinkQuestion.Unlink(mode, server.shownHost()))) throw BridgeError("cancelled_by_user")
         var unlinked = false
         try {
-            Scheduler.withoutPassWrites {
-                stopWork()
-                try {
-                    server.session.unlink(mode)
-                } catch (_: RelinkRequired) {
-                    throw dead()
-                } catch (_: IOException) {
-                    throw BridgeError("network")
+            // The Run first: it may need the turn of the scheduler to leave.
+            withoutRuns {
+                Scheduler.withoutPassWrites {
+                    stopWork()
+                    try {
+                        server.session.unlink(mode)
+                    } catch (_: RelinkRequired) {
+                        throw dead()
+                    } catch (_: IOException) {
+                        throw BridgeError("network")
+                    }
+                    unlinked = true
+                    store.transaction { putConfig(DEVICE_NAME, null) }
                 }
-                unlinked = true
-                store.transaction { putConfig(DEVICE_NAME, null) }
             }
         } finally {
             if (!unlinked) optional { startWork() }

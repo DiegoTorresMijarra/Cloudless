@@ -68,6 +68,12 @@ tasks.withType<Test>().configureEach {
     )
 }
 
+// Needs the `npm ci` of the PWA, which the build of the app needs anyway.
+val checkWebViewMinimum = tasks.register<Exec>("checkWebViewMinimum") {
+    commandLine("node", rootProject.file("check-webview-minimum.mjs").path)
+}
+tasks.named("check") { dependsOn(checkWebViewMinimum) }
+
 dependencies {
     robolectricAndroidAll.forEach { (level, jar) -> add(robolectricConfigurations.getValue(level).name, jar) }
 

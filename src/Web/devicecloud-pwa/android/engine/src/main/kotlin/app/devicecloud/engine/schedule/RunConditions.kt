@@ -16,5 +16,16 @@ data class RunConditions(val unmeteredNetwork: Boolean = false, val charging: Bo
 
     companion object {
         val NONE = RunConditions()
+
+        /**
+         * The conditions a single work waits for, for Jobs that ask for [sets]: the least demanding ones that are really
+         * those of a Job, since a mix of two would let the work run when neither may copy. Of those that do not include
+         * one another, one [device] meets now goes first, and waiting for Wi-Fi before waiting to be plugged in.
+         */
+        fun ofOneOf(sets: List<RunConditions>, device: DeviceConditions?): RunConditions {
+            val all = sets.distinct()
+            val least = all.filter { set -> all.none { it != set && set.includes(it) } }.sortedBy { it.charging }
+            return least.firstOrNull { device != null && it.metBy(device) } ?: least.first()
+        }
     }
 }

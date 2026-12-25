@@ -260,7 +260,7 @@ class Scheduler(
         val due = due()
         if (due.isEmpty()) return
         val skips = due.any { it.trigger == RunTrigger.MANUAL }
-        val conditions = conditionsOfTheWork(due)
+        val conditions = RunConditions.ofOneOf(due.map { it.conditions }, device)
         background.enqueueRun(
             RunRequest(
                 jobId = null,
@@ -269,17 +269,6 @@ class Scheduler(
                 requiresCharging = conditions.charging,
             ),
         )
-    }
-
-    /**
-     * The least demanding conditions that are really those of a Job: a mix of two Jobs would let the work run when
-     * neither may copy. Of those that do not include one another, one the Device meets now goes first.
-     */
-    private fun conditionsOfTheWork(due: List<DueJob>): RunConditions {
-        val all = due.map { it.conditions }.distinct()
-        // Waiting for Wi-Fi goes before waiting to be plugged in.
-        val least = all.filter { set -> all.none { it != set && set.includes(it) } }.sortedBy { it.charging }
-        return least.firstOrNull { device != null && it.metBy(device) } ?: least.first()
     }
 
     private fun StateTransaction.evaluate(copy: JobCopy, now: Instant): DueJob? {

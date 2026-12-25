@@ -190,10 +190,7 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
             }
             return when {
                 waiting -> SliceOutcome.Wait(null)
-                // What all of them ask for: asking for more would delay one that could go on.
-                unmet.isNotEmpty() -> SliceOutcome.ConditionsNotMet(
-                    RunConditions(unmet.all { it.unmeteredNetwork }, unmet.all { it.charging }),
-                )
+                unmet.isNotEmpty() -> SliceOutcome.ConditionsNotMet(RunConditions.ofOneOf(unmet, graph.conditions))
                 else -> SliceOutcome.Done
             }
         }

@@ -26,6 +26,7 @@ import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.Severity
 import app.devicecloud.engine.platform.SourceState
 import app.devicecloud.engine.platform.SourceStateKind
+import app.devicecloud.engine.platform.StateRetention
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.fakes.FakeEngineClock
@@ -433,5 +434,107 @@ abstract class EngineStateStoreContract {
         assertEquals(emptyList<JobCopy>(), tx { jobs() })
         assertNull(tx { indexEntry("j1", "a", "x") })
         assertEquals("o1", tx { runLease() }?.ownerId)
+    }
+
+    private fun savedJobState(phase: RunPhase) = tx {
+        putSourceState(sourceState("j1", 0, "photos"))
+        putIndexEntry(anEntry("j1", "photos", "a"))
+        putRun(run("r1", "j1", at, phase))
+        putPendingPlanItem(PendingPlanItem("j1", 1, "photos", "f1", PlanItemKind.Deletion, null, null, null))
+        putPendingUserRun(PendingUserRun("j1", at))
+    }
+
+    /** Sources, index entries, runs, plan items and requests of `j1`. */
+    private fun jobState() = tx {
+        listOf(
+            sourceStates("j1").size,
+            indexEntries("j1", "photos", null, 10).size,
+            runs("j1").size,
+            pendingPlan("j1", null, 10).size,
+            pendingUserRuns().size,
+        )
+    }
+
+    private fun days(count: Long) = at + Duration.ofDays(count)
+
+    @Test
+    fun finishedRunsLoseTheirEntriesAndBatches() {
+        tx {
+            for ((id, phase) in listOf("done" to RunPhase.Done, "open" to RunPhase.Uploading)) {
+                putRun(run(id, "j1", at, phase))
+                putRunBatch(LocalRunBatch(id, 1, "b", 1, 0, BatchState.Accepted))
+                putRunEntry(runEntry(id, 1))
+                putRunIssue(LocalRunIssue(id, 1, "docs", null, "client_unreadable"))
+            }
+        }
+
+        tx { prune(setOf("j1"), at) }
+
+        assertEquals(0 to 0, tx { runEntries("done", null, 10).size to runBatches("done").size })
+        assertEquals("done", tx { run("done") }?.id)
+        assertEquals(1, tx { runIssues("done").size })
+        assertEquals(1 to 1, tx { runEntries("open", null, 10).size to runBatches("open").size })
+    }
+
+    @Test
+    fun eachJobKeepsItsLastHundredRuns() {
+        fun id(n: Int) = "r%03d".format(n)
+        tx {
+            for (n in 0 until 103) {
+                // The oldest is still unfinished.
+                val phase = if (n == 0) RunPhase.Uploading else RunPhase.Done
+                putRun(run(id(n), "j1", at.plusSeconds(n * 3600L), phase))
+            }
+            putRun(run("lone", "j2", at, RunPhase.Failed))
+            putRunIssue(LocalRunIssue(id(1), 1, "docs", null, "client_unreadable"))
+        }
+
+        tx { prune(setOf("j1", "j2"), at) }
+
+        assertEquals(listOf(0) + (3..102), tx { (0 until 103).filter { run(id(it)) != null } })
+        assertEquals(emptyList<LocalRunIssue>(), tx { runIssues(id(1)) })
+        assertEquals("lone", tx { run("lone") }?.id)
+    }
+
+    @Test
+    fun aJobLosesItsStateAfterThirtyDaysWithoutBeingListed() {
+        savedJobState(RunPhase.Done)
+        val whole = listOf(1, 1, 1, 1, 1)
+
+        tx { prune(emptySet(), at) }
+        tx { prune(emptySet(), days(29)) }
+        assertEquals(whole, jobState())
+
+        // Listed again: the count starts over.
+        tx { prune(setOf("j1"), days(29)) }
+        tx { prune(emptySet(), days(31)) }
+        tx { prune(emptySet(), days(60)) }
+        assertEquals(whole, jobState())
+
+        tx { prune(emptySet(), days(61)) }
+        assertEquals(listOf(0, 0, 0, 0, 0), jobState())
+        assertNull(tx { config(StateRetention.ABSENT_SINCE + "j1") })
+    }
+
+    @Test
+    fun aJobWithAnUnfinishedRunIsNotForgotten() {
+        savedJobState(RunPhase.Uploading)
+
+        tx { prune(emptySet(), at) }
+        tx { prune(emptySet(), days(90)) }
+
+        assertEquals(listOf(1, 1, 1, 1, 1), jobState())
+    }
+
+    @Test
+    fun runsAreReadByPagesAndTheirLastStartWithoutReadingThem() {
+        tx { (1..3).forEach { putRun(run("r$it", "j1", at.plusSeconds(it.toLong()), RunPhase.Done)) } }
+
+        assertEquals(listOf("r3", "r2"), tx { runs("j1", 0, 2).map { it.id } })
+        assertEquals(listOf("r1"), tx { runs("j1", 2, 2).map { it.id } })
+        assertEquals(at.plusSeconds(3), tx { lastRunStart("j1") })
+        assertEquals(at.plusSeconds(2), tx { lastRunStart("j1", at.plusSeconds(2)) })
+        assertNull(tx { lastRunStart("j1", at) })
+        assertNull(tx { lastRunStart("other") })
     }
 }

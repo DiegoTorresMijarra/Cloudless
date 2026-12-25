@@ -214,6 +214,20 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
 
     override fun runs(jobId: String) = runsWhere("WHERE JobId = ? ORDER BY StartedAt DESC", jobId)
 
+    override fun runs(jobId: String, offset: Int, limit: Int) =
+        runsWhere("WHERE JobId = ? ORDER BY StartedAt DESC LIMIT ? OFFSET ?", jobId, limit, offset)
+
+    override fun lastRunStart(jobId: String, notAfter: Instant?): Instant? {
+        val upTo = if (notAfter == null) "" else " AND StartedAt <= ?"
+        val args = listOfNotNull<Any>(jobId, notAfter)
+        return query(
+            "SELECT StartedAt FROM LocalRun WHERE JobId = ?$upTo ORDER BY StartedAt DESC LIMIT 1",
+            *args.toTypedArray(),
+        ) { instant("StartedAt") }.firstOrNull()
+    }
+
+    override fun prune(listedJobIds: Set<String>, now: Instant) {}
+
     override fun unfinishedRuns(): List<LocalRun> {
         val open = RunPhase.entries.filterNot { it.isFinal }.joinToString { "'${it.name}'" }
         return runsWhere("WHERE Phase IN ($open) ORDER BY StartedAt")

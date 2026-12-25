@@ -1,5 +1,6 @@
 package app.devicecloud.engine.platform.fakes
 
+import java.time.Instant
 import app.devicecloud.engine.platform.AlertKind
 import app.devicecloud.engine.platform.AlertState
 import app.devicecloud.engine.platform.EngineStateStore
@@ -105,6 +106,13 @@ class InMemoryEngineStateStore : EngineStateStore {
 
         override fun runs(jobId: String) =
             runs.values.filter { it.jobId == jobId }.sortedByDescending { it.startedAt }
+
+        override fun runs(jobId: String, offset: Int, limit: Int) = runs(jobId).drop(offset).take(limit)
+
+        override fun lastRunStart(jobId: String, notAfter: Instant?) =
+            runs(jobId).firstOrNull { notAfter == null || it.startedAt <= notAfter }?.startedAt
+
+        override fun prune(listedJobIds: Set<String>, now: Instant) {}
 
         override fun unfinishedRuns() = runs.values.filterNot { it.phase.isFinal }.sortedBy { it.startedAt }
 

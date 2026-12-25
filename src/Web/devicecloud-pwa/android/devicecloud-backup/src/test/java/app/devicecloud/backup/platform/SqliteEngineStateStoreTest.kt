@@ -165,7 +165,8 @@ class SqliteEngineStateStoreTest {
         assertEquals("2", store.value("PRAGMA synchronous"))
         assertEquals("1", store.value("PRAGMA foreign_keys"))
         assertEquals("1", store.value("PRAGMA secure_delete"))
-        assertEquals("3", store.value("PRAGMA user_version"))
+        assertEquals("4", store.value("PRAGMA user_version"))
+        assertEquals("LocalRun", store.value("SELECT tbl_name FROM sqlite_master WHERE name = 'LocalRunByJob'"))
     }
 
     @Test
@@ -387,7 +388,7 @@ class SqliteEngineStateStoreTest {
         val upgraded = open(migrations = STATE_MIGRATIONS + next)
 
         upgraded.tx { assertEquals(3, indexEntries("job", "photos", null, 10).size) }
-        assertEquals("4", upgraded.value("PRAGMA user_version"))
+        assertEquals("5", upgraded.value("PRAGMA user_version"))
         assertEquals("0", upgraded.value("SELECT COUNT(*) FROM Extra"))
         assertEquals(emptyList<String>(), setAside())
     }

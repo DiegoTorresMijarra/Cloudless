@@ -1,5 +1,7 @@
 package app.devicecloud.engine.schedule
 
+import app.devicecloud.engine.platform.PlanItemKind
+import app.devicecloud.engine.platform.LocalRunEntry
 import app.devicecloud.engine.platform.ConditionState
 import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
 import app.devicecloud.engine.platform.AccessState
@@ -101,6 +103,33 @@ class SchedulerTest {
         }
 
         assertNull(runBlocking { store.transaction { config("scheduler.queryHold") } })
+    }
+
+    @Test
+    fun `the retention runs after every good answer of Jobs, also an unchanged one, and never after a failed one`() {
+        fun finishedEntry(run: String) = runBlocking {
+            store.transaction {
+                putRun(LocalRun(run, "job", 1, null, "schedule", RunKind.Normal, RunPhase.Done, "s", clock.wallNow(), null, null, null))
+                putRunEntry(LocalRunEntry(run, 1, "d", "a", PlanItemKind.File, 1, clock.wallNow(), null, null, null, null, null, 0))
+            }
+        }
+        fun entries(run: String) = runBlocking { store.transaction { runEntries(run, null, 10).size } }
+        serve(job())
+
+        finishedEntry("first")
+        tick()
+        assertEquals(0, entries("first"))
+
+        finishedEntry("second")
+        tick()
+        assertEquals(2, asked.size)
+        assertEquals(etag, asked.last())
+        assertEquals(0, entries("second"))
+
+        finishedEntry("third")
+        failure = IOException("offline")
+        tick()
+        assertEquals(1, entries("third"))
     }
 
     private fun tick() = runBlocking { scheduler().tick() }

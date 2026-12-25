@@ -476,7 +476,7 @@ internal class UploadPass(
     private suspend fun gone(entry: LocalRunEntry) {
         if (!running()) throw ProtocolException(409, ProtocolFailure.RUN_NOT_ACTIVE.code)
         attempted(entry)
-        turn.withLock { error = IOException("The server gave up an upload.") }
+        turn.withLock { error = RunStuck("The server gave up an upload.") }
     }
 
     private suspend fun refused(entry: LocalRunEntry, e: ProtocolException) {

@@ -223,7 +223,7 @@ class RunExecutor(
                 scheduler.defer(left.retryAfter)
                 RunOutcome.Deferred(left.retryAfter)
             }
-            else -> RunOutcome.Interrupted(left.error ?: IOException("Some uploads are left."))
+            else -> RunOutcome.Interrupted(left.error ?: RunStuck("Some uploads are left."))
         }
     }
 

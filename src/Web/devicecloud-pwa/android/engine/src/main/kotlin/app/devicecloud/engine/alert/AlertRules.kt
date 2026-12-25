@@ -9,6 +9,7 @@ import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.Notifier
 import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.StateTransaction
+import app.devicecloud.engine.run.JOB_FAILURES
 import app.devicecloud.engine.run.PENDING_DELETIONS
 import app.devicecloud.engine.run.QUOTA_EXCEEDED
 import app.devicecloud.engine.session.CredentialNotLoaded
@@ -46,6 +47,7 @@ class AlertRules(
             jobs().forEach { job ->
                 val name = JSONObject(job.json).optString("name")
                 failedRun(job.jobId, name, shown)
+                stuck(job.jobId, name, shown)
                 pendingDeletions(job.jobId, name, shown)
             }
             relink(session, shown)
@@ -75,9 +77,18 @@ class AlertRules(
             shown.takeBack { kind, key -> kind == AlertKind.RunFailed && key == jobId }
             return
         }
+        alertFailure(jobId, latest.serverRunId, jobName, shown)
+    }
+
+    /** A Job that fails slice after slice may never end a run: it alerts as a failed one. */
+    private fun StateTransaction.stuck(jobId: String, jobName: String, shown: Shown) {
+        if ((config(JOB_FAILURES + jobId)?.toIntOrNull() ?: 0) >= STUCK_SLICES) alertFailure(jobId, null, jobName, shown)
+    }
+
+    private fun StateTransaction.alertFailure(jobId: String, runId: String?, jobName: String, shown: Shown) {
         val last = alertState(AlertKind.RunFailed, jobId)?.lastShownAt
         if (last != null && Duration.between(last, clock.wallNow()).abs() < ONE_PER_JOB) return
-        show(EngineAlert(AlertKind.RunFailed, jobId, jobId = jobId, runId = latest.serverRunId, jobName = jobName), shown)
+        show(EngineAlert(AlertKind.RunFailed, jobId, jobId = jobId, runId = runId, jobName = jobName), shown)
     }
 
     private fun StateTransaction.pendingDeletions(jobId: String, jobName: String, shown: Shown) {
@@ -159,6 +170,7 @@ class AlertRules(
         const val DEVICE = "device"
         /** The note of the session and the check for updates when the server refuses this protocol. */
         const val PROTOCOL_NOTE = "protocolUnsupported"
+        const val STUCK_SLICES = 3
         val ONE_PER_JOB: Duration = Duration.ofDays(1)
         /** Ended by the user, the system or a change of the Job: none of them is a failure of the copy. */
         val STOPPED = setOf("user_stopped", "inactive", "superseded", "plan_outdated", "device_relink_required")

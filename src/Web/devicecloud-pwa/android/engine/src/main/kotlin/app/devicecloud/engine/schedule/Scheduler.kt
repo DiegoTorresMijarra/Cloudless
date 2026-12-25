@@ -14,6 +14,7 @@ import app.devicecloud.engine.platform.Severity
 import app.devicecloud.engine.platform.SourceState
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
+import app.devicecloud.engine.run.JOB_FAILURES
 import app.devicecloud.engine.protocol.JobsResult
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentSchedule
@@ -232,6 +233,7 @@ class Scheduler(
             putConfig(REGISTERED + it, null)
             putConfig(CLOCK_ANCHOR + it, null)
             putConfig(STOPPED_AT + it, null)
+            putConfig(JOB_FAILURES + it, null)
         }
         replaceJobs(copies)
         putConfig(ETAG, result.etag)
@@ -425,6 +427,7 @@ class Scheduler(
             jobs().forEach {
                 putConfig(REGISTERED + it.jobId, null)
                 putConfig(CLOCK_ANCHOR + it.jobId, null)
+                putConfig(JOB_FAILURES + it.jobId, null)
             }
             listOf(ETAG, UPLOAD_LIMIT, DEVICE, RUN_HOLD, QUERY_HOLD).forEach { putConfig(it, null) }
         }

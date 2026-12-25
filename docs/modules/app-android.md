@@ -459,7 +459,7 @@ Concretado al implementar la plataforma (0242):
 - **«Detener»** deja abierta la Ejecución y la retiene hasta la siguiente pauta de su Job (con sus condiciones) o hasta «Copiar ahora»; la retención está en el almacén y sobrevive a la muerte del proceso. También borra las órdenes pendientes. Alcanza también a los trabajos UIDT de «Copiar ahora» que el sistema aún no ha arrancado, que se retiran (en API 29-33, las órdenes aún no entregadas al servicio quedan fuera).
 
 Cómo recorre un tramo los Jobs (`BackupSlice`, 0242):
-- Primero el Job de «Copiar ahora» (`manual`, sin condiciones), después los vencidos según `Scheduler.due()`: antes los que tienen una Ejecución abierta y, dentro de cada grupo, por último inicio. Un Job cuyas condiciones no se cumplen no abre Ejecución y no frena a los demás.
+- Primero el Job de «Copiar ahora» (`manual`, sin condiciones), después los vencidos según `Scheduler.due()`: al final los que llevan algún tramo seguido sin poder avanzar y, entre los demás, antes los que tienen una Ejecución abierta y, dentro de cada grupo, por último inicio. Un Job cuyas condiciones no se cumplen no abre Ejecución y no frena a los demás.
 - Con el primer Job se promueve el tramo y, después, se arma el plazo: al vencer (`deadlineWait`) se convierte en una `StopSignal` para el motor.
 - El progreso se lee del almacén como mucho una vez por segundo; los totales son nulos hasta que la Ejecución sube.
 - Una Fuente que ningún lector acepta queda como incidencia `client_source_not_found`; el tramo sigue.
@@ -472,7 +472,10 @@ Cómo recorre un tramo los Jobs (`BackupSlice`, 0242):
 | `JobOutdated` | Vuelve a pedir los Jobs y reintenta una vez; si sigue igual, `Wait` sin plazo al final |
 | `Stopped` por plazo o parada | Termina con `Continue` (sin ellos, `Done`) |
 | `Deferred` | Termina con `Wait` del plazo del servidor, o 1 h si no lo da |
-| `Interrupted` | Por plazo o parada, `Continue`; revinculación, sin vínculo o 426, `Done`; el resto, `Wait` sin plazo |
+| `Interrupted` de un solo Job: respuesta de error del servidor (salvo 401, 426 y 429), ficheros que quedan sin subir o plan caducado 3 veces | Sigue con el siguiente; al final, `Wait` sin plazo |
+| `Interrupted` de todo el Dispositivo (red, respuesta ilegible, sesión, 426, límites) | Revinculación, sin vínculo o 426, `Done`; el resto, `Wait` sin plazo. Por plazo o parada, cualquier `Interrupted` es `Continue` |
+
+Los tramos seguidos en los que un Job no avanza se cuentan en `Config` (`job.failures:<jobId>`; un 502, 503 o 504 no cuenta) hasta que termina una Ejecución suya; a partir del tercero se avisa como de una Ejecución fallida, con el mismo tope de una por Job cada 24 h (§10).
 
 Al acabar los Jobs: si alguno quedó para reintentar, `Wait` sin plazo; si no, si alguno no cumplía sus condiciones, condiciones incumplidas; si no, `Done`.
 

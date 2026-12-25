@@ -84,7 +84,7 @@ class PlanCoordinator(
             var outcome: PlanOutcome? = cancelledMeanwhile(job, permit)
             var attempts = 0
             while (outcome == null && attempts++ < ATTEMPTS) outcome = attempt(job, trigger, limits, permit)
-            outcome ?: PlanOutcome.Interrupted(IOException("The plan was outdated $ATTEMPTS times in a row."))
+            outcome ?: PlanOutcome.Interrupted(RunStuck("The plan was outdated $ATTEMPTS times in a row."))
         } catch (_: LeaseLost) {
             PlanOutcome.Stopped
         } catch (e: ProtocolException) {

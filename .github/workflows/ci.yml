@@ -32,7 +32,7 @@ on:
       android_e2e_group:
         description: "Grupo de escenarios de android-e2e"
         type: choice
-        options: [all, copy, sources, deletions, link]
+        options: [all, copy, sources, deletions, link, update]
         default: all
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:

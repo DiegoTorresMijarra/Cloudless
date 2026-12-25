@@ -34,6 +34,13 @@ export class App {
     const media = sdk >= 33 ? ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'POST_NOTIFICATIONS'] : ['READ_EXTERNAL_STORAGE'];
     for (const permission of [...media, 'ACCESS_MEDIA_LOCATION']) await shell(`pm grant ${appId} android.permission.${permission}`);
     await shell(`dumpsys deviceidle whitelist +${appId}`);
+    // The group `update` installs from the app; changing it while the app runs may kill it.
+    await shell(`appops set ${appId} REQUEST_INSTALL_PACKAGES allow`);
+    return App.attach();
+  }
+
+  /** Starts the app as it is and takes its WebView. */
+  static async attach(): Promise<App> {
     await launch();
 
     const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === serial());

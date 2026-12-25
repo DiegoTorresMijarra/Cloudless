@@ -1,8 +1,9 @@
-import { _android, expect, type AndroidDevice, type Page } from '@playwright/test';
+import { _android, expect, type AndroidDevice, type Locator, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
-import { confirmDialog, dump, dumpXml, hideKeyboard, tap, type, waitNode } from './ui';
+import { appFailures } from './crashes';
+import { confirmDialog, dump, dumpXml, fill, tap, waitNode } from './ui';
 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
 export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
@@ -10,6 +11,25 @@ export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
 /** By its component: `am start -p` fails on the API 36 image. */
 export async function launch(): Promise<void> {
   await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${appId}/.MainActivity`);
+}
+
+/**
+ * `pm clear` answers before the kill that goes with it has happened: an app started right after it can be killed seconds
+ * later. That kill is queued ahead of the broadcast that says the data is cleared, so idle broadcasts mean it is done.
+ */
+export async function clearApp(): Promise<void> {
+  await shell(`pm clear ${appId}`);
+  await shell('am wait-for-broadcast-idle');
+}
+
+/**
+ * The new version is in place before the package manager is done with the old one: it still stops the package, and an
+ * app started in between is removed with it, leaving a process without an activity.
+ */
+export async function settleInstall(): Promise<void> {
+  await shell('pm wait-for-handler --timeout 60000');
+  await shell('pm wait-for-background-handler --timeout 60000');
+  await shell('am wait-for-broadcast-idle');
 }
 
 export class App {
@@ -29,7 +49,7 @@ export class App {
   }
 
   private static async start(): Promise<App> {
-    await shell(`pm clear ${appId}`);
+    await clearApp();
     const sdk = Number(await shell('getprop ro.build.version.sdk'));
     const media = sdk >= 33 ? ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'POST_NOTIFICATIONS'] : ['READ_EXTERNAL_STORAGE'];
     for (const permission of [...media, 'ACCESS_MEDIA_LOCATION']) await shell(`pm grant ${appId} android.permission.${permission}`);
@@ -74,12 +94,8 @@ export class App {
     await this.page.getByRole('button', { name: 'Iniciar sesión' }).click();
     const fields = async (index: number) =>
       until('the sign-in form', async () => (await dump()).filter((n) => n.className === 'android.widget.EditText')[index], 60_000);
-    await tap(await fields(0));
-    await type(userName);
-    await hideKeyboard();
-    await tap(await fields(1));
-    await type(password);
-    await hideKeyboard();
+    await fill(() => fields(0), userName);
+    await fill(() => fields(1), password, { secret: true });
     await tap(await waitNode('«Entrar»', (node) => node.text === 'Entrar' || node.description === 'Entrar'));
     await this.page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 60_000 });
   }
@@ -118,15 +134,51 @@ export class App {
     await expect(form).toBeHidden();
   }
 
+  /** A call to the plugin, as the web of the app makes it. */
+  private async bridge(method: string, options: object): Promise<void> {
+    await this.page.evaluate(
+      ([name, args]) => (window as unknown as { Capacitor: { nativePromise(p: string, m: string, o: object): Promise<unknown> } }).Capacitor.nativePromise('DeviceCloudBackup', name, args),
+      [method, options] as const,
+    );
+  }
+
+  /** The app asks the server for its Jobs, as «Este móvil» does. Needs no session of the web. */
+  askForJobs(): Promise<void> {
+    return this.bridge('refreshJobs', {});
+  }
+
+  /** The call behind «Copiar ahora», for when the button is disabled because a Run is going on. */
+  askForCopy(jobId: string): Promise<void> {
+    return this.bridge('runNow', { jobId });
+  }
+
   /** «Copiar ahora» of a Job in «Este móvil». */
   async copyNow(name: string): Promise<void> {
+    await (await this.copyNowButton(name)).click();
+  }
+
+  async copyNowButton(name: string): Promise<Locator> {
     await this.go('/this-device');
     const job = this.page.getByRole('listitem').filter({ has: this.page.getByRole('heading', { name, exact: true }) });
-    await job.getByRole('button', { name: 'Copiar ahora' }).click();
+    return job.getByRole('button', { name: 'Copiar ahora' });
   }
 }
 
 /** Screenshot and window tree of the emulator, when a step fails. Never hides the failure with one of its own. */
+/** Now on the clock of the device, as `logcat -T` takes it. */
+export async function deviceTime(): Promise<string> {
+  return `${await shell('date +%s')}.000`;
+}
+
+/**
+ * Fails if the app had an ANR or an uncaught exception since `since`. With the error dialogs of the system hidden
+ * (run.sh) nothing else would show it.
+ */
+export async function expectNoAppFailures(since: string): Promise<void> {
+  const logcat = (await adb('logcat', '-d', '-v', 'brief', '-b', 'main,system,crash', '-T', since)).toString();
+  expect(appFailures(logcat), 'ANR or FATAL EXCEPTION of the app in logcat').toEqual([]);
+}
+
 export async function keepEvidence(title: string): Promise<void> {
   const folder = join(__dirname, '..', '.android', 'artifacts');
   const name = title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80);

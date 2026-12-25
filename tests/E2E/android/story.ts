@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { shell, until } from './adb';
-import { App, keepEvidence } from './app';
+import { App, deviceTime, expectNoAppFailures, keepEvidence } from './app';
 import { seed, type PhoneFile } from './media';
+import type { Trap } from './proxy';
 import * as server from './server';
+import { api } from '../support/nodes';
 import { chooseFolder } from './ui';
 
 /**
  * What every group starts with: a clean app with its own user on the shared stack, and the steps they repeat.
- * The tests of a group are steps of one story over the same installation.
+ * The tests of a group are steps of one story over the same installation, or, with {@link independent}, separate cases.
  */
 export class Story {
   app!: App;
@@ -64,6 +66,36 @@ export class Story {
     return run;
   }
 
+  /** What «Ejecutar ahora» of the web does on the server; the phone learns of it when it asks for its Jobs. */
+  async runNow(jobId: string): Promise<void> {
+    expect((await api(this.bearer, 'POST', `/api/backup/jobs/${jobId}/run-now`)).status).toBe(202);
+  }
+
+  /** Asks for the Jobs until `probe` answers: the work of the previous Run may still be ending when first asked. */
+  async asking<T>(what: string, probe: () => Promise<T | false | undefined>, timeoutMs = 120_000): Promise<T> {
+    let asked = 0;
+    return until(
+      what,
+      async () => {
+        const found = await probe();
+        if (!found && Date.now() - asked > 15_000) {
+          // Throws while the web of a just opened app is not loaded yet: asked again on the next round.
+          await this.app.askForJobs();
+          asked = Date.now();
+        }
+        return found;
+      },
+      timeoutMs,
+    );
+  }
+
+  /** Asks until a Run reaches the trap. */
+  async reach(trap: Trap): Promise<void> {
+    let caught = false;
+    void trap.caught.then(() => (caught = true));
+    await this.asking('the Run reaches the trap', async () => caught);
+  }
+
   /** The files the server has of a source of this Device. */
   async onServer(source: string): Promise<server.ServerFile[]> {
     const root = await server.deviceRoot(this.bearer, this.deviceId);
@@ -75,29 +107,75 @@ export class Story {
 export const content = (files: { name: string; sha256: string }[]) =>
   files.map(({ name, sha256 }) => ({ name, sha256 })).sort((a, b) => a.name.localeCompare(b.name));
 
-/** The hooks of a group, with a phone that has `photos` photos and `documents` documents. */
-export function story(photos: number, documents: number): Story {
+/**
+ * The hooks of a group whose cases do not depend on each other: a failure does not leave the rest unrun. Each worker
+ * prepares the installation in the `beforeEach` of its first case (a failed `beforeAll` would fail them all), and
+ * Playwright starts another worker after a failure, so the next case begins clean.
+ */
+export function independent(photos: number, documents: number, prepare: (current: Story) => Promise<void>): Story {
   const current = new Story();
-  test.describe.configure({ mode: 'serial' });
+  let since = '';
+  let ready = false;
 
   test.beforeAll(async () => {
-    current.user = await server.newUser();
-    current.phone = await seed(photos, documents);
-    current.app = await App.startClean();
+    since = await deviceTime();
   });
 
   test.afterAll(async () => {
     await current.app?.close();
+    if (since) await expectNoAppFailures(since);
+  });
+
+  test.beforeEach(async ({}, info) => {
+    if (ready) {
+      current.bearer = await current.user.bearer();
+      return;
+    }
+    // Installing, linking and the first copy take longer than a case.
+    info.setTimeout(info.timeout + 8 * 60_000);
+    await start(current, photos, documents);
+    current.bearer = await current.user.bearer();
+    await prepare(current);
+    ready = true;
+  });
+
+  keepEvidenceOfFailures();
+  return current;
+}
+
+async function start(current: Story, photos: number, documents: number): Promise<void> {
+  current.user = await server.newUser();
+  current.phone = await seed(photos, documents);
+  current.app = await App.startClean();
+}
+
+function keepEvidenceOfFailures(): void {
+  test.afterEach(async ({}, info) => {
+    if (info.status !== info.expectedStatus) await keepEvidence(info.title);
+  });
+}
+
+/** The hooks of a group, with a phone that has `photos` photos and `documents` documents. */
+export function story(photos: number, documents: number): Story {
+  const current = new Story();
+  test.describe.configure({ mode: 'serial' });
+  let since = '';
+
+  test.beforeAll(async () => {
+    since = await deviceTime();
+    await start(current, photos, documents);
+  });
+
+  test.afterAll(async () => {
+    await current.app?.close();
+    if (since) await expectNoAppFailures(since);
   });
 
   test.beforeEach(async () => {
     if (current.user) current.bearer = await current.user.bearer();
   });
 
-  test.afterEach(async ({}, info) => {
-    if (info.status !== info.expectedStatus) await keepEvidence(info.title);
-  });
-
+  keepEvidenceOfFailures();
   return current;
 }
 

@@ -1,7 +1,13 @@
 package app.devicecloud.engine.http
 
 import app.devicecloud.engine.protocol.v1.ProtocolException
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.Connection
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -26,6 +32,9 @@ class HttpChannel(
 ) {
     private val state = ChannelState(servers, protocolVerdict)
 
+    /** The connections that have already carried a request. */
+    private val usedConnections = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Connection, Boolean>()))
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -40,6 +49,8 @@ class HttpChannel(
         .addInterceptor(ProtocolHeadersInterceptor(state, agent))
         .addInterceptor(RateBudgetInterceptor(state, clock))
         .addInterceptor(ServerSelectionInterceptor(state))
+        // Below the choice of server: the second send goes to the same one.
+        .addInterceptor(ClosedConnectionInterceptor())
         .addInterceptor(TimeoutInterceptor(state))
         .addInterceptor(RedactionInterceptor(log))
         .addNetworkInterceptor(::onNetwork)
@@ -56,10 +67,36 @@ class HttpChannel(
 
     private fun onNetwork(chain: Interceptor.Chain): Response {
         chain.request().tag(SentMarker::class.java)?.set(true)
+        chain.connection()?.let { chain.request().tag(ReusedMarker::class.java)?.set(!usedConnections.add(it)) }
         val response = chain.proceed(chain.request())
         // OkHttp repeats a 503 with "Retry-After: 0" by itself, even a POST that must not be repeated.
         if (response.code != 503 || response.header("Retry-After") != "0") return response
         return response.newBuilder().header("Retry-After", "1").build()
+    }
+}
+
+/** Marks, in a network interceptor, that the connection of the request had carried another one before. */
+private class ReusedMarker : AtomicBoolean()
+
+/**
+ * A server closes the connections it has kept idle, and the next request on one of them ends without any answer. A read that
+ * the channel does not retry ([SingleAttempt]) is then sent once more, at once. Nothing else is: not an answer of the server,
+ * not a time out, not a failure on a new connection.
+ */
+private class ClosedConnectionInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.method != "GET" || request.tag(SingleAttempt::class.java) == null) return chain.proceed(request)
+
+        val reused = ReusedMarker()
+        val marked = request.newBuilder().tag(ReusedMarker::class.java, reused).build()
+        return try {
+            chain.proceed(marked)
+        } catch (e: IOException) {
+            // `java.net.ProtocolException` is an answer that cannot be read, so something did arrive.
+            if (!reused.get() || chain.isCanceled() || e is InterruptedIOException || e is java.net.ProtocolException) throw e
+            chain.proceed(request)
+        }
     }
 }
 

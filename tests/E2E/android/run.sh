@@ -49,6 +49,51 @@ collect() {
   docker logs "$E2E_SERVER_CONTAINER" 2>&1 | redact > "$artifacts/server.log" || true
 }
 
+# An emulator that has just booted can drop the connection for a moment («device offline»).
+phone() {
+  local try
+  for try in 1 2 3 4 5; do
+    adb wait-for-device
+    adb "$@" && return 0
+    echo "adb $1 failed, try $try" >&2
+    sleep 3
+  done
+  return 1
+}
+
+# A freshly booted emulator may still be busy enough for «System UI isn't responding», whose dialog covers the app.
+# The dialogs of the system are hidden (the specs look for ANRs and crashes of the app in logcat), and the run starts
+# once the boot broadcasts are done and the launcher stays in front with no new ANR.
+settle() {
+  local launcher anrs focus seen="" calm=0 deadline=$((SECONDS + 300))
+  phone shell settings put global hide_error_dialogs 1
+  phone logcat -G 16M
+  adb wait-for-device
+  timeout 240 adb shell am wait-for-broadcast-idle > /dev/null || true
+  launcher="$(phone shell cmd package resolve-activity --brief -a android.intent.action.MAIN \
+    -c android.intent.category.HOME | tr -d '\r' | tail -n 1)"
+  launcher="${launcher%%/*}"
+  [[ -n "$launcher" ]] || { echo "no launcher in the emulator" >&2; exit 1; }
+  while (( calm < 5 )); do
+    (( SECONDS < deadline )) || { echo "the emulator does not settle" >&2; phone shell dumpsys window | grep mCurrentFocus >&2; exit 1; }
+    anrs="$(phone logcat -d -b main,system | grep -c 'ANR in ' || true)"
+    # A dialog shown before it was hidden.
+    focus="$(phone shell dumpsys window | grep 'mCurrentFocus=' || true)"
+    if [[ "$focus" == *"Not Responding"* ]]; then
+      phone shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+    fi
+    phone shell input keyevent HOME
+    focus="$(phone shell dumpsys window | grep 'mCurrentFocus=' || true)"
+    if [[ "$anrs" == "$seen" && "$focus" == *" $launcher/"* ]]; then
+      calm=$((calm + 1))
+    else
+      calm=0
+    fi
+    seen="$anrs"
+    sleep 2
+  done
+}
+
 need_build() {
   [[ -f "$apk" && -f "$ca" ]] || { echo "Build the app first: cd $android && ./gradlew assembleDebug" >&2; exit 1; }
 }
@@ -112,6 +157,7 @@ case "${1:-}" in
       export E2E_OLD_WEBVIEW=1
       spec=(webview-notice.spec.ts)
     fi
+    settle
     adb reverse "tcp:$port" "tcp:$port"
     adb logcat -c || true
     trap collect EXIT

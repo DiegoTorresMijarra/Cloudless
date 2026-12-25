@@ -25,7 +25,7 @@ import app.devicecloud.backup.platform.AndroidDeviceConditions
 import app.devicecloud.backup.platform.AndroidEngineClock
 import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.CopyNowStarter
-import app.devicecloud.backup.platform.KeystoreCredentialStore
+import app.devicecloud.backup.platform.credentialStore
 import app.devicecloud.backup.platform.MediaStoreSourceReader
 import app.devicecloud.backup.platform.PathSourceReader
 import app.devicecloud.backup.platform.SafSourceReader
@@ -327,7 +327,7 @@ class AgentGraph private constructor(private val context: Context, private val v
             }
         }
 
-        private fun build(context: Context) = AgentGraph(context, KeystoreCredentialStore(context))
+        private fun build(context: Context) = AgentGraph(context, credentialStore(context))
 
         /** For the tests of the works: there is no Android Keystore under Robolectric. Null forgets the graph. */
         internal fun replaceForTest(context: Context?, vault: CredentialStore?) = synchronized(this) {

@@ -18,11 +18,12 @@ export async function adb(...args: string[]): Promise<Buffer> {
     const { stdout } = await run('adb', ['-s', serial(), ...args], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
     return stdout;
   } catch (error) {
-    // Only the verb: the arguments of `input text` are credentials.
+    // What `input text` types are credentials: it never reaches a message.
     const failure = error as { stdout?: Buffer; stderr?: Buffer; code?: unknown };
     // `am` and `pm` explain their failures on stdout.
     const output = [failure.stderr, failure.stdout].map((part) => part?.toString().trim().slice(0, 500)).filter(Boolean).join(' | ');
-    throw new Error(`adb ${args.slice(0, 3).join(' ')} failed (${String(failure.code)}): ${output}`);
+    const verb = args.slice(0, 3).join(' ').replace(/input text .*/s, 'input text ***');
+    throw new Error(`adb ${verb} failed (${String(failure.code)}): ${output}`);
   }
 }
 

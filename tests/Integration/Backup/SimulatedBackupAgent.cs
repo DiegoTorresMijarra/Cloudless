@@ -206,7 +206,7 @@ internal sealed class SimulatedBackupAgent(OidcTestHost host, string deviceToken
     {
         var uploadId = item.UploadId;
         var size = item.Size;
-        var hash = item.Sha256;
+        var hash = item.Sha256["sha256:".Length..];
         var mtime = planned.TryGetValue(item.Path, out var p) ? p : Mtime(new FileInfo(Path.Combine(root, item.Path)).LastWriteTimeUtc);
         for (var attempt = 0; attempt < 5; attempt++)
         {

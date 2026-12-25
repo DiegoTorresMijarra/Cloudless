@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 # Checks the debug APK against issue 0224: minSdk 29, targetSdk 36 and no classes of the org.json artifact (U4).
+# With --release, the APK a release signs (issue 0252): the same, its version, and nothing of debug builds.
+#
+#   verify-apk.sh [apk]
+#   verify-apk.sh --release VERSION_NAME VERSION_CODE [apk]
 set -euo pipefail
 
-apk="${1:-$(dirname "$0")/app/build/outputs/apk/debug/app-debug.apk}"
+version_name="" version_code=""
+default=debug/app-debug.apk
+if [ "${1:-}" = --release ]; then
+  version_name="${2:?version name}"
+  version_code="${3:?version code}"
+  shift 3
+  default=release/app-release-unsigned.apk
+fi
+apk="${1:-$(dirname "$0")/app/build/outputs/apk/$default}"
 build_tools="${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools/36.0.0"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -16,4 +28,10 @@ grep -qx "\(sdkVersion\|minSdkVersion\):'29'" "$work/badging" || fail "minSdk is
 grep -qx "targetSdkVersion:'36'" "$work/badging" || fail "targetSdk is not 36"
 grep -q "Class descriptor  : 'Lapp/devicecloud/android/MainActivity;'" "$work/dex" || fail "dex dump has no MainActivity"
 if grep -q "Class descriptor  : 'Lorg/json/" "$work/dex"; then fail "the APK packages org.json classes"; fi
+if [ -n "$version_name" ]; then
+  grep -q "^package: .* versionCode='$version_code' versionName='$version_name' " "$work/badging" || fail "unexpected version"
+  if grep -q '^application-debuggable' "$work/badging"; then fail "the APK is debuggable"; fi
+  "$build_tools/aapt2" dump resources "$apk" > "$work/resources"
+  if grep -q 'raw/devicecloud_test_ca' "$work/resources"; then fail "the APK carries the test CA"; fi
+fi
 echo "verify-apk: ok"

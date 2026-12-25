@@ -21,6 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.tag.outputs.version }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
+      version-code: ${{ steps.code.outputs.version-code }}
     steps:
       - uses: actions/checkout@v4
       - name: Validate the tag
@@ -28,14 +29,30 @@ jobs:
         # "shell: bash" runs with pipefail: without it "tee" hides that the tag was refused.
         shell: bash
         run: scripts/validate-release-tag.sh "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
-      # Before anything is built (issue 0209). Only whether the secrets exist reaches this job, never their value.
-      - name: Check the signing key and secrets of the release
+      # Before anything is built (issues 0209 and 0252). Only whether the secrets exist reaches this job, never their value.
+      - name: Check the signing keys and secrets of the release
         env:
           HAS_SECRET: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
           HAS_PASSWORD: ${{ secrets.MINISIGN_PASSWORD != '' }}
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
         run: >
           scripts/agent-release.sh check-release --public-key-file installers/agent-signing-key.pub
           --has-secret "$HAS_SECRET" --has-password "$HAS_PASSWORD"
+          --android-cert-file installers/android-signing-certificate.sha256
+          --has-keystore "$HAS_KEYSTORE" --has-keystore-password "$HAS_KEYSTORE_PASSWORD"
+      # Android never installs a lower versionCode over a higher one (issue 0252): the published releases decide.
+      - name: The versionCode of the APK does not go back
+        id: code
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft | not) | .tag_name' > "$RUNNER_TEMP/tags"
+          scripts/android-release.sh check-version "$VERSION" < "$RUNNER_TEMP/tags"
+          code=$(scripts/android-release.sh version-code "$VERSION")
+          echo "version-code=$code" >> "$GITHUB_OUTPUT"
 
   # The whole CI (build, unit, architecture, integration, frontend, actionlint...). Nothing is published if it fails.
   ci:
@@ -100,9 +117,96 @@ jobs:
           path: artifacts/linux/*
           if-no-files-found: error
 
-  # The only job that sees the private key: it builds nothing and can write nothing in the repository or the registry.
+  # The APK of the release (issue 0252), unsigned: built without any secret.
+  build-android:
+    needs: [validate-tag, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    env:
+      VERSION: ${{ needs.validate-tag.outputs.version }}
+      VERSION_CODE: ${{ needs.validate-tag.outputs.version-code }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: JDK 21 of the runner
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+      - name: PWA of the android configuration
+        working-directory: src/Web/devicecloud-pwa
+        run: |
+          npm ci
+          npx ng build --configuration android
+          npx cap sync android
+      - name: Release APK with the version of the tag
+        working-directory: src/Web/devicecloud-pwa/android
+        run: ./gradlew assembleRelease "-Pdevicecloud.versionName=$VERSION" "-Pdevicecloud.versionCode=$VERSION_CODE"
+      - name: Nothing of debug builds in it
+        run: src/Web/devicecloud-pwa/android/verify-apk.sh --release "$VERSION" "$VERSION_CODE"
+      - name: Hash of the APK
+        id: sums
+        working-directory: src/Web/devicecloud-pwa/android/app/build/outputs/apk/release
+        run: |
+          sums=$(sha256sum -- app-release-unsigned.apk)
+          echo "sums=$sums" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-unsigned
+          path: src/Web/devicecloud-pwa/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  # The only job that sees the keystore of the APK, and only in its signing step: it builds nothing.
+  sign-android:
+    needs: [validate-tag, build-android]
+    runs-on: ubuntu-latest
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    env:
+      VERSION: ${{ needs.validate-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-android-unsigned
+          path: unsigned
+      - name: Check the hash of the APK that arrived
+        env:
+          SUMS: ${{ needs.build-android.outputs.sums }}
+        run: cd unsigned && sha256sum -c --strict <<< "$SUMS"
+      - name: Android build tools (pinned)
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Align and sign (v2 and v3)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir apk
+          scripts/android-release.sh sign --apk unsigned/app-release-unsigned.apk --out "apk/devicecloud-android-$VERSION.apk" \
+            --cert-file installers/android-signing-certificate.sha256
+      - name: Verify against the documented certificate and describe the APK
+        run: |
+          scripts/android-release.sh verify --apk "apk/devicecloud-android-$VERSION.apk" --version "$VERSION" \
+            --cert-file installers/android-signing-certificate.sha256
+          scripts/android-release.sh info --apk "apk/devicecloud-android-$VERSION.apk" > apk/apk-info.json
+      - name: Hashes of the signed APK
+        id: sums
+        run: |
+          { echo 'sums<<END'; (cd apk && sha256sum -- *); echo END; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: apk/*
+          if-no-files-found: error
+
+  # The only job that sees the minisign private key: it builds nothing and can write nothing in the repository or the registry.
   sign:
-    needs: [validate-tag, build-msi, build-linux]
+    needs: [validate-tag, build-msi, build-linux, sign-android]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -122,6 +226,17 @@ jobs:
         with:
           name: release-linux
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: ${{ runner.temp }}/apk
+      - name: Check the hashes of the signed APK and put it with the packages
+        env:
+          SUMS: ${{ needs.sign-android.outputs.sums }}
+        shell: bash
+        run: |
+          (cd "$RUNNER_TEMP/apk" && sha256sum -c --strict <<< "$SUMS")
+          cp "$RUNNER_TEMP/apk/devicecloud-android-$VERSION.apk" dist/
       - name: Check the hashes of the packages that arrived
         env:
           SUMS: |
@@ -130,7 +245,7 @@ jobs:
         shell: bash
         run: cd dist && sed '/^$/d' <<< "$SUMS" | sha256sum -c --strict
       - name: Write the manifest
-        run: scripts/agent-release.sh manifest --version "$VERSION" --dir dist
+        run: scripts/agent-release.sh manifest --version "$VERSION" --dir dist --apk-info "$RUNNER_TEMP/apk/apk-info.json"
       - name: Sign the packages and the manifest
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
@@ -230,7 +345,6 @@ jobs:
         env:
           SUMS: ${{ needs.sign.outputs.sums }}
         run: cd dist && sha256sum -c --strict <<< "$SUMS"
-      # APK: not built here. The signing key lives outside the repository (ADR-0010); the signed APK is added by E7.
       - name: Create the GitHub release (notes generated from the commits; prerelease when the tag has a suffix)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

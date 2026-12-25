@@ -93,7 +93,7 @@ refute_in() { ! grep -qF -- "$1" "$2"; }
 check "the password is not printed" refute_in "$PASSWORD" "$work/sign.log"
 check "no copy of the keystore is left" test -z "$(ls -A "$work/tmp")"
 check "the signed APK verifies" verify "$work/signed.apk"
-schemes() { "$tools/apksigner" verify -v "$work/signed.apk" > "$work/schemes" && grep -q 'v1 scheme.*: false' "$work/schemes" &&
+schemes() { "$tools/apksigner" verify --min-sdk-version 24 -v "$work/signed.apk" > "$work/schemes" && grep -q 'v1 scheme.*: false' "$work/schemes" &&
   grep -q 'v2 scheme.*: true' "$work/schemes" && grep -q 'v3 scheme.*: true' "$work/schemes"; }
 check "it has the v2 and v3 schemes and not v1" schemes
 check "it is aligned" "$tools/zipalign" -c -P 16 4 "$work/signed.apk"
@@ -121,7 +121,7 @@ refused "a debuggable APK" "debuggable" verify "$work/debuggable-signed.apk"
 refused "the certificate authority of the tests" "test CA" verify "$work/test-ca-signed.apk"
 refused "another applicationId" "applicationId" verify "$work/foreign-signed.apk"
 refused "a versionCode that is not the one of the version" "versionCode" verify "$work/old-code-signed.apk"
-refused "another versionName" "versionName" verify "$work/signed.apk" "$work/cert.sha256" 1.5.1
+refused "another versionName" "versionName" verify "$work/signed.apk" "$work/cert.sha256" 1.5.0-rc.1
 
 echo "# what the manifest says of the APK"
 # shellcheck disable=SC2016 # jq variables, not shell ones

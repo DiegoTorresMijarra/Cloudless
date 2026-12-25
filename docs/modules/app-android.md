@@ -533,6 +533,8 @@ Decisión del usuario: el servidor publica el APK de la versión compatible (cat
 - **`426 protocol_unsupported`**: el motor deja de sincronizar (como E6 §10), avisa y solo consulta el catálogo.
 - **minisign**: el APK se publica con su firma `.minisig` (decisión del usuario). La app no la verifica (Ed25519 no está en Android antes de la API 33, y la comprobación del certificado y el instalador ya garantizan la misma clave); minisign sirve para verificar la **primera instalación** en un PC, junto con la huella del certificado que muestran la PWA y la documentación ([pwa.md §15](pwa.md#15-ampliaciones-de-e7)) **(decisión del agente)**.
 
+**Publicación** (0252, [backup.md §16.3](backup.md#163-apk-en-la-release-y-en-la-imagen)): el APK de la release toma `versionName` de la etiqueta y `versionCode = major*10000 + minor*100 + patch` (`-Pdevicecloud.versionName`/`-Pdevicecloud.versionCode`; sin ellas, `0.1.0`/1), se firma con `apksigner` v2 y v3 tras `zipalign` y se comprueba contra la huella de `installers/android-signing-certificate.sha256` (`scripts/android-release.sh`). Claves y secretos: [release-signing.md](../setup/release-signing.md).
+
 ## 12. Ciclo de vida y recuperación tras fallos
 
 Además de la tabla de [agente-pc.md §12](agente-pc.md#12-recuperación-tras-fallos) (a mitad de lotes, cierre, subida, último `PATCH`, `complete`, Ejecución cerrada en el servidor, revinculación):

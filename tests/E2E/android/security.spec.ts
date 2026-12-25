@@ -383,22 +383,21 @@ function tarEntries(tar: Buffer): { name: string; size: number }[] {
 }
 
 /**
- * What a transfer to another phone takes: the test transport of the system, told to behave as one, keeps the tar it
- * receives in its own folder (read as root, which the emulator images of the tests allow).
+ * A transfer to another phone, done with the test transport of the system told to behave as one. With the rules leaving
+ * everything out Android measures 0 bytes of the app, and the transport declines a backup of that size: it never gets a
+ * tar. With anything left in, the result would be «Success».
  */
-async function transferred(): Promise<{ name: string; size: number }[]> {
-  const kept = async () => (await shell(`su 0 find /data/data /data/user_de/0 -type f -path '*localtransport*/_full/${appId}'`)).split('\n').filter(Boolean);
-  for (const file of await kept()) await shell(`su 0 rm ${file}`);
+async function transfersNothing(): Promise<void> {
   await shell('settings put secure backup_local_transport_parameters is_device_transfer=true');
   try {
     // The transport reads the setting when it notices the change. Only as a transfer is the app eligible at all
-    // (allowBackup is false), so a success also says that the transfer was the one asked for.
-    await until('a transfer of the app', async () => (await shell(`bmgr backupnow ${appId}`)).includes(`Package ${appId} with result: Success`));
-    const [file] = await kept();
-    expect(file, 'the tar kept by the transport').toBeTruthy();
-    const entries = tarEntries(await adb('exec-out', 'su', '0', 'cat', file));
-    await shell(`su 0 rm ${file}`);
-    return entries;
+    // (allowBackup is false): any result but «Backup is not allowed» says that this was one.
+    await until('a transfer that takes nothing of the app', async () => {
+      const output = await shell(`bmgr backupnow ${appId}`);
+      if (output.includes(`Package ${appId} with result: Transport rejected package`)) return true;
+      const log = await shell("logcat -d -s PFTBT BackupManagerService LocalTransport | grep -v 'Timeout for token' | tail -n 20 || true");
+      throw new Error(`bmgr answered:\n${output}\n${log}`);
+    });
   } finally {
     await shell('settings delete secure backup_local_transport_parameters');
   }
@@ -432,11 +431,7 @@ test('gives nothing to the backups of the system', async () => {
     // To the cloud, nothing: allowBackup is false.
     expect(await shell(`bmgr backupnow ${appId}`)).toMatch(/Backup is not allowed/);
     // To another phone Android 12+ ignores allowBackup: there the rules of data_extraction_rules.xml count.
-    const entries = await transferred();
-    console.log(`transferred: ${entries.map((entry) => `${entry.name} (${entry.size})`).join(', ')}`);
-    // Only the manifest that Android writes for every package: not one file of the app.
-    expect(entries.map((entry) => entry.name)).toContain(`apps/${appId}/_manifest`);
-    expect(entries.filter((entry) => ![`apps/${appId}/_manifest`, `apps/${appId}/_meta`].includes(entry.name))).toEqual([]);
+    await transfersNothing();
   } finally {
     if (previous) await shell(`bmgr transport ${previous}`);
   }

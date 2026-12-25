@@ -42,6 +42,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -247,6 +248,22 @@ class AgentLinkTest {
         assertEquals("cancelled_by_user", (second.exceptionOrNull() as? BridgeError)?.code)
     }
 
+    @Test
+    fun anUnlinkDoesNotWaitForTheNetworkOfAQueryInFlight() = runBlocking {
+        graph.jobs.refresh()
+        val answer = CountDownLatch(1)
+        holdJobs = answer
+        val query = launch(Dispatchers.Default) { graph.jobs.refresh() }
+        check(jobsArrived.await(HELD.seconds, TimeUnit.SECONDS)) { "The query did not reach the server" }
+
+        val unlinking = launch(Dispatchers.Default) { linker().unlink(UnlinkMode.Local) }
+        val ended = withTimeoutOrNull(UNLINK_LIMIT.toMillis()) { unlinking.join() }
+        answer.countDown()
+        joinAll(query, unlinking)
+
+        assertNotNull("The unlink waited for the answer of the Jobs", ended)
+    }
+
     private fun serverUrl() = server.url("/").toString()
 
     private fun requestedJob() = AgentJob(
@@ -258,6 +275,7 @@ class AgentLinkTest {
     private companion object {
         val HELD: Duration = Duration.ofSeconds(20)
         val UNLINK_HEAD_START: Duration = Duration.ofSeconds(2)
+        val UNLINK_LIMIT: Duration = Duration.ofSeconds(10)
         const val DEVICE_A = "device-A"
         const val DEVICE_B = "device-B"
         val RETRY_WINDOW: Duration = Duration.ofSeconds(8)

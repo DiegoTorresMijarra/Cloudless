@@ -200,14 +200,16 @@ internal class UploadPass(
         }
         val reader = readers(source)
         if (!readable(source, reader)) return
+        // What the catches work with: the upload may have got a resource, a date or a new id since the entry was read.
+        var latest = queued
         try {
-            send(queued, source, reader)
+            send(queued, source, reader) { latest = it }
         } catch (_: UploadSourceException) {
-            clientError(queued, ClientIssueCodes.UNREADABLE)
+            clientError(latest, ClientIssueCodes.UNREADABLE)
         } catch (_: SecurityException) {
-            clientError(queued, ClientIssueCodes.UNREADABLE)
+            clientError(latest, ClientIssueCodes.UNREADABLE)
         } catch (e: ProtocolException) {
-            refused(queued, e)
+            refused(latest, e)
         } catch (e: IOException) {
             // Without a network nothing else would get through either; no attempt is counted.
             error = e
@@ -232,28 +234,26 @@ internal class UploadPass(
         }
     }
 
-    private suspend fun send(queued: LocalRunEntry, source: AgentJobSource, reader: SourceReader) {
+    private suspend fun send(
+        queued: LocalRunEntry,
+        source: AgentJobSource,
+        reader: SourceReader,
+        changed: (LocalRunEntry) -> Unit,
+    ) {
         var entry = queued
         var replans = 0
         while (true) {
             if (halt.isStopped) return
             val uploadId = entry.uploadId ?: return save(entry.copy(result = UPLOAD_FAILED))
             if (entry.mtimeUtc == null) entry = dated(entry, source, reader)
+            changed(entry)
             var current = entry
-            val request = UploadRequest(
-                uploadId = uploadId,
-                runId = run.serverRunId!!,
-                nodePath = "${source.name}/${entry.relativePath}",
-                sha256 = ContentHash.parse(ContentHash.PREFIX + entry.sha256!!.removePrefix(ContentHash.PREFIX)),
-                size = entry.size!!,
-                mtime = entry.mtimeUtc!!,
-                maxPatchBytes = limits.maxPatchBytes,
-                location = entry.tusLocation,
-            )
+            val request = request(entry, uploadId, "${source.name}/${entry.relativePath}")
             val content = reader.uploadSource(SourceRef(source.clientPath), entry.relativePath)
             val outcome = withContext(Dispatchers.IO) {
                 files.upload(request, content, halt) { location ->
                     current = current.copy(tusLocation = location)
+                    changed(current)
                     runBlocking { save(current) }
                 }
             }
@@ -263,6 +263,7 @@ internal class UploadPass(
                 UploadOutcome.HashMismatch -> {
                     if (replans++ >= MAX_REPLANS) return save(entry.copy(result = SKIPPED))
                     entry = replan(entry, source, reader) ?: return
+                    changed(entry)
                 }
                 UploadOutcome.Gone -> return gone(entry)
                 is UploadOutcome.Denied -> return denied(entry, outcome.error)
@@ -417,6 +418,7 @@ internal class UploadPass(
         val status = e.status
         if (!e.retryable && status != null && status != 429 && status < 500) {
             save(entry.copy(result = UPLOAD_FAILED))
+            abandon(entry)
             return
         }
         attempted(entry)
@@ -434,7 +436,34 @@ internal class UploadPass(
         turn.withLock { tried += entry.seq }
         val attempts = entry.attempts + 1
         save(entry.copy(attempts = attempts, result = if (attempts >= MAX_ATTEMPTS) UPLOAD_FAILED else entry.result))
+        if (attempts >= MAX_ATTEMPTS) abandon(entry)
     }
+
+    /**
+     * Frees the open upload of an entry that will not be sent. Only an entry with a resource, or an adopted one (it has no
+     * date yet and the server may hold its resource), is worth the requests. A failure changes nothing: the server drops
+     * the resource when it expires.
+     */
+    private suspend fun abandon(entry: LocalRunEntry) {
+        if (entry.tusLocation == null && entry.mtimeUtc != null) return
+        val uploadId = entry.uploadId ?: return
+        val request = request(entry, uploadId, "${entry.sourceName}/${entry.relativePath}")
+        try {
+            withContext(Dispatchers.IO) { files.abandon(request, halt) }
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun request(entry: LocalRunEntry, uploadId: String, nodePath: String) = UploadRequest(
+        uploadId = uploadId,
+        runId = run.serverRunId!!,
+        nodePath = nodePath,
+        sha256 = ContentHash.parse(ContentHash.PREFIX + entry.sha256!!.removePrefix(ContentHash.PREFIX)),
+        size = entry.size!!,
+        mtime = entry.mtimeUtc ?: Instant.EPOCH,
+        maxPatchBytes = limits.maxPatchBytes,
+        location = entry.tusLocation,
+    )
 
     private suspend fun save(entry: LocalRunEntry) {
         gate.transaction(permit) { putRunEntry(entry) }
@@ -445,6 +474,7 @@ internal class UploadPass(
             putRunEntry(entry.copy(result = CLIENT_ERROR))
             issue(entry.sourceName, entry.relativePath, code)
         }
+        abandon(entry)
     }
 
     private suspend fun clientIssue(entry: LocalRunEntry, code: String) {

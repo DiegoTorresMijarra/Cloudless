@@ -56,6 +56,9 @@ private const val MAX_BLOCK = 64 * 1024
 
 private val OFFSET_TYPE = "application/offset+octet-stream".toMediaType()
 
+/** The states of an upload whose resource counts against the open uploads of the Device. */
+private val OPEN_STATES = setOf("receiving", "received", "pending_retry")
+
 private val DENIED = setOf(
     ProtocolErrorCodes.QUOTA_EXCEEDED,
     ManifestEntryErrorCodes.NAME_CONFLICT,
@@ -92,7 +95,13 @@ class TusUploader(
         UploadOutcome.Stopped
     }
 
-    override fun abandon(request: UploadRequest, stop: StopSignal) {}
+    /**
+     * `DELETE` of the resource of the upload. The one of an adopted upload is not known: the server says it in the answer to
+     * the `POST`, which it refuses before looking at the metadata while the resource is open.
+     */
+    override fun abandon(request: UploadRequest, stop: StopSignal) {
+        Transfer(request, { throw IOException("An abandoned upload is not read.") }, stop) {}.abandon()
+    }
 
     private inner class Transfer(
         private val entry: UploadRequest,
@@ -109,11 +118,29 @@ class TusUploader(
         private var busyWaits = 0
         private var polls = 0
 
+        fun abandon() {
+            if (location == null) locate()
+            val resource = location ?: return
+            execute(tus(channel.url(resource)).delete().build()) { }
+        }
+
+        private fun locate() {
+            if (status().state !in OPEN_STATES) return
+            try {
+                create()
+            } catch (e: ProtocolException) {
+                val open = e.location
+                if (e.code != ProtocolErrorCodes.UPLOAD_IN_PROGRESS || open == null) throw e
+                follow(open, channel.url("uploads"))
+            }
+        }
+
         fun run(): UploadOutcome {
             while (!stop.isStopped) {
                 try {
                     val outcome = when (step) {
-                        Step.CREATE -> create()
+                        // A file that cannot be opened leaves no resource behind: a Device has few open uploads.
+                        Step.CREATE -> open(0).close().let { create() }
                         Step.HEAD -> head()
                         Step.SEND -> send()
                         Step.STATUS -> settle(status(), finalized = false)

@@ -150,7 +150,7 @@ class TusUploaderTest {
 
         uploader().failureOf<UploadSourceException>(content(100), source = { throw IOException("gone") })
 
-        assertEquals(1, tus.methods.count { it == "POST" })
+        assertEquals(0, tus.methods.count { it == "POST" })
         assertTrue(harness.clock.sleeps.isEmpty())
     }
 

@@ -111,7 +111,7 @@ class RunContractTest {
         val third = completed(run(job, limits))
 
         assertEquals(RunState.COMPLETED, third.report.state)
-        assertEquals(listOf("d"), reads.map { it.first })
+        assertEquals(listOf("d"), reads.map { it.first }.distinct())
         assertEquals(null, state(jobId, sourceName, "c"))
         assertEquals(IndexState.Confirmed, state(jobId, sourceName, "d"))
     }

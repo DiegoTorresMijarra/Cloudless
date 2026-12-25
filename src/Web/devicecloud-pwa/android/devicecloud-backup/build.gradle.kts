@@ -41,6 +41,9 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
 
 tasks.withType<Test>().configureEach {
     inputs.files(robolectricJars)
+    // The fake documents provider keeps its files on disk: without a UTF-8 locale the JVM mangles
+    // the names that are not ASCII.
+    environment("LC_ALL", "C.UTF-8")
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.path)
     systemProperty("devicecloud.robolectric.android-all", libs.versions.robolectricAndroidAll.get())

@@ -100,7 +100,10 @@ internal class PlanSender(
                     }
                     is ClosePlanOutcome.QuotaExceeded ->
                         return quotaExceeded(current, answer.scopes.maxOfOrNull { it.missingBytes } ?: 0, permit)
-                    is ClosePlanOutcome.Uploading -> return PlanOutcome.ReadyToUpload(confirm(current, permit))
+                    is ClosePlanOutcome.Uploading -> {
+                        val waiting = answer.deletions?.pendingConfirmation ?: 0
+                        return PlanOutcome.ReadyToUpload(confirm(current, waiting, permit))
+                    }
                 }
             } catch (e: ProtocolException) {
                 when {
@@ -265,7 +268,7 @@ internal class PlanSender(
     }
 
     /** The plan is closed on the server: deletions are reported and the run goes on to the uploads. */
-    private suspend fun confirm(run: LocalRun, permit: RunPermit): LocalRun {
+    private suspend fun confirm(run: LocalRun, pendingDeletions: Int, permit: RunPermit): LocalRun {
         val links = HashSet<String>()
         gate.transaction(permit) {
             eachEntry(run.id) { if (it.result == FileEntryResults.LINK) it.entryId?.let(links::add) }
@@ -276,7 +279,10 @@ internal class PlanSender(
         } else {
             call { listPendingUploads(run.serverRunId!!).filter { it.entryId in links }.associate { it.entryId to it.uploadId } }
         }
-        val uploading = run.copy(phase = RunPhase.Uploading)
+        val uploading = run.copy(
+            phase = RunPhase.Uploading,
+            statsJson = JSONObject(run.statsJson ?: "{}").put(PENDING_DELETIONS, pendingDeletions).toString(),
+        )
         gate.transaction(permit) {
             var accepted = false
             eachEntry(run.id) { entry ->
@@ -379,6 +385,8 @@ internal class PlanSender(
 }
 
 internal const val QUOTA_EXCEEDED = "quota_exceeded"
+/** In the stats of a run: how many deletions its closed plan left waiting for the user. */
+internal const val PENDING_DELETIONS = "pendingDeletions"
 
 /** [missingBytes] is not known when the answer that carried it was lost. */
 internal fun quotaNote(jobId: String, missingBytes: Long?, now: Instant): StatusNote {

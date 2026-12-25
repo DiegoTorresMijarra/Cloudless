@@ -427,6 +427,50 @@ class SchedulerTest {
         assertEquals(listOf(RunKind.FullVerify), due().map { it.kind })
     }
 
+    private fun refreshedSources(): List<Set<String>> = runBlocking {
+        val answers = mutableListOf<Set<String>>()
+        scheduler().refresh { answers += it }
+        answers
+    }
+
+    @Test
+    fun aGoodAnswerSaysWhichSourcePathsAreInUse() {
+        serve(
+            job("one", sources = listOf(AgentJobSource("a", "content://a", null))),
+            job("two", enabled = false, sources = listOf(AgentJobSource("b", "/storage/b", null))),
+        )
+        val inUse = setOf("content://a", "/storage/b")
+
+        // The list and, the second time, the copy confirmed with the ETag.
+        assertEquals(listOf(inUse) to listOf(inUse), refreshedSources() to refreshedSources())
+    }
+
+    @Test
+    fun withoutAGoodAnswerNothingIsSaidAboutTheSources() {
+        failure = IOException()
+        assertEquals(emptyList<Set<String>>(), refreshedSources())
+        failure = ProtocolException(500, "server_error", retryable = true)
+        assertEquals(emptyList<Set<String>>(), refreshedSources())
+        failure = RelinkRequired()
+        assertEquals(emptyList<Set<String>>(), refreshedSources())
+        failure = null
+        state = SessionState.RelinkRequired
+        assertEquals(emptyList<Set<String>>(), refreshedSources())
+        state = SessionState.None
+        assertEquals(emptyList<Set<String>>(), refreshedSources())
+    }
+
+    @Test
+    fun aCopyThatCannotBeReadSaysNothingAboutTheSources() {
+        serve(job("one"))
+        tick()
+        runBlocking {
+            store.transaction { replaceJobs(jobs().map { it.copy(json = "{}") }) }
+        }
+
+        assertEquals(emptyList<Set<String>>(), refreshedSources())
+    }
+
     @Test
     fun theListIsAskedWithTheEtagOfTheCopy() {
         serve(job())

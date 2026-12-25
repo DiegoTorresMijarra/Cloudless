@@ -24,6 +24,7 @@ import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.backup.platform.SafPermissions
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.platform.StopReason
@@ -33,6 +34,7 @@ import app.devicecloud.engine.schedule.RunConditions
 import app.devicecloud.engine.schedule.Scheduler
 import app.devicecloud.engine.schedule.TickResult
 import app.devicecloud.engine.session.DeviceSession
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONException
@@ -40,6 +42,9 @@ import org.json.JSONObject
 
 /** The linked server as the engine asks it. */
 internal class ServerLink(val channel: HttpChannel, val client: BackupProtocolClient, val scheduler: Scheduler)
+
+/** How long the permission of a choice of the picker is kept while no Job has it. */
+private val UNSAVED_CHOICE: Duration = Duration.ofHours(24)
 
 /** The scheduler of the linked Device; without a link there is nothing to ask. */
 internal class JobTicks(
@@ -50,10 +55,23 @@ internal class JobTicks(
     private val sessions: suspend () -> DeviceSession?,
     private val background: () -> BackgroundScheduler,
     private val device: DeviceConditions? = null,
+    /** After a pass of the scheduler, however it went. */
+    private val onPass: suspend () -> Unit = {},
 ) {
-    suspend fun tick(): TickResult = scheduler()?.tick() ?: TickResult.Done
+    suspend fun tick(): TickResult = pass { it.tick() }
 
-    suspend fun refresh(): TickResult = scheduler()?.refresh() ?: TickResult.Done
+    suspend fun refresh(): TickResult = pass { it.refresh() }
+
+    /** [refresh] for the app: what the answer makes useless is let go. */
+    suspend fun refreshAndTidy(permissions: SafPermissions): TickResult = pass {
+        it.refresh { inUse -> permissions.releaseUnused(inUse, clock.wallNow() - UNSAVED_CHOICE) }
+    }
+
+    private suspend fun pass(run: suspend (Scheduler) -> TickResult): TickResult = try {
+        scheduler()?.let { run(it) } ?: TickResult.Done
+    } finally {
+        onPass()
+    }
 
     /** The one of the linked Device, with its session. */
     suspend fun channel(): HttpChannel? = session()?.channel

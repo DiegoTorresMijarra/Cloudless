@@ -105,8 +105,23 @@ class AndroidNotifierTest {
             intents.map { it.getStringExtra(ShellRoute.EXTRA_ROUTE) },
         )
         assertEquals(listOf(JOB, JOB, null, null, null), intents.map { it.getStringExtra(ShellRoute.EXTRA_JOB_ID) })
-        assertEquals(listOf(null, RUN, null, null, null), intents.map { it.getStringExtra(ShellRoute.EXTRA_RUN_ID) })
+        assertEquals(listOf(RUN, RUN, null, null, null), intents.map { it.getStringExtra(ShellRoute.EXTRA_RUN_ID) })
         assertEquals("intents of different alerts must differ", 5, intents.map { it.identifier }.toSet().size)
+    }
+
+    @Test
+    fun theDeletionsAlertSaysHowManyWaitAndKeepsThePublicVersionQuiet() {
+        notifier.alert(EngineAlert(AlertKind.MassDeletionPending, "one", jobId = JOB, jobName = "Fotos", count = 1))
+        notifier.alert(EngineAlert(AlertKind.MassDeletionPending, "many", jobId = JOB, jobName = "Fotos", count = 150))
+
+        assertEquals(
+            listOf("1 borrado espera tu confirmación Fotos", "150 borrados esperan tu confirmación Fotos"),
+            listOf("one", "many").map { shown(AlertKind.MassDeletionPending, it)!!.texts() },
+        )
+        assertEquals(
+            "Device Cloud: hay un aviso de copia",
+            shown(AlertKind.MassDeletionPending, "many")!!.publicVersion.texts(),
+        )
     }
 
     @Test

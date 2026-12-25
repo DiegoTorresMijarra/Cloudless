@@ -22,7 +22,10 @@
     <string name="channel_alerts">Avisos de copia</string>
     <string name="channel_updates">Actualizaciones</string>
     <string name="alert_run_failed">La copia ha fallado</string>
-    <string name="alert_deletions_pending">Hay borrados pendientes de confirmar</string>
+    <plurals name="alert_deletions_pending">
+        <item quantity="one">%1$d borrado espera tu confirmación</item>
+        <item quantity="other">%1$d borrados esperan tu confirmación</item>
+    </plurals>
     <string name="alert_relink">Vuelve a vincular este dispositivo</string>
     <string name="alert_protocol">Actualiza la app</string>
     <string name="alert_update">Hay una versión nueva de la app</string>

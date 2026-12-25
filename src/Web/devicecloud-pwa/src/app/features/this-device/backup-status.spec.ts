@@ -105,7 +105,12 @@ describe('«Este móvil»: estado de las copias (issue 0249)', () => {
     expect(link(fixture, 'Ver la copia «Fotos»')?.getAttribute('href')).toBe('/jobs/j1');
   });
 
-  it.skip('says how much is missing when a Job does not fit (neither the bridge nor the server API sends the amount)', () => undefined);
+  it('says how much is missing when a Job does not fit', async () => {
+    const notice = { key: 'quota_exceeded:j1', severity: 'error' as const, at: ago(1), missingBytes: 2 * 1024 ** 3 };
+    const fixture = await view(linked([job()], { notices: [notice] }));
+    expect(content(fixture)).toContain('No cabe: faltan 2 GB en el destino.');
+    expect(content(fixture)).not.toContain('no hay cuota suficiente');
+  });
 
   describe('retraso', () => {
     const overdue = [{ id: 'j1', overdueSince: ago(1) }];

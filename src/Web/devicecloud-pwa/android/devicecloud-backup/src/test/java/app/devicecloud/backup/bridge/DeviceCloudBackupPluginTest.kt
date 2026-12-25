@@ -246,7 +246,7 @@ class DeviceCloudBackupPluginTest {
         assertEquals(List(5) { "bridge_unsupported" } to 0, codes to pickers.size + settings.size)
     }
 
-    /** Each alias asks for the media of its Android version, and with them for their location. */
+    /** Each media alias asks for the media of its Android version, and with them for their location. */
     @Test
     fun declaresThePermissionsOfMediaOfEveryVersion() {
         val declared = DeviceCloudBackupPlugin::class.java.getAnnotation(CapacitorPlugin::class.java)
@@ -255,6 +255,7 @@ class DeviceCloudBackupPluginTest {
 
         assertEquals(
             mapOf(
+                "notifications" to setOf("POST_NOTIFICATIONS"),
                 "mediaLegacy" to setOf("READ_EXTERNAL_STORAGE", "ACCESS_MEDIA_LOCATION"),
                 "media33" to setOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"),
                 "media34" to setOf(
@@ -271,6 +272,7 @@ class DeviceCloudBackupPluginTest {
             "getShellConfig", "configureServer", "openAuthorization", "refreshJobs", "getDeviceStatus", "link", "unlink",
             "runNow", "stopRun", "checkForUpdate", "downloadUpdate", "installUpdate",
             "pickFolder", "pickDocument", "requestMediaAccess", "getAllFilesAccess", "openAllFilesAccessSettings",
+            "requestBatteryExemption", "requestNotificationPermission", "openNotificationSettings",
         ),
         DeviceCloudBackupPlugin::class.java.declaredMethods
             .filter { it.isAnnotationPresent(PluginMethod::class.java) }

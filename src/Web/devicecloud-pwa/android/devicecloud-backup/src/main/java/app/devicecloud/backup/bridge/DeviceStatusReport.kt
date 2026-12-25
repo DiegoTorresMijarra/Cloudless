@@ -170,10 +170,16 @@ class DeviceStatusReport(
         return maxOf(next, now)
     }
 
-    private fun notice(note: StatusNote) = JSObject()
-        .put("key", note.key)
-        .put("severity", note.severity.name.lowercase())
-        .put("at", note.at.toString())
+    /** Of the detail of a note only what the page says is passed on: how much does not fit, if it is known. */
+    private fun notice(note: StatusNote): JSObject {
+        val notice = JSObject()
+            .put("key", note.key)
+            .put("severity", note.severity.name.lowercase())
+            .put("at", note.at.toString())
+        val missing = runCatching { JSONObject(note.json).optLong("missingBytes") }.getOrDefault(0)
+        if (missing > 0) notice.put("missingBytes", missing)
+        return notice
+    }
 
     private fun String.camel() = replaceFirstChar { it.lowercase() }
 

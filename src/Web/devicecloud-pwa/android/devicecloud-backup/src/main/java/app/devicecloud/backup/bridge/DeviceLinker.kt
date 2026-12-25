@@ -46,6 +46,8 @@ class DeviceLinker(
     private val fallbackName: String,
     /** Runs the block once no Run is live, and lets none start meanwhile. */
     private val withoutRuns: suspend (suspend () -> Unit) -> Unit = { it() },
+    /** Linked or unlinked: the alerts of before may be over. */
+    private val linkChanged: suspend () -> Unit = {},
 ) {
     /**
      * Exchanges [code], asks the user about the account the server answered with and confirms or revokes the link. A link
@@ -80,6 +82,7 @@ class DeviceLinker(
         }
         // The link is made: what is left to schedule comes back with the next start of the app.
         optional { startWork() }
+        optional { linkChanged() }
         account.deviceId
     }
 
@@ -108,7 +111,7 @@ class DeviceLinker(
                 }
             }
         } finally {
-            if (!unlinked) optional { startWork() }
+            optional { if (unlinked) linkChanged() else startWork() }
         }
     }
 

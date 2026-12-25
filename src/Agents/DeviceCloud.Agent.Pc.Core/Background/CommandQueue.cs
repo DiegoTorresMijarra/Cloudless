@@ -242,10 +242,11 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
 
     private async Task<bool> StartAsync(LocalCommand command, JobScheduler scheduler, CancellationToken ct)
     {
+        // Before the copies: both are saved at once, and an answer that arrives between the two reads must not look like one without jobs.
+        var answered = await state.GetConfigAsync(AgentConfigKeys.JobsETag, ct) is not null;
         var copies = await state.GetJobCopiesAsync(ct);
         // Without a copy of the jobs yet, the command waits for the first answer of the server.
-        if (copies.Count == 0 && command.State == LocalCommandState.Queued
-            && await state.GetConfigAsync(AgentConfigKeys.JobsETag, ct) is null)
+        if (copies.Count == 0 && command.State == LocalCommandState.Queued && !answered)
             return false;
 
         string? name;

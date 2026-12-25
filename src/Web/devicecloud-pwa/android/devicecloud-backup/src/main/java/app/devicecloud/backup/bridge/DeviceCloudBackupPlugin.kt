@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.webkit.WebViewFeature
 import app.devicecloud.backup.platform.PathAccess
 import app.devicecloud.engine.platform.RunProgress
@@ -17,6 +19,8 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +56,20 @@ internal class ShellHost(
     val sources: SourceDialogs? = null,
     val startSettings: (Intent) -> Unit = {},
     val phone: PhoneDialogs? = null,
+    /** Before each call runs; a test that holds the main thread while it waits for the answer replaces it. */
+    val afterTheMessage: suspend () -> Unit = ::afterTheMessage,
 )
+
+/**
+ * Capacitor 8.7.2 hands a message of the page to the plugin before it sets the reply proxy of that page, both
+ * in one task of the main thread. An answer sent in between goes to the previous document and is lost: the
+ * first call of a reloaded page would never end.
+ */
+private suspend fun afterTheMessage() {
+    val main = Looper.getMainLooper()
+    if (Looper.myLooper() == main) return
+    suspendCoroutine { continuation -> Handler(main).post { continuation.resume(Unit) } }
+}
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
 interface RunCommands {
@@ -326,6 +343,7 @@ class DeviceCloudBackupPlugin : Plugin() {
         }
         scope(host).launch {
             try {
+                host.afterTheMessage()
                 action(host)
             } catch (error: BridgeError) {
                 val code = error.code

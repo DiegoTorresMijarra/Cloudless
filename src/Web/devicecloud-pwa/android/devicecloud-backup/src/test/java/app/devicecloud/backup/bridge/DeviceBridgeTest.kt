@@ -152,6 +152,8 @@ class DeviceBridgeTest {
                 runProgress = progress,
                 progressGap = { gap.receive() },
                 statusChanges = statusChanges,
+                // These tests wait for the answer on the main thread.
+                afterTheMessage = {},
             )
         }
     }

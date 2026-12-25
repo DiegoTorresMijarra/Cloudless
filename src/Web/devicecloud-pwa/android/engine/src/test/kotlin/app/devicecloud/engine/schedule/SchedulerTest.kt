@@ -1,0 +1,476 @@
+package app.devicecloud.engine.schedule
+
+import app.devicecloud.engine.platform.AccessState
+import app.devicecloud.engine.platform.BaselineState
+import app.devicecloud.engine.platform.LocalRun
+import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.RunPhase
+import app.devicecloud.engine.platform.RunRequest
+import app.devicecloud.engine.platform.RunRequestReason
+import app.devicecloud.engine.platform.SourceState
+import app.devicecloud.engine.platform.SourceStateKind
+import app.devicecloud.engine.platform.fakes.FakeEngineClock
+import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
+import app.devicecloud.engine.platform.fakes.RecordingBackgroundScheduler
+import app.devicecloud.engine.protocol.JobsResult
+import app.devicecloud.engine.protocol.v1.AgentJob
+import app.devicecloud.engine.protocol.v1.AgentJobSource
+import app.devicecloud.engine.protocol.v1.AgentSchedule
+import app.devicecloud.engine.protocol.v1.DeleteMode
+import app.devicecloud.engine.protocol.v1.DeviceJobsResponse
+import app.devicecloud.engine.protocol.v1.ProtocolException
+import app.devicecloud.engine.protocol.v1.RunTrigger
+import app.devicecloud.engine.protocol.v1.ScheduleKind
+import app.devicecloud.engine.session.CredentialNotLoaded
+import app.devicecloud.engine.session.RelinkRequired
+import app.devicecloud.engine.session.SessionState
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SchedulerTest {
+    private val clock = FakeEngineClock(Instant.parse("2026-06-01T10:00:00Z"))
+    private val store = InMemoryEngineStateStore()
+    private val background = RecordingBackgroundScheduler()
+    private var served = listOf<AgentJob>()
+    private var failure: IOException? = null
+    private var etag = "\"1\""
+    private var state = SessionState.Active
+    private var notLoaded = false
+    private var appVersion = "1.0"
+    private val asked = mutableListOf<String?>()
+    private var serverTime: Instant? = null
+
+    private fun scheduler() = Scheduler(
+        store,
+        clock,
+        { sent ->
+            asked += sent
+            failure?.let { throw it }
+            if (sent == etag) JobsResult.NotModified(etag)
+            else JobsResult.Modified(DeviceJobsResponse("device", serverTime ?: clock.wallNow(), served, null), etag)
+        },
+        { if (notLoaded) throw CredentialNotLoaded(IOException()) else state },
+        background,
+        appVersion,
+    )
+
+    private fun tick() = runBlocking { scheduler().tick() }
+
+    private fun due() = runBlocking { scheduler().due() }
+
+    private fun dueIds() = due().map { it.job.id }
+
+    private fun serve(vararg jobs: AgentJob) {
+        served = jobs.toList()
+        etag += "x"
+    }
+
+    private fun job(
+        id: String = "job",
+        minutes: Int? = 60,
+        cron: String? = null,
+        zone: String = "Europe/Madrid",
+        wifiOnly: Boolean = false,
+        chargingOnly: Boolean = false,
+        enabled: Boolean = true,
+        runRequested: Boolean = false,
+        sources: List<AgentJobSource> = emptyList(),
+    ) = AgentJob(
+        id, id, 1, enabled, "root", DeleteMode.entries.first(),
+        AgentSchedule(if (cron != null) ScheduleKind.CRON else ScheduleKind.INTERVAL, minutes.takeIf { cron == null }, cron, zone, wifiOnly, chargingOnly),
+        sources, null, runRequested,
+    )
+
+    private fun ran(jobId: String, startedAt: Instant, phase: RunPhase = RunPhase.Done, trigger: RunTrigger = RunTrigger.SCHEDULED) = runBlocking {
+        store.transaction {
+            putRun(
+                LocalRun(
+                    "$jobId-$startedAt", jobId, 1, null, trigger.wire, RunKind.Normal, phase, "scan", startedAt,
+                    startedAt.takeIf { phase.isFinal }, null, null,
+                ),
+            )
+        }
+    }
+
+    private fun ranAgo(minutes: Long, jobId: String = "job") = ran(jobId, clock.wallNow() - Duration.ofMinutes(minutes))
+
+    private fun minutes(count: Long) = clock.advance(Duration.ofMinutes(count))
+
+    private fun request(unmetered: Boolean = false, charging: Boolean = false, reason: RunRequestReason = RunRequestReason.Schedule) =
+        RunRequest(null, reason, unmetered, charging)
+
+    @Test
+    fun aDueWifiOnlyJobIsEnqueuedForAnUnmeteredNetwork() {
+        serve(job(wifiOnly = true))
+        ranAgo(61)
+
+        assertEquals(TickResult.Done, tick())
+
+        assertEquals(listOf(request(unmetered = true)), background.runs)
+    }
+
+    @Test
+    fun aJobThatIsNotDueYetIsNotEnqueued() {
+        serve(job())
+        ranAgo(59)
+        tick()
+        assertEquals(emptyList<RunRequest>(), background.runs)
+
+        minutes(1)
+        tick()
+        assertEquals(1, background.runs.size)
+    }
+
+    @Test
+    fun aNewJobWaitsOneIntervalFromTheMomentItIsKnown() {
+        serve(job())
+        tick()
+        minutes(30)
+        // A change of another Job brings the whole list again: the moment the first was known stays.
+        serve(job(), job("other", minutes = 600))
+        tick()
+        minutes(30)
+
+        assertEquals(listOf("job"), dueIds())
+    }
+
+    @Test
+    fun anIntervalUnderFifteenMinutesIsAppliedAsFifteen() {
+        serve(job(minutes = 1))
+        ran("job", clock.wallNow())
+        tick()
+        minutes(14)
+        assertEquals(emptyList<String>(), dueIds())
+
+        minutes(1)
+        assertEquals(listOf("job"), dueIds())
+    }
+
+    @Test
+    fun aCronUnderFifteenMinutesIsAppliedAsFifteen() {
+        serve(job(cron = "* * * * *"))
+        ran("job", clock.wallNow())
+        tick()
+        minutes(14)
+        assertEquals(emptyList<String>(), dueIds())
+
+        minutes(1)
+        assertEquals(listOf("job"), dueIds())
+    }
+
+    @Test
+    fun aDailyCronIsDueOnceAtTheLocalHourAcrossTheAutumnChange() {
+        clock.setWall(Instant.parse("2026-10-24T01:00:00Z"))
+        serve(job(cron = "0 3 * * *"))
+        ran("job", clock.wallNow())
+        tick()
+        clock.setWall(Instant.parse("2026-10-25T01:59:00Z"))
+        assertEquals(emptyList<String>(), dueIds())
+
+        clock.setWall(Instant.parse("2026-10-25T02:00:00Z"))
+        assertEquals(listOf(Instant.parse("2026-10-25T02:00:00Z")), due().map { it.dueAt })
+        ran("job", clock.wallNow())
+        minutes(60)
+        assertEquals(emptyList<String>(), dueIds())
+    }
+
+    @Test
+    fun firingsMissedWhileTheDeviceWasOffAreRecoveredOnce() {
+        serve(job(cron = "0 3 * * *"))
+        ran("job", Instant.parse("2026-05-29T01:00:00Z"))
+        tick()
+
+        assertEquals(1, background.runs.size)
+        assertEquals(listOf(Instant.parse("2026-05-30T01:00:00Z")), due().map { it.dueAt })
+        ran("job", clock.wallNow())
+        assertEquals(emptyList<String>(), dueIds())
+    }
+
+    @Test
+    fun aClockSetBackNeitherBlocksTheJobNorFiresItInALoop() {
+        serve(job())
+        ran("job", clock.wallNow())
+        tick()
+        clock.setWall(clock.wallNow() - Duration.ofDays(30))
+        assertEquals(emptyList<String>(), dueIds())
+
+        minutes(60)
+        assertEquals(listOf("job"), dueIds())
+        ran("job", clock.wallNow())
+        minutes(15)
+        assertEquals(emptyList<String>(), dueIds())
+        minutes(45)
+        assertEquals(listOf("job"), dueIds())
+    }
+
+    @Test
+    fun aClockSetForwardFiresOneRun() {
+        serve(job())
+        ran("job", clock.wallNow())
+        tick()
+        clock.setWall(clock.wallNow() + Duration.ofDays(30))
+
+        assertEquals(listOf("job"), dueIds())
+        ran("job", clock.wallNow())
+        assertEquals(emptyList<String>(), dueIds())
+    }
+
+    @Test
+    fun aRunRequestedSkipsTheConditions() {
+        serve(job(chargingOnly = true, wifiOnly = true, runRequested = true))
+
+        tick()
+
+        assertEquals(listOf(request(reason = RunRequestReason.RunRequested)), background.runs)
+        assertEquals(listOf(RunTrigger.MANUAL), due().map { it.trigger })
+    }
+
+    @Test
+    fun theWorkTakesTheLeastDemandingConditionsOfTheDueJobs() {
+        serve(job("a", wifiOnly = true, chargingOnly = true), job("b", wifiOnly = true))
+        ranAgo(61, "a")
+        ranAgo(61, "b")
+
+        tick()
+
+        assertEquals(listOf(request(unmetered = true)), background.runs)
+    }
+
+    @Test
+    fun aDisabledJobIsNotEnqueued() {
+        serve(job(enabled = false, runRequested = true))
+        ranAgo(600)
+        tick()
+
+        assertEquals(emptyList<RunRequest>(), background.runs)
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun aPautaThatCannotBeEvaluatedDoesNotStopTheOtherJobs() {
+        serve(job("zone", cron = "0 3 * * *", zone = "Mars/Olympus"), job("cron", cron = "0 0 31 2 *"), job("none", minutes = null), job("good"))
+        listOf("zone", "cron", "none", "good").forEach { ranAgo(2000, it) }
+        tick()
+
+        assertEquals(listOf("good"), dueIds())
+        assertEquals(1, background.runs.size)
+    }
+
+    @Test
+    fun anUnfinishedRunIsDueAtOnceWithItsTrigger() {
+        serve(job(chargingOnly = true))
+        ran("job", clock.wallNow(), RunPhase.Uploading, RunTrigger.MANUAL)
+        tick()
+
+        assertEquals(listOf(RunTrigger.MANUAL), due().map { it.trigger })
+        assertEquals("job-${clock.wallNow()}", due().single().resume?.id)
+        assertEquals(listOf(request(reason = RunRequestReason.RunRequested)), background.runs)
+    }
+
+    @Test
+    fun aSourceNotVerifiedForAWeekIsDueAsAFullVerification() {
+        serve(job(minutes = 100_000, sources = listOf(AgentJobSource("Camera", "media:images", null))))
+        ran("job", clock.wallNow())
+        runBlocking {
+            store.transaction {
+                putSourceState(
+                    SourceState(
+                        "job", 0, "Camera", "media:images", SourceStateKind.MediaStore, "root", null, BaselineState.Established,
+                        AccessState.Ok, clock.wallNow(), true, clock.wallNow(), false, null, 1,
+                    ),
+                )
+            }
+        }
+        tick()
+        clock.advance(Duration.ofDays(7) - Duration.ofMinutes(1))
+        assertEquals(emptyList<String>(), dueIds())
+
+        minutes(1)
+        assertEquals(listOf(RunKind.FullVerify), due().map { it.kind })
+    }
+
+    @Test
+    fun theListIsAskedWithTheEtagOfTheCopy() {
+        serve(job())
+        tick()
+        tick()
+        assertEquals(listOf(null, etag), asked)
+
+        // The data of the backup was removed (a new link): the old ETag must not answer for an empty copy.
+        runBlocking { store.transaction { deleteBackupData() } }
+        tick()
+
+        assertNull(asked.last())
+        assertEquals(listOf("job"), runBlocking { store.transaction { jobs().map { it.jobId } } })
+    }
+
+    @Test
+    fun withoutTheServerNothingIsEnqueuedAndTheTickIsRetried() {
+        serve(job())
+        ranAgo(61)
+        tick()
+        background.runs.clear()
+        failure = IOException("unreachable")
+
+        assertEquals(TickResult.Retry, tick())
+
+        assertEquals(emptyList<RunRequest>(), background.runs)
+        assertEquals(listOf("job"), dueIds())
+    }
+
+    @Test
+    fun aDeviceThatHasToBeLinkedAgainAsksAndEnqueuesNothing() {
+        serve(job())
+        ranAgo(61)
+        tick()
+        background.runs.clear()
+        asked.clear()
+
+        listOf(SessionState.RelinkRequired, SessionState.ProtocolUnsupported, SessionState.None, SessionState.LinkPendingConfirmation)
+            .forEach {
+                state = it
+                assertEquals(TickResult.Done, tick())
+            }
+
+        assertEquals(emptyList<String?>(), asked)
+        assertEquals(emptyList<RunRequest>(), background.runs)
+    }
+
+    @Test
+    fun aRevocationLearntByTheQueryEnqueuesNothing() {
+        serve(job())
+        ranAgo(61)
+        tick()
+        background.runs.clear()
+        failure = RelinkRequired()
+
+        assertEquals(TickResult.Done, tick())
+
+        assertEquals(2, asked.size)
+        assertEquals(emptyList<RunRequest>(), background.runs)
+    }
+
+    @Test
+    fun aCredentialThatCannotBeReadJustNowIsRetried() {
+        notLoaded = true
+
+        assertEquals(TickResult.Retry, tick())
+        assertEquals(emptyList<String?>(), asked)
+    }
+
+    @Test
+    fun aServerThatNoLongerAcceptsTheAppIsNotAskedOnEveryTick() {
+        serve(job())
+        ranAgo(61)
+        tick()
+        background.runs.clear()
+        asked.clear()
+        failure = ProtocolException(426, "protocol_unsupported")
+        tick()
+        minutes(15)
+        tick()
+        assertEquals(1, asked.size)
+        assertEquals(emptyList<RunRequest>(), background.runs)
+
+        // The app can ask, a day later the tick asks again, and an update asks at once.
+        runBlocking { scheduler().refresh() }
+        assertEquals(2, asked.size)
+        clock.advance(Duration.ofDays(1))
+        tick()
+        assertEquals(3, asked.size)
+        appVersion = "1.1"
+        failure = null
+        tick()
+        assertEquals(4, asked.size)
+        assertEquals(1, background.runs.size)
+    }
+
+    @Test
+    fun aRetryAfterOfTheQueryIsRespectedByTheNextTicks() {
+        serve(job())
+        failure = ProtocolException(429, "rate_limited", retryable = true, retryAfter = 1.hours)
+        tick()
+        minutes(30)
+        tick()
+        assertEquals(1, asked.size)
+
+        minutes(30)
+        tick()
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun aDeferredDeviceEnqueuesNothingUntilItsTimeHasPassed() {
+        serve(job(), job("requested", runRequested = true))
+        ranAgo(61)
+        runBlocking { scheduler().defer(2.hours) }
+        tick()
+        assertEquals(emptyList<RunRequest>(), background.runs)
+
+        // Setting the clock does not shorten nor lengthen the wait.
+        clock.setWall(clock.wallNow() - Duration.ofDays(1))
+        minutes(119)
+        tick()
+        assertEquals(emptyList<RunRequest>(), background.runs)
+        minutes(1)
+        tick()
+        assertEquals(1, background.runs.size)
+    }
+
+    @Test
+    fun aDeferralWithoutATimeIsNotRetriedOnEveryTick() {
+        serve(job())
+        ranAgo(61)
+        runBlocking { scheduler().defer(null) }
+        minutes(15)
+        tick()
+        assertEquals(emptyList<RunRequest>(), background.runs)
+
+        minutes(45)
+        tick()
+        assertEquals(1, background.runs.size)
+    }
+
+    @Test
+    fun aDeferralSurvivesARebootByTheWallClock() {
+        serve(job())
+        ranAgo(61)
+        clock.advance(Duration.ofDays(5))
+        runBlocking { scheduler().defer(2.hours) }
+        // Rebooted: the monotonic clock starts again.
+        val later = clock.wallNow() + Duration.ofHours(3)
+        val rebooted = FakeEngineClock(later)
+        val after = Scheduler(store, rebooted, { JobsResult.NotModified(etag) }, { state }, background, appVersion)
+
+        runBlocking { after.tick() }
+
+        assertEquals(1, background.runs.size)
+    }
+
+    @Test
+    fun anAcceptedRunSpendsTheRequest() {
+        serve(job(runRequested = true))
+        tick()
+        assertEquals(listOf("job"), dueIds())
+        runBlocking { scheduler().runOpened("job") }
+
+        assertEquals(emptyList<String>(), dueIds())
+        tick()
+        assertNull(asked.last())
+    }
+
+    @Test
+    fun aClockFarFromTheServerLeavesANotice() {
+        serve(job())
+        serverTime = clock.wallNow() + Duration.ofMinutes(6)
+        tick()
+
+        assertEquals(listOf("clockSkew"), runBlocking { store.transaction { statusNotes().map { it.key } } })
+    }
+}

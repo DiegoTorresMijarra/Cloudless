@@ -2,7 +2,7 @@ import { _android, expect, type AndroidDevice, type Page } from '@playwright/tes
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
-import { confirmDialog, dump, dumpXml, hideKeyboard, tap, type, waitNode } from './ui';
+import { confirmDialog, dump, dumpXml, fill, tap, waitNode } from './ui';
 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
 export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
@@ -10,6 +10,15 @@ export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
 /** By its component: `am start -p` fails on the API 36 image. */
 export async function launch(): Promise<void> {
   await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${appId}/.MainActivity`);
+}
+
+/**
+ * `pm clear` answers before the kill that goes with it has happened: an app started right after it can be killed seconds
+ * later. That kill is queued ahead of the broadcast that says the data is cleared, so idle broadcasts mean it is done.
+ */
+export async function clearApp(): Promise<void> {
+  await shell(`pm clear ${appId}`);
+  await shell('am wait-for-broadcast-idle');
 }
 
 export class App {
@@ -29,7 +38,7 @@ export class App {
   }
 
   private static async start(): Promise<App> {
-    await shell(`pm clear ${appId}`);
+    await clearApp();
     const sdk = Number(await shell('getprop ro.build.version.sdk'));
     const media = sdk >= 33 ? ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'POST_NOTIFICATIONS'] : ['READ_EXTERNAL_STORAGE'];
     for (const permission of [...media, 'ACCESS_MEDIA_LOCATION']) await shell(`pm grant ${appId} android.permission.${permission}`);
@@ -74,12 +83,8 @@ export class App {
     await this.page.getByRole('button', { name: 'Iniciar sesión' }).click();
     const fields = async (index: number) =>
       until('the sign-in form', async () => (await dump()).filter((n) => n.className === 'android.widget.EditText')[index], 60_000);
-    await tap(await fields(0));
-    await type(userName);
-    await hideKeyboard();
-    await tap(await fields(1));
-    await type(password);
-    await hideKeyboard();
+    await fill(() => fields(0), userName);
+    await fill(() => fields(1), password, { secret: true });
     await tap(await waitNode('«Entrar»', (node) => node.text === 'Entrar' || node.description === 'Entrar'));
     await this.page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 60_000 });
   }

@@ -57,6 +57,30 @@ export async function hideKeyboard(): Promise<void> {
   if ((await shell('dumpsys input_method')).includes('mInputShown=true')) await shell('input keyevent KEYCODE_BACK');
 }
 
+/**
+ * Types `value` in a field and reads it back: on a loaded emulator `input text` loses characters. A secret is compared by
+ * its length only, as the field shows it masked, and never appears in a message.
+ */
+export async function fill(field: () => Promise<UiNode>, value: string, { secret = false } = {}): Promise<void> {
+  const holds = (text: string) => (secret ? text.length === value.length : text === value);
+  for (let attempt = 1; ; attempt++) {
+    await tap(await field());
+    if (attempt > 1) await shell(`input keyevent KEYCODE_MOVE_END ${Array(value.length * 2).fill('KEYCODE_DEL').join(' ')}`);
+    await type(value);
+    await hideKeyboard();
+    let shown = '';
+    try {
+      await until('the typed value', async () => holds((shown = (await field()).text)), 10_000);
+      return;
+    } catch {
+      if (attempt < 3) continue;
+    }
+    // A WebView that shows nothing of a password leaves nothing to compare.
+    if (secret && shown.length === 0) return console.warn('the password field shows no characters: not checked');
+    throw new Error(`the ${secret ? 'password' : 'text'} field holds ${shown.length} characters instead of the ${value.length} typed`);
+  }
+}
+
 /** The positive button of the native dialog that asks `question` (a part of its title or message). */
 export async function confirmDialog(question: string): Promise<void> {
   await waitNode(`the confirmation '${question}'`, (node) => node.text.includes(question));

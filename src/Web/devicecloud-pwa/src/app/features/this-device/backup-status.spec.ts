@@ -166,6 +166,31 @@ describe('«Este móvil»: estado de las copias (issue 0249)', () => {
       expect(statusRegion(fixture)).not.toContain('1,5 KB');
     });
 
+    it('does not keep promising a few seconds once they have passed', async () => {
+      const fake = linked([job()]);
+      const fixture = await view(fake);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        button(fixture, 'Copiar ahora')!.click();
+        await vi.advanceTimersByTimeAsync(30_000);
+        fixture.detectChanges();
+        expect(statusRegion(fixture)).toContain('La copia pedida todavía no ha empezado: Android decide el momento.');
+        expect(statusRegion(fixture)).not.toContain('en unos segundos');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('says the requested copy waits for the connection while there is none', async () => {
+      const fake = linked([job()]);
+      const fixture = await view(fake);
+      await click(fixture, 'Copiar ahora');
+      fake.online.set(false);
+      await settle(fixture);
+      expect(statusRegion(fixture)).toContain('Se ha pedido la copia: empezará cuando vuelva la conexión.');
+      expect(statusRegion(fixture)).not.toContain('en unos segundos');
+    });
+
     it('stops it and says when it goes on', async () => {
       const fake = linked([job()]);
       const fixture = await view(fake);

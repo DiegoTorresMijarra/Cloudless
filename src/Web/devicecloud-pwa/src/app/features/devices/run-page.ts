@@ -151,6 +151,8 @@ export class RunPage {
     return [group($localize`Errores por tipo`, s.errorsByCode), group($localize`Avisos por tipo`, s.warningsByCode)].filter((g) => g.entries.length > 0);
   });
   private generation = 0;
+  /** Changes with each read and each action: the answer of a read that was in flight is dropped. */
+  private reads = 0;
 
   constructor() {
     const route = inject(ActivatedRoute);
@@ -204,6 +206,7 @@ export class RunPage {
       confirmLabel: $localize`Cancelar la Ejecución`,
     });
     if (!confirmed || generation !== this.generation) return;
+    this.reads++;
     this.busy.set(true);
     this.error.set(null);
     this.status.set('');
@@ -226,9 +229,10 @@ export class RunPage {
     if (!this.run()) return this.error() ? this.load() : undefined;
     if (this.busy()) return;
     const generation = this.generation;
+    const read = ++this.reads;
     try {
       const run = await firstValueFrom(this.api.run(this.runId()));
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || read !== this.reads) return;
       this.run.set(run);
       await this.loadIssues(generation);
     } catch {

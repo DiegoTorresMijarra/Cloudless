@@ -34,7 +34,7 @@ const MODES: readonly { readonly value: UnlinkMode; readonly label: string; read
       @if (done(); as done) {
         <p i18n class="mt-4">Este móvil ya no está vinculado.</p>
         @if (done === 'local') {
-          <p i18n class="mt-2">En la web seguirá activo hasta que lo revoques en «Dispositivos».</p>
+          <p i18n class="mt-2">El servidor no se entera: si sigue en «Dispositivos», revócalo allí.</p>
         }
       }
     </div>
@@ -104,7 +104,7 @@ export class UnlinkDevicePage {
   protected readonly message = computed(() => {
     const problem = this.phone.problem();
     if (problem?.code !== 'network') return problem?.message ?? null;
-    return { ...problem.message, details: [$localize`Si desvinculas solo en este móvil, en la web seguirá activo.`] };
+    return { ...problem.message, details: [$localize`El servidor no se entera: si sigue en «Dispositivos», revócalo allí.`] };
   });
 
   constructor() {

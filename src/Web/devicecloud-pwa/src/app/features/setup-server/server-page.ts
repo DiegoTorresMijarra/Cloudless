@@ -22,7 +22,7 @@ import { describeBridgeError } from '../../core/http/error-messages';
       <h1 i18n tabindex="-1">Conectar con tu servidor</h1>
       <div role="status">
         @if (unlinked) {
-          <p i18n class="mt-2">Este móvil ya no está vinculado. En la web seguirá activo hasta que lo revoques en «Dispositivos».</p>
+          <p i18n class="mt-2">Este móvil ya no está vinculado. El servidor no se entera: si sigue en «Dispositivos», revócalo allí.</p>
         }
       </div>
       <p i18n class="dc-hint mt-2">Escribe la dirección de tu servidor de Device Cloud. Tiene que empezar por https://.</p>
@@ -117,8 +117,11 @@ export class ServerPage {
     try {
       await this.bridge.configureServer(altUrl ? { url, altUrl } : { url });
       const known = this.current.map(originOf);
-      // An address the app did not have may be another server: its Session is not sent there.
-      if (![url, ...(altUrl ? [altUrl] : [])].map(originOf).every((origin) => known.includes(origin))) this.session.clear();
+      // With none of the addresses it had it is another server: its Session is not sent there. Otherwise it is noted
+      // under one of them, so that removing the address it was issued at does not drop it.
+      const kept = [url, ...(altUrl ? [altUrl] : [])].map(originOf).find((origin) => known.includes(origin));
+      if (kept) this.session.moveTo(kept);
+      else this.session.clear();
       // The whole page: the server is read before the application starts.
       this.location.assign('/');
     } catch (failure) {

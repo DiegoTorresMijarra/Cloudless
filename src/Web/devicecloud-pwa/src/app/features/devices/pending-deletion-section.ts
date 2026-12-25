@@ -112,6 +112,8 @@ export class PendingDeletionSection implements OnInit {
   protected readonly outcome = signal<Outcome | null>(null);
   /** Changes with the deletion shown: answers about the previous one are dropped. */
   private round = 0;
+  /** Changes with each action of the user: a read asked for before it is dropped. */
+  private actions = 0;
   private destroyed = false;
 
   constructor() {
@@ -126,10 +128,11 @@ export class PendingDeletionSection implements OnInit {
   async reread(): Promise<void> {
     if (this.busy()) return;
     const round = this.round;
+    const actions = this.actions;
     try {
       const list = await firstValueFrom(this.api.pendingDeletions(this.jobId()));
       const waiting = list.find((d) => d.state === 'pending') ?? null;
-      if (round !== this.round || waiting?.id === this.pending()?.id) return;
+      if (round !== this.round || actions !== this.actions || waiting?.id === this.pending()?.id) return;
       this.loadError.set(null);
       this.show(waiting);
     } catch {
@@ -228,6 +231,7 @@ export class PendingDeletionSection implements OnInit {
   private async decide(send: (pending: PendingDeletion) => Promise<void>): Promise<void> {
     const pending = this.pending();
     if (!pending || this.busy() || !this.online()) return;
+    this.actions++;
     this.busy.set(true);
     this.actionError.set(null);
     this.message.set('');

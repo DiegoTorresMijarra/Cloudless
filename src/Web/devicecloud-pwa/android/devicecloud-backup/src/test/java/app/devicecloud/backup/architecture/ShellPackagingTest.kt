@@ -113,7 +113,7 @@ class ShellPackagingTest {
     }
 
     @Test
-    fun theShellDeclaresTheNotificationPermissionAndTheActivityNotificationsOpen() {
+    fun theShellDeclaresItsPermissionsAndTheActivityNotificationsOpen() {
         val manifest = File("src/main/AndroidManifest.xml").takeIf { it.isFile }?.let {
             DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
                 .newDocumentBuilder().parse(it).documentElement
@@ -126,6 +126,7 @@ class ShellPackagingTest {
             listOf(
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.HIDE_OVERLAY_WINDOWS",
+                "android.permission.MANAGE_EXTERNAL_STORAGE",
                 "android.permission.POST_NOTIFICATIONS",
                 "android.permission.READ_EXTERNAL_STORAGE32",
                 "android.permission.READ_MEDIA_IMAGES",

@@ -63,6 +63,12 @@ enum class EntryType {
 
     /** A folder that could not be listed (`relativePath` is `""` for the root): the scan is incomplete. */
     UnreadableDirectory,
+
+    /**
+     * A name that the platform cannot decode (not valid UTF-8): never copied (`client_invalid_name`).
+     * `relativePath` is the folder that holds it (`""` for the root), never the damaged name.
+     */
+    UndecodableName,
 }
 
 /**

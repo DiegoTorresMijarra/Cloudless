@@ -55,6 +55,7 @@ interface StateTransaction {
 
     fun runIssues(localRunId: String): List<LocalRunIssue>
     fun putRunIssue(issue: LocalRunIssue)
+    fun deleteRunIssues(localRunId: String)
 
     /** Ordered by `seq`, starting after [afterSeq]. */
     fun pendingPlan(jobId: String, afterSeq: Long?, limit: Int): List<PendingPlanItem>

@@ -20,6 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -128,7 +129,8 @@ class PlanCoordinatorTest {
         assertEquals(setOf("a", "b"), sent())
         val state = world.read { sourceStates(world.job.id) }.single()
         assertEquals(BaselineState.None, state.baseline)
-        assertNull(state.lastFullVerifyAt)
+        // The source was read, so it is reconciled; what was not listed still has no baseline.
+        assertNotNull(state.lastFullVerifyAt)
     }
 
     @Test

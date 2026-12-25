@@ -3,6 +3,7 @@ package app.devicecloud.engine.scan
 import app.devicecloud.engine.gate.LeaseLost
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
+import app.devicecloud.engine.platform.RootIdentity
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EntryType
 import app.devicecloud.engine.platform.IndexEntry
@@ -40,7 +41,17 @@ data class ScanRequest(
     val reader: SourceReader,
     val scanId: String,
     val limits: ProtocolLimits,
+    val cache: HashCache? = null,
 )
+
+/** What an earlier slice of the same run read: the scan is repeated, the reading is not. */
+interface HashCache {
+    /** Says which root this scan found, before anything is asked. */
+    suspend fun root(identity: RootIdentity)
+
+    /** The hash of the file if it was read with this size and date. */
+    fun sha256(relativePath: String, size: Long, mtimeUtc: Instant): String?
+}
 
 /**
  * A file for the plan.
@@ -212,7 +223,11 @@ class ScanEngine(
                 }
                 size > request.limits.maxFileBytes -> tooLarge(path)
                 known != null && isUnchanged(entry, known) -> seen(path)
-                else -> read(path, known)
+                known != null && isMoved(entry, known) -> {
+                    seen(path)
+                    sink.candidate(candidate(path, Content.Stable(known.size, known.mtimeUtc, known.sha256!!), null))
+                }
+                else -> read(entry, known)
             }
         }
 
@@ -220,9 +235,14 @@ class ScanEngine(
             known.state == IndexState.Confirmed && known.changeSeenAtUtc == null && entry.size == known.size &&
                 entry.mtimeUtc != null && entry.mtimeUtc.toMillis() == known.mtimeUtc.toMillis()
 
-        private suspend fun read(path: String, known: IndexEntry?) {
+        /** An entry that only changed its name or Device: it is sent again, with the hash it had. */
+        private fun isMoved(entry: SourceEntry, known: IndexEntry) =
+            known.lastResult == MOVED && known.copy(state = IndexState.Confirmed).let { it.sha256 != null && isUnchanged(entry, it) }
+
+        private suspend fun read(entry: SourceEntry, known: IndexEntry?) {
+            val path = entry.relativePath
             val content = try {
-                hash(path)
+                cached(entry) ?: hash(path)
             } catch (_: IOException) {
                 return skip(path, ClientIssueCodes.UNREADABLE)
             } catch (_: SecurityException) {
@@ -238,6 +258,12 @@ class ScanEngine(
                     sink.candidate(candidate(path, content, known))
                 }
             }
+        }
+
+        private fun cached(entry: SourceEntry): Content? {
+            val size = entry.size ?: return null
+            val mtime = entry.mtimeUtc ?: return null
+            return request.cache?.sha256(entry.relativePath, size, mtime)?.let { Content.Stable(size, mtime, it) }
         }
 
         /** Which date travels with the content (§4.4): the provider's one, unless it cannot tell the change apart. */

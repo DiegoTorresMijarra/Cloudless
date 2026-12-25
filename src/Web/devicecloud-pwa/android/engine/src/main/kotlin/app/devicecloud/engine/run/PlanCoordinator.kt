@@ -111,12 +111,13 @@ class PlanCoordinator(
             if (e.failure !in REJECTIONS || code == null) throw e
             return PlanOutcome.Rejected(code)
         }
-        scheduler.runOpened(job.id)
         var run = when (val resumed = resume(job, server, trigger, permit)) {
             Resumed.Outdated -> return PlanOutcome.JobOutdated
             Resumed.Reopen -> return null
             is Resumed.Run -> resumed.run
         }
+        // Only now is the run going on: a request to run is not spent on a Job that has to be asked for again.
+        scheduler.runOpened(job.id)
         if (run.phase == RunPhase.Uploading || run.phase == RunPhase.Completing) return PlanOutcome.ReadyToUpload(run)
         return try {
             if (run.phase == RunPhase.Scanning) {
@@ -138,7 +139,12 @@ class PlanCoordinator(
         val remote = if (error.failure == ProtocolFailure.RUN_NOT_ACTIVE) call { getRun(run.serverRunId!!) } else null
         val phase = if (remote?.state == RunState.CANCELLED) RunPhase.Cancelled else RunPhase.Failed
         val reason = remote?.endReason ?: error.code
-        return PlanOutcome.Ended(gate.transaction(permit) { end(run, phase, reason) })
+        val over = gate.transaction(permit) {
+            // The answer of the close that said it was lost.
+            if (reason == QUOTA_EXCEEDED) putStatusNote(quotaNote(run.jobId, null, clock.wallNow()))
+            end(run, phase, reason)
+        }
+        return PlanOutcome.Ended(over)
     }
 
     private sealed interface Resumed {
@@ -149,14 +155,19 @@ class PlanCoordinator(
         data object Reopen : Resumed
     }
 
-    /** The local run that goes with the one of the server, by the phase of each. */
+    /**
+     * The local run that goes with the one of the server, by the phase of each. A run cut while scanning goes on
+     * also under another server run: what it has read is not read again.
+     */
     private suspend fun resume(job: AgentJob, server: RunDto, trigger: RunTrigger, permit: RunPermit): Resumed {
         val mine = gate.transaction(permit) {
             val unfinished = unfinishedRuns().filter { it.jobId == job.id }
-            unfinished.filter { it.serverRunId != server.id }.forEach { end(it, RunPhase.Failed, "superseded") }
-            val mine = unfinished.firstOrNull { it.serverRunId == server.id }
-            // Cut while its plan was being saved: what was saved of it is not trusted.
-            if (mine?.phase == RunPhase.Scanning) end(mine, RunPhase.Failed, "interrupted")
+            val same = unfinished.firstOrNull { it.serverRunId == server.id && it.phase != RunPhase.Scanning }
+            val cut = unfinished.firstOrNull { it.phase == RunPhase.Scanning }?.takeIf {
+                same == null && (it.serverRunId == server.id || server.state != RunState.UPLOADING)
+            }
+            val mine = same ?: cut
+            unfinished.filter { it.id != mine?.id }.forEach { end(it, RunPhase.Failed, "superseded") }
             mine
         }
         if (mine != null && mine.phase != RunPhase.Scanning) return Resumed.Run(mine)
@@ -174,6 +185,19 @@ class PlanCoordinator(
             gate.transaction(permit) { deletePendingPlan(job.id) }
             cancel(server.id)
             return Resumed.Reopen
+        }
+        if (mine != null) {
+            val adopted = mine.copy(
+                serverRunId = server.id,
+                jobRevision = server.jobRevision.toLong(),
+                trigger = trigger.name,
+                scanId = newId(),
+            )
+            gate.transaction(permit) {
+                if (mine.jobRevision != adopted.jobRevision) deletePendingPlan(job.id)
+                putRun(adopted)
+            }
+            return Resumed.Run(adopted)
         }
         gate.transaction(permit) {
             // What was left of a plan made for another revision of the Job no longer holds.
@@ -233,6 +257,7 @@ class PlanCoordinator(
             ProtocolFailure.RUN_NOT_FOUND,
             ProtocolFailure.JOB_NOT_FOUND,
             ProtocolFailure.GONE,
+            ProtocolFailure.SPACE_DELETING,
         )
     }
 }

@@ -368,6 +368,8 @@ En Android **(decisión local)**:
 
 El de [agente-pc.md §4.1](agente-pc.md#41-ciclo-de-una-ejecución): pauta o «copiar ahora» → condiciones → apertura → sonda y escaneo de cada origen → candidatos y borrados → lotes → cierre (repetir mientras `202`) → subidas tus con `replan` tras `460` → `complete` con las incidencias `client_*`. Un Job a la vez por Dispositivo. Cada paso guarda su progreso en `LocalRun*` antes de hablar con el servidor, para que el siguiente **tramo** (§7.3) continúe.
 
+**Escaneo cortado.** Una `LocalRun` en `Scanning` no se abandona: el tramo siguiente la adopta (también si el servidor abrió otra Ejecución) y repite el escaneo, pero reutiliza el hash ya guardado de los ficheros con igual ruta, tamaño y `mtime` si la raíz del origen es la misma (`clientPath` y, fuera de MediaStore, su identidad).
+
 ### 6.2 Escaneo y filtros
 
 - Escaneo completo de cada origen en cada Ejecución (fuente de verdad, ADR-0013). Sin observador de cambios en E7: `FileObserver` no sirve para SAF ni MediaStore y la consulta de MediaStore ya es barata **(decisión local)**.
@@ -393,6 +395,8 @@ La tabla de [agente-pc.md §4.9](agente-pc.md#49-actualización-del-índice), si
 ### 6.7 Reconciliación del índice
 
 La de [agente-pc.md §4.12](agente-pc.md#412-reconciliación-del-índice-con-el-servidor) (decisión del usuario U4 de E6): cada **7 días** por origen y siempre que cambie el `deviceRootNodeId` del Job o el nombre del origen; plan completo con el hash del índice para lo que no cambió.
+
+Al cambiar el nombre del origen o el `deviceRootNodeId`, las entradas quedan `Pending` con su hash (no se releen y no cuentan como confirmadas hasta que el servidor conteste). Si la raíz de un origen que no es de MediaStore resulta ser otra, su índice pierde hash y confirmación: no sirve de prefiltro. La reconciliación se da por hecha al cerrar en todo origen leído (sonda `Ok` o `Changed`, o `SuspiciousEmpty` en MediaStore), aunque alguna carpeta no se haya podido listar.
 
 ### 6.8 Incidencias del cliente
 

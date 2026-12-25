@@ -1,5 +1,9 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.platform.SourceStateKind
+import app.devicecloud.engine.platform.SourceState
+import app.devicecloud.engine.platform.AccessState
+import java.time.Instant
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.BatchState
@@ -74,6 +78,7 @@ internal class PlanSender(
                     }
                 }
                 val batches = gate.transaction(permit) { runBatches(current.id) }
+                    .filter { it.entryCount + it.deletionCount > 0 }
                 val request = ClosePlanRequest(
                     batches.size,
                     batches.sumOf { it.entryCount },
@@ -87,7 +92,8 @@ internal class PlanSender(
                     is ClosePlanOutcome.Incomplete -> {
                         if (++incomplete >= INCOMPLETE_ATTEMPTS) return null
                         gate.transaction(permit) {
-                            runBatches(current.id).forEach { putRunBatch(it.copy(state = BatchState.Pending)) }
+                            runBatches(current.id).filter { it.entryCount + it.deletionCount > 0 }
+                                .forEach { putRunBatch(it.copy(state = BatchState.Pending)) }
                         }
                         current = move(current, RunPhase.Planning, permit)
                     }
@@ -104,8 +110,11 @@ internal class PlanSender(
                                 ?.let { putRunBatch(it.copy(batchId = newId())) }
                         }
                     }
-                    e.failure == ProtocolFailure.PLAN_CLOSED && current.phase == RunPhase.Planning ->
+                    e.failure == ProtocolFailure.PLAN_CLOSED && current.phase == RunPhase.Planning -> {
+                        gate.transaction(permit) { withdrawUnaccepted(current) }
                         current = move(current, RunPhase.Closing, permit)
+                    }
+                    e.failure in REPLAN -> return null
                     else -> throw e
                 }
             }
@@ -162,6 +171,13 @@ internal class PlanSender(
         }
     }
 
+    /** The plan closed without them: they are not part of it, so nothing is uploaded or confirmed (§6.5). */
+    private fun StateTransaction.withdrawUnaccepted(run: LocalRun) {
+        eachEntry(run.id) { if (it.result == null) putRunEntry(it.copy(result = WITHDRAWN)) }
+        runBatches(run.id).filter { it.state == BatchState.Pending }
+            .forEach { putRunBatch(it.copy(entryCount = 0, deletionCount = 0, state = BatchState.Accepted)) }
+    }
+
     private fun StateTransaction.nextEntries(runId: String, afterSeq: Long?, count: Int): List<LocalRunEntry> {
         val found = mutableListOf<LocalRunEntry>()
         var after = afterSeq
@@ -193,6 +209,13 @@ internal class PlanSender(
         val (files, deletions) = entries.partition { it.kind == PlanItemKind.File }
         val request = ManifestBatchRequest(batch.batchId, files.map { it.file() }, deletions.map { it.deletion() })
         val response = call { submitBatch(run.serverRunId!!, request) }
+        // Exactly one result per entry of this batch, or it is not known what the server took.
+        if (response.batchId != batch.batchId ||
+            response.entries.map { it.index }.sorted() != files.indices.toList() ||
+            response.deletions.map { it.index }.sorted() != deletions.indices.toList()
+        ) {
+            throw ProtocolException(null, null, detail = "The answer does not match the batch.")
+        }
         gate.transaction(permit) {
             record(run, files, deletions, response)
             putRunBatch(batch.copy(state = BatchState.Accepted))
@@ -232,9 +255,8 @@ internal class PlanSender(
     private suspend fun quotaExceeded(run: LocalRun, missingBytes: Long, permit: RunPermit): PlanOutcome {
         val now = clock.wallNow()
         val ended = run.copy(phase = RunPhase.Failed, finishedAt = now, endReason = QUOTA_EXCEEDED)
-        val json = JSONObject().put("jobId", run.jobId).put("code", QUOTA_EXCEEDED).put("missingBytes", missingBytes)
         gate.transaction(permit) {
-            putStatusNote(StatusNote("$QUOTA_EXCEEDED:${run.jobId}", Severity.Error, json.toString(), now))
+            putStatusNote(quotaNote(run.jobId, missingBytes, now))
             deletePendingPlan(run.jobId)
             putRun(ended)
         }
@@ -243,16 +265,15 @@ internal class PlanSender(
 
     /** The plan is closed on the server: deletions are reported and the run goes on to the uploads. */
     private suspend fun confirm(run: LocalRun, permit: RunPermit): LocalRun {
-        val linking = gate.transaction(permit) {
-            var found = false
-            eachEntry(run.id) { found = found || it.result == FileEntryResults.LINK }
-            found
+        val links = HashSet<String>()
+        gate.transaction(permit) {
+            eachEntry(run.id) { if (it.result == FileEntryResults.LINK) it.entryId?.let(links::add) }
         }
         // A link the server could not make is now an upload.
-        val converted = if (!linking) {
+        val converted = if (links.isEmpty()) {
             emptyMap()
         } else {
-            call { listPendingUploads(run.serverRunId!!).associate { it.entryId to it.uploadId } }
+            call { listPendingUploads(run.serverRunId!!).filter { it.entryId in links }.associate { it.entryId to it.uploadId } }
         }
         val uploading = run.copy(phase = RunPhase.Uploading)
         gate.transaction(permit) {
@@ -284,10 +305,17 @@ internal class PlanSender(
 
     private fun StateTransaction.reconciled(jobId: String) {
         sourceStates(jobId)
-            .filter { it.fullVerifyRequired && it.lastScanComplete }
-            .filter { it.lastProbe == LastProbe.Ok || it.lastProbe == LastProbe.Changed }
+            .filter { it.fullVerifyRequired && it.wasRead() }
             .forEach { putSourceState(it.copy(lastFullVerifyAt = clock.wallNow(), fullVerifyRequired = false)) }
     }
+
+    /**
+     * The source was read, even if not all of it: what was not read is not confirmed by this. An emptied MediaStore
+     * volume leaves the others read.
+     */
+    private fun SourceState.wasRead() = accessState != AccessState.Lost &&
+        (lastProbe == LastProbe.Ok || lastProbe == LastProbe.Changed ||
+            (lastProbe == LastProbe.SuspiciousEmpty && kind == SourceStateKind.MediaStore))
 
     private fun StateTransaction.eachEntry(runId: String, block: (LocalRunEntry) -> Unit) {
         var after: Long? = null
@@ -335,7 +363,11 @@ internal class PlanSender(
         withContext(Dispatchers.IO) { protocol.block() }
 
     private companion object {
-        const val QUOTA_EXCEEDED = "quota_exceeded"
+        val REPLAN = setOf(
+            ProtocolFailure.BATCH_TOO_LARGE,
+            ProtocolFailure.PLAN_TOO_LARGE,
+            ProtocolFailure.INVALID_BATCH,
+        )
         const val MAX_BATCH_ENTRIES = 1000
         const val INCOMPLETE_ATTEMPTS = 3
         const val MAX_WAIT_SECONDS = 5
@@ -343,4 +375,12 @@ internal class PlanSender(
         /** Room for the batch id and the braces around the entries. */
         const val ENVELOPE_BYTES = 128
     }
+}
+
+internal const val QUOTA_EXCEEDED = "quota_exceeded"
+
+/** [missingBytes] is not known when the answer that carried it was lost. */
+internal fun quotaNote(jobId: String, missingBytes: Long?, now: Instant): StatusNote {
+    val json = JSONObject().put("jobId", jobId).put("code", QUOTA_EXCEEDED).putOpt("missingBytes", missingBytes)
+    return StatusNote("$QUOTA_EXCEEDED:$jobId", Severity.Error, json.toString(), now)
 }

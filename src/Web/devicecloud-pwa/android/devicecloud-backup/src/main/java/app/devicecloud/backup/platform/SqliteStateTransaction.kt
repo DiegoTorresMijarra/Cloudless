@@ -297,6 +297,10 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
             )
         }
 
+    override fun deleteRunIssues(localRunId: String) {
+        db.delete("LocalRunIssue", "LocalRunId = ?", arrayOf(localRunId))
+    }
+
     override fun putRunIssue(issue: LocalRunIssue) = put(
         "LocalRunIssue",
         "LocalRunId" to issue.localRunId,

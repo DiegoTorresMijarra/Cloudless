@@ -96,6 +96,25 @@ class DeletionDetector(
         return missing(scope, paths.filter { volumes == null || reader.volumeOf(it) in volumes })
     }
 
+    /** The highest ancestor that the same emptying accounts for, so that a whole tree is told once. */
+    private suspend fun emptiedRoot(scope: DeletionScope, folder: String, probe: ProbeCache): String {
+        var current = folder
+        while (current.isNotEmpty()) {
+            val parent = current.substringBeforeLast('/', "")
+            val name = current.substringAfterLast('/')
+            val check = try {
+                scope.reader.confirmMissing(scope.source, parent, setOf(name), probe)[name]
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+            if (check != MissingCheck.EmptyFolder) break
+            current = parent
+        }
+        return current
+    }
+
     /** Only what is certainly gone: a name without an answer is not known to be missing. */
     private suspend fun missing(scope: DeletionScope, candidates: List<String>): DeletionBatch {
         val probe = ProbeCache(mapOf(scope.source to scope.baseline))
@@ -111,7 +130,7 @@ class DeletionDetector(
                 emptyMap()
             }
             names.forEach { (name, path) -> if (checks[name] == MissingCheck.Missing) gone.add(path) }
-            if (MissingCheck.EmptyFolder in checks.values) empty.add(folder)
+            if (MissingCheck.EmptyFolder in checks.values) empty.add(emptiedRoot(scope, folder, probe))
         }
         return DeletionBatch(candidates.filter { it in gone }, next = null, emptyFolders = empty)
     }

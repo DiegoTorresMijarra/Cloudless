@@ -112,7 +112,7 @@ class PlanCorrectionsTest {
             changed = true
         }
 
-        assertEquals(sha("new content".toByteArray()), sent().single { it.path == "a" }.sha256)
+        assertEquals("sha256:" + sha("new content".toByteArray()), sent().single { it.path == "a" }.sha256.toString())
     }
 
     private fun replaceRoot() {
@@ -135,7 +135,7 @@ class PlanCorrectionsTest {
 
         ready()
 
-        assertEquals(listOf(sha("bbbb".toByteArray())), sent().map { it.sha256 })
+        assertEquals(listOf("sha256:" + sha("bbbb".toByteArray())), sent().map { it.sha256.toString() })
     }
 
     // 3
@@ -143,8 +143,8 @@ class PlanCorrectionsTest {
     fun aRenamedSourceDoesNotKeepAsConfirmedWhatItCouldNotSendUnderTheNewName() {
         backedUp("a", "b")
         world.job = world.job.copy(sources = listOf(world.source.copy(name = "papers")))
-        scan.files.failContent("primary", "Docs/b")
         scan.write("b", "other", scan.t0.plusSeconds(9))
+        scan.files.failContent("primary", "Docs/b")
 
         ready()
 

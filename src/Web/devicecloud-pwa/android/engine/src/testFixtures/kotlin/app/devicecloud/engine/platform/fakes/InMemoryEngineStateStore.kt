@@ -136,6 +136,10 @@ class InMemoryEngineStateStore : EngineStateStore {
             issues[issue.localRunId to issue.seq] = issue
         }
 
+        override fun deleteRunIssues(localRunId: String) {
+            issues.keys.removeAll { it.first == localRunId }
+        }
+
         override fun pendingPlan(jobId: String, afterSeq: Long?, limit: Int) = plan.values
             .filter { it.jobId == jobId && (afterSeq == null || it.seq > afterSeq) }
             .sortedBy { it.seq }

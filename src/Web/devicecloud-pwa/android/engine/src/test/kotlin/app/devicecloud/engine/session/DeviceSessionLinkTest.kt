@@ -82,6 +82,63 @@ class DeviceSessionLinkTest {
         assertEquals(SessionState.None, h.state(session))
     }
 
+    /** A Device that was linked and confirmed, and whose refresh token the server no longer takes. */
+    private fun relinkRequired(): DeviceSession {
+        val first = h.session()
+        runBlocking {
+            first.link("CODE-1", "phone")
+            first.confirmLink()
+        }
+        val session = h.session()
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+        assertTrue(runCatching { session.accessToken() }.exceptionOrNull() is RelinkRequired)
+        return session
+    }
+
+    @Test
+    fun `rejecting a relink does not revoke the Device, which keeps waiting to be relinked`() {
+        val session = relinkRequired()
+        val account = runBlocking { session.link("CODE-2", "phone") }
+
+        assertFalse("not revoked", runBlocking { session.rejectLink() })
+
+        val unlink = h.arrivals("/api/devices/me/unlink").single()
+        assertTrue(unlink.body.replace(" ", "").contains("\"revoke\":false"))
+        assertNull(h.store.refreshToken())
+        assertEquals(SessionStatus(SessionState.RelinkRequired, account), runBlocking { session.status() })
+        assertEquals(SessionStatus(SessionState.RelinkRequired, account), runBlocking { h.session().status() })
+        // And it can be relinked again, with what was backed up still known as its own.
+        runBlocking {
+            session.link("CODE-3", "phone")
+            session.confirmLink()
+        }
+        assertEquals(SessionState.Active, h.state(session))
+    }
+
+    @Test
+    fun `a relink rejected without network is not left with a credential either`() {
+        val session = relinkRequired()
+        runBlocking { session.link("CODE-2", "phone") }
+        h.unlinkAnswers += { h.status(503) }
+
+        assertFalse(runBlocking { session.rejectLink() })
+
+        assertNull(h.store.refreshToken())
+        assertEquals(SessionState.RelinkRequired, h.state(h.session()))
+    }
+
+    @Test
+    fun `a relink rejected after the death of the process is still a relink`() {
+        val session = relinkRequired()
+        runBlocking { session.link("CODE-2", "phone") }
+
+        val restarted = h.session()
+        assertFalse(runBlocking { restarted.rejectLink() })
+
+        assertTrue(h.arrivals("/api/devices/me/unlink").single().body.replace(" ", "").contains("\"revoke\":false"))
+        assertEquals(SessionState.RelinkRequired, h.state(restarted))
+    }
+
     @Test
     fun `an expired code gives invalid_grant and saves nothing`() {
         val session = h.session()

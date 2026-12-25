@@ -1,5 +1,7 @@
 package app.devicecloud.engine.protocol
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.protocol.v1.CancelRunRequest
 import app.devicecloud.engine.protocol.v1.ClosePlanRequest
@@ -76,7 +78,10 @@ interface BackupProtocolClient {
     fun finalizeUpload(uploadId: String): UploadStatus
 }
 
-class HttpBackupProtocolClient(private val channel: HttpChannel) : BackupProtocolClient {
+class HttpBackupProtocolClient(
+    private val channel: HttpChannel,
+    private val jobsTimeout: Duration = 30.seconds,
+) : BackupProtocolClient {
     override fun getProtocol(): ProtocolInfo = channel.get(url("protocol")).read(ProtocolInfo::fromJson)
 
     override fun getJobs(etag: String?): JobsResult {

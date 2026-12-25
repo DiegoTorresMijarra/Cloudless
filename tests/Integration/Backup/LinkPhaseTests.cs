@@ -517,6 +517,8 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Equal(2, page.GetProperty("items").GetArrayLength());
         var cursor = page.GetProperty("nextCursor").GetString();
         Assert.NotNull(cursor);
+        // protocolo-backup.md 2 and 4.7: the hash travels as "sha256:<hex>".
+        Assert.Equal(["sha256:" + Hex("UP1"), "sha256:" + Hex("UP22")], page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("sha256").GetString()));
         var rest = await JsonAsync(await DeviceAsync(w, HttpMethod.Get, $"/api/backup/runs/{w.Run}/uploads?limit=2&cursor={Uri.EscapeDataString(cursor!)}", null));
         Assert.Single(rest.GetProperty("items").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, rest.GetProperty("nextCursor").ValueKind);

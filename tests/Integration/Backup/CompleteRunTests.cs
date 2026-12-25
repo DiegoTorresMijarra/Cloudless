@@ -362,7 +362,7 @@ public sealed class CompleteRunTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal("completed", (await JsonAsync(await CompleteAsync(w))).GetProperty("state").GetString());
 
         var seen = await ReadLastSuccessAsync(w);
-        Assert.Equal(await StoredLastSuccessAsync(w), seen);
+        Assert.Equal(await StoredLastSuccessAsync(w), seen!.Value, TimeSpan.FromMilliseconds(1)); // the protocol JSON keeps milliseconds
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public sealed class CompleteRunTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal("completed_with_errors", (await JsonAsync(await CompleteAsync(w))).GetProperty("state").GetString());
 
         var seen = await ReadLastSuccessAsync(w);
-        Assert.Equal(await StoredLastSuccessAsync(w), seen);
+        Assert.Equal(await StoredLastSuccessAsync(w), seen!.Value, TimeSpan.FromMilliseconds(1)); // the protocol JSON keeps milliseconds
     }
 
     [Fact]

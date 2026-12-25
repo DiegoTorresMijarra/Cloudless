@@ -60,7 +60,8 @@ import kotlinx.coroutines.withContext
  * isolated process of the sign-in (ADR-0034).
  */
 class AgentGraph private constructor(private val context: Context, private val vault: CredentialStore) {
-    val store: EngineStateStore = SqliteEngineStateStore(context, vault)
+    internal val watched = WatchedStateStore(SqliteEngineStateStore(context, vault))
+    val store: EngineStateStore = watched
     val allowLoopbackHttp: Boolean = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     val conditions: DeviceConditions = AndroidDeviceConditions(context)

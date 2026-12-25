@@ -8,7 +8,6 @@ import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.MissingCheck
-import app.devicecloud.engine.platform.PlanItemKind
 import app.devicecloud.engine.platform.ProbeCache
 import app.devicecloud.engine.platform.ReadHandle
 import app.devicecloud.engine.platform.RootIdentity
@@ -19,12 +18,10 @@ import app.devicecloud.engine.platform.SourceKind
 import app.devicecloud.engine.platform.SourceProbe
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
-import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StopController
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.platform.StopSignal
 import app.devicecloud.engine.protocol.v1.AgentJob
-import app.devicecloud.engine.protocol.v1.FileEntryResults
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolLimits
 import app.devicecloud.engine.protocol.v1.RunTrigger
@@ -313,51 +310,19 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
 
         private suspend fun report(jobId: String) {
             var last = announcement(jobId)
-            while (true) {
-                graph.progressWait()
-                val now = graph.store.transaction { progressOf(jobId) } ?: continue
-                if (now != last) {
-                    context.reportProgress(now)
-                    last = now
-                }
-            }
-        }
-
-        /** From the entries of the open run; totals are not known until it uploads. */
-        private fun StateTransaction.progressOf(jobId: String): RunProgress? {
-            val run = unfinishedRuns().firstOrNull { it.jobId == jobId } ?: return null
-            val uploading = run.phase == RunPhase.Uploading || run.phase == RunPhase.Completing
-            var files = 0L
-            var filesDone = 0L
-            var bytes = 0L
-            var bytesDone = 0L
-            var after: Long? = null
-            do {
-                val page = runEntries(run.id, after, PAGE)
-                for (entry in page) {
-                    if (entry.kind != PlanItemKind.File || (uploading && entry.uploadId == null)) continue
-                    val size = entry.size ?: 0
-                    files++
-                    bytes += size
-                    if (entry.result != FileEntryResults.UPLOAD) {
-                        filesDone++
-                        bytesDone += size
-                    } else {
-                        bytesDone += minOf(sent[entry.uploadId]?.get() ?: 0, size)
+            ProgressCounter(graph.watched, jobId, sent).use { counter ->
+                while (true) {
+                    graph.progressWait()
+                    val now = counter.progress() ?: continue
+                    if (now != last) {
+                        context.reportProgress(now)
+                        last = now
                     }
                 }
-                after = page.lastOrNull()?.seq
-            } while (page.size >= PAGE)
-            return if (uploading) {
-                RunProgress(jobId, run.phase, filesDone, files, bytesDone, bytes)
-            } else {
-                RunProgress(jobId, run.phase, files, null, 0, null)
             }
         }
     }
 }
-
-private const val PAGE = 500
 
 private fun announcement(jobId: String) = RunProgress(jobId, RunPhase.Scanning, 0, null, 0, null)
 

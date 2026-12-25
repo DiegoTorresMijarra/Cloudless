@@ -130,6 +130,7 @@ class PlanCoordinator(
         } catch (e: ProtocolException) {
             val code = e.failure.code
             if (e.failure !in REJECTIONS || code == null) throw e
+            if (e.failure in FAILED_OPENS) gate.transaction(permit) { failToOpen(job, trigger, code) }
             return PlanOutcome.Rejected(code)
         }
         var run = when (val resumed = resume(job, server, trigger, permit)) {
@@ -254,6 +255,23 @@ class PlanCoordinator(
         return run
     }
 
+    /**
+     * A Job the server does not let run would be refused again and again without a word: it counts as a failed
+     * run, which alerts and leaves the Job waiting for its next pauta (§10).
+     */
+    private fun StateTransaction.failToOpen(job: AgentJob, trigger: RunTrigger, code: String) {
+        val open = unfinishedRuns().filter { it.jobId == job.id }
+        open.forEach { end(it, RunPhase.Failed, code) }
+        if (open.isNotEmpty()) return
+        val now = clock.wallNow()
+        putRun(
+            LocalRun(
+                newId(), job.id, job.revision.toLong(), null, trigger.wire, RunKind.Normal,
+                RunPhase.Failed, newId(), now, now, code, null,
+            ),
+        )
+    }
+
     private fun StateTransaction.end(run: LocalRun, phase: RunPhase, reason: String?): LocalRun {
         // A plan that never closed did not reach the server whole: its rest is not something to continue with.
         if (run.phase != RunPhase.Uploading && run.phase != RunPhase.Completing) deletePendingPlan(run.jobId)
@@ -277,6 +295,8 @@ class PlanCoordinator(
             ProtocolFailure.JOB_NOT_AUTHORIZED,
             ProtocolFailure.JOB_NOT_FOUND,
         )
+        /** The other two only say what the next query of the Jobs will say too. */
+        val FAILED_OPENS = setOf(ProtocolFailure.JOB_TARGET_UNAVAILABLE, ProtocolFailure.JOB_NOT_AUTHORIZED)
         val OVER = setOf(
             ProtocolFailure.RUN_NOT_ACTIVE,
             ProtocolFailure.RUN_NOT_FOUND,

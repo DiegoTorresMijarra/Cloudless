@@ -182,7 +182,7 @@ class BackupSliceTest {
         // The continuation: the order is spent and the pauta is not yet due.
         val opened = server.requests.count { it == "POST /api/backup/runs" }
         startTheTick()
-        runTheWork()
+        assertEquals(emptyList<Any>(), workManager.getWorkInfosForUniqueWork(WorkManagerScheduler.RUN).get())
         assertEquals(opened, server.requests.count { it == "POST /api/backup/runs" })
     }
 

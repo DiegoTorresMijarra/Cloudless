@@ -148,6 +148,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 - [Q141](#q141) — los 14 y 30 días de E11, el 1 % con mínimo 100 de E10 y los objetivos p95 de Q56 son… — PR 3: replication.md, storage.md, authorization.md, roadmap, `docs/README.md`, los prompts `implementacion-local-e3.md` y `implementacion-local-e5.md` y los issues de E3, E5, E10 y E11 que citan esas cifras (entre ellos 0094 y 0176)
 - [Q142](#q142) — un export que termina `Interrupted` sí se avisa con `export.run_failed`, como ya decía… — PR 2: replication.md §12.4 e issue 0387
 - [Q143](#q143) — el listado por ACL se optimiza en un issue aparte (0451), sin caché global, y la búsqueda exige que el índice trigram sea utilizable, no que PostgreSQL lo elija — E3 (0451), E5 (0176)
+- [Q147](#q147) — app Android: ubicación de las fotos, Wi-Fi sin internet, carpeta SAF vacía, `base-uri` y dos dependencias — ADR-0010, E7
 
 ## Preguntas
 
@@ -1005,3 +1006,16 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 2. **Búsqueda**. Cumple el tiempo (p95 ≤ 211 ms frente a 300), pero con 110 000 Nodos PostgreSQL elige un recorrido secuencial (15 ms) y no `ix_nodes_name_trgm` (5 ms si se fuerza). El criterio pasa a ser que el índice sea **utilizable** por la consulta real, no que se elija a ese volumen.
 
 **Dónde impacta**: ADR-0007, E3 (0451), E5 (0140, 0176)
+
+### Q147
+
+**Resuelta** (2026-12-25, decisión del usuario durante la implementación de E7; las seis propuestas del PM, aprobadas):
+
+1. **Ubicación de las fotos**. Android 10+ entrega las fotos sin su ubicación GPS si la app no tiene `ACCESS_MEDIA_LOCATION`. La app pide ese permiso junto al de medios y lee el original; si se deniega, avisa y no da por copiada en silencio la versión sin ubicación.
+2. **Wi-Fi sin internet**. Las copias se hacen también por una red sin salida a internet, porque el servidor está en casa: la condición de red no exige internet validado.
+3. **`base-uri 'self'`** en la CSP de la app, en lugar de `'none'`: sin él, recargar una ruta anidada deja la app en blanco.
+4. **`androidx.appcompat`** se acepta como dependencia directa de `:app` (Capacitor ya la incluye).
+5. **`androidx.work:work-testing`** se acepta solo para tests; no va en el APK.
+6. **Carpeta SAF que aparece vacía**. Android muestra igual una carpeta vacía que una que no se puede leer: no se borra nada en el servidor y se avisa. A cambio, vaciar una carpeta sin eliminarla no propaga los borrados.
+
+**Dónde impacta**: ADR-0010, [app-android.md](../modules/app-android.md) §2.5, §3.2, §4.3, §4.5 y §7.2, E7 (0233, 0234, 0241, 0244)

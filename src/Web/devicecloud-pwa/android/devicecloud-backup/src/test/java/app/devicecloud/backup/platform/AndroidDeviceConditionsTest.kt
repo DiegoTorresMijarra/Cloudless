@@ -20,10 +20,10 @@ class AndroidDeviceConditionsTest {
     private val conditions = AndroidDeviceConditions(app())
 
     @Test
-    fun anUnmeteredNetworkWithoutValidationIsNotUnmetered() {
+    fun aLanWithoutInternetIsUnmeteredWhenTheSystemDoesNotMeterIt() {
         defaultNetwork(NET_CAPABILITY_NOT_METERED)
 
-        assertEquals(ConditionState.NotMet, conditions.unmeteredNetwork())
+        assertEquals(ConditionState.Met, conditions.unmeteredNetwork())
     }
 
     @Test

@@ -409,7 +409,7 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 
 ### 7.2 Condiciones
 
-Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto y con `NET_CAPABILITY_VALIDATED`; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
+Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
 
 ### 7.3 Tramos, servicio en primer plano y UIDT
 
@@ -592,7 +592,7 @@ Constantes del motor en `EngineSettings` (no las cambia la PWA) **(propuestas lo
 | PWA | Vitest del envoltorio del puente (`notAvailable` en el navegador), pantallas nuevas con Playwright en modo navegador simulando el puente, axe | `src/Web/devicecloud-pwa`, `tests/E2E` |
 | Móvil real (S3) | Ajuste de la estrategia con la medición (0258) y lista de comprobación de §16.1 | issues 0258 y 0257 (manual) |
 
-**Emulador de los instrumentados del plugin** (parte de 0254): `android/emulator-tests.sh [--api 36|29]` instala con `sdkmanager` la imagen `google_apis` x86_64 (admite `adb root`), crea un AVD desechable, espera al arranque y al almacenamiento, desactiva las animaciones y ejecuta `:devicecloud-backup:connectedDebugAndroidTest`; también vale en local, con KVM. En la CI, job `android-instrumented`: API 36 en el push a la rama por defecto y en `workflow_dispatch`, que añade la API 29; no corre en los PR. La entrada `only_android` deja solo los jobs de Android.
+**Emulador de los instrumentados del plugin** (parte de 0254): `android/emulator-tests.sh [--api 36|29]` instala con `sdkmanager` la imagen `google_apis` x86_64 (admite `adb root`), crea un AVD desechable, espera al arranque y al almacenamiento, desactiva las animaciones y ejecuta `:devicecloud-backup:connectedDebugAndroidTest`; también vale en local, con KVM. En la CI, job `android-instrumented`, que construye antes la PWA (`ng build --configuration android` y `cap sync`) y añade `:app:connectedDebugAndroidTest` con `--continue`, para ver y subir los fallos de ambos módulos en la misma ejecución: API 36 en el push a la rama por defecto y en `workflow_dispatch`, que añade la API 29; no corre en los PR. La entrada `only_android` deja solo los jobs de Android.
 
 ### 16.1 Lista de comprobación en el móvil real
 

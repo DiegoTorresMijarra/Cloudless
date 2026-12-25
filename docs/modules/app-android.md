@@ -447,16 +447,22 @@ Limitaciones conocidas:
 - **Promoción a primer plano denegada** (Android 12+ no deja arrancar un servicio en primer plano desde segundo plano sin exención): `promoteToForeground` devuelve `false` y el tramo sigue limitado a 8 min.
 
 Concretado al implementar la plataforma (0242):
-- El tramo se intenta promover solo con la app exenta de la optimización de batería o visible; si `setForeground` lanza `IllegalStateException`, sigue limitado. «Detener» y `unlink` llegan por el mismo control a todos los tramos en curso, y la concesión se libera siempre, también si el tramo lanza.
+- El tramo se intenta promover solo con la app visible, o exenta de la optimización de batería y sin la cuota de `dataSync` agotada; si `setForeground` lanza `IllegalStateException`, sigue limitado. «Detener» y `unlink` llegan por el mismo control a todos los tramos en curso, y la concesión se libera siempre, también si el tramo lanza.
 - La orden de «copiar ahora» (`PendingUserRun`) se borra (`userRunDone`) cuando su Job termina, al pulsar «Detener», al desenlazar o si el tramo lanza; una parada del sistema, una continuación, una espera o las condiciones la conservan.
 - Encolado siguiente según el resultado del tramo: `Continue` sigue en el mismo trabajo si no tiene límite (promovido, servicio o UIDT) y si no, encola la continuación; `Wait` con plazo encola la continuación con ese retraso; `Wait` sin plazo devuelve `Result.retry()` en un trabajo limitado; condiciones incumplidas, continuación con 60 s de retraso. La continuación lleva las condiciones del Job en curso, salvo la de condiciones incumplidas, que lleva las que piden **todos** los Jobs que esperan (para no retrasar al que ya puede seguir). `Wait` sin plazo en un trabajo sin límite encola la continuación a los 30 s.
-- UIDT: identificadores de `JobScheduler` a partir de `0x0DC00000`, fuera del rango de WorkManager. Si `schedule` lo rechaza, se usa el servicio `dataSync`.
+- UIDT: identificadores de `JobScheduler` a partir de `0x0DC00000`, fuera del rango de WorkManager. Si `schedule` lo rechaza, se usa el servicio `dataSync`. El identificador sale del `jobId` sin que dos Jobs compartan uno, y un trabajo ya programado o en curso no se vuelve a programar (una segunda pulsación no lo mata).
+- El servicio de la API 29–33 mantiene un `PARTIAL_WAKE_LOCK` (permiso `WAKE_LOCK`) solo mientras copia, con un límite de 6 h, y lo libera en todos los caminos.
+- «Detener» y `onTimeout`: el servicio, el trabajo y la notificación terminan como mucho a los 5 s aunque el motor tarde; la concesión se conserva mientras el motor siga y, si se pierde, el tramo recibe `SystemStopped`. Con la parada levantada no se publica la notificación.
+- **Límite de `dataSync` agotado**: WorkManager absorbe `ForegroundServiceStartNotAllowedException` y `setForeground` no falla, así que el `ForegroundTimeout` se anota y no se promueve ningún trabajo hasta 24 h después o hasta que la app sea visible.
+- Las órdenes de «Copiar ahora» pendientes se miran al cerrar cualquier tramo que no haya parado el usuario o el sistema.
+- **«Detener»** deja abierta la Ejecución y la retiene hasta la siguiente pauta de su Job (con sus condiciones) o hasta «Copiar ahora»; la retención está en el almacén y sobrevive a la muerte del proceso. También borra las órdenes pendientes.
 
 Cómo recorre un tramo los Jobs (`BackupSlice`, 0242):
 - Primero el Job de «Copiar ahora» (`manual`, sin condiciones), después los vencidos según `Scheduler.due()`: antes los que tienen una Ejecución abierta y, dentro de cada grupo, por último inicio. Un Job cuyas condiciones no se cumplen no abre Ejecución y no frena a los demás.
 - Con el primer Job se promueve el tramo y, después, se arma el plazo: al vencer (`deadlineWait`) se convierte en una `StopSignal` para el motor.
 - El progreso se lee del almacén como mucho una vez por segundo; los totales son nulos hasta que la Ejecución sube.
 - Una Fuente que ningún lector acepta queda como incidencia `client_source_not_found`; el tramo sigue.
+- La subida de un fichero que desaparece se abandona en el servidor (`FileUploader.abandon`), para no agotar las subidas abiertas. Si el informe de una Ejecución completada trae `quota_exceeded`, la nota de estado de cuota se conserva.
 
 | Resultado de la Ejecución (`RunOutcome`) | El tramo |
 |---|---|
@@ -560,7 +566,7 @@ Concreciones del puente (0246):
 - **`link`**: una sola operación de vincular o desvincular a la vez (la segunda, `cancelled_by_user`). El nombre del dispositivo, la cuenta y el host del diálogo salen saneados (sin saltos de línea, controles ni caracteres bidireccionales, 60 caracteres por nombre). `link_rejected` lleva `data.revoked`: con `false` el servidor no se enteró y el Dispositivo hay que revocarlo desde la web. Si el proceso muere con el diálogo abierto, el estado queda `link_pending_confirmation` (sin copias) y la siguiente llamada a `link` vuelve a preguntar sin canjear ningún código.
 - **`unlink`**: `mode` es `relink` (por defecto), `revoke` o `local`. Con la credencial muerta, `revoke` falla sin preguntar, sin `code` y con `data.credentialState = relink_required`. Si el servidor no responde (`network`), el vínculo y el trabajo periódico siguen.
 - `navigate` solo se emite para las rutas de `ShellRoute` con identificadores UUID, una vez por intent.
-- `runNow`, `stopRun` y `runProgress` están tipados y sin mecánica hasta 0242 (`unimplemented`).
+- `runNow` sin `jobId` pide «Copiar ahora» de cada Job activado; `stopRun` es el «Detener» de §7.3. `runProgress` se emite con la app abierta, como mucho uno por segundo y con el último avance; `phase` va en minúsculas (como en `getDeviceStatus`).
 
 ## 10. Notificaciones
 

@@ -1,0 +1,366 @@
+import { expect, test } from '@playwright/test';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { inflateSync } from 'node:zlib';
+import { revokeDevice } from '../support/devices';
+import { api } from '../support/nodes';
+import { adb, appId, serial, shell, until } from './adb';
+import { launch, serverUrl } from './app';
+import { documentsFolder, write } from './media';
+import * as server from './server';
+import { content, story } from './story';
+import { startTokenProxy, type TokenProxy } from './token-proxy';
+import { dump, tap, waitNode } from './ui';
+
+/**
+ * Group «security» (issue 0256): what a hostile page, a backup of the phone, another user or whoever looks at the locked
+ * screen gets from the linked app. The steps are serial and the last one leaves the Device revoked.
+ */
+const tlsPort = Number(process.env['ANDROID_E2E_TLS_PORT'] ?? 8443);
+const APP_ORIGIN = 'https://localhost';
+const PLUGIN = 'DeviceCloudBackup';
+const UNLINK = /pluginId: DeviceCloudBackup, methodName: unlink/g;
+const UNLINK_MESSAGE = JSON.stringify({ callbackId: '1', pluginId: PLUGIN, methodName: 'unlink', options: { mode: 'relink' } });
+let proxy: TokenProxy;
+let jobId: string;
+
+// Before the hooks of the story: the phone reaches the server through the proxy from its first request.
+test.beforeAll(async () => {
+  proxy = await startTokenProxy(tlsPort);
+  await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
+});
+
+const phone = story(1, 3);
+
+test.afterAll(async () => {
+  await adb('reverse', `tcp:${tlsPort}`, `tcp:${tlsPort}`);
+  await proxy?.close();
+});
+
+/** The content an attacker uploads: what it tries if anything renders it next to the bridge. */
+const attack = `<script>window.androidBridge?.postMessage(${JSON.stringify(UNLINK_MESSAGE)})</script>`;
+const hostileFiles = new Map([
+  ['report.html', Buffer.from(`<!doctype html><title>report</title>${attack}<p>report</p>`)],
+  ['drawing.svg', Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">${attack}</svg>`)],
+  ['paper.pdf', Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n')],
+]);
+
+async function status(): Promise<string> {
+  const [device] = await server.devices(phone.bearer);
+  return device.status.toLowerCase();
+}
+
+async function dialogOpen(): Promise<boolean> {
+  return (await dump()).some((node) => node.id === 'android:id/button1');
+}
+
+/** A marker in logcat, to count only what comes after it without clearing the evidence of the run. */
+async function mark(): Promise<string> {
+  const marker = `dc-mark-${Date.now()}`;
+  await shell(`log -t dc-e2e ${marker}`);
+  return marker;
+}
+
+async function logSince(marker: string): Promise<string> {
+  const log = (await adb('logcat', '-d')).toString();
+  return log.slice(log.lastIndexOf(marker));
+}
+
+const unlinkCalls = async (marker: string) => (await logSince(marker)).match(UNLINK)?.length ?? 0;
+
+async function cancelDialog(): Promise<void> {
+  await tap(await waitNode('«Cancelar» of the native dialog', (node) => node.id === 'android:id/button2'));
+  await until('the dialog closed', async () => !(await dialogOpen()));
+}
+
+/** A round trip through the bridge: whatever was posted before it has already been dispatched. */
+function deviceStatus(): Promise<string> {
+  return phone.app.page.evaluate(async (plugin) => {
+    const capacitor = (window as unknown as { Capacitor: { nativePromise(p: string, m: string, o: object): Promise<unknown> } }).Capacitor;
+    return JSON.stringify(await capacitor.nativePromise(plugin, 'getDeviceStatus', {}));
+  }, PLUGIN);
+}
+
+/** Names of the places where some of the `tokens` appear; never the tokens. */
+function leaks(tokens: Iterable<string>, places: Record<string, string | Buffer>): string[] {
+  const all = [...tokens];
+  return Object.entries(places)
+    .filter(([, text]) => all.some((token) => text.includes(token)))
+    .map(([place]) => place);
+}
+
+let forced = 0;
+
+/** The jobs WorkManager has in the system, run now: with the clock ahead, the periodic tick is due. */
+async function forceTick(): Promise<void> {
+  // Forcing a job that is running restarts it: leave the one forced before the time to finish.
+  if (performance.now() - forced < 30_000) return;
+  forced = performance.now();
+  const jobs = await shell('dumpsys jobscheduler');
+  for (const [, namespace, id] of jobs.matchAll(/^\s*JOB (?:@([^@\s]+)@|#)u\d+a\d+\/(\d+):.*app\.devicecloud\.android/gm)) {
+    await shell(`cmd jobscheduler run -f ${namespace ? `-n ${namespace} ` : ''}${appId} ${id} || true`);
+  }
+}
+
+/** Runs `wait` with the clock of the phone `hours` ahead, and puts it back. */
+async function hoursAhead<T>(hours: number, wait: () => Promise<T>): Promise<T> {
+  await shell('settings put global auto_time 0');
+  await shell(`cmd alarm set-time ${Date.now() + hours * 3_600_000}`);
+  try {
+    return await wait();
+  } finally {
+    await shell(`cmd alarm set-time ${Date.now()}`);
+    await shell('settings put global auto_time 1');
+  }
+}
+
+test('links and copies the files an attacker uploaded', async () => {
+  await phone.link();
+  jobId = await phone.documentsJob('keep');
+  await write(documentsFolder, hostileFiles);
+  await phone.copy('Documentos', jobId);
+  expect((await phone.onServer('Documentos')).map((file) => file.name)).toEqual(expect.arrayContaining([...hostileFiles.keys()]));
+});
+
+test('keeps the credential of the Device out of the WebView, its storage, the files and the log', async () => {
+  // Positive controls: without them, finding nothing would mean nothing.
+  expect(proxy.device.size, 'tokens of the Device seen by the proxy').toBeGreaterThan(0);
+  expect(proxy.web.size, 'tokens of the PWA seen by the proxy').toBeGreaterThan(0);
+
+  const storage = await phone.app.page.evaluate(async () => {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const databases: unknown[] = [];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await done(indexedDB.open(name!));
+      for (const store of db.objectStoreNames) databases.push(await done(db.transaction(store).objectStore(store).getAll()));
+      db.close();
+    }
+    return {
+      localStorage: JSON.stringify({ ...localStorage }),
+      sessionStorage: JSON.stringify({ ...sessionStorage }),
+      indexedDB: JSON.stringify(databases),
+      cookies: document.cookie,
+    };
+  });
+  expect(leaks(proxy.web, storage), 'the session of the PWA is in its storage').not.toEqual([]);
+
+  // A failure of adb quotes its output: these two may hold what is looked for, so their errors say nothing of it.
+  const quietly = (what: string, ...args: string[]) =>
+    adb(...args).catch(() => {
+      throw new Error(`${what} could not be read`);
+    });
+  const files = await quietly('the files of the app', 'exec-out', 'run-as', appId, 'tar', '-c', '.');
+  expect(files.includes('credential.bin'), 'the files of the app were read').toBe(true);
+  const places = { ...storage, pluginAnswer: await deviceStatus(), appFiles: files, logcat: await quietly('logcat', 'logcat', '-d') };
+  expect(leaks(proxy.device, places), 'places holding a token of the Device').toEqual([]);
+  expect(leaks(proxy.web, { logcat: places.logcat }), 'places holding a token of the PWA').toEqual([]);
+
+  const cookies = await phone.app.page.context().cookies();
+  expect(cookies.map((cookie) => cookie.name)).not.toContain('__Host-dc.auth');
+});
+
+test('ignores what a hostile page tries against the bridge', async () => {
+  const page = phone.app.page;
+  const post = (message: string) =>
+    page.evaluate((text) => (window as unknown as { androidBridge: { postMessage(m: string): void } }).androidBridge.postMessage(text), message);
+
+  // Positive control: from the app itself the call is logged and asks for confirmation.
+  const control = await mark();
+  await post(UNLINK_MESSAGE);
+  await cancelDialog();
+  expect(await unlinkCalls(control)).toBe(1);
+
+  const marker = await mark();
+  await page.evaluate((html) => {
+    const blob = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const data = `data:text/html,${encodeURIComponent(html)}`;
+    const script = `javascript:void(window.androidBridge.postMessage('{"callbackId":"2","pluginId":"DeviceCloudBackup","methodName":"unlink","options":{"mode":"relink"}}'))`;
+    for (const url of [blob, data, script, 'intent://unlink#Intent;scheme=devicecloud;end']) {
+      window.open(url);
+      location.assign(url);
+    }
+  }, attack);
+  await deviceStatus();
+  expect(await dialogOpen()).toBe(false);
+  expect(await unlinkCalls(marker)).toBe(0);
+  expect(new URL(page.url()).origin).toBe(APP_ORIGIN);
+
+  // A frame of the same origin: Capacitor does not dispatch what comes through the bridge object of the frame.
+  const element = await page.evaluateHandle(() => document.body.appendChild(document.createElement('iframe')));
+  const frame = (await element.asElement()!.contentFrame())!;
+  const hasBridge = await frame.evaluate((message) => {
+    const bridge = (window as unknown as { androidBridge?: { postMessage(m: string): void } }).androidBridge;
+    bridge?.postMessage(message);
+    return !!bridge;
+  }, UNLINK_MESSAGE);
+  await deviceStatus();
+  expect(await dialogOpen()).toBe(false);
+  expect(await unlinkCalls(marker)).toBe(0);
+
+  // Through the object of its parent the message counts as one of the main frame (see §3.5): whatever Capacitor does with
+  // it, unlinking still needs the person to confirm it.
+  await frame.evaluate((message) => (window.parent as unknown as { androidBridge: { postMessage(m: string): void } }).androidBridge.postMessage(message), UNLINK_MESSAGE);
+  await deviceStatus();
+  const asked = await until('the dialog of a call through the parent', dialogOpen, 5_000).catch(() => false);
+  test.info().annotations.push({ type: 'parent.androidBridge from a frame', description: asked ? 'dispatched' : 'ignored' });
+  console.log(`parent.androidBridge from a frame: ${asked ? 'dispatched, the native dialog asks' : 'ignored'}`);
+  if (asked) await cancelDialog();
+  console.log(`androidBridge inside a frame: ${hasBridge ? 'present and ignored' : 'absent'}`);
+  await element.evaluate((node) => (node as HTMLElement).remove());
+  expect(await status()).toBe('active');
+});
+
+test('offers no way to serve other files or to fetch outside the CSP', async () => {
+  const result = await phone.app.page.evaluate(async () => {
+    const capacitor = (window as unknown as { Capacitor: { nativePromise(p: string, m: string, o: object): Promise<unknown> } }).Capacitor;
+    const outcome = (plugin: string, method: string, options: object) =>
+      Promise.race([
+        capacitor.nativePromise(plugin, method, options).then(
+          () => 'resolved',
+          () => 'rejected',
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve('silent'), 5_000)),
+      ]);
+    const violation = new Promise<string>((resolve) => {
+      document.addEventListener('securitypolicyviolation', (event) => resolve(event.effectiveDirective), { once: true });
+      setTimeout(() => resolve('none'), 5_000);
+    });
+    new Image().src = 'https://example.com/pixel.png';
+    return {
+      basePath: await outcome('WebView', 'setServerBasePath', { path: '/sdcard/Documents' }),
+      http: await outcome('CapacitorHttp', 'get', { url: 'https://localhost:8443/' }),
+      violation: await violation,
+    };
+  });
+  expect(result.basePath).not.toBe('resolved');
+  expect(result.http).not.toBe('resolved');
+  expect(result.violation).toBe('img-src');
+});
+
+test('opens uploaded files in the system browser, away from the bridge', async () => {
+  const page = phone.app.page;
+  const marker = await mark();
+  const uploaded = (await phone.onServer('Documentos')).filter((file) => hostileFiles.has(file.name));
+  expect(uploaded).toHaveLength(hostileFiles.size);
+
+  for (const file of uploaded) {
+    const response = await api(phone.bearer, 'POST', `/api/nodes/${file.id}/content-tickets`, { disposition: 'attachment' });
+    expect(response.ok, `ticket for ${file.name}`).toBe(true);
+    const { url } = (await response.json()) as { url: string };
+    // What `Downloads.follow` does; the shell opens the browser at most once every two seconds, hence the retries.
+    await until(`${file.name} in the browser`, async () => {
+      await page.evaluate((target) => location.assign(target), `${serverUrl}${url}`);
+      const top = await shell('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" || true');
+      return top !== '' && !top.includes(appId);
+    });
+    await launch();
+    await until('the app in front', async () => (await shell('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"')).includes(appId));
+  }
+
+  await deviceStatus();
+  expect(new URL(page.url()).origin).toBe(APP_ORIGIN);
+  expect(await dialogOpen()).toBe(false);
+  expect(await unlinkCalls(marker)).toBe(0);
+  expect(await status()).toBe('active');
+});
+
+test('gives nothing to the backups of the system', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'dc-backup-'));
+  try {
+    const target = join(folder, 'app.ab');
+    const backup = promisify(execFile)('adb', ['-s', serial(), 'backup', '-f', target, appId], { timeout: 120_000 });
+    await tap(await waitNode('the confirmation of the backup', (node) => node.id === 'com.android.backupconfirm:id/button_allow'));
+    await backup;
+    const archive = await readFile(target);
+    // Four lines of header, then the deflated tar; an empty file holds nothing at all.
+    let start = 0;
+    for (let line = 0; line < 4 && archive.length > 0; line++) start = archive.indexOf(10, start) + 1;
+    const tar = archive.length > start ? inflateSync(archive.subarray(start)) : Buffer.alloc(0);
+    for (const name of ['credential.bin', 'state.db', 'app_webview']) expect(tar.includes(name), name).toBe(false);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+
+  const previous = /^\s*\* (\S+)/m.exec(await shell('bmgr list transports'))?.[1];
+  await shell('bmgr enable true');
+  await shell('bmgr transport com.android.localtransport/.LocalTransport');
+  try {
+    expect(await shell(`bmgr backupnow ${appId}`)).toMatch(/Backup is not allowed/);
+  } finally {
+    if (previous) await shell(`bmgr transport ${previous}`);
+  }
+});
+
+test('refuses an update signed with another key', async () => {
+  const other = join(__dirname, '..', '.android', 'update', 'other.apk');
+  await expect(adb('install', '-r', '-d', other)).rejects.toThrow(/INSTALL_FAILED_UPDATE_INCOMPATIBLE/);
+});
+
+test('gives another user of the phone none of the credential', async () => {
+  const created = await shell('pm create-user dc-second 2>&1 || true');
+  const user = /created user id (\d+)/.exec(created)?.[1];
+  test.skip(!user, `the image does not allow a second user: ${created}`);
+  try {
+    await shell(`am start-user -w ${user}`);
+    await shell(`pm install-existing --user ${user} ${appId}`);
+    const find = (of: string) => shell(`run-as ${appId} --user ${of} find . -name credential.bin`);
+    expect(await find('0')).toContain('credential.bin');
+    expect(await find(user!)).toBe('');
+  } finally {
+    await shell(`pm remove-user ${user}`);
+  }
+});
+
+test('stays linked and copies after the person logs out', async () => {
+  const page = phone.app.page;
+  await launch();
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
+  expect(await status()).toBe('active');
+
+  await write(documentsFolder, new Map([['after-logout.txt', Buffer.from('written without a session\n')]]));
+  const before = new Set((await server.runs(phone.bearer, jobId)).map((run) => run.id));
+  const run = await hoursAhead(25, () =>
+    until(
+      'a Run of the schedule without a session',
+      async () => {
+        await forceTick();
+        return (await server.runs(phone.bearer, jobId)).find((r) => !before.has(r.id) && r.finishedAt);
+      },
+      180_000,
+    ),
+  );
+  expect(run.state.toLowerCase()).toBe('completed');
+  expect(content(await phone.onServer('Documentos')).map((file) => file.name)).toContain('after-logout.txt');
+});
+
+test('shows no file or folder name in the alerts on a locked screen', async () => {
+  await revokeDevice(phone.bearer, phone.deviceId);
+  const dumped = await hoursAhead(50, () =>
+    until(
+      'the alert of the revoked Device',
+      async () => {
+        await forceTick();
+        const notifications = await shell('dumpsys notification --noredact');
+        return notifications.includes('Vuelve a vincular este dispositivo') && notifications;
+      },
+      180_000,
+    ),
+  );
+  // The dump also names records without their detail: only the ones that carry the notification are looked at.
+  const records = dumped
+    .split('NotificationRecord(')
+    .filter((record) => record.split('\n')[0].includes(`pkg=${appId}`) && /\bvis=/.test(record));
+  expect(records.length).toBeGreaterThan(0);
+  for (const record of records) {
+    expect(/\bvis=(\w+)/.exec(record)![1]).toBe('PRIVATE');
+    for (const name of ['doc-0', 'dc-e2e', 'after-logout', ...hostileFiles.keys()]) expect(record).not.toContain(name);
+  }
+});

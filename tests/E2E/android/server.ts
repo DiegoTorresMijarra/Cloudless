@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pwaUrl } from '../support/config';
-import { accessTokenFor, createActiveUser, installationCodeFromLogs, setupRequired, superadmin, userPassword } from '../support/identity';
+import { accessTokenFor, createActiveUser, installationCodeFromLogs, serverContainer, setupRequired, superadmin, userPassword } from '../support/identity';
 import { api } from '../support/nodes';
 
 /** What the server keeps: every scenario is checked here, not on the screen of the app. */
@@ -130,4 +131,15 @@ export async function runIssues(bearer: string, runId: string): Promise<{ source
 /** The folders directly under a folder, by name. */
 export async function folders(bearer: string, nodeId: string): Promise<Map<string, string>> {
   return new Map((await children(bearer, nodeId)).filter((child) => child.kind !== 'file').map((child) => [child.name, child.id]));
+}
+
+export async function forceRelink(bearer: string, deviceId: string): Promise<void> {
+  const response = await api(bearer, 'POST', `/api/devices/${deviceId}/force-relink`);
+  if (response.status !== 204) throw new Error(`POST force-relink answered ${response.status}`);
+}
+
+/** What the server was asked to do over TLS, which is how the phone and the specs reach it, from its request log. */
+export function requestLog(): string[] {
+  const logs = execFileSync('docker', ['logs', serverContainer], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+  return [...logs.matchAll(/Request starting HTTP\/[\d.]+ (\w+) https:\/\/localhost:\d+(\/[^ ?"]*)/g)].map((m) => `${m[1]} ${m[2]}`);
 }

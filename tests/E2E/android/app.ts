@@ -84,6 +84,14 @@ export class App {
     await expect(this.page.getByText('El móvil está vinculado.')).toBeVisible();
   }
 
+  /** «Revincular», where the alert of the lost credential leads. */
+  async relinkPhone(): Promise<void> {
+    await this.page.waitForURL((url) => url.pathname === '/this-device/link');
+    await this.page.getByRole('button', { name: 'Revincular' }).click();
+    await confirmDialog('¿Hacer copias para esta cuenta?');
+    await expect(this.page.getByText('El móvil está revinculado.')).toBeVisible();
+  }
+
   /** A Job of this phone that copies to the personal Space, with one source chosen by `choose`. */
   async createJob(job: { deviceId: string; name: string; spaceName: string; source: string; deletions: 'keep' | 'propagate'; choose: () => Promise<void> }): Promise<void> {
     await this.go(`/devices/${job.deviceId}/jobs`);

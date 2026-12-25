@@ -83,6 +83,30 @@ describe('«Vincular este móvil» (issue 0247)', () => {
     expect(link(fixture, 'Revocarlo en «Dispositivos»')).toBeUndefined();
   });
 
+  const STILL_PENDING = 'Cancelado: el móvil sigue pendiente de volver a vincularse';
+
+  it.each([true, false])('keeps a rejected relink pending and offers it again (revoked: %s, Q148.3)', async (revoked) => {
+    const fake = fakes(linkedPhone({ credentialState: 'relink_required' }), [device('d1', 'Pixel de Lucía', { status: 'relink_required' })]);
+    fake.bridge.link.mockRejectedValue(bridgeFailure('link_rejected', { revoked }));
+    const fixture = await render(LinkDevicePage, fake);
+    await click(fixture, 'Revincular');
+    expect(content(fixture)).toContain(STILL_PENDING);
+    expect(content(fixture)).not.toContain(REJECTED);
+    expect(link(fixture, 'Revocarlo en «Dispositivos»')).toBeUndefined();
+    expect(button(fixture, 'Revincular')!.disabled).toBe(false);
+  });
+
+  it('keeps a rejected take-over pending too (Q148.3)', async () => {
+    const fake = fakes(phone({ credentialState: 'link_outcome_unknown' }), [device('d1', 'Pixel 7')]);
+    fake.bridge.link.mockRejectedValue(bridgeFailure('link_rejected', { revoked: false }));
+    const fixture = await render(LinkDevicePage, fake);
+    await choose(fixture, 'd1');
+    await click(fixture, 'Terminar la vinculación');
+    expect(content(fixture)).toContain(STILL_PENDING);
+    expect(link(fixture, 'Revocarlo en «Dispositivos»')).toBeUndefined();
+    expect(button(fixture, 'Terminar la vinculación')).toBeDefined();
+  });
+
   it('says the Device stayed on the server when the rejection did not reach it', async () => {
     const fake = fakes();
     fake.bridge.link.mockRejectedValue(bridgeFailure('link_rejected', { revoked: false }));

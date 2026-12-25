@@ -154,12 +154,12 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
   invalid_grant: $localize`El código de vinculación ha caducado o ya se usó: genera uno nuevo`,
   link_outcome_unknown: $localize`No se sabe si el dispositivo quedó vinculado: compruébalo en «Dispositivos» antes de repetir`,
   network: $localize`No se pudo conectar con el servidor. Comprueba la conexión y vuelve a intentarlo`,
-  link_rejected: $localize`Has rechazado la cuenta: el dispositivo no se ha vinculado`,
-  credential_not_persisted: $localize`No se pudo guardar la credencial en este dispositivo: repite la vinculación con un código nuevo`,
+  link_rejected: $localize`Se canceló: el móvil no hace copias para esa cuenta`,
+  credential_not_persisted: $localize`No se pudo guardar la credencial en este dispositivo: libera espacio y vuelve a intentarlo`,
   permission_denied: $localize`No se concedió el permiso`,
   unsupported_provider: $localize`Esa carpeta no se puede copiar: elige una del almacenamiento del dispositivo`,
   regrant_mismatch: $localize`La carpeta elegida no es la de este origen: vuelve a elegir la misma`,
-  update_signature_mismatch: $localize`El APK descargado no está firmado con la misma clave que esta app: no se instala`,
+  update_signature_mismatch: $localize`Este paquete no es una actualización válida de la app instalada`,
   update_hash_mismatch: $localize`El APK descargado está dañado: vuelve a descargarlo`,
   unknown_sources_not_allowed: $localize`Permite «instalar apps desconocidas» para esta app en los ajustes de Android y vuelve a intentarlo`,
 };
@@ -167,7 +167,7 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
 /** `data` is the one of the rejected call (`bridgeErrorData`). */
 export function describeBridgeError(code: string | null, data?: { readonly revoked?: boolean } | null): string {
   if (code === 'link_rejected' && data?.revoked === false) {
-    return $localize`Has rechazado la cuenta, pero no se pudo avisar al servidor: revoca el dispositivo desde «Dispositivos» en la web`;
+    return $localize`Se canceló: el móvil no hace copias para esa cuenta. El Dispositivo quedó en el servidor: revócalo desde «Dispositivos»`;
   }
   return (code !== null ? BRIDGE_MESSAGES[code] : undefined) ?? $localize`No se pudo completar la operación en el móvil`;
 }

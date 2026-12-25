@@ -63,9 +63,9 @@ class ShellConfigurator(
     private val allowLoopbackHttp: Boolean,
     private val linkLock: Mutex = Mutex(),
     private val cache: ServerUrlCache = ServerUrlCache(),
+    /** One dialog at a time, shared with the ones of `link` and `unlink`. */
+    private val asking: AtomicBoolean = AtomicBoolean(),
 ) {
-    private val configuring = AtomicBoolean()
-
     suspend fun serverUrls(): List<String> {
         cache.get()?.let { return it }
         val readAt = cache.generation()
@@ -77,7 +77,7 @@ class ShellConfigurator(
 
     /** Throws [BridgeError]. A call made while another one runs is rejected, so dialogs never stack. */
     suspend fun configure(url: String?, alternativeUrl: String?) {
-        if (!configuring.compareAndSet(false, true)) throw BridgeError("cancelled_by_user")
+        if (!asking.compareAndSet(false, true)) throw BridgeError("cancelled_by_user")
         try {
             val servers = listOfNotNull(url.orEmpty(), alternativeUrl?.ifEmpty { null })
                 .map { ServerUrl.parse(it, allowLoopbackHttp) ?: throw BridgeError("invalid_server_url") }
@@ -96,7 +96,7 @@ class ShellConfigurator(
                 cache.invalidate()
             }
         } finally {
-            configuring.set(false)
+            asking.set(false)
         }
     }
 

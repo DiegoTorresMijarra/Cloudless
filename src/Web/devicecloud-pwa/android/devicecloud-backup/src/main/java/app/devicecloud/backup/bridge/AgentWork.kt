@@ -16,9 +16,7 @@ import androidx.work.WorkerParameters
 import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
-import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.HttpChannel
-import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.BackgroundScheduler
 import app.devicecloud.engine.platform.CredentialStore
@@ -49,13 +47,10 @@ internal class JobTicks(
     private val store: EngineStateStore,
     private val clock: EngineClock,
     private val environment: AppEnvironment,
-    private val serverUrls: suspend () -> List<String>,
+    private val sessions: suspend () -> DeviceSession?,
     private val background: () -> BackgroundScheduler,
-    private val allowLoopbackHttp: Boolean,
     private val device: DeviceConditions? = null,
 ) {
-    private var session: Pair<List<String>, DeviceSession>? = null
-
     suspend fun tick(): TickResult = scheduler()?.tick() ?: TickResult.Done
 
     suspend fun refresh(): TickResult = scheduler()?.refresh() ?: TickResult.Done
@@ -86,27 +81,13 @@ internal class JobTicks(
 
     private suspend fun scheduler(): Scheduler? = link()?.scheduler
 
-    /** One session for as long as the addresses of the server stay. */
-    @Synchronized
-    private fun sessionFor(urls: List<String>): DeviceSession? {
-        session?.let { (known, kept) -> if (known == urls) return kept }
-        val servers = try {
-            ServerAddresses(urls.first(), urls.getOrNull(1), allowLoopbackHttp)
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
-        val agent = AgentIdentity(environment.appVersion, environment.abi)
-        return DeviceSession(servers, agent, vault, store, clock).also { session = urls to it }
-    }
-
     private suspend fun session(): DeviceSession? {
         try {
             vault.load() ?: return null
         } catch (_: CredentialUnreadable) {
             return null
         }
-        val urls = serverUrls()
-        return if (urls.isEmpty()) null else sessionFor(urls)
+        return sessions()
     }
 }
 

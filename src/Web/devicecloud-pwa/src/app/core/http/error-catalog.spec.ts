@@ -55,8 +55,8 @@ describe('error catalog (pwa.md section 6)', () => {
     expect(describeBridgeError(code)).not.toBe(describeBridgeError('algo_nuevo'));
   });
 
-  it('says why an update signed with another key is not installed (app-android.md section 11)', () => {
-    expect(describeBridgeError('update_signature_mismatch')).toBe('El APK descargado no está firmado con la misma clave que esta app: no se instala');
+  it('refuses a package with a text that holds for every reason of update_signature_mismatch (issue 0251)', () => {
+    expect(describeBridgeError('update_signature_mismatch')).toBe('Este paquete no es una actualización válida de la app instalada');
   });
 
   it('does not speak of the server address when another action fails or is cancelled (issue 0246)', () => {
@@ -65,9 +65,9 @@ describe('error catalog (pwa.md section 6)', () => {
   });
 
   it('asks to revoke from the web when the server could not be told of a rejected link (issue 0246)', () => {
-    expect(describeBridgeError('link_rejected', { revoked: true })).toBe('Has rechazado la cuenta: el dispositivo no se ha vinculado');
+    expect(describeBridgeError('link_rejected', { revoked: true })).toBe('Se canceló: el móvil no hace copias para esa cuenta');
     expect(describeBridgeError('link_rejected', { revoked: false })).toBe(
-      'Has rechazado la cuenta, pero no se pudo avisar al servidor: revoca el dispositivo desde «Dispositivos» en la web',
+      'Se canceló: el móvil no hace copias para esa cuenta. El Dispositivo quedó en el servidor: revócalo desde «Dispositivos»',
     );
   });
 

@@ -58,11 +58,37 @@ class LinkDialogTest {
         }
 
         assertEquals(
-            "Este móvil se ha vinculado como «Galaxy de Lucía» a la cuenta «Lucía (lucia)» en nas.local. " +
-                "¿Hacer copias para esta cuenta?",
+            "Cuenta: Lucía (lucia)\nServidor: nas.local\nEste móvil: Galaxy de Lucía\n\n¿Hacer copias para esta cuenta?",
             message,
         )
         assertEquals(false to true, early to accepted)
+    }
+
+    /** A right-to-left text stays inside its own isolate and cannot take the line or the label with it. */
+    @Test
+    fun isolatesRightToLeftText() {
+        var message = ""
+
+        ask(LinkQuestion.Link("\u05d0\u05d1", "\u05d2\u05d3", "nas.local")) {
+            message = it.message()
+            it.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        }
+
+        assertTrue(message, "Cuenta: \u200e\u202b\u05d2\u05d3\u202c\u200e\n" in message)
+        assertTrue(message, "Este móvil: \u200e\u202b\u05d0\u05d1\u202c\u200e\n" in message)
+    }
+
+    @Test
+    fun whatLooksBlankCountsAsEmpty() {
+        for (blank in listOf("\u3164", "\u2800\u2800", "\u115f\u1160\uffa0", "\u034f", "\u0301\u0301")) {
+            assertEquals(blank.map { it.code.toString(16) }.toString(), "", displayable(blank))
+        }
+        assertEquals("a b", displayable("a\u3164\u2800b"))
+    }
+
+    @Test
+    fun doesNotLetMarksPileUp() {
+        assertEquals("a\u0301\u0301\u0301b", displayable("a" + "\u0301".repeat(40) + "b"))
     }
 
     @Test

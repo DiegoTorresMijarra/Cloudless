@@ -2,6 +2,7 @@ package app.devicecloud.backup.bridge
 
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.protocol.v1.ProtocolException
+import app.devicecloud.engine.schedule.Scheduler
 import app.devicecloud.engine.session.CredentialNotPersisted
 import app.devicecloud.engine.session.DeviceSession
 import app.devicecloud.engine.session.LinkOutcomeUnknown
@@ -16,8 +17,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** The session with the configured server and the host shown to the user. */
-data class ServerSession(val session: DeviceSession, val host: String)
+/** The session with the configured server and the hosts of its addresses. */
+data class ServerSession(val session: DeviceSession, val host: String, val alternativeHost: String? = null) {
+    /** The host the dialogs name: the one that answered, or both while neither has. */
+    fun shownHost(): String = when {
+        alternativeHost == null -> host
+        else -> when (session.answeredByAlternative) {
+            false -> host
+            true -> alternativeHost
+            null -> "$host o $alternativeHost"
+        }
+    }
+}
 
 /** `link` and `unlink` of the bridge (app-android.md §9). */
 class DeviceLinker(
@@ -28,11 +39,13 @@ class DeviceLinker(
     private val confirmation: LinkConfirmation,
     /** One dialog at a time, for the whole process. */
     private val busy: AtomicBoolean,
-    /** Cancels the live Run and the work of WorkManager. */
+    /** Cancels the work of WorkManager. */
     private val stopWork: suspend () -> Unit,
     /** Schedules the work again; with a new link it also asks for the Jobs. */
     private val startWork: suspend () -> Unit,
     private val fallbackName: String,
+    /** Runs the block once no Run is live, and lets none start meanwhile. */
+    private val withoutRuns: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
     /**
      * Exchanges [code], asks the user about the account the server answered with and confirms or revokes the link. A link
@@ -52,16 +65,16 @@ class DeviceLinker(
             if (code.isBlank()) throw BridgeError("invalid_grant")
             name = nameOr(deviceName)
             account = exchange(session, code, name)
-            // Kept from now on, for a question that has to be asked again.
-            store.transaction { putConfig(DEVICE_NAME, name) }
+            // Kept for a question that has to be asked again; without it, that one uses the name the page gives then.
+            optional { store.transaction { putConfig(DEVICE_NAME, name) } }
         }
-        if (!ask(LinkQuestion.Link(name, label(account), server.host))) {
+        if (!ask(LinkQuestion.Link(name, label(account), server.shownHost()))) {
             val revoked = session.rejectLink()
-            store.transaction { putConfig(DEVICE_NAME, null) }
+            optional { store.transaction { putConfig(DEVICE_NAME, null) } }
             throw BridgeError("link_rejected", JSObject().put("revoked", revoked))
         }
         try {
-            session.confirmLink()
+            session.confirmLink(account.deviceId)
         } catch (_: CredentialNotPersisted) {
             throw BridgeError("credential_not_persisted")
         }
@@ -76,19 +89,24 @@ class DeviceLinker(
      */
     suspend fun unlink(mode: UnlinkMode): Unit = exclusively { server ->
         if (mode == UnlinkMode.Revoke && server.session.status().state == SessionState.RelinkRequired) throw dead()
-        if (!ask(LinkQuestion.Unlink(mode, server.host))) throw BridgeError("cancelled_by_user")
+        if (!ask(LinkQuestion.Unlink(mode, server.shownHost()))) throw BridgeError("cancelled_by_user")
         var unlinked = false
         try {
-            stopWork()
-            try {
-                server.session.unlink(mode)
-            } catch (_: RelinkRequired) {
-                throw dead()
-            } catch (_: IOException) {
-                throw BridgeError("network")
+            // The Run first: it may need the turn of the scheduler to leave.
+            withoutRuns {
+                Scheduler.withoutPassWrites {
+                    stopWork()
+                    try {
+                        server.session.unlink(mode)
+                    } catch (_: RelinkRequired) {
+                        throw dead()
+                    } catch (_: IOException) {
+                        throw BridgeError("network")
+                    }
+                    unlinked = true
+                    store.transaction { putConfig(DEVICE_NAME, null) }
+                }
             }
-            unlinked = true
-            store.transaction { putConfig(DEVICE_NAME, null) }
         } finally {
             if (!unlinked) optional { startWork() }
         }
@@ -141,7 +159,7 @@ class DeviceLinker(
         }
     }
 
-    private fun nameOr(deviceName: String) = displayable(deviceName).ifEmpty { fallbackName }
+    private fun nameOr(deviceName: String) = displayable(unquoted(deviceName)).ifEmpty { fallbackName }
 
     /** «Lucía (lucia)», with whichever of the two names the server gave. */
     private fun label(account: LinkedAccount): String {

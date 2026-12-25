@@ -96,7 +96,7 @@ class AgentGraph private constructor(private val context: Context, private val v
 
     internal var runSlice: RunSlice = RunSlice { permit, context -> BackupSlice(this).run(permit, context) }
     internal val jobs by lazy {
-        JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp, conditions)
+        JobTicks(vault, store, clock, environment, { serverSession()?.session }, { background }, conditions)
     }
 
     internal val updates by lazy {
@@ -132,7 +132,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     }
 
     fun configurator(confirmation: ServerConfirmation) = ShellConfigurator(
-        store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache,
+        store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache, dialogOpen,
     )
 
     suspend fun serverUrls(): List<String> = configurator { false }.serverUrls()
@@ -140,18 +140,24 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** For what has to end even when the activity that asked for it goes away. */
     val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** One dialog of `link` or `unlink` in the process, whatever instance of the plugin asks. */
-    private val linking = AtomicBoolean()
+    /** One dialog of `configure`, `link` or `unlink` in the process, whatever instance of the plugin asks. */
+    private val dialogOpen = AtomicBoolean()
 
-    /** Stops the live Run at a safe point; the Runs (0242) put theirs here. */
-    var stopLiveRun: suspend (StopReason) -> Unit = {}
+    /** How long `unlink` waits for the live Run to stop. */
+    internal var unlinkWait: java.time.Duration = java.time.Duration.ofSeconds(30)
 
-    private var bridgeSession: Pair<List<String>, ServerSession>? = null
+    private var deviceSession: Pair<List<String>, ServerSession>? = null
+
+    /** Runs [block] once the live Run has stopped, keeping any other from starting (§8.5). */
+    private suspend fun withoutRuns(block: suspend () -> Unit) {
+        val ran = runGate.whileShut(unlinkWait, { runControl.stop(StopReason.Unlinked) }, block)
+        // None of the codes of §9 says that a Run did not stop in time.
+        if (!ran) throw BridgeError(null)
+    }
 
     fun linker(confirmation: LinkConfirmation, fallbackName: String) = DeviceLinker(
-        ::serverSession, store, linkLock, serverUrlCache, confirmation, linking,
+        ::serverSession, store, linkLock, serverUrlCache, confirmation, dialogOpen,
         stopWork = {
-            stopLiveRun(StopReason.Unlinked)
             withContext(Dispatchers.IO) {
                 val works = WorkManager.getInstance(context)
                 works.cancelUniqueWork(WorkManagerScheduler.TICK).result.get()
@@ -164,6 +170,7 @@ class AgentGraph private constructor(private val context: Context, private val v
             processScope.launch { runCatching { jobs.refresh() } }
         },
         fallbackName = fallbackName,
+        withoutRuns = ::withoutRuns,
     )
 
     fun statusReport() = DeviceStatusReport(
@@ -171,21 +178,26 @@ class AgentGraph private constructor(private val context: Context, private val v
         { context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() }, clock,
     )
 
-    /** One session for as long as the addresses stay: it remembers a link whose credential could not be saved. */
-    private suspend fun serverSession(): ServerSession? {
+    /**
+     * The one `DeviceSession` of the process, for the bridge, the works and the engine: the tokens at hand and a
+     * credential still to be saved live in it (ADR-0033). The addresses only change while nothing is linked.
+     */
+    internal suspend fun serverSession(): ServerSession? {
         val urls = serverUrls()
         if (urls.isEmpty()) return null
-        return synchronized(linking) {
-            bridgeSession?.takeIf { it.first == urls }?.second ?: run {
+        // The credential writes them with a trailing slash and the configuration without it.
+        val key = urls.map { ServerUrl.parse(it, allowLoopbackHttp)?.origin ?: it }
+        return synchronized(dialogOpen) {
+            deviceSession?.takeIf { it.first == key }?.second ?: run {
                 val servers = try {
                     ServerAddresses(urls.first(), urls.getOrNull(1), allowLoopbackHttp)
                 } catch (_: IllegalArgumentException) {
                     return@synchronized null
                 }
-                val host = ServerUrl.parse(urls.first(), allowLoopbackHttp)?.authority ?: return@synchronized null
+                val hosts = urls.map { ServerUrl.parse(it, allowLoopbackHttp)?.authority ?: return@synchronized null }
                 val agent = AgentIdentity(environment.appVersion, environment.abi)
-                ServerSession(DeviceSession(servers, agent, vault, store, clock), host)
-                    .also { bridgeSession = urls to it }
+                ServerSession(DeviceSession(servers, agent, vault, store, clock), hosts.first(), hosts.getOrNull(1))
+                    .also { deviceSession = key to it }
             }
         }
     }

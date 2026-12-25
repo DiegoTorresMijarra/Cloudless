@@ -17,6 +17,7 @@ import app.devicecloud.engine.platform.Severity
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.StoredCredential
+import app.devicecloud.engine.schedule.Scheduler.Companion.forgetSchedule
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -52,7 +53,9 @@ private const val SCOPE = "offline_access dc.api"
 private const val LINK_GRANT = "urn:devicecloud:params:oauth:grant-type:device_link_code"
 
 private const val PHASE = "session.phase"
-private const val DEVICE = "session.device_id"
+/** Who is linked, for the writes of an answer that was asked in its name. */
+internal const val SESSION_DEVICE = "session.device_id"
+private const val DEVICE = SESSION_DEVICE
 private const val OWNER_USER = "session.owner_user_name"
 private const val OWNER_DISPLAY = "session.owner_display_name"
 
@@ -108,6 +111,9 @@ class DeviceSession(
     private val pause: suspend (Duration) -> Unit = { delay(it) },
 ) : SessionTokens {
     val channel = HttpChannel(servers, agent, this, log, channelClock)
+
+    /** Which of the two configured addresses answered last ([HttpChannel.answeredByAlternative]). */
+    val answeredByAlternative: Boolean? get() = channel.answeredByAlternative
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(4))
 
@@ -248,14 +254,19 @@ class DeviceSession(
         else -> false
     }
 
-    suspend fun confirmLink() = locked {
+    /** [deviceId] is the Device whose account the user was shown. */
+    suspend fun confirmLink(deviceId: String) = locked {
         val credential = if (config(PHASE) == RELINK) null else load()
         checkNotNull(credential) { "There is no link to confirm." }
+        check(credential.deviceId == deviceId) { "The link to confirm is not the one that was shown." }
         if (credential.confirmed) return@locked
         write {
             val device = credential.deviceId
             // Unknown counts as another: after `state.db` is made again, what is indexed may be anyone's.
-            if (config(INDEX_DEVICE) != device) deleteBackupData()
+            if (config(INDEX_DEVICE) != device) {
+                forgetSchedule()
+                deleteBackupData()
+            }
             if (config(DEVICE) != device) {
                 putConfig(OWNER_USER, null)
                 putConfig(OWNER_DISPLAY, null)
@@ -308,6 +319,7 @@ class DeviceSession(
         forgetCredential()
         // The settings of the app (addresses, origin, generation of the index) are not of the account.
         write {
+            forgetSchedule()
             deleteBackupData()
             SESSION_KEYS.forEach { putConfig(it, null) }
         }
@@ -568,6 +580,8 @@ class DeviceSession(
             val access = try {
                 renew(rejected)
             } catch (e: RelinkRequired) {
+                // Nothing left to unlink, but nobody has revoked the Device either.
+                if (revoke) throw e
                 return
             } catch (e: NotLinked) {
                 return

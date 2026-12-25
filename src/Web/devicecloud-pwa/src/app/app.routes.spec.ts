@@ -1,7 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { routes } from './app.routes';
+import { appRoutes, routes } from './app.routes';
+import { BROWSER_SHELL, ShellState } from './shared/native/shell';
 import { AuthService } from './core/auth/auth.service';
 import { SetupStatusService } from './core/auth/setup-status.service';
 import { NoticeService } from './core/notice/notice.service';
@@ -49,5 +50,32 @@ describe('routes (issue 0153)', () => {
 
   it.each([...adminPages, ...installationPages])('lets the superadmin into %s', async (url) => {
     expect(await visit('superadmin', url)).toBe(url);
+  });
+});
+
+describe('routes of «Este móvil» (issue 0247)', () => {
+  const paths = ['/this-device', '/this-device/link', '/this-device/unlink'];
+  const shellState = { ...BROWSER_SHELL, native: true, configured: true, serverUrls: ['https://nas.local:8443'] };
+
+  async function visit(shell: ShellState, url: string): Promise<string> {
+    const user = signal<Me | null>({ id: 'u1', userName: 'u', displayName: 'U', role: 'user', principalType: 'user' });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(appRoutes(shell)),
+        { provide: AuthService, useValue: { user, ensureSession: async () => true, rememberReturnUrl: () => undefined } },
+        { provide: SetupStatusService, useValue: { setupRequired: async () => false } },
+      ],
+    });
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl(url);
+    return router.url;
+  }
+
+  it.each(paths)('has %s in the app', async (url) => {
+    expect(await visit(shellState, url)).toBe(url);
+  });
+
+  it.each(paths)('does not have %s in the browser', async (url) => {
+    expect(await visit(BROWSER_SHELL, url)).toBe('/files');
   });
 });

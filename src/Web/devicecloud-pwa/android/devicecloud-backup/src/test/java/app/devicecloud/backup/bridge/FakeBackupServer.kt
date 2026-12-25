@@ -90,6 +90,11 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
                 JSONObject().put("deviceId", deviceId).put("serverTime", Instant.now().toString())
                     .put("jobs", JSONArray(jobs.map { it.toJson() })).put("device", JSONObject.NULL),
             )
+            // A server without published installers.
+            path == "/api/agent-releases" -> json(
+                JSONObject().put("version", JSONObject.NULL).put("publishedAt", JSONObject.NULL).put("protocol", JSONObject.NULL)
+                    .put("packages", JSONArray()).put("signingPublicKey", JSONObject.NULL),
+            )
             path == "/api/backup/runs" && request.method == "POST" -> open(body(request).getString("jobId"))
             run != null && action == "" -> json(dto(run))
             run != null && action == "/manifest" -> manifest(run, body(request))

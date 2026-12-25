@@ -1,5 +1,9 @@
 package app.devicecloud.engine.protocol
 
+import app.devicecloud.engine.http.SingleAttempt
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.protocol.v1.CancelRunRequest
 import app.devicecloud.engine.protocol.v1.ClosePlanRequest
@@ -76,13 +80,19 @@ interface BackupProtocolClient {
     fun finalizeUpload(uploadId: String): UploadStatus
 }
 
-class HttpBackupProtocolClient(private val channel: HttpChannel) : BackupProtocolClient {
+class HttpBackupProtocolClient(
+    private val channel: HttpChannel,
+    private val jobsTimeout: Duration = 30.seconds,
+) : BackupProtocolClient {
     override fun getProtocol(): ProtocolInfo = channel.get(url("protocol")).read(ProtocolInfo::fromJson)
 
     override fun getJobs(etag: String?): JobsResult {
-        val request = Request.Builder().url(url("device", "jobs"))
+        // One short attempt: the tick holds its lock meanwhile and WorkManager repeats it later.
+        val request = Request.Builder().url(url("device", "jobs")).tag(SingleAttempt::class.java, SingleAttempt)
         etag?.let { request.header("If-None-Match", it) }
-        return channel.client.newCall(request.build()).execute().use { response ->
+        val call = channel.client.newCall(request.build())
+        call.timeout().timeout(jobsTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+        return call.execute().use { response ->
             if (response.code == 304) {
                 JobsResult.NotModified(response.header("ETag") ?: etag)
             } else {

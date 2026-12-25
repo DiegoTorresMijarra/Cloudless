@@ -17,11 +17,16 @@ import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Every transaction works on a copy of the tables, which replaces them only when it ends well. */
 class InMemoryEngineStateStore : EngineStateStore {
     private val mutex = Mutex()
-    private var tables = Tables()
+    private val reads = AtomicInteger()
+    private var tables = Tables(reads)
+
+    /** Times the issues of a run have been read: each one walks all of them. */
+    val issueReads get() = reads.get()
 
     override suspend fun <T> transaction(block: StateTransaction.() -> T): T = mutex.withLock {
         val work = tables.copy()
@@ -31,6 +36,7 @@ class InMemoryEngineStateStore : EngineStateStore {
     }
 
     private class Tables(
+        val reads: AtomicInteger,
         val config: MutableMap<String, String> = HashMap(),
         val jobs: MutableMap<String, JobCopy> = LinkedHashMap(),
         val sources: MutableMap<Pair<String, String>, SourceState> = HashMap(),
@@ -47,7 +53,7 @@ class InMemoryEngineStateStore : EngineStateStore {
         val notes: MutableMap<String, StatusNote> = LinkedHashMap(),
     ) : StateTransaction {
         fun copy() = Tables(
-            HashMap(config), LinkedHashMap(jobs), HashMap(sources), HashMap(index), HashMap(runs),
+            reads, HashMap(config), LinkedHashMap(jobs), HashMap(sources), HashMap(index), HashMap(runs),
             HashMap(batches), HashMap(entries), HashMap(issues), HashMap(plan), lease, HashMap(userRuns),
             HashMap(alerts), HashMap(updates), LinkedHashMap(notes),
         )
@@ -129,8 +135,10 @@ class InMemoryEngineStateStore : EngineStateStore {
             entries[entry.localRunId to entry.seq] = entry
         }
 
-        override fun runIssues(localRunId: String) =
-            issues.values.filter { it.localRunId == localRunId }.sortedBy { it.seq }
+        override fun runIssues(localRunId: String): List<LocalRunIssue> {
+            reads.incrementAndGet()
+            return issues.values.filter { it.localRunId == localRunId }.sortedBy { it.seq }
+        }
 
         override fun putRunIssue(issue: LocalRunIssue) {
             issues[issue.localRunId to issue.seq] = issue

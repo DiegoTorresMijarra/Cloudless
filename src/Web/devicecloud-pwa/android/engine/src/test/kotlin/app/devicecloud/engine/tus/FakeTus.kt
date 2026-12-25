@@ -78,6 +78,11 @@ class FakeTus(private val server: FakeServer) {
             request.method == "HEAD" ->
                 answer(200, "", "Upload-Offset" to stored.size().toString(), "Upload-Length" to length.toString())
             request.method == "PATCH" -> patch(request)
+            request.method == "DELETE" -> {
+                resource = null
+                state = "ready"
+                answer(204)
+            }
             else -> answer(405)
         }
     }

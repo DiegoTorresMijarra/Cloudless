@@ -1,11 +1,8 @@
 package app.devicecloud.engine.run
 
-import app.devicecloud.engine.platform.SourceStateKind
-import app.devicecloud.engine.platform.SourceState
-import app.devicecloud.engine.platform.AccessState
-import java.time.Instant
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
+import app.devicecloud.engine.platform.AccessState
 import app.devicecloud.engine.platform.BatchState
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.IndexEntry
@@ -19,6 +16,8 @@ import app.devicecloud.engine.platform.RunKind
 import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.Severity
 import app.devicecloud.engine.platform.SourceReader
+import app.devicecloud.engine.platform.SourceState
+import app.devicecloud.engine.platform.SourceStateKind
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.StopSignal
@@ -27,6 +26,7 @@ import app.devicecloud.engine.protocol.BackupProtocolClient
 import app.devicecloud.engine.protocol.ClosePlanOutcome
 import app.devicecloud.engine.protocol.ProtocolFailure
 import app.devicecloud.engine.protocol.failure
+import app.devicecloud.engine.protocol.interruptibleBy
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentJobSource
 import app.devicecloud.engine.protocol.v1.ClosePlanRequest
@@ -40,8 +40,9 @@ import app.devicecloud.engine.protocol.v1.ManifestFileEntry
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolLimits
 import app.devicecloud.engine.scan.DeletionDetector
-import app.devicecloud.engine.scan.reportEmptyFolders
 import app.devicecloud.engine.scan.ScanSettings
+import app.devicecloud.engine.scan.reportEmptyFolders
+import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
@@ -360,7 +361,7 @@ internal class PlanSender(
     }
 
     private suspend fun <T> call(block: BackupProtocolClient.() -> T): T =
-        withContext(Dispatchers.IO) { protocol.block() }
+        withContext(Dispatchers.IO) { interruptibleBy(stop) { protocol.block() } }
 
     private companion object {
         val REPLAN = setOf(

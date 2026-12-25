@@ -44,6 +44,9 @@ export async function startTokenProxy(serverPort: number): Promise<TokenProxy> {
   // The certificate of the server of the tests, trusted through NODE_EXTRA_CA_CERTS (run.sh).
   const pem = readFileSync(join(__dirname, '..', '.android', 'proxy.pem'));
   const server = createServer({ key: pem, cert: pem }, serve);
+  // As Kestrel: Node closes an idle connection after 5 s, and the phone would send its next request on a dead one.
+  server.keepAliveTimeout = 130_000;
+  server.headersTimeout = 135_000;
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   return {

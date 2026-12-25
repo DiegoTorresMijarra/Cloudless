@@ -17,16 +17,21 @@ import { dump, tap, waitNode } from './ui';
 
 /**
  * Group «security» (issue 0256): what a hostile page, a backup of the phone, another user or whoever looks at the locked
- * screen gets from the linked app. The tests are not serial: each worker links the phone before its first test, so after a
- * failure the next worker starts from a new installation and the rest still run.
+ * screen gets from the linked app. The tests are not serial and share no hook that can fail for all of them: each worker
+ * links the phone in the `beforeEach` of its first test (a failed `beforeAll` would leave the rest unrun), and only the
+ * tests that need copied files create the Job.
  */
 const tlsPort = Number(process.env['ANDROID_E2E_TLS_PORT'] ?? 8443);
 const APP_ORIGIN = 'https://localhost';
 const PLUGIN = 'DeviceCloudBackup';
-const UNLINK = /pluginId: DeviceCloudBackup, methodName: unlink/g;
+// Capacitor logs every call twice («To native…» and «callback:…»): only the first form is counted.
+const UNLINK = /To native \(Capacitor plugin\): callbackId: \d+, pluginId: DeviceCloudBackup, methodName: unlink\b/g;
 const UNLINK_MESSAGE = JSON.stringify({ callbackId: '1', pluginId: PLUGIN, methodName: 'unlink', options: { mode: 'relink' } });
 let proxy: TokenProxy;
-let jobId: string;
+/** The phone of this worker is linked. */
+let linked = false;
+/** The Job of the files of the attacker, once they are copied. */
+let jobId: string | undefined;
 
 const phone = new Story();
 
@@ -148,27 +153,34 @@ async function hoursAhead<T>(hours: number, wait: () => Promise<T>): Promise<T> 
   }
 }
 
-/** A new installation linked to a new person, with the files of the attacker already copied. */
+/** A new installation linked to a new person. */
 async function freshPhone(): Promise<void> {
+  linked = false;
+  jobId = undefined;
   await phone.app?.close();
   phone.user = await server.newUser();
   phone.bearer = await phone.user.bearer();
   phone.phone = await seed(1, 3);
   phone.app = await App.startClean();
   await phone.link();
-  jobId = await phone.documentsJob('keep');
+  linked = true;
+}
+
+/** The files of the attacker, copied by a Job of the linked phone; done once per phone. */
+async function copied(): Promise<string> {
+  if (jobId) return jobId;
+  const id = await phone.documentsJob('keep');
   await write(documentsFolder, hostileFiles);
-  await phone.copy('Documentos', jobId);
+  await phone.copy('Documentos', id);
+  return (jobId = id);
 }
 
 test.beforeAll(async () => {
-  test.setTimeout(8 * 60_000);
   // A test cut off by its timeout may have left the clock ahead or a second user in front.
   await shell('settings put global auto_time 1');
   proxy = await startTokenProxy(tlsPort);
   // Before linking: the phone reaches the server through the proxy from its first request.
   await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
-  await freshPhone();
 });
 
 test.afterAll(async () => {
@@ -177,7 +189,10 @@ test.afterAll(async () => {
   await proxy?.close();
 });
 
-test.beforeEach(async () => {
+test.beforeEach(async ({}, info) => {
+  // Linking and copying the first time take longer than a test.
+  info.setTimeout(info.timeout + 8 * 60_000);
+  if (!linked) await freshPhone();
   phone.bearer = await phone.user.bearer();
 });
 
@@ -186,10 +201,12 @@ test.afterEach(async ({}, info) => {
 });
 
 test('copies the files an attacker uploaded', async () => {
+  await copied();
   expect((await phone.onServer('Documentos')).map((file) => file.name)).toEqual(expect.arrayContaining([...hostileFiles.keys()]));
 });
 
 test('keeps the credential of the Device out of the WebView, its storage, the files and the log', async () => {
+  await copied();
   // Positive controls: without them, finding nothing would mean nothing.
   expect(proxy.device.size, 'tokens of the Device seen by the proxy').toBeGreaterThan(0);
   expect(proxy.web.size, 'tokens of the PWA seen by the proxy').toBeGreaterThan(0);
@@ -324,6 +341,7 @@ test('offers no way to serve other files or to fetch outside the CSP', async () 
 });
 
 test('opens uploaded files in the system browser, away from the bridge', async () => {
+  await copied();
   const page = phone.app.page;
   const marker = await mark();
   const uploaded = (await phone.onServer('Documentos')).filter((file) => hostileFiles.has(file.name));
@@ -436,6 +454,7 @@ test('links another user of the phone as another Device, which sees none of the 
 });
 
 test('shows no file or folder name in the alerts on a locked screen', async () => {
+  await copied();
   await revokeDevice(phone.bearer, phone.deviceId);
   const dumped = await hoursAhead(25, () =>
     until(
@@ -463,19 +482,20 @@ test('stays linked and copies after the person logs out', async () => {
   test.setTimeout(12 * 60_000);
   // The test before revokes the Device.
   await freshPhone();
+  const job = await copied();
   const page = phone.app.page;
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
   expect(await status()).toBe('active');
 
   await write(documentsFolder, new Map([['after-logout.txt', Buffer.from('written without a session\n')]]));
-  const before = new Set((await server.runs(phone.bearer, jobId)).map((run) => run.id));
+  const before = new Set((await server.runs(phone.bearer, job)).map((run) => run.id));
   const run = await hoursAhead(25, () =>
     until(
       'a Run of the schedule without a session',
       async () => {
         await forceTick();
-        return (await server.runs(phone.bearer, jobId)).find((r) => !before.has(r.id) && r.finishedAt);
+        return (await server.runs(phone.bearer, job)).find((r) => !before.has(r.id) && r.finishedAt);
       },
       180_000,
     ),

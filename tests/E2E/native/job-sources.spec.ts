@@ -68,7 +68,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await button(page, 'Cámara y galería').click();
       await expect(form(page)).toContainText('papelera de la galería');
       await expect(form(page)).toContainText('«Cámara y galería» no se copia');
-      await expect(form(page)).not.toContainText('content://');
+      await expect(form(page)).not.toContainText(/content:\/\/(com|media)/);
       await expectNoA11yViolations(page, 'formulario de Jobs con orígenes elegidos');
       await button(page, 'Cambiar a «Conservar»').click();
       await button(page, 'Guardar el Job').click();

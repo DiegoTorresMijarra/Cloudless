@@ -7,7 +7,8 @@ import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { endReasonText } from '../../shared/ui/end-reason';
 import { formatBytes, formatDateTime } from '../../shared/ui/format';
-import { actionError } from './action-error';
+import { RegrantSource } from '../../shared/native/regrant-source';
+import { actionError } from '../../shared/native/action-error';
 import { isTerminalPhase, noticeView, phaseText, sourceView } from './status-texts';
 import { ThisPhone } from './this-phone';
 
@@ -32,7 +33,7 @@ interface Heard {
 @Component({
   selector: 'app-backup-status',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Button],
+  imports: [RouterLink, Button, RegrantSource],
   template: `
     <section class="dc-card mt-6" aria-labelledby="backup-status-title">
       <h2 i18n id="backup-status-title" class="text-lg font-semibold">Copias</h2>
@@ -74,8 +75,10 @@ interface Heard {
                 <li>
                   {{ source.summary }}
                   @for (permission of source.permissions; track permission) {
-                    <!-- 0248 puts here the button that grants it again. -->
                     <p class="dc-warning mt-1">{{ permission }}</p>
+                  }
+                  @if (source.permissions.length) {
+                    <app-regrant-source class="mt-1 block" [name]="source.name" [permissions]="source.missing" [clientPath]="source.clientPath" (granted)="regranted()" />
                   }
                 </li>
               }
@@ -101,6 +104,7 @@ interface Heard {
         <p i18n class="dc-hint mt-3">Detener para la copia en un punto seguro: lo ya subido se conserva y lo que falte se copiará en la siguiente hora programada.</p>
         <button dcButton variant="secondary" class="mt-2" type="button" [disabled]="busy()" (click)="stop()" i18n>Detener</button>
       }
+      <p role="status" class="dc-hint mt-2">{{ granted() }}</p>
       @if (error(); as message) {
         <p role="alert" class="dc-alert mt-2">{{ message }}</p>
       }
@@ -117,6 +121,7 @@ export class BackupStatus {
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly granted = signal('');
   private readonly server = signal<ServerData | null>(null);
   private readonly live = signal<ReadonlyMap<string, Heard>>(new Map());
   private readonly requested = signal<ReadonlyMap<string, Heard>>(new Map());
@@ -142,7 +147,12 @@ export class BackupStatus {
         next: job.enabled && job.nextRunAt ? $localize`Próxima copia prevista hacia el ${formatDateTime(job.nextRunAt)}:date: (aproximada: Android decide el momento)` : null,
         quota: run?.endReason === 'quota_exceeded' || status.notices.some((n) => n.key === `quota_exceeded:${job.jobId}`),
         overdue: !exempt && !!server?.overdue.has(job.jobId),
-        sources: job.sources.map(sourceView),
+        sources: job.sources.map((source) => ({
+          ...sourceView(source),
+          name: source.name,
+          missing: source.missingPermissions,
+          clientPath: () => this.clientPathOf(job.jobId, source.name),
+        })),
       };
     });
   });
@@ -202,6 +212,17 @@ export class BackupStatus {
       this.live.set(new Map());
       this.requested.set(new Map());
     });
+  }
+
+  protected regranted(): void {
+    this.granted.set($localize`Permiso concedido de nuevo.`);
+    void this.phone.refresh();
+  }
+
+  /** The phone does not report the URI of a source: the server does. */
+  private async clientPathOf(jobId: string, name: string): Promise<string | null> {
+    const jobs = await firstValueFrom(this.api.jobs(this.status().deviceId!));
+    return jobs.find((job) => job.id === jobId)?.sources.find((source) => source.name === name)?.clientPath ?? null;
   }
 
   private async act(operation: () => Promise<void>): Promise<void> {

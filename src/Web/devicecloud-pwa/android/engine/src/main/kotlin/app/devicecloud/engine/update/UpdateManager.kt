@@ -1,5 +1,6 @@
 package app.devicecloud.engine.update
 
+import app.devicecloud.engine.alert.protocolRefused
 import app.devicecloud.engine.platform.AlertKind
 import app.devicecloud.engine.platform.AlertState
 import app.devicecloud.engine.platform.ApkChanged
@@ -197,7 +198,7 @@ class UpdateManager(
 
     /** The engine stops syncing on a `426`; the user is told once per installed version (§11). */
     private suspend fun askToUpdateIfRejected() {
-        if (state.transaction { statusNotes().any { it.key == PROTOCOL_NOTE } }) {
+        if (state.transaction { protocolRefused(environment.appVersion) }) {
             alertOnce(AlertKind.ProtocolUnsupported, environment.appVersion)
         }
     }
@@ -232,8 +233,6 @@ class UpdateManager(
         val UPDATE_CHECK_INTERVAL: Duration = Duration.ofHours(24)
         const val UPDATE_NOTE = "updateAvailable"
 
-        /** The status note the scheduler keeps while the server rejects the protocol. */
-        private const val PROTOCOL_NOTE = "protocolUnsupported"
         private const val OFFER = "offer"
         private const val CHECKED_AT = "checkedAt"
         private const val FAILURE = "failure"

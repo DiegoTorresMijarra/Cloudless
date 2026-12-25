@@ -18,6 +18,7 @@ import java.time.Duration
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -124,7 +125,7 @@ class AlertRules(
     }
 
     private fun StateTransaction.protocol(shown: Shown) {
-        val refused = statusNotes().any { it.key == PROTOCOL_NOTE }
+        val refused = protocolRefused(appVersion)
         shown.takeBack { kind, key -> kind == AlertKind.ProtocolUnsupported && (!refused || key != appVersion) }
         if (!refused) return
         if (alertState(AlertKind.ProtocolUnsupported, appVersion) == null) {
@@ -164,17 +165,30 @@ class AlertRules(
         return (0 until issues.length()).any { issues.getJSONObject(it).optString("code") == QUOTA_EXCEEDED }
     }
 
-    private companion object {
-        const val SHOWN = "alert.shown"
-        const val SEEN_RUN = "alert.seenRun:"
-        const val DEVICE = "device"
+    internal companion object {
+        private const val SHOWN = "alert.shown"
+        private const val SEEN_RUN = "alert.seenRun:"
+        private const val DEVICE = "device"
         /** The note of the session and the check for updates when the server refuses this protocol. */
         const val PROTOCOL_NOTE = "protocolUnsupported"
-        const val STUCK_SLICES = 3
-        val ONE_PER_JOB: Duration = Duration.ofDays(1)
+        private const val STUCK_SLICES = 3
+        private val ONE_PER_JOB: Duration = Duration.ofDays(1)
         /** Ended by the user, the system or a change of the Job: none of them is a failure of the copy. */
-        val STOPPED = setOf("user_stopped", "inactive", "superseded", "plan_outdated", "device_relink_required")
+        private val STOPPED = setOf("user_stopped", "inactive", "superseded", "plan_outdated", "device_relink_required")
     }
+}
+
+/** Whether the server refuses this version of the app; what was said to an older one is forgotten. */
+internal fun StateTransaction.protocolRefused(appVersion: String): Boolean {
+    val note = statusNotes().firstOrNull { it.key == AlertRules.PROTOCOL_NOTE } ?: return false
+    val refused = try {
+        JSONObject(note.json).optString("appVersion")
+    } catch (_: JSONException) {
+        ""
+    }
+    if (refused.isEmpty() || refused == appVersion) return true
+    deleteStatusNote(note.key)
+    return false
 }
 
 private typealias Shown = LinkedHashSet<Pair<AlertKind, String>>

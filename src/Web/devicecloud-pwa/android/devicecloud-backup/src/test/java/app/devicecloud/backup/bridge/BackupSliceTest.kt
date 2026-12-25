@@ -599,6 +599,9 @@ class BackupSliceTest {
         copyNow(JOB)
 
         assertEquals(listOf(JOB), server.completed)
+        // No file was given up for the refusal.
+        assertEquals(setOf("a.jpg", "b.jpg"), server.uploaded.toSet())
+        assertEquals(emptyList<String>(), server.violations)
         assertEquals(false, protocolRefused())
         assertEquals(null, alert(AlertKind.ProtocolUnsupported, version))
     }

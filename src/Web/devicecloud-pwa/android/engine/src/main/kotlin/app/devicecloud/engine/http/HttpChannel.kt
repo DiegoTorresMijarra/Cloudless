@@ -18,8 +18,13 @@ class HttpChannel(
     log: (String) -> Unit = {},
     clock: ChannelClock = SystemChannelClock,
     random: () -> Double = Math::random,
+    /**
+     * Whether the server takes the protocol of this app: false on every `426`, true on the first accepted request of the v1.
+     * Called on the thread of the request, before its caller sees the answer.
+     */
+    protocolVerdict: (accepted: Boolean) -> Unit = {},
 ) {
-    private val state = ChannelState(servers)
+    private val state = ChannelState(servers, protocolVerdict)
 
     val client: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)

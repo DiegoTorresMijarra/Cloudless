@@ -178,7 +178,7 @@ class AlertRules(
 
     internal companion object {
         private const val RUNS_PAGE = 5
-private const val SHOWN = "alert.shown"
+        private const val SHOWN = "alert.shown"
         private const val SEEN_RUN = "alert.seenRun:"
         private const val DEVICE = "device"
         /** The note of the session and the check for updates when the server refuses this protocol. */

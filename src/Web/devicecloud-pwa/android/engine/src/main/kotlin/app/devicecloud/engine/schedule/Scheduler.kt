@@ -97,10 +97,10 @@ class Scheduler(
     private val device: DeviceConditions? = null,
 ) {
     /** One pass of the periodic tick. */
-    suspend fun tick(): TickResult = pass(asked = false) {}
+    suspend fun tick(): TickResult = pass {}
 
-    /** The pass the app asks for (`refreshJobs`): it also asks a server that said the app is too old. */
-    suspend fun refresh(onAnswered: suspend (sourcePaths: Set<String>) -> Unit = {}): TickResult = pass(asked = true, onAnswered)
+    /** The pass the app asks for (`refreshJobs`). */
+    suspend fun refresh(onAnswered: suspend (sourcePaths: Set<String>) -> Unit = {}): TickResult = pass(onAnswered)
 
     /** The due Jobs of the copy at hand, the earliest first. */
     suspend fun due(): List<DueJob> = store.transaction {
@@ -130,18 +130,16 @@ class Scheduler(
         }
     }
 
-    private suspend fun pass(
-        asked: Boolean,
-        onAnswered: suspend (Set<String>) -> Unit,
-    ): TickResult = turn.withLock {
+    private suspend fun pass(onAnswered: suspend (Set<String>) -> Unit): TickResult = turn.withLock {
         val state = try {
             sessionState()
         } catch (_: CredentialNotLoaded) {
             return@withLock TickResult.Retry
         }
+        // A server that refused the app is asked once on each pass: it may have been rolled back (§11).
         val mayAsk = state == SessionState.Active || state == SessionState.CredentialNotPersisted ||
-            (asked && state == SessionState.ProtocolUnsupported)
-        if (!mayAsk || (!asked && tooOld()) || store.transaction { held(QUERY_HOLD) }) return@withLock TickResult.Done
+            state == SessionState.ProtocolUnsupported
+        if (!mayAsk || store.transaction { held(QUERY_HOLD) }) return@withLock TickResult.Done
 
         // Without an answer nothing is enqueued: a run cannot be opened without the server either.
         // The answer is of the Device linked now: once that one has changed, it is worth nothing.
@@ -212,13 +210,6 @@ class Scheduler(
         }
         val status = error.status ?: return TickResult.Done
         return if (status >= 500 || status == TOO_MANY_REQUESTS) TickResult.Retry else TickResult.Done
-    }
-
-    /** A `426` is remembered until the app changes or a day has passed: the server may be rolled back. */
-    private suspend fun tooOld(): Boolean = store.transaction {
-        val note = statusNotes().firstOrNull { it.key == PROTOCOL_NOTE } ?: return@transaction false
-        val age = Duration.between(note.at, clock.wallNow())
-        json(note.json)?.optString("appVersion") == appVersion && !age.isNegative && age < PROTOCOL_RECHECK
     }
 
     private fun StateTransaction.keep(result: JobsResult.Modified) {
@@ -404,7 +395,6 @@ class Scheduler(
         /** When the server asks to wait without saying how long. */
         private val DEFAULT_HOLD: Duration = Duration.ofHours(1)
         private val MAX_HOLD: Duration = Duration.ofHours(24)
-        private val PROTOCOL_RECHECK: Duration = Duration.ofDays(1)
 
         private const val ETAG = "scheduler.jobsEtag"
 

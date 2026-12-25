@@ -711,6 +711,8 @@ class BackupSliceTest {
         }
 
         refusing = false
+        // Asked for from the web meanwhile: the tick that finds the server again has something to run.
+        server.jobs = listOf(server.job(JOB, PHOTOS, revision = 2).copy(runRequested = true))
         runBlocking { graph.jobs.tick() }
 
         assertEquals(false, protocolRefused())

@@ -174,6 +174,16 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       expect(fake.bridge.link).toHaveBeenCalledTimes(2);
     });
 
+    it('says the Device now needs relinking when the confirmation is rejected after forcing it', async () => {
+      const fake = lost();
+      fake.bridge.link.mockRejectedValueOnce(bridgeFailure('cancelled_by_user'));
+      const fixture = await render(LinkDevicePage, fake);
+      await choose(fixture, 'new');
+      await click(fixture, 'Terminar la vinculación');
+      expect(content(fixture)).not.toContain('no se ha cambiado nada');
+      expect(content(fixture)).toContain('el Dispositivo ya necesita revincularse');
+    });
+
     it('goes on when the Device was already pending of relink', async () => {
       const fake = lost();
       fake.api.forceRelink.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'device_not_active' } })));
@@ -192,6 +202,15 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       expect(fake.api.issueLinkCode).toHaveBeenCalledWith('wait');
       expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Otro' });
       expect(content(fixture)).toContain('El móvil está vinculado');
+    });
+
+    it('says nothing changed when it is rejected for a Device that was already pending of relink', async () => {
+      const fake = lost();
+      fake.bridge.link.mockRejectedValueOnce(bridgeFailure('cancelled_by_user'));
+      const fixture = await render(LinkDevicePage, fake);
+      await choose(fixture, 'wait');
+      await click(fixture, 'Terminar la vinculación');
+      expect(content(fixture)).toContain('Cancelado: no se ha cambiado nada');
     });
 
     it('can link as a new Device when it is none of them', async () => {

@@ -23,11 +23,16 @@ class ShellTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var scenario: ActivityScenario<MainActivity>
     private lateinit var shell: Shell
+    private lateinit var console: ConsoleErrors
+
+    /** The console errors that the running test provokes on purpose. Any other one fails it. */
+    private val expectedErrors = mutableListOf<String>()
 
     @Before
     fun start() {
         // With an older WebView there is no app to drive: WebViewNoticeTest.
         assumeTrue("This WebView cannot run the app", WebViewNotice.current() == null)
+        console = ConsoleErrors()
         // Not the launcher Intent: the instrumentation may start the Activity on top of one of its own.
         scenario = ActivityScenario.launch(Intent(instrumentation.targetContext, MainActivity::class.java))
         shell = Shell(scenario)
@@ -36,8 +41,16 @@ class ShellTest {
 
     @After
     fun stop() {
-        if (::scenario.isInitialized) scenario.close()
+        if (!::scenario.isInitialized) return
+        try {
+            assertEquals("Console errors of the page", emptyList<String>(), console.unexpected(expectedErrors))
+        } finally {
+            scenario.close()
+        }
     }
+
+    @Test
+    fun theFirstStartPaintsTheApp() = shell.waitUntil("the app on the screen") { shell.evaluate(PAINTED) == true }
 
     @Test
     fun theDocumentCarriesTheCspAndTheBridgeWorks() {
@@ -45,6 +58,7 @@ class ShellTest {
 
         assertTrue(csp, csp.contains("script-src 'self'") && csp.contains("frame-src 'none'"))
         // The header is enforced on the document: an inline script does not run.
+        expectedErrors += listOf("'TrustedScript' assignment", "Refused to execute inline event handler")
         shell.evaluate(
             "const s = document.createElement('div'); document.body.appendChild(s); " +
                 "s.setAttribute('onclick', 'window.__inline = true'); s.click(); 0",
@@ -63,12 +77,7 @@ class ShellTest {
     fun aReloadOfANestedRoutePaintsTheApp() {
         shell.evaluate("window.__before = true; history.pushState(null, '', '/setup/server'); location.reload(); 0")
 
-        shell.waitUntil {
-            shell.evaluate(
-                "!window.__before && document.readyState === 'complete' && " +
-                    "!!document.querySelector('app-root')?.firstElementChild",
-            ) == true
-        }
+        shell.waitUntil { shell.evaluate("!window.__before && $PAINTED") == true }
     }
 
     @Test
@@ -100,6 +109,7 @@ class ShellTest {
             }
         }
         instrumentation.addMonitor(everything)
+        expectedErrors += "Not allowed to navigate top frame to data URL"
 
         try {
             listOf("data:text/html,x", "blob:https://localhost/1", "intent://x#Intent;end").forEachIndexed { i, url ->
@@ -118,10 +128,11 @@ class ShellTest {
     }
 
     @Test
-    fun capacitorsWebViewPluginIsReplaced() = assertEquals(
-        "error:UNIMPLEMENTED",
-        shell.await("Capacitor.Plugins.WebView.setServerBasePath({ path: '/sdcard/x' })"),
-    )
+    fun capacitorsWebViewPluginIsReplaced() {
+        expectedErrors += REJECTED_CALL
+
+        assertEquals("error:UNIMPLEMENTED", shell.await("Capacitor.Plugins.WebView.setServerBasePath({ path: '/sdcard/x' })"))
+    }
 
     /** Asks the native side: `registerPlugin` answers from the script of the app. */
     @Test
@@ -130,6 +141,7 @@ class ShellTest {
             "'CapacitorHttp', 'request', { url: 'https://localhost/x', method: 'GET' }",
             "'CapacitorCookies', 'getCookies', {}",
         )
+        expectedErrors += REJECTED_CALL
 
         assertEquals(
             listOf("unable to find plugin : CapacitorHttp", "unable to find plugin : CapacitorCookies"),
@@ -149,12 +161,18 @@ class ShellTest {
     )
 
     @Test
-    fun capacitorsSystemBarsPluginIsReplaced() = assertEquals(
-        "error:UNIMPLEMENTED",
-        shell.await("Capacitor.Plugins.SystemBars.hide({})"),
-    )
+    fun capacitorsSystemBarsPluginIsReplaced() {
+        expectedErrors += REJECTED_CALL
+
+        assertEquals("error:UNIMPLEMENTED", shell.await("Capacitor.Plugins.SystemBars.hide({})"))
+    }
 
     private companion object {
+        const val PAINTED =
+            "document.readyState === 'complete' && !!document.querySelector('app-root')?.firstElementChild"
+
+        /** What the bridge of a debug build writes of a plugin call that fails. */
+        const val REJECTED_CALL = "[object Object]"
         const val APP_VERSION = "Capacitor.Plugins.DeviceCloudBackup.getShellConfig().then(c => c.appVersion)"
         const val NEEDS_LISTENER = "The bridge needs WEB_MESSAGE_LISTENER, which this WebView does not have"
     }

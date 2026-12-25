@@ -43,9 +43,21 @@ describe('the screen of a tapped notification', () => {
 
   it.each<[string, NavigateEvent, string]>([
     ['the status of the Device', { route: 'device-status', params: {} }, '/this-device'],
-    ['the report of the Run', { route: 'job-runs', params: { jobId: JOB, runId: RUN } }, `/runs/${RUN}`],
-    ['the Runs of a Job without a Run', { route: 'job-runs', params: { jobId: JOB } }, `/jobs/${JOB}`],
-    ['the deletions waiting', { route: 'pending-deletions', params: { jobId: JOB, runId: RUN } }, `/jobs/${JOB}`],
+    [
+      'the report of the Run',
+      { route: 'job-runs', params: { jobId: JOB, runId: RUN } },
+      `/runs/${RUN}`,
+    ],
+    [
+      'the Runs of a Job without a Run',
+      { route: 'job-runs', params: { jobId: JOB } },
+      `/jobs/${JOB}`,
+    ],
+    [
+      'the deletions waiting',
+      { route: 'pending-deletions', params: { jobId: JOB, runId: RUN } },
+      `/jobs/${JOB}`,
+    ],
     ['the link again', { route: 'relink', params: {} }, '/this-device/link'],
     ['the update of the app', { route: 'update', params: {} }, '/this-device'],
   ])('opens %s', async (_, event, url) => {
@@ -66,7 +78,11 @@ describe('the screen of a tapped notification', () => {
   });
 
   it('keeps the screen to go to while the user signs in', async () => {
-    const auth = { ensureSession: vi.fn(async () => false), rememberReturnUrl: vi.fn(), user: () => null };
+    const auth = {
+      ensureSession: vi.fn(async () => false),
+      rememberReturnUrl: vi.fn(),
+      user: () => null,
+    };
     TestBed.configureTestingModule({
       imports: [App],
       providers: [
@@ -78,7 +94,10 @@ describe('the screen of a tapped notification', () => {
         { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } },
         {
           provide: DEVICE_CLOUD_BACKUP,
-          useValue: { addListener: async (_: string, listener: (e: NavigateEvent) => void) => void (navigate = listener) },
+          useValue: {
+            addListener: async (_: string, listener: (e: NavigateEvent) => void) =>
+              void (navigate = listener),
+          },
         },
       ],
     });

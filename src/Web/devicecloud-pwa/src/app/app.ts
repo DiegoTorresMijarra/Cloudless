@@ -14,6 +14,7 @@ export class App {
   protected readonly shell = inject(SHELL);
 
   constructor() {
-    if (this.shell.native && !this.shell.failure) followShellNavigation(inject(DEVICE_CLOUD_BACKUP), inject(Router));
+    if (this.shell.native && !this.shell.failure)
+      followShellNavigation(inject(DEVICE_CLOUD_BACKUP), inject(Router));
   }
 }

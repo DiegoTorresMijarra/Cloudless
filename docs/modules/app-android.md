@@ -447,8 +447,25 @@ Limitaciones conocidas:
 Concretado al implementar la plataforma (0242):
 - El tramo se intenta promover solo con la app exenta de la optimización de batería o visible; si `setForeground` lanza `IllegalStateException`, sigue limitado. «Detener» y `unlink` llegan por el mismo control a todos los tramos en curso, y la concesión se libera siempre, también si el tramo lanza.
 - La orden de «copiar ahora» (`PendingUserRun`) se borra (`userRunDone`) cuando su Job termina, al pulsar «Detener», al desenlazar o si el tramo lanza; una parada del sistema, una continuación, una espera o las condiciones la conservan.
-- Encolado siguiente según el resultado del tramo: `Continue` sigue en el mismo trabajo si no tiene límite (promovido, servicio o UIDT) y si no, encola la continuación; `Wait` con plazo encola la continuación con ese retraso; `Wait` sin plazo devuelve `Result.retry()` en un trabajo limitado; condiciones incumplidas, continuación con 60 s de retraso. La continuación lleva las condiciones del Job en curso.
+- Encolado siguiente según el resultado del tramo: `Continue` sigue en el mismo trabajo si no tiene límite (promovido, servicio o UIDT) y si no, encola la continuación; `Wait` con plazo encola la continuación con ese retraso; `Wait` sin plazo devuelve `Result.retry()` en un trabajo limitado; condiciones incumplidas, continuación con 60 s de retraso. La continuación lleva las condiciones del Job en curso, salvo la de condiciones incumplidas, que lleva las que piden **todos** los Jobs que esperan (para no retrasar al que ya puede seguir). `Wait` sin plazo en un trabajo sin límite encola la continuación a los 30 s.
 - UIDT: identificadores de `JobScheduler` a partir de `0x0DC00000`, fuera del rango de WorkManager. Si `schedule` lo rechaza, se usa el servicio `dataSync`.
+
+Cómo recorre un tramo los Jobs (`BackupSlice`, 0242):
+- Primero el Job de «Copiar ahora» (`manual`, sin condiciones), después los vencidos según `Scheduler.due()`: antes los que tienen una Ejecución abierta y, dentro de cada grupo, por último inicio. Un Job cuyas condiciones no se cumplen no abre Ejecución y no frena a los demás.
+- Con el primer Job se promueve el tramo y, después, se arma el plazo: al vencer (`deadlineWait`) se convierte en una `StopSignal` para el motor.
+- El progreso se lee del almacén como mucho una vez por segundo; los totales son nulos hasta que la Ejecución sube.
+- Una Fuente que ningún lector acepta queda como incidencia `client_source_not_found`; el tramo sigue.
+
+| Resultado de la Ejecución (`RunOutcome`) | El tramo |
+|---|---|
+| `Completed`, `Ended`, `Failed`, `Rejected` | Sigue con el siguiente Job (la orden «Copiar ahora» de ese Job se da por cumplida) |
+| `Paused` (condiciones) | Sigue con el siguiente; al final, condiciones incumplidas |
+| `JobOutdated` | Vuelve a pedir los Jobs y reintenta una vez; si sigue igual, `Wait` sin plazo al final |
+| `Stopped` por plazo o parada | Termina con `Continue` (sin ellos, `Done`) |
+| `Deferred` | Termina con `Wait` del plazo del servidor, o 1 h si no lo da |
+| `Interrupted` | Por plazo o parada, `Continue`; revinculación, sin vínculo o 426, `Done`; el resto, `Wait` sin plazo |
+
+Al acabar los Jobs: si alguno quedó para reintentar, `Wait` sin plazo; si no, si alguno no cumplía sus condiciones, condiciones incumplidas; si no, `Done`.
 
 ### 7.4 Doze, cuotas y exención de batería
 

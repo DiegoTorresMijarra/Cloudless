@@ -485,6 +485,39 @@ class RunExecutorTest {
         assertEquals(IndexState.Confirmed, u.state("b"))
     }
 
+    @Test
+    fun `no link is confirmed from a report that may have left issues out`() {
+        u.world.write("a")
+        u.server.result = { FileEntryResults.LINK }
+        u.server.report = { id -> aReport(id, issues = List(1000) { RunIssue("docs/other$it", "not_uploaded", IssueSeverity.ERROR) }) }
+
+        completed(u.run())
+
+        assertEquals(IndexState.Pending, u.state("a"))
+    }
+
+    @Test
+    fun `the index keeps the date of the scan and not the one that travelled`() {
+        u.world.write("photo")
+        var edit = true
+        u.intercept = { _, _ -> if (edit) u.scan.write("photo", "edited!").also { edit = false }; null }
+
+        completed(u.run())
+
+        assertNotEquals("the content changed under the same date", u.scan.t0, u.requests.last().mtime)
+        assertEquals(u.scan.t0, u.scan.entry("photo")!!.mtimeUtc)
+    }
+
+    @Test
+    fun `completing a run sends at most a thousand client issues`() {
+        u.world.write(*Array(1001) { "f$it" })
+        u.intercept = { _, _ -> throw UploadSourceException("The file cannot be read.") }
+
+        completed(u.run())
+
+        assertEquals(1000, u.server.completes.single().clientIssues.size)
+    }
+
     private fun adoptable(path: String) = PendingUpload(
         "e-$path", "docs", path, 1, ContentHash.parse(ContentHash.PREFIX + sha(path.toByteArray())), "u-$path",
     )

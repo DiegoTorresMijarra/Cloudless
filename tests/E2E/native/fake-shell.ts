@@ -182,8 +182,8 @@ export async function launch(page: Page, bridge: Bridge) {
         return id;
       },
       nativePromise: async (_plugin: string, method: string, options: { url: string; callbackId: string }) => {
-        if (method === 'removeListener') return void listeners.delete(options.callbackId);
         await w['recordBridgeCall'](method, options);
+        if (method === 'removeListener') return void listeners.delete(options.callbackId);
         if (method === 'openAuthorization') {
           const url: string | null = await w['showSignInScreen'](options.url);
           if (!url) throw Object.assign(new Error('cancelled_by_user'), { code: 'cancelled_by_user' });

@@ -23,10 +23,15 @@ export const appConfig = (shell: ShellState): ApplicationConfig => ({
     provideHttpClient(withInterceptors([retryInterceptor, authInterceptor, connectivityInterceptor, apiBaseInterceptor])),
     ...provideDeviceCloudAuth(window.location.origin, shell),
     { provide: SHELL, useValue: shell },
-    // Through the devicecloud-sw Trusted Types policy (pwa.md section 12).
-    provideServiceWorker(serviceWorkerScriptUrl(), {
-      enabled: serviceWorkerEnabled(shell, isDevMode()),
-      registrationStrategy: 'registerWhenStable:30000',
-    }),
+    // Through the devicecloud-sw Trusted Types policy (pwa.md section 12). The app has no service worker and the CSP
+    // of its shell does not allow the policy, so there it is not even created (app-android.md section 3.2).
+    ...(shell.native
+      ? []
+      : [
+          provideServiceWorker(serviceWorkerScriptUrl(), {
+            enabled: serviceWorkerEnabled(shell, isDevMode()),
+            registrationStrategy: 'registerWhenStable:30000',
+          }),
+        ]),
   ],
 });

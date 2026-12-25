@@ -80,8 +80,8 @@ Variables (todas opcionales):
 ## App Android (sin stack)
 
 `npm run test:native` sirve el build `android` de la PWA en `https://localhost` con un puente nativo simulado y un servidor
-simulado, OpenID Connect incluido (0244; 0245: entrar, cancelar, cerrar sesión). CI lo ejecuta en el job `frontend`. Antes: `npx ng build --configuration android` en `src/Web/devicecloud-pwa`. Sin ese build, los tests se saltan.
-No sustituye a la prueba en un móvil: ni la CSP de la concha ni el plugin Kotlin intervienen.
+simulado, OpenID Connect incluido (0244; 0245: entrar, cancelar, cerrar sesión). CI lo ejecuta en el job `frontend`. La app se sirve con la CSP de `ContentSecurityPolicy.kt`, y cualquier violación, excepción o error de consola hace fallar el test. Antes: `npx ng build --configuration android` en `src/Web/devicecloud-pwa`. Sin ese build, los tests se saltan.
+No sustituye a la prueba en un móvil: ni el WebView de Android ni el plugin Kotlin intervienen.
 
 ## Trampas
 

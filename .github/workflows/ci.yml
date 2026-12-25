@@ -32,7 +32,7 @@ on:
       android_e2e_group:
         description: "Grupo de escenarios de android-e2e"
         type: choice
-        options: [all, copy, sources, deletions, link, protocol, update]
+        options: [all, copy, sources, deletions, link, protocol, update, security]
         default: all
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
@@ -578,11 +578,12 @@ jobs:
       matrix:
         api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[36, 29]' || (github.event_name == 'schedule' && '[29]' || '[36]')) }}
         # All the groups do not fit in one job under the limit; a single group runs in one.
-        shard: ${{ fromJSON((inputs.android_e2e_group || 'all') == 'all' && '[1, 2, 3]' || '[1]') }}
+        shard: ${{ fromJSON((inputs.android_e2e_group || 'all') == 'all' && '[1, 2, 3, 4]' || '[1]') }}
         # API 29 only checks the notice of its old WebView (run.sh): one job is enough.
         exclude:
           - { api: 29, shard: 2 }
           - { api: 29, shard: 3 }
+          - { api: 29, shard: 4 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -626,7 +627,7 @@ jobs:
       - name: Scenarios in an emulator
         env:
           # A new group (tests/E2E/android/*.spec.ts) has to be added to a shard.
-          E2E_GROUPS: ${{ (inputs.android_e2e_group || 'all') != 'all' && inputs.android_e2e_group || matrix.api == 29 && 'all' || (matrix.shard == 1 && 'copy sources' || matrix.shard == 2 && 'deletions link' || 'protocol update') }}
+          E2E_GROUPS: ${{ (inputs.android_e2e_group || 'all') != 'all' && inputs.android_e2e_group || matrix.api == 29 && 'all' || (matrix.shard == 1 && 'copy sources' || matrix.shard == 2 && 'deletions link' || matrix.shard == 3 && 'protocol update' || 'security') }}
         run: src/Web/devicecloud-pwa/android/emulator-tests.sh --api ${{ matrix.api }} --exec -- bash "$GITHUB_WORKSPACE/tests/E2E/android/run.sh" test $E2E_GROUPS
       # Screenshots, window trees, and the logcat and server log without tokens or passwords (run.sh). The raw logcat of
       # emulator-tests.sh is left out on purpose.

@@ -1,0 +1,271 @@
+package app.devicecloud.backup.platform
+
+import app.devicecloud.engine.platform.EntryType
+import app.devicecloud.engine.platform.MissingCheck
+import app.devicecloud.engine.platform.ProbeCache
+import app.devicecloud.engine.platform.RootIdentity
+import app.devicecloud.engine.platform.SourceEntry
+import app.devicecloud.engine.platform.SourceProbe
+import app.devicecloud.engine.platform.SourceRef
+import java.io.IOException
+import java.time.Instant
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val PRIMARY = "external_primary"
+private const val SD = "1a2b-3c4d"
+
+/** What the contract suite does not cover: paths, dates and incomplete enumerations of MediaStore. */
+class MediaStoreSourceReaderTest {
+    private val platform = FakeMediaPlatform().apply { files.mount(PRIMARY) }
+    private val files = platform.files
+    private val reader = MediaStoreSourceReader(platform)
+    private val source = SourceRef(MediaStoreSourceReader.CLIENT_PATH)
+    private val mtime = Instant.parse("2026-03-04T05:06:07Z")
+
+    private fun write(path: String, volume: String = PRIMARY) = files.write(volume, path, path.toByteArray(), mtime)
+
+    private fun entries() = runBlocking { reader.enumerate(source).toList() }
+
+    private fun paths(found: List<SourceEntry> = entries()) =
+        found.filter { it.type == EntryType.File }.map { it.relativePath }.toSet()
+
+    private fun incomplete(found: List<SourceEntry>) =
+        found.any { it.type == EntryType.UnreadableDirectory && it.relativePath == "" }
+
+    private fun probe(baseline: RootIdentity? = null) = runBlocking { reader.probe(source, baseline) }
+
+    private fun ok(baseline: RootIdentity? = null): SourceProbe.Ok {
+        val probe = probe(baseline)
+        assertTrue("expected Ok but was $probe", probe is SourceProbe.Ok)
+        return probe as SourceProbe.Ok
+    }
+
+    private fun identity() = ok().identity
+
+    @Test
+    fun onlyTheMediaCollectionIsAccepted() {
+        assertEquals(
+            listOf(true, false, false),
+            listOf("content://media/external/file", "content://media/external/images/media", "/sdcard/DCIM")
+                .map(reader::accepts),
+        )
+    }
+
+    @Test
+    fun pathsCarryThePrefixOfTheirVolume() {
+        files.mount(SD)
+        write("DCIM/Camera/1.jpg")
+        write("DCIM/Camera/1.jpg", SD)
+        write("root.jpg")
+        write("Music/song.mp3")
+        write("Documents/report.pdf")
+
+        assertEquals(
+            setOf("interno/DCIM/Camera/1.jpg", "sd-$SD/DCIM/Camera/1.jpg", "interno/root.jpg"),
+            paths(),
+        )
+        assertEquals(
+            setOf(PRIMARY, SD),
+            entries().map { it.volume }.toSet(),
+        )
+    }
+
+    @Test
+    fun pendingItemsAreNotListed() {
+        write("DCIM/a.jpg")
+        platform.pending += PRIMARY to "DCIM/half.jpg"
+
+        val found = entries()
+
+        assertEquals(setOf("interno/DCIM/a.jpg"), paths(found))
+        assertFalse(incomplete(found))
+    }
+
+    @Test
+    fun aVolumeThatWasRemovedIsAbsentAndTheRestIsListed() {
+        files.mount(SD)
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg", SD)
+        val baseline = identity()
+        files.unmount(SD)
+
+        assertEquals(setOf(SD), ok(baseline).absentVolumes)
+        assertEquals(setOf("interno/DCIM/a.jpg"), paths())
+    }
+
+    @Test
+    fun aNewGlobalVersionOfApi29ChangesEveryVolume() {
+        files.mount(SD)
+        platform.globalVersion = "V1"
+        val baseline = identity()
+        platform.globalVersion = "V2"
+
+        val probe = probe(baseline)
+
+        assertTrue("$probe", probe is SourceProbe.Changed)
+        assertEquals(setOf(PRIMARY, SD), baseline.volumes.filterValues { it == "V1" }.keys)
+    }
+
+    @Test
+    fun partialAccessListsTheVisibleItemsOnly() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        platform.access = MediaAccess.Partial
+
+        val probe = probe()
+
+        assertTrue("$probe", probe is SourceProbe.Ok && probe.partialAccess)
+        assertEquals(2, paths().size)
+    }
+
+    @Test
+    fun aListingCutShortIsIncomplete() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        platform.truncatedRows = 1
+
+        val found = entries()
+
+        assertTrue("$found", incomplete(found))
+    }
+
+    @Test
+    fun aMissingCursorIsIncomplete() {
+        write("DCIM/a.jpg")
+        platform.noCursor = true
+
+        val found = entries()
+
+        assertTrue("$found", incomplete(found))
+        assertEquals(emptySet<String>(), paths(found))
+    }
+
+    @Test
+    fun aFailureHalfWayIsIncompleteAndClosesTheCursor() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        platform.afterRows = 1 to { throw IllegalStateException("provider died") }
+
+        val found = entries()
+
+        assertTrue("$found", incomplete(found))
+        assertEquals(0, platform.openCursors)
+    }
+
+    @Test
+    fun aVolumeRemovedDuringTheListingIsIncomplete() {
+        files.mount(SD)
+        write("DCIM/a.jpg", SD)
+        write("DCIM/b.jpg", SD)
+        platform.afterRows = 1 to { files.unmount(SD) }
+
+        val found = entries()
+
+        assertTrue("$found", incomplete(found))
+    }
+
+    @Test
+    fun aMediaStoreRebuiltDuringTheListingIsIncomplete() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        platform.afterRows = 1 to { files.rebuildMediaStore(PRIMARY) }
+
+        val found = entries()
+
+        assertTrue("$found", incomplete(found))
+    }
+
+    @Test
+    fun accessThatBecomesPartialDuringTheListingIsIncomplete() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        platform.afterRows = 1 to { platform.access = MediaAccess.Partial }
+
+        val found = entries()
+
+        assertTrue("$found", incomplete(found))
+    }
+
+    @Test
+    fun entriesAreStreamedAndTheCursorClosedWhenTheCollectorStops() {
+        repeat(1000) { write("DCIM/$it.jpg") }
+
+        val first = runBlocking { reader.enumerate(source).take(1).toList() }
+
+        assertEquals(1, first.size)
+        assertEquals(1, platform.queriedRows)
+        assertEquals(0, platform.openCursors)
+    }
+
+    @Test
+    fun anItemInTheIndexButNotOnDiskIsNotMissing() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        val cache = ProbeCache(mapOf(source to identity()))
+        files.delete(PRIMARY, "DCIM/a.jpg")
+        platform.pending += PRIMARY to "DCIM/a.jpg"
+
+        val result = runBlocking { reader.confirmMissing(source, "interno/DCIM", setOf("a.jpg"), cache) }
+
+        assertEquals(mapOf("a.jpg" to MissingCheck.Unknown), result)
+    }
+
+    @Test
+    fun anItemMovedToTheTrashIsMissing() {
+        write("DCIM/a.jpg")
+        val cache = ProbeCache(mapOf(source to identity()))
+        files.delete(PRIMARY, "DCIM/a.jpg")
+        files.write(PRIMARY, "DCIM/.trashed-1700000000-a.jpg", byteArrayOf(1), mtime)
+        files.hideFromIndex(PRIMARY, "DCIM/.trashed-1700000000-a.jpg")
+
+        val result = runBlocking { reader.confirmMissing(source, "interno/DCIM", setOf("a.jpg"), cache) }
+
+        assertEquals(mapOf("a.jpg" to MissingCheck.Missing), result)
+    }
+
+    @Test
+    fun theDateAddedStandsInForAMissingModificationDate() {
+        val rows = listOf(MediaRow(1, "DCIM", "a.jpg", 1, null, 100, false), MediaRow(2, "DCIM", "b.jpg", 1, 0, null, false))
+        val reader = MediaStoreSourceReader(object : MediaPlatform by platform {
+            override fun media(volume: String): MediaRows = object : MediaRows {
+                private val next = rows.iterator()
+                override val count = rows.size
+
+                override fun next() = if (next.hasNext()) next.next() else null
+
+                override fun close() = Unit
+            }
+        })
+
+        val dates = runBlocking { reader.enumerate(source).toList() }.map { it.mtimeUtc }
+
+        assertEquals(listOf(Instant.ofEpochSecond(100), null), dates)
+    }
+
+    @Test
+    fun openReadOfAPendingItemFails() {
+        platform.pending += PRIMARY to "DCIM/half.jpg"
+        files.mkdirs(PRIMARY, "DCIM")
+
+        val failure = runCatching { runBlocking { reader.openRead(source, "interno/DCIM/half.jpg") } }
+
+        assertTrue("${failure.exceptionOrNull()}", failure.exceptionOrNull() is IOException)
+    }
+
+    @Test
+    fun openReadUsesTheItemOfItsVolume() {
+        files.mount(SD)
+        write("DCIM/a.jpg")
+        files.write(SD, "DCIM/a.jpg", "from the card".toByteArray(), mtime)
+
+        val content = runBlocking { reader.openRead(source, "sd-$SD/DCIM/a.jpg") }.use { it.stream.readBytes() }
+
+        assertEquals("from the card", String(content))
+    }
+}

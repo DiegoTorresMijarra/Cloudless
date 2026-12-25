@@ -118,13 +118,19 @@ class ShellPackagingTest {
             DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
                 .newDocumentBuilder().parse(it).documentElement
         }
-        val permissions = manifest.all("uses-permission").map { it.getAttributeNS(android, "name") }.sorted()
+        val permissions = manifest.all("uses-permission").map {
+            it.getAttributeNS(android, "name") + it.getAttributeNS(android, "maxSdkVersion")
+        }.sorted()
 
         assertEquals(
             listOf(
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.HIDE_OVERLAY_WINDOWS",
                 "android.permission.POST_NOTIFICATIONS",
+                "android.permission.READ_EXTERNAL_STORAGE32",
+                "android.permission.READ_MEDIA_IMAGES",
+                "android.permission.READ_MEDIA_VIDEO",
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
             ),
             permissions,
         )

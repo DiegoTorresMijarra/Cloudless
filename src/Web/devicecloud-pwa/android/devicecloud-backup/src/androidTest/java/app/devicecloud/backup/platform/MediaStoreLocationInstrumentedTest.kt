@@ -4,20 +4,19 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.ExifInterface
-import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.devicecloud.engine.platform.SourceProbe
 import app.devicecloud.engine.platform.SourceRef
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,11 +55,14 @@ class MediaStoreLocationInstrumentedTest {
         val photo = File(directory, "located.jpg")
         shell("mkdir -p ${directory.path}")
         shell("cp ${draft.path} ${photo.path}")
-        val done = CountDownLatch(1)
-        MediaScannerConnection.scanFile(context, arrayOf(photo.path), null) { _, _ -> done.countDown() }
-        check(done.await(30, TimeUnit.SECONDS)) { "The media scanner did not answer" }
+        scanVisibleMedia(context, photo)
         draft.delete()
         return bytes
+    }
+
+    private fun probe() = runBlocking {
+        MediaStoreSourceReader(AndroidMediaPlatform(context))
+            .probe(SourceRef(MediaStoreSourceReader.CLIENT_PATH), null)
     }
 
     private fun read() = runBlocking {
@@ -82,10 +84,14 @@ class MediaStoreLocationInstrumentedTest {
         // Since API 34 the access to all files already lifts the redaction.
         val allFiles = Build.VERSION.SDK_INT >= 34 && Environment.isExternalStorageManager()
         val granted = context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!granted && !allFiles) assertTrue(runCatching { read() }.exceptionOrNull() is IOException)
+        if (!granted && !allFiles) {
+            assertEquals(SourceProbe.AccessLost, probe())
+            assertTrue(runCatching { read() }.exceptionOrNull() is IOException)
+        }
 
         grant(Manifest.permission.ACCESS_MEDIA_LOCATION)
 
+        assertTrue(probe() is SourceProbe.Ok)
         assertArrayEquals(original, read())
     }
 }

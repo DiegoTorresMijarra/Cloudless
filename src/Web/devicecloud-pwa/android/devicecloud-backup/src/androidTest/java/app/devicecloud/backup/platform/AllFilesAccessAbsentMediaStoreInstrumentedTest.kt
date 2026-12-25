@@ -53,14 +53,15 @@ class AllFilesAccessAbsentMediaStoreInstrumentedTest {
         } else {
             listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        permissions.forEach { instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it) }
+        (permissions + Manifest.permission.ACCESS_MEDIA_LOCATION)
+            .forEach { instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it) }
         val relative = "Pictures/devicecloud-nomedia-${System.nanoTime()}"
         val folder = File(Environment.getExternalStorageDirectory(), relative)
         // Written by the shell: a photo of another app, as those of the camera.
         shell("mkdir -p ${folder.path}")
         shell("screencap -p ${folder.path}/a.png")
         try {
-            scan(File(folder, "a.png"))
+            scanVisibleMedia(context, File(folder, "a.png"))
             val platform = AndroidMediaPlatform(context)
             val reader = MediaStoreSourceReader(platform)
             val source = SourceRef(MediaStoreSourceReader.CLIENT_PATH)

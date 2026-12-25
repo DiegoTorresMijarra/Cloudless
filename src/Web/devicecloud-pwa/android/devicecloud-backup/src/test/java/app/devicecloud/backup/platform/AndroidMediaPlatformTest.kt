@@ -1,6 +1,7 @@
 package app.devicecloud.backup.platform
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
@@ -14,6 +15,7 @@ import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -22,6 +24,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowEnvironment
 
 /** A MediaStore that records what it is asked and answers with fixed rows. */
 class RecordingMediaProvider : ContentProvider() {
@@ -115,6 +118,39 @@ class AndroidMediaPlatformTest {
 
         assertEquals(listOf(MediaAccess.Denied, MediaAccess.Partial), listOf(none, platform.access()))
     }
+
+    @Test
+    @Config(sdk = [29])
+    fun theOriginalsNeedTheLocationPermission() {
+        val before = platform.originalsReadable()
+        grant(Manifest.permission.ACCESS_MEDIA_LOCATION)
+
+        assertEquals(listOf(false, true), listOf(before, platform.originalsReadable()))
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun untilApi33TheAccessToAllFilesDoesNotGiveTheOriginals() {
+        ShadowEnvironment.addExternalDir("primary")
+        allFilesAccess(AppOpsManager.MODE_ALLOWED)
+
+        assertFalse(platform.originalsReadable())
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun sinceApi34TheAccessToAllFilesGivesTheOriginals() {
+        // The framework asks about the first external directory of the user.
+        ShadowEnvironment.addExternalDir("primary")
+        allFilesAccess(AppOpsManager.MODE_ERRORED)
+        val before = platform.originalsReadable()
+        allFilesAccess(AppOpsManager.MODE_ALLOWED)
+
+        assertEquals(listOf(false, true), listOf(before, platform.originalsReadable()))
+    }
+
+    private fun allFilesAccess(mode: Int) = shadowOf(context.getSystemService(AppOpsManager::class.java))
+        .setMode("android:manage_external_storage", context.applicationInfo.uid, context.packageName, mode)
 
     @Test
     fun theMediaQueryReadsImagesAndVideosOfTheVolume() {

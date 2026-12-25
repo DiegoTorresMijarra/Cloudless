@@ -255,13 +255,13 @@ Para otro Dispositivo, el formulario sigue con la ruta escrita a mano.
 |---|---|---|
 | Permiso SAF revocado (el usuario lo quita, se desinstala el proveedor, se borra la carpeta raíz del árbol), en un árbol o en un documento | La URI no está en `persistedUriPermissions` con lectura, o `SecurityException` al consultar | Sonda `AccessLost`; **sin borrados**; incidencia **`client_source_access_lost`** (nueva, §6.8); el estado del móvil pide volver a conceder el permiso (§4.2) |
 | Permiso de medios denegado | `checkSelfPermission` | `AccessLost` para el origen MediaStore |
-| `ACCESS_MEDIA_LOCATION` denegado con el permiso de medios concedido | MediaStore se niega a dar el original (`MediaStore.setRequireOriginal`) | Cada fichero rechazado se omite con `client_unreadable` y **no** se confirma como copiado; el resto de los orígenes sigue. Al concederlo, se copian en la siguiente Ejecución (decisión del usuario, 2026-12-25) |
+| `ACCESS_MEDIA_LOCATION` denegado o retirado, con el permiso de medios concedido (salvo API 34+ con acceso a todos los archivos) | El lector lo comprueba **antes de escanear** y vuelve a comprobarlo al acabar de listar y antes de confirmar una ausencia | `AccessLost` para el origen «Cámara y galería» entero: no se calculan hashes ni se envía su plan, **una sola** incidencia `client_source_access_lost`, **sin borrados**, y se conservan línea base e índice. Los demás orígenes se copian igual. Al concederlo, la siguiente Ejecución copia lo que falte (Q147) |
 | Acceso **parcial** a fotos (API 34+, «seleccionar fotos»: `READ_MEDIA_VISUAL_USER_SELECTED` sin `READ_MEDIA_IMAGES`) | Comprobación de los tres permisos | Se copian solo los elementos visibles, **sin borrados** y con `client_source_access_lost`: con acceso parcial, todo lo no seleccionado parecería borrado **(decisión local)** |
 | Acceso a todos los archivos retirado (API 30+), o `READ_EXTERNAL_STORAGE` denegado o modo heredado inactivo (API 29) | `Environment.isExternalStorageManager()`; en la API 29, `checkSelfPermission` y `Environment.isExternalStorageLegacy()` | `AccessLost` para las rutas directas |
 
 Ninguna pérdida de permiso produce borrados ni cambia la línea base.
 
-**Ubicación de las fotos y los vídeos** (decisión del usuario, 2026-12-25): la app declara `ACCESS_MEDIA_LOCATION`, lo pide junto al permiso de medios y abre cada elemento de MediaStore con `MediaStore.setRequireOriginal`, para no subir en silencio una copia con la ubicación borrada. Sin el permiso, MediaStore rechaza **todo** elemento ajeno, tenga o no ubicación y sea foto o vídeo, así que en ese caso no se copia nada de «Cámara y galería» (salvo en la API 34+ con el acceso a todos los archivos, que ya exime del borrado de la ubicación). Las rutas directas no se ven afectadas (el acceso a todos los archivos lee el fichero tal cual) y los árboles SAF los lee `ExternalStorageProvider`, que tiene ese mismo acceso. Lo anterior sale del código de MediaProvider de AOSP (Android 11 y 14); falta comprobarlo en un móvil real.
+**Ubicación de las fotos y los vídeos** (decisión del usuario, 2026-12-25): la app declara `ACCESS_MEDIA_LOCATION`, lo pide junto al permiso de medios y abre cada elemento de MediaStore con `MediaStore.setRequireOriginal`, para no subir en silencio una copia con la ubicación borrada. Sin el permiso, MediaStore rechaza **todo** elemento ajeno, tenga o no ubicación y sea foto o vídeo, así que «Cámara y galería» no se copia hasta que se conceda (Q147). Desde la API 34, el acceso a todos los archivos también da los originales y entonces no se exige el permiso; en las API 29–33 solo vale el permiso. Las rutas directas no se ven afectadas (el acceso a todos los archivos lee el fichero tal cual) y los árboles SAF los lee `ExternalStorageProvider`, que tiene ese mismo acceso. Lo anterior sale del código de MediaProvider de AOSP (Android 11 a 14); falta comprobarlo en un móvil real.
 
 ### 4.4 Rutas relativas, nombres y fechas
 
@@ -400,7 +400,7 @@ Los códigos de [agente-pc.md §4.10](agente-pc.md#410-incidencias-del-cliente-c
 
 | Código | Cuándo |
 |---|---|
-| `client_source_access_lost` | La app perdió el permiso sobre el origen (SAF revocado, medios denegados o parciales, acceso a todos los archivos retirado). No hay borrados; el usuario tiene que volver a conceder el permiso |
+| `client_source_access_lost` | La app perdió el permiso sobre el origen (SAF revocado, medios denegados o parciales, ubicación de las fotos denegada, acceso a todos los archivos retirado). No hay borrados; el usuario tiene que volver a conceder el permiso |
 
 `client_file_locked` no aplica en Android.
 

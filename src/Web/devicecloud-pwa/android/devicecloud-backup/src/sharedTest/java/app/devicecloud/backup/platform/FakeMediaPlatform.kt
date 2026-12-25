@@ -20,6 +20,7 @@ internal val MEDIA_STORE_LACKS = mapOf(
 internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) : MediaPlatform {
     var access = MediaAccess.Full
     var direct = true
+    var originals = true
     var failProbe = false
 
     /** Set on API 29, where every volume has the global version. */
@@ -51,6 +52,8 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
         private set
     var idLookups = 0
         private set
+
+    override fun originalsReadable() = originals
 
     override fun access(): MediaAccess = access
 

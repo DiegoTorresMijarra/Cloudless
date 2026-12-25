@@ -28,6 +28,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // The test APK would otherwise target the minimum API, and MediaProvider would treat it unlike the app.
+        targetSdk = rootProject.extra["targetSdkVersion"] as Int
     }
 }
 

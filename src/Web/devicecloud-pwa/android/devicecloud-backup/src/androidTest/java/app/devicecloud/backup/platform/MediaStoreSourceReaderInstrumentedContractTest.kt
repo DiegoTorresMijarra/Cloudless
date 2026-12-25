@@ -40,6 +40,8 @@ private class DeviceUnderTest(private val real: MediaPlatform, private val folde
 
     override fun access() = access ?: real.access()
 
+    override fun originalsReadable() = real.originalsReadable()
+
     override fun volumes(): Set<String> {
         check(!failProbe) { "Injected probe failure" }
         val primary = if (primaryMounted) real.volumes().filter { it == PRIMARY } else emptyList()
@@ -137,7 +139,8 @@ class MediaStoreSourceReaderInstrumentedContractTest : SourceReaderContract() {
             Build.VERSION.SDK_INT >= 30 -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
             else -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
-        permissions.forEach { instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it) }
+        (permissions + Manifest.permission.ACCESS_MEDIA_LOCATION)
+            .forEach { instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it) }
         if (Build.VERSION.SDK_INT >= 30) shell("appops set ${context.packageName} MANAGE_EXTERNAL_STORAGE allow")
     }
 

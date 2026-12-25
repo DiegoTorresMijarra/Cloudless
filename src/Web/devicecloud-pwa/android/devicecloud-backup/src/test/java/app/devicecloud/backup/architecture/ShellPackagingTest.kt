@@ -1,5 +1,6 @@
 package app.devicecloud.backup.architecture
 
+import app.devicecloud.backup.platform.ShellRoute
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONObject
@@ -106,5 +107,25 @@ class ShellPackagingTest {
         assertEquals(false, platform.opt("useLegacyBridge"))
         // A service worker would answer requests behind the back of the shell's client and its CSP.
         assertEquals(false, platform.opt("resolveServiceWorkerRequests"))
+    }
+
+    @Test
+    fun theShellDeclaresTheNotificationPermissionAndTheActivityNotificationsOpen() {
+        val manifest = File("src/main/AndroidManifest.xml").takeIf { it.isFile }?.let {
+            DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+                .newDocumentBuilder().parse(it).documentElement
+        }
+        val permissions = manifest.all("uses-permission").map { it.getAttributeNS(android, "name") }.sorted()
+
+        assertEquals(
+            listOf("android.permission.ACCESS_NETWORK_STATE", "android.permission.POST_NOTIFICATIONS"),
+            permissions,
+        )
+        assertEquals(
+            1,
+            xml("main/AndroidManifest.xml").all("activity").count {
+                "app.devicecloud.android" + it.getAttributeNS(android, "name") == ShellRoute.SHELL_ACTIVITY
+            },
+        )
     }
 }

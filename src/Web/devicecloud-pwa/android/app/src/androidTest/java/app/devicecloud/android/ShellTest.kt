@@ -14,7 +14,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -60,7 +59,6 @@ class ShellTest {
         assertEquals("0.1.0", shell.await(APP_VERSION))
     }
 
-    @Ignore("base-uri 'none' (app-android.md §3.2) rompe la recarga en rutas anidadas: pendiente del usuario")
     @Test
     fun aReloadOfANestedRoutePaintsTheApp() {
         shell.evaluate("window.__before = true; history.pushState(null, '', '/setup/server'); location.reload(); 0")

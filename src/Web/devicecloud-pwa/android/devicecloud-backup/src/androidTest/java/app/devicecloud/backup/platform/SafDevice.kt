@@ -3,6 +3,7 @@ package app.devicecloud.backup.platform
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
@@ -66,15 +67,17 @@ internal object SafDevice {
         check(file.setLastModified(mtime.toEpochMilli())) { "Cannot set the mtime of $file" }
     }
 
+    /**
+     * The ids [FOLDER] can have. Android 10 moves the picker to its "Documents" root when the folder is under
+     * it, and grants `home:` ids instead of `primary:` ones.
+     */
+    private val folderIds = listOf("primary:$FOLDER", "home:${FOLDER.removePrefix("Documents/")}")
+
     /** The tree source of [FOLDER], choosing it in the picker unless its permission is still granted. */
-    fun tree(): SourceRef {
-        val id = "primary:$FOLDER"
-        val uri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, id)
-        return granted(uri.toString()) {
-            choose(Intent.ACTION_OPEN_DOCUMENT_TREE, id) {
-                // "Use this folder" and then "Allow": both are the positive button of their screen.
-                device.wait(Until.findObject(By.res("android:id/button1").enabled(true)), 500)?.click()
-            }
+    fun tree(): SourceRef = granted(folderIds.map { DocumentsContract.buildTreeDocumentUri(AUTHORITY, it) }) {
+        choose(Intent.ACTION_OPEN_DOCUMENT_TREE, folderIds.first()) {
+            // "Use this folder" and then "Allow": both are the positive button of their screen.
+            device.wait(Until.findObject(By.res("android:id/button1").enabled(true)), 500)?.click()
         }
     }
 
@@ -83,22 +86,22 @@ internal object SafDevice {
         SourceRef(DocumentsContract.buildTreeDocumentUri(AUTHORITY, "$uuid:DCIM").toString())
 
     /** The single document source of a file of [FOLDER], which must exist. */
-    fun document(name: String): SourceRef {
-        val uri = DocumentsContract.buildDocumentUri(AUTHORITY, "primary:$FOLDER/$name")
-        return granted(uri.toString()) {
-            choose(Intent.ACTION_OPEN_DOCUMENT, "primary:$FOLDER") {
+    fun document(name: String): SourceRef =
+        granted(folderIds.map { DocumentsContract.buildDocumentUri(AUTHORITY, "$it/$name") }) {
+            choose(Intent.ACTION_OPEN_DOCUMENT, folderIds.first()) {
                 device.wait(Until.findObject(By.text(name)), 500)?.click()
             }
         }
+
+    /** The one of [accepted] whose permission is held, after choosing it if none is. */
+    private fun granted(accepted: List<Uri>, choose: () -> Uri): SourceRef {
+        val held = context.contentResolver.persistedUriPermissions.map { it.uri }.firstOrNull { it in accepted }
+        val uri = held ?: choose()
+        check(uri in accepted) { "The picker gave $uri, not one of $accepted" }
+        return SourceRef(uri.toString())
     }
 
-    private fun granted(clientPath: String, choose: () -> Unit): SourceRef {
-        val held = context.contentResolver.persistedUriPermissions.any { it.uri.toString() == clientPath }
-        if (!held) choose()
-        return SourceRef(clientPath)
-    }
-
-    private fun choose(action: String, initialId: String, tap: () -> Unit) {
+    private fun choose(action: String, initialId: String, tap: () -> Unit): Uri {
         PickerActivity.chosen.clear()
         val intent = Intent(context, PickerActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -106,7 +109,8 @@ internal object SafDevice {
             .putExtra(PickerActivity.EXTRA_PICKER_ACTION, action)
         val deadline = SystemClock.elapsedRealtime() + PICKER_TIMEOUT_MILLIS
         var nextAttempt = 0L
-        while (PickerActivity.chosen.poll(100, TimeUnit.MILLISECONDS) == null) {
+        while (true) {
+            PickerActivity.chosen.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
             val now = SystemClock.elapsedRealtime()
             check(now < deadline) { "The picker did not give $initialId. ${Screen.describe("picker")}" }
             if (now >= nextAttempt) {

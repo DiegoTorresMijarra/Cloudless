@@ -1,5 +1,7 @@
 package app.devicecloud.backup.platform
 
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -63,9 +65,17 @@ class WorkManagerScheduler(
     private fun constraints(request: RunRequest): Constraints =
         networkConstraint(request.requiresUnmeteredNetwork).setRequiresCharging(request.requiresCharging).build()
 
-    /** The only place that says what network a work waits for (§7.2). */
-    private fun networkConstraint(unmeteredOnly: Boolean): Constraints.Builder =
-        Constraints.Builder().setRequiredNetworkType(if (unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+    /**
+     * The only place that says what network a work waits for (§7.2). The server is at home: a Wi-Fi without
+     * internet, or a VPN, serves, so neither `INTERNET`, `VALIDATED` nor `NOT_VPN` is asked for. The type is
+     * only for the APIs where WorkManager takes no request (below 28).
+     */
+    private fun networkConstraint(unmeteredOnly: Boolean): Constraints.Builder {
+        val request = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        if (unmeteredOnly) request.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        val type = if (unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+        return Constraints.Builder().setRequiredNetworkRequest(request.build(), type)
+    }
 
     companion object {
         const val TICK = "devicecloud-tick"

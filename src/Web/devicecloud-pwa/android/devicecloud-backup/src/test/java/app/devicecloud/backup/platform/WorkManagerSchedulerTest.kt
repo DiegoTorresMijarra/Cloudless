@@ -1,10 +1,11 @@
 package app.devicecloud.backup.platform
 
 import android.content.Context
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.BackoffPolicy
 import androidx.work.Configuration
-import androidx.work.NetworkType
+import androidx.work.Constraints
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -17,13 +18,15 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 class IdleWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result = Result.success()
 }
 
-/** Without `work-testing`: outside the default process nothing runs in-process, so the works stay enqueued. */
+/** Without `work-testing` here: outside the default process nothing runs in-process, so the works stay enqueued. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29, 36])
 class WorkManagerSchedulerTest {
     private lateinit var workManager: WorkManager
     private lateinit var scheduler: WorkManagerScheduler
@@ -47,11 +50,27 @@ class WorkManagerSchedulerTest {
     private fun request(unmetered: Boolean = false, charging: Boolean = false, delay: Duration = Duration.ZERO) =
         RunRequest(null, RunRequestReason.Schedule, unmetered, charging, delay)
 
+    /**
+     * What a work asks of its network (§7.2), out of the capabilities that would stop a Wi-Fi without
+     * internet or a VPN and the one of "Wi-Fi only".
+     */
+    private fun network(constraints: Constraints): List<Int>? = constraints.requiredNetworkRequest?.let { request ->
+        listOf(
+            NetworkCapabilities.NET_CAPABILITY_INTERNET,
+            NetworkCapabilities.NET_CAPABILITY_VALIDATED,
+            NetworkCapabilities.NET_CAPABILITY_NOT_VPN,
+            NetworkCapabilities.NET_CAPABILITY_NOT_METERED,
+        ).filter(request::hasCapability)
+    }
+
+    private val anyNetwork = emptyList<Int>()
+    private val unmeteredNetwork = listOf(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+
     private fun conditions() = works(WorkManagerScheduler.RUN)
-        .map { Triple(it.state, it.constraints.requiredNetworkType, it.constraints.requiresCharging()) }
+        .map { Triple(it.state, network(it.constraints), it.constraints.requiresCharging()) }
 
     @Test
-    fun theTickIsOneUniquePeriodicWorkWithAConnectedNetwork() {
+    fun theTickIsOneUniquePeriodicWorkWithAnyNetworkEvenWithoutInternet() {
         scheduler.ensurePeriodicTick(15)
         val first = works(WorkManagerScheduler.TICK).map { it.id }
         scheduler.ensurePeriodicTick(15)
@@ -60,9 +79,9 @@ class WorkManagerSchedulerTest {
         assertEquals(1, tick.size)
         assertEquals(first, tick.map { it.id })
         assertEquals(
-            listOf<Any?>(Duration.ofMinutes(15).toMillis(), NetworkType.CONNECTED, false),
+            listOf<Any?>(Duration.ofMinutes(15).toMillis(), anyNetwork, false),
             tick.single().let {
-                listOf(it.periodicityInfo?.repeatIntervalMillis, it.constraints.requiredNetworkType, it.constraints.requiresCharging())
+                listOf(it.periodicityInfo?.repeatIntervalMillis, network(it.constraints), it.constraints.requiresCharging())
             },
         )
     }
@@ -91,14 +110,14 @@ class WorkManagerSchedulerTest {
     fun aWifiOnlyRunWaitsForAnUnmeteredNetwork() {
         scheduler.enqueueRun(request(unmetered = true))
 
-        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, NetworkType.UNMETERED, false)), conditions())
+        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, unmeteredNetwork, false)), conditions())
     }
 
     @Test
     fun aChargingOnlyRunWaitsForPowerAndAnyNetwork() {
         scheduler.enqueueRun(request(charging = true))
 
-        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, NetworkType.CONNECTED, true)), conditions())
+        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, anyNetwork, true)), conditions())
     }
 
     @Test
@@ -121,12 +140,12 @@ class WorkManagerSchedulerTest {
 
         assertEquals(1, first.size)
         assertEquals(first, works(WorkManagerScheduler.RUN).map { it.id })
-        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, NetworkType.CONNECTED, false)), conditions())
+        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, anyNetwork, false)), conditions())
 
         // And the other way round, when the user makes the Job stricter.
         scheduler.enqueueRun(request(unmetered = true))
 
-        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, NetworkType.UNMETERED, false)), conditions())
+        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, unmeteredNetwork, false)), conditions())
     }
 
     @Test
@@ -142,6 +161,6 @@ class WorkManagerSchedulerTest {
 
         scheduler.enqueueUserInitiatedRun(RunRequest("job", RunRequestReason.UserInitiated, true, true))
 
-        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, NetworkType.CONNECTED, false)), conditions())
+        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, anyNetwork, false)), conditions())
     }
 }

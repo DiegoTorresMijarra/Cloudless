@@ -154,8 +154,9 @@ Ningún ADR enumera las dependencias de la app. Lista mínima aceptada por el us
 | `com.squareup.okhttp3:okhttp` | `:engine` | `HttpURLConnection` no admite `PATCH`, que tus necesita; OkHttp es JVM puro y respeta la configuración de seguridad de red de Android |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | `:engine` | El motor usa corrutinas (`Flow`, `Mutex`, `NonCancellable`) y, al ser JVM, tiene que declararla de forma explícita (decisión del usuario U4, 2026-11-10) |
 | `org.json:json` | `:engine`, como `compileOnly` y `testImplementation` | JSON de los DTOs. En el APK se usa la copia de `org.json` que ya trae Android (el artefacto no entra en el APK, para no duplicar clases de la plataforma); en los tests JVM, el artefacto (decisión del usuario U4, 2026-11-10) |
+| `androidx.appcompat:appcompat` | `:app` | `MainActivity` extiende la `BridgeActivity` de Capacitor, que es una `AppCompatActivity`; ya la trae Capacitor y se declara como dependencia directa ([Q147](../research/05-preguntas-resueltas.md#q147)) |
 | `androidx.webkit` | `:app`, `:devicecloud-backup` | Ya la trae Capacitor; se usa para comprobar `WEB_MESSAGE_LISTENER` (§3.5) |
-| Tests: JUnit 4, Robolectric, AndroidX Test (`runner`, `core`, `ext-junit`), UI Automator, `okhttp3:mockwebserver` | Solo tests | Decisión del usuario (Robolectric, emulador); UI Automator para los selectores del sistema en el emulador |
+| Tests: JUnit 4, Robolectric, AndroidX Test (`runner`, `core`, `ext-junit`), UI Automator, `okhttp3:mockwebserver`, `androidx.work:work-testing` | Solo tests | Decisión del usuario (Robolectric, emulador); UI Automator para los selectores del sistema en el emulador; `work-testing`, para probar los trabajos de extremo a extremo, nunca en el APK (Q147) |
 
 **Sin dependencia** (conservador): JSON con `org.json` (sin kotlinx.serialization ni Moshi), SQLite del *framework* (sin Room), cliente tus propio (como Q95 en E6), glob propio (§6.2), inicio de sesión sin AppAuth ni `@capacitor/browser`/`@capacitor/app` (un WebView propio de la concha, §3.3), sin `androidx.browser` (Custom Tabs). El emulador de la CI se lanza con el SDK de Android y un *script* propio, sin acciones de terceros. Las versiones se fijan en el catálogo de versiones de Gradle (`libs.versions.toml`) y en `package-lock.json`.
 
@@ -179,11 +180,11 @@ La CSP de E5 ([pwa.md §12](pwa.md#12-seguridad-del-frontal)) se mantiene, con l
 ```
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: <servidores>;
 media-src 'self' <servidores>; connect-src 'self' <servidores>; font-src 'self'; object-src 'none';
-frame-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script';
+frame-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script';
 trusted-types angular angular#bundler
 ```
 
-`<servidores>` son los orígenes (`https://host[:puerto]`) de la URL principal y las alternativas. Sin servidor configurado, la CSP no tiene `<servidores>` (la app solo muestra la pantalla de configuración). Si la cabecera no se pudiera inyectar en alguna versión del WebView, la prueba de 0244 falla y se usa una `<meta>` equivalente generada al arrancar (sin `frame-ancestors`, que no aplica dentro del APK).
+`<servidores>` son los orígenes (`https://host[:puerto]`) de la URL principal y las alternativas. Sin servidor configurado, la CSP no tiene `<servidores>` (la app solo muestra la pantalla de configuración). `base-uri` es `'self'` ([Q147](../research/05-preguntas-resueltas.md#q147), como la PWA servida por el Host): con `'none'` el WebView ignora `<base href="/">` y la recarga en una ruta anidada no pinta la app. Si la cabecera no se pudiera inyectar en alguna versión del WebView, la prueba de 0244 falla y se usa una `<meta>` equivalente generada al arrancar (sin `frame-ancestors`, que no aplica dentro del APK).
 
 En los WebView sin *document start script*, Capacitor inserta su script del puente dentro del `index.html`; en ese caso `script-src` añade el `'sha256-…'` de los scripts en línea de la respuesta, calculado al servirla. La cabecera va en todas las respuestas del origen de la app, y las rutas internas `_capacitor_*` se bloquean (implementado en 0244).
 
@@ -409,7 +410,7 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 
 ### 7.1 Pauta con WorkManager
 
-- Un **trabajo periódico único** (`devicecloud-tick`, `ExistingPeriodicWorkPolicy.KEEP`) cada `TickInterval` (15 min, el mínimo de WorkManager, ADR-0010) con red conectada. En cada tick: consulta de Jobs con `If-None-Match` (como `JobsPollInterval` de E6), cálculo de vencimientos con la pauta y, si hay un Job vencido, `enqueueRun`. WorkManager vuelve a programar el tick tras un reinicio del móvil o una actualización de la app.
+- Un **trabajo periódico único** (`devicecloud-tick`, `ExistingPeriodicWorkPolicy.KEEP`) cada `TickInterval` (15 min, el mínimo de WorkManager, ADR-0010) con cualquier red (§7.2). En cada tick: consulta de Jobs con `If-None-Match` (como `JobsPollInterval` de E6), cálculo de vencimientos con la pauta y, si hay un Job vencido, `enqueueRun`. WorkManager vuelve a programar el tick tras un reinicio del móvil o una actualización de la app.
 - **Pauta `interval` y `cron`**: el cálculo de [agente-pc.md §5](agente-pc.md#5-pauta-y-condiciones) (reloj de pared; disparos perdidos recuperados una sola vez; salto de reloj detectado con `elapsedRealtime`, que cuenta el tiempo dormido). Una pauta más frecuente que 15 min se aplica como 15 min.
 - **`runRequested`** (botón «Ejecutar ahora» de la PWA): abre una Ejecución `manual` en el siguiente tick (como mucho unos 15 min, o al momento si la app está abierta, porque la PWA llama a `refreshJobs()`), y **salta** las condiciones como en E6.
 - **«Copiar ahora» en la app** (`runNow` del puente): Ejecución `manual` **iniciada por el usuario** (§7.3), que también salta las condiciones.
@@ -420,7 +421,12 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 
 ### 7.2 Condiciones
 
-Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
+Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`setRequiredNetworkRequest` y `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. El servidor está en casa, así que también vale una Wi-Fi sin salida a internet ([Q147](../research/05-preguntas-resueltas.md#q147)): la petición de red **no** exige `INTERNET` ni `VALIDATED`, ni `NOT_VPN`, y con «solo Wi-Fi» pide `NOT_METERED`. El tick usa la misma petición sin `NOT_METERED`. Se declara además el `NetworkType` equivalente (`UNMETERED` o `CONNECTED`), que WorkManager 2.11 solo usa por debajo de la API 28, donde no admite la petición (la app pide la 29).
+
+Limitaciones conocidas:
+- JobScheduler solo mira la red **por defecto**: una Wi-Fi sin internet sirve cuando es la red por defecto. Con los datos móviles activos, Android suele preferir los datos y la Ejecución espera (o, sin «solo Wi-Fi», va por los datos, desde donde un servidor de la red local no responde).
+- En la API 29 el seguimiento propio de WorkManager da por cumplida la petición con **cualquier** red que la cumpla, no solo la red por defecto. No se gastan datos por ello: antes de abrir cada Ejecución la condición del Job se comprueba en la red por defecto.
+ Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
 
 ### 7.3 Tramos, servicio en primer plano y UIDT
 

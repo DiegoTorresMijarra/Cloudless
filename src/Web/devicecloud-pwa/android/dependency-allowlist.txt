@@ -101,6 +101,7 @@ androidx.test.ext:junit
 androidx.test.uiautomator:uiautomator
 androidx.test:core
 androidx.test:runner
+androidx.work:work-testing
 com.squareup.okhttp3:mockwebserver
 junit:junit
 org.robolectric:robolectric

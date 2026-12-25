@@ -1,5 +1,7 @@
 package app.devicecloud.backup.platform
 
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.devicecloud.engine.platform.MissingCheck
 import app.devicecloud.engine.platform.ProbeCache
@@ -34,8 +36,9 @@ class SafSourceReaderInstrumentedTest {
         )
         runBlocking {
             assertEquals(SourceProbe.AccessLost, reader.probe(document, null))
+            val id = DocumentsContract.getTreeDocumentId(Uri.parse(tree.clientPath))
             assertEquals(
-                SourceProbe.Ok(RootIdentity("${SafDevice.AUTHORITY}|primary:${SafDevice.FOLDER}")),
+                SourceProbe.Ok(RootIdentity("${SafDevice.AUTHORITY}|$id")),
                 reader.probe(tree, null),
             )
         }

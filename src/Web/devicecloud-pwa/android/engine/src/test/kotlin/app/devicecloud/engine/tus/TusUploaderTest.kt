@@ -1,5 +1,6 @@
 package app.devicecloud.engine.tus
 
+import java.io.EOFException
 import java.io.FileNotFoundException
 import org.junit.Assert.assertNull
 import app.devicecloud.engine.http.ChannelClock
@@ -139,9 +140,19 @@ class TusUploaderTest {
         val failure = uploader(chunk = 256L * KIB).failureOf<UploadSourceException>(hashed, source = sourceOf(hashed.copyOf(300 * KIB)))
 
         assertTrue(failure.message!!.contains("shorter"))
+        assertTrue("a file that shrank", failure.shrunk)
         assertEquals("receiving", tus.state)
         assertTrue(tus.stored.size() <= 256 * KIB)
         assertTrue("nothing is retried", tus.methods.count { it == "PATCH" } == 2 || tus.methods.count { it == "PATCH" } == 1)
+    }
+
+    @Test
+    fun `a file shorter than what was already sent is changing`() {
+        tus
+
+        val failure = uploader().failureOf<UploadSourceException>(content(100), source = { throw EOFException("shorter") })
+
+        assertTrue("a file that shrank", failure.shrunk)
     }
 
     @Test

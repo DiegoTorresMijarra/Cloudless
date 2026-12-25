@@ -55,7 +55,12 @@ private fun InputStream.skipFully(count: Long) {
 }
 
 /** The file cannot be read any more, or it is shorter than the entry says: nothing is retried. */
-class UploadSourceException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class UploadSourceException(
+    message: String,
+    cause: Throwable? = null,
+    /** The file ended before the size of its entry: it is changing, not unreadable. */
+    val shrunk: Boolean = false,
+) : IOException(message, cause)
 
 enum class UploadResult { CREATED, UNCHANGED, SUPERSEDED }
 

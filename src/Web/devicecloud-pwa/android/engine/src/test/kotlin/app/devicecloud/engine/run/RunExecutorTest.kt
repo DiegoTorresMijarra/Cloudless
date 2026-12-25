@@ -467,6 +467,24 @@ class RunExecutorTest {
         assertEquals(IndexState.Confirmed, u.state("photo"))
     }
 
+    @Test
+    fun `a file that shrank while it was sent is changing, not unreadable`() {
+        u.world.write("a", "b")
+        u.intercept = { request, _ ->
+            if (request.nodePath == "docs/a") {
+                u.located(request)
+                throw UploadSourceException("The file is shorter than its size in the plan.", shrunk = true)
+            }
+            null
+        }
+
+        completed(u.run())
+
+        assertEquals(listOf(ClientIssueCodes.FILE_CHANGING), u.issues().map { it.code })
+        assertNotEquals(IndexState.Confirmed, u.state("a"))
+        assertEquals(IndexState.Confirmed, u.state("b"))
+    }
+
     private fun adoptable(path: String) = PendingUpload(
         "e-$path", "docs", path, 1, ContentHash.parse(ContentHash.PREFIX + sha(path.toByteArray())), "u-$path",
     )

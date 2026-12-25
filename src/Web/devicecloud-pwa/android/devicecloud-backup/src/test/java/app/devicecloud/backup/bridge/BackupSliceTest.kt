@@ -52,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
@@ -161,6 +162,61 @@ class BackupSliceTest {
         attempt(3)
         assertTrue(graph.store.transaction { alertState(AlertKind.RunFailed, JOB) } != null)
     }
+
+    @Test
+    fun aRunThatGoesOnFailingStopsAskingForRetriesAndTheNextOneStartsAnew() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        server.override = { request -> failingRuns(request) }
+        makeDue(JOB)
+        startTheTick()
+        (1..4).forEach(::attempt)
+
+        val last = runTheWork()
+        assertEquals(WorkInfo.State.SUCCEEDED, last.state)
+
+        // The continuation: the next answer of the tick enqueues one without the delay of those attempts.
+        server.override = { null }
+        runBlocking { graph.jobs.refresh() }
+        assertEquals(0, runTheWork(after = last).runAttemptCount)
+        assertEquals(listOf(JOB), server.completed)
+    }
+
+    @Test
+    fun aGoodAnswerReplacesARunThatWaitsForItsBackoff() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        server.override = { request -> failingRuns(request) }
+        makeDue(JOB)
+        startTheTick()
+        attempt(1)
+        val waiting = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+
+        server.override = { null }
+        runBlocking { graph.jobs.refresh() }
+
+        val replaced = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        assertEquals(false to 0, (replaced.id == waiting.id) to replaced.runAttemptCount)
+        runTheWork()
+        assertEquals(listOf(JOB), server.completed)
+    }
+
+    @Test
+    fun aTickWithoutAServerGoesBackToItsIntervalAfterAFewRetries() {
+        server.override = { request ->
+            if (request.requestUrl!!.encodedPath == "/api/backup/device/jobs") server.problem(500, "internal_error") else null
+        }
+        startTheTick()
+        val tick = { workManager.getWorkInfosForUniqueWork(WorkManagerScheduler.TICK).get().single() }
+        (1..4).forEach { number ->
+            await(WorkManagerScheduler.TICK) { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == number }
+            driver.setInitialDelayMet(tick().id)
+            driver.setAllConstraintsMet(tick().id)
+        }
+
+        await(WorkManagerScheduler.TICK) { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0 }
+    }
+
+    private fun failingRuns(request: RecordedRequest): MockResponse? =
+        if (request.requestUrl!!.encodedPath == "/api/backup/runs") server.problem(500, "internal_error") else null
 
     /** Lets the run that waits start, and waits for it to ask for the retry number [number]. */
     private fun attempt(number: Int) {

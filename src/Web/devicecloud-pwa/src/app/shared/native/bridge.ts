@@ -100,6 +100,25 @@ export interface ListenerHandle {
   remove(): Promise<void>;
 }
 
+/** Why the offered update could not be downloaded or installed (app-android.md section 11). */
+export type UpdateFailure =
+  | 'integrity'
+  | 'signature'
+  | 'package_name'
+  | 'version_code'
+  | 'min_sdk'
+  | 'unreadable'
+  | 'network'
+  | 'disk_full';
+
+export interface UpdateStatus {
+  readonly installedVersion: string;
+  /** The APK of `available` is on disk and was verified. */
+  readonly downloaded: boolean;
+  readonly available?: { readonly version: string; readonly sizeBytes: number };
+  readonly failure?: UpdateFailure;
+}
+
 export interface DeviceCloudBackup {
   getShellConfig(): Promise<ShellConfig>;
   /** The app asks for a native confirmation before saving; then the PWA is loaded again. */
@@ -109,6 +128,19 @@ export interface DeviceCloudBackup {
    * Rejects with `bridge_unsupported`, `not_configured`, `invalid_server_url` or `cancelled_by_user`.
    */
   openAuthorization(options: { readonly url: string }): Promise<void>;
+  /**
+   * Asks the server for a newer version of the app. A failed download or verification resolves or rejects with the
+   * same status: `disk_full` has no code and travels only in `failure`. Rejects with `bridge_unsupported` or `network`.
+   */
+  checkForUpdate(): Promise<UpdateStatus>;
+  /** Downloads and verifies. Rejects with `update_hash_mismatch`, `update_signature_mismatch` or `network`. */
+  downloadUpdate(): Promise<UpdateStatus>;
+  /**
+   * Asks for a native confirmation and opens the installer of the system; without a verified download it only
+   * answers the status. Rejects with `cancelled_by_user`, `unknown_sources_not_allowed`,
+   * `update_hash_mismatch` or `update_signature_mismatch`.
+   */
+  installUpdate(): Promise<UpdateStatus>;
   /** Also answers when the bridge is disabled (`bridge_unsupported`). */
   getDeviceStatus(): Promise<DeviceStatus>;
   /**

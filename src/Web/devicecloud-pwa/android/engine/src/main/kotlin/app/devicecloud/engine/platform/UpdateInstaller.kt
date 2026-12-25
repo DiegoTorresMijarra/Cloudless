@@ -1,5 +1,7 @@
 package app.devicecloud.engine.platform
 
+import app.devicecloud.engine.protocol.v1.ContentHash
+
 data class LocalFile(val path: String)
 
 /**
@@ -13,6 +15,9 @@ data class ApkInspection(
     val signingCertificatesSha256: Set<String>,
 )
 
+/** The bytes about to be installed are not the verified ones: nothing is committed. */
+class ApkChanged(message: String) : Exception(message)
+
 class ApkUnreadable(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 enum class InstallLaunch { NeedsUnknownSourcesPermission, Launched }
@@ -23,5 +28,5 @@ interface UpdateInstaller {
 
     fun ownSigningCertificatesSha256(): Set<String>
 
-    suspend fun launchInstall(file: LocalFile): InstallLaunch
+    suspend fun launchInstall(file: LocalFile, sha256: ContentHash): InstallLaunch
 }

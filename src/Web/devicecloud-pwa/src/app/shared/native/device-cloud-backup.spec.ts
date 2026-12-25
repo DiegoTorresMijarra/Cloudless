@@ -14,6 +14,9 @@ const plugin = vi.hoisted(() => ({
   runNow: vi.fn(async () => undefined),
   stopRun: vi.fn(async () => undefined),
   addListener: vi.fn(async () => ({ remove: async () => undefined })),
+  checkForUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
+  downloadUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: true })),
+  installUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: true, failure: 'disk_full' })),
 }));
 
 vi.mock('@capacitor/core', () => ({
@@ -39,6 +42,12 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
     expect(plugin.openAuthorization).toHaveBeenCalledWith({ url: 'https://nas.local/connect/authorize?state=s' });
   });
 
+  it('forwards the update of the app (issue 0251)', async () => {
+    expect(await deviceCloudBackup.checkForUpdate()).toEqual({ installedVersion: '1.0.0', downloaded: false });
+    expect((await deviceCloudBackup.downloadUpdate()).downloaded).toBe(true);
+    expect((await deviceCloudBackup.installUpdate()).failure).toBe('disk_full');
+  });
+
   it('forwards the engine methods (issue 0246)', async () => {
     expect((await deviceCloudBackup.getDeviceStatus()).jobs).toEqual([]);
     expect(await deviceCloudBackup.link({ code: 'code-1', deviceName: 'Pixel' })).toEqual({ deviceId: 'device-1' });
@@ -57,9 +66,12 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
     expect(Object.getPrototypeOf(deviceCloudBackup)).toBe(Object.prototype);
     expect(Object.keys(deviceCloudBackup).sort()).toEqual([
       'addListener',
+      'checkForUpdate',
       'configureServer',
+      'downloadUpdate',
       'getDeviceStatus',
       'getShellConfig',
+      'installUpdate',
       'link',
       'openAuthorization',
       'refreshJobs',
@@ -71,7 +83,7 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
 });
 
 describe('the bridge in the browser (issue 0246)', () => {
-  it.each(['getDeviceStatus', 'link', 'unlink', 'refreshJobs', 'runNow', 'stopRun'] as const)('answers notAvailable to %s', async (method) => {
+  it.each(['getDeviceStatus', 'link', 'unlink', 'refreshJobs', 'runNow', 'stopRun', 'checkForUpdate', 'downloadUpdate', 'installUpdate'] as const)('answers notAvailable to %s', async (method) => {
     const call = NATIVE_PLATFORM.bridge[method] as (options: unknown) => Promise<unknown>;
     await expect(call({})).rejects.toMatchObject({ code: 'notAvailable' });
   });

@@ -19,4 +19,7 @@ export const deviceCloudBackup: DeviceCloudBackup = {
   stopRun: () => plugin.stopRun(),
   // The wrapper only forwards: the overloads of the contract give each event its type.
   addListener: ((event: never, listener: never) => plugin.addListener(event, listener)) as DeviceCloudBackup['addListener'],
+  checkForUpdate: () => plugin.checkForUpdate(),
+  downloadUpdate: () => plugin.downloadUpdate(),
+  installUpdate: () => plugin.installUpdate(),
 };

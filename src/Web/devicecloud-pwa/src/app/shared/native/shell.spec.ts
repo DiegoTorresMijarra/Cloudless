@@ -19,6 +19,9 @@ function android(getShellConfig: DeviceCloudBackup['getShellConfig']): NativePla
       configureServer: () => Promise.resolve(),
       openAuthorization: () => Promise.resolve(),
       addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
+      checkForUpdate: () => Promise.reject(new Error('unused')),
+      downloadUpdate: () => Promise.reject(new Error('unused')),
+      installUpdate: () => Promise.reject(new Error('unused')),
     },
   };
 }

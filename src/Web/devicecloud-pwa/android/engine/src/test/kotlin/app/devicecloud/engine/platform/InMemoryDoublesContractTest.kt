@@ -13,6 +13,7 @@ import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
 import app.devicecloud.engine.platform.fakes.FakeUpdateInstaller
 import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
+import app.devicecloud.engine.protocol.v1.ContentHash
 
 class InMemoryCredentialStoreContractTest : CredentialStoreContract() {
     override fun newHarness() = object : CredentialStoreHarness() {
@@ -63,7 +64,9 @@ class FakeDeviceConditionsContractTest : DeviceConditionsContract() {
 class FakeUpdateInstallerContractTest : UpdateInstallerContract() {
     override fun newHarness() = object : UpdateInstallerHarness() {
         private val own = setOf("a1".repeat(32))
-        override val installer = FakeUpdateInstaller(own)
+        override val installer = FakeUpdateInstaller(own).also { it.contentOf = ::hashOf }
+
+        override fun hashOf(file: LocalFile) = ContentHash.parse("sha256:" + "c3".repeat(32))
 
         private fun sample(name: String, certificates: Set<String>): ApkSample {
             val file = LocalFile("/updates/$name")

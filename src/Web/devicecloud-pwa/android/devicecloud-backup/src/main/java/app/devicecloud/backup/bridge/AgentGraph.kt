@@ -72,6 +72,10 @@ class AgentGraph private constructor(private val context: Context, private val v
         JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp, conditions)
     }
 
+    internal val updates by lazy {
+        agentUpdates(context, environment, store, notifier, clock, jobs::channel)
+    }
+
     internal fun sliceRunner() = SliceRunner(runGate, runSlice, conditions, clock, jobs::jobInfo)
 
     /** The shell asks on every start: a forced stop cancels the works (§7.4). */

@@ -1,10 +1,12 @@
 package app.devicecloud.engine.platform.contract
 
+import app.devicecloud.engine.platform.ApkChanged
 import app.devicecloud.engine.platform.ApkInspection
 import app.devicecloud.engine.platform.ApkUnreadable
 import app.devicecloud.engine.platform.InstallLaunch
 import app.devicecloud.engine.platform.LocalFile
 import app.devicecloud.engine.platform.UpdateInstaller
+import app.devicecloud.engine.protocol.v1.ContentHash
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -24,6 +26,9 @@ abstract class UpdateInstallerHarness {
 
     /** A readable APK signed like the installed app. */
     abstract fun ownSignedApk(): ApkSample
+
+    /** The hash of the bytes of [file]. */
+    abstract fun hashOf(file: LocalFile): ContentHash
 
     /** A file that is not an APK. */
     abstract fun notAnApk(): LocalFile
@@ -50,7 +55,8 @@ abstract class UpdateInstallerContract {
 
     private fun inspect(file: LocalFile) = runBlocking { harness.installer.inspectApk(file) }
 
-    private fun install(file: LocalFile) = runBlocking { harness.installer.launchInstall(file) }
+    private fun install(file: LocalFile, sha256: ContentHash = harness.hashOf(file)) =
+        runBlocking { harness.installer.launchInstall(file, sha256) }
 
     @Test
     fun everySkippedCapabilityHasAReason() {
@@ -103,5 +109,16 @@ abstract class UpdateInstallerContract {
         harness.allowUnknownSources(true)
 
         assertEquals(InstallLaunch.Launched, install(file))
+    }
+
+    @Test
+    fun aFileThatDoesNotMatchTheVerifiedHashIsNotInstalled() {
+        need(InstallerCapability.ToggleUnknownSources)
+        harness.allowUnknownSources(true)
+        val file = harness.ownSignedApk().file
+
+        val failure = runCatching { install(file, ContentHash.parse("sha256:" + "0".repeat(64))) }.exceptionOrNull()
+
+        assertTrue("expected ApkChanged but was $failure", failure is ApkChanged)
     }
 }

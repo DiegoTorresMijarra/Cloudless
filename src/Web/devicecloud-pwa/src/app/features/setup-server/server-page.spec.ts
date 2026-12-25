@@ -22,6 +22,9 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
       refreshJobs: vi.fn(),
       runNow: vi.fn(),
       stopRun: vi.fn(),
+      checkForUpdate: vi.fn(),
+      downloadUpdate: vi.fn(),
+      installUpdate: vi.fn(),
     };
     location = { assign: vi.fn(), reload: vi.fn() };
     TestBed.configureTestingModule({

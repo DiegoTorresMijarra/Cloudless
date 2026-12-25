@@ -19,5 +19,8 @@ export const NATIVE_PLATFORM: NativePlatform = {
     runNow: notAvailable,
     stopRun: notAvailable,
     addListener: notAvailable,
+    checkForUpdate: notAvailable,
+    downloadUpdate: notAvailable,
+    installUpdate: notAvailable,
   },
 };

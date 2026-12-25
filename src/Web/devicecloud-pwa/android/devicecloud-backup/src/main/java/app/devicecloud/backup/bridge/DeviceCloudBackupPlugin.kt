@@ -30,6 +30,7 @@ class ShellHost(
     val launchSignIn: (PluginCall, Intent) -> Unit = { _, _ -> },
     val ensureTick: () -> Unit = {},
     val askForJobs: suspend () -> Unit = {},
+    val updates: () -> UpdateBridge? = { null },
     val linker: DeviceLinker? = null,
     val status: suspend () -> JSObject = { JSObject() },
     /** Outlives the activity: a link that waits for its answer has to end confirmed or rejected. */
@@ -53,7 +54,9 @@ class DeviceCloudBackupPlugin : Plugin() {
     private val signIn = AtomicReference<PluginCall?>()
 
     override fun load() {
-        (shell ?: createHost().also { shell = it }).ensureTick()
+        val host = shell ?: createHost().also { shell = it }
+        host.ensureTick()
+        host.scope.launch { host.updates()?.checkQuietly() }
         // The activity may have been opened by a notification.
         onNavigationIntent((bridge?.context as? Activity)?.intent)
     }
@@ -75,6 +78,15 @@ class DeviceCloudBackupPlugin : Plugin() {
         statusChanged()
         JSObject()
     }
+
+    @PluginMethod
+    fun checkForUpdate(call: PluginCall) = answer(call) { host -> checkNotNull(host.updates()).check() }
+
+    @PluginMethod
+    fun downloadUpdate(call: PluginCall) = answer(call) { host -> checkNotNull(host.updates()).download() }
+
+    @PluginMethod
+    fun installUpdate(call: PluginCall) = answer(call) { host -> checkNotNull(host.updates()).install() }
 
     @PluginMethod
     fun configureServer(call: PluginCall) = answer(call) { host ->
@@ -231,6 +243,7 @@ class DeviceCloudBackupPlugin : Plugin() {
             graph::ensurePeriodicTick,
             // A failure of the network is left to the periodic tick.
             { graph.jobs.refresh() },
+            updates = { graph.updateBridge { context as? Activity } },
             linker = graph.linker(NativeLinkConfirmation { context as? Activity }, Build.MODEL.orEmpty()),
             status = graph.statusReport()::read,
             linkScope = graph.processScope,

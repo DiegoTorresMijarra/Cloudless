@@ -12,6 +12,7 @@ import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.http.AgentIdentity
+import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.BackgroundScheduler
@@ -49,6 +50,9 @@ internal class JobTicks(
     suspend fun tick(): TickResult = scheduler()?.tick() ?: TickResult.Done
 
     suspend fun refresh(): TickResult = scheduler()?.refresh() ?: TickResult.Done
+
+    /** The one of the linked Device, with its session. */
+    suspend fun channel(): HttpChannel? = session()?.channel
 
     /** From the copy at hand. One that is not due runs because it was asked for by hand: it has no conditions. */
     internal suspend fun jobInfo(jobId: String): JobInfo? {
@@ -116,7 +120,13 @@ internal suspend fun runSlice(
 
 /** `devicecloud-tick` (§7.1). */
 class TickWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result = AgentGraph.of(applicationContext).jobs.tick().toWorkResult()
+    override suspend fun doWork(): Result {
+        val graph = AgentGraph.of(applicationContext)
+        val result = graph.jobs.tick().toWorkResult()
+        // Its own interval, and after the backup: what fails here does not retry the tick (§11).
+        graph.updates.checkInBackground(::logUpdateFailure)
+        return result
+    }
 }
 
 /** `devicecloud-run` (§7.3): one slice, and the next one appended when there is work left. */

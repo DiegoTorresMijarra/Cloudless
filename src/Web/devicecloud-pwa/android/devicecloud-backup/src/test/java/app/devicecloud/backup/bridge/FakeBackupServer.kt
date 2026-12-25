@@ -79,9 +79,10 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         vararg clientPaths: String,
         wifiOnly: Boolean = false,
         revision: Int = 1,
+        chargingOnly: Boolean = false,
     ) = AgentJob(
         id, id, revision, true, "root", DeleteMode.KEEP,
-        AgentSchedule(ScheduleKind.INTERVAL, 60, null, "Europe/Madrid", wifiOnly, false),
+        AgentSchedule(ScheduleKind.INTERVAL, 60, null, "Europe/Madrid", wifiOnly, chargingOnly),
         clientPaths.mapIndexed { index, path -> AgentJobSource("source$index", path, null) }, null, false,
     )
 

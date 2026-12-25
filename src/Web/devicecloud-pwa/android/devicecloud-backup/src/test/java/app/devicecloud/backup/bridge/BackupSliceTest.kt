@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import android.content.Context
+import android.content.Intent
+import android.os.BatteryManager
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.CountDownLatch
 import app.devicecloud.engine.session.UnlinkMode
@@ -357,6 +359,27 @@ class BackupSliceTest {
         val next = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
         assertEquals(true, next.constraints.requiredNetworkRequest?.hasCapability(NET_CAPABILITY_NOT_METERED))
         assertTrue(next.initialDelayMillis > 0)
+    }
+
+    @Test
+    fun jobsThatWaitForDifferentThingsWaitForThoseOfOneOfThem() {
+        server.jobs = listOf(
+            server.job(JOB, PHOTOS, wifiOnly = true),
+            server.job(OTHER, PHOTOS, chargingOnly = true),
+            server.job("job-asked", PHOTOS),
+        )
+        makeDue(JOB, OTHER)
+        workManager.cancelAllWork().result.get()
+        @Suppress("DEPRECATION")
+        context.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, 0))
+
+        copyNow("job-asked")
+
+        assertEquals(listOf("job-asked"), server.completed)
+        // Never for nothing, which neither of them could use; Wi-Fi before being plugged in (§7.1).
+        val next = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        assertEquals(true, next.constraints.requiredNetworkRequest?.hasCapability(NET_CAPABILITY_NOT_METERED))
+        assertEquals(false, next.constraints.requiresCharging())
     }
 
     @Test

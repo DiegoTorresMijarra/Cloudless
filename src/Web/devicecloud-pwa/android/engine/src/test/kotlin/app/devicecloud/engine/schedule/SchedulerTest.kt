@@ -442,6 +442,8 @@ class SchedulerTest {
         serve(job())
         ranAgo(61)
         clock.advance(Duration.ofDays(5))
+        tick()
+        background.runs.clear()
         runBlocking { scheduler().defer(2.hours) }
         // Rebooted: the monotonic clock starts again.
         val later = clock.wallNow() + Duration.ofHours(3)

@@ -1,16 +1,41 @@
 package app.devicecloud.engine.schedule
 
 import app.devicecloud.engine.platform.BackgroundScheduler
+import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.engine.platform.JobCopy
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.RunRequest
+import app.devicecloud.engine.platform.RunRequestReason
+import app.devicecloud.engine.platform.Severity
+import app.devicecloud.engine.platform.SourceState
+import app.devicecloud.engine.platform.StateTransaction
+import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.protocol.JobsResult
 import app.devicecloud.engine.protocol.v1.AgentJob
+import app.devicecloud.engine.protocol.v1.AgentSchedule
+import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.RunTrigger
+import app.devicecloud.engine.protocol.v1.ScheduleKind
+import app.devicecloud.engine.session.CredentialNotLoaded
+import app.devicecloud.engine.session.LinkOutcomeUnknown
+import app.devicecloud.engine.session.NotLinked
+import app.devicecloud.engine.session.RelinkRequired
 import app.devicecloud.engine.session.SessionState
+import java.io.IOException
+import java.time.DateTimeException
+import java.time.Duration
 import java.time.Instant
-import kotlin.time.Duration
+import java.time.ZoneId
+import kotlin.time.toJavaDuration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
 
 /** A Job whose run is due; [resume] is the unfinished run to continue. */
 data class DueJob(
@@ -27,7 +52,10 @@ enum class TickResult {
     Retry,
 }
 
-/** When the Jobs of the Device run (app-android.md §7.1): asks for them and enqueues the work of the due ones. */
+/**
+ * When the Jobs of the Device run (app-android.md §7.1): asks for them, keeps the copy and enqueues the work of the
+ * due ones. It opens no run. A process may be new on every tick, so everything it remembers is in the store.
+ */
 class Scheduler(
     private val store: EngineStateStore,
     private val clock: EngineClock,
@@ -37,17 +65,282 @@ class Scheduler(
     private val appVersion: String,
 ) {
     /** One pass of the periodic tick. */
-    suspend fun tick(): TickResult = TickResult.Done
+    suspend fun tick(): TickResult = pass(asked = false)
 
     /** The pass the app asks for (`refreshJobs`): it also asks a server that said the app is too old. */
-    suspend fun refresh(): TickResult = TickResult.Done
+    suspend fun refresh(): TickResult = pass(asked = true)
 
     /** The due Jobs of the copy at hand, the earliest first. */
-    suspend fun due(): List<DueJob> = emptyList()
+    suspend fun due(): List<DueJob> = store.transaction {
+        val now = clock.wallNow()
+        jobs().mapNotNull { evaluate(it, now) }.sortedWith(compareBy<DueJob> { it.dueAt }.thenBy { it.job.id })
+    }
 
     /** No run is opened until [retryAfter] has passed (`run_limit_exceeded`, `429`). */
-    suspend fun defer(retryAfter: Duration?) {}
+    suspend fun defer(retryAfter: kotlin.time.Duration?) = store.transaction { hold(RUN_HOLD, retryAfter?.toJavaDuration()) }
 
     /** The server accepted the run of the Job: its request to run is spent. */
-    suspend fun runOpened(jobId: String) {}
+    suspend fun runOpened(jobId: String) = store.transaction {
+        val copies = jobs()
+        val spent = copies.map { copy ->
+            val json = if (copy.jobId == jobId) json(copy.json) else null
+            if (json?.optBoolean("runRequested") == true) copy.copy(json = json.put("runRequested", false).toString()) else copy
+        }
+        if (spent != copies) {
+            replaceJobs(spent)
+            // The next answer has to bring the list again, whatever the server thinks of the request.
+            putConfig(ETAG, null)
+        }
+    }
+
+    private suspend fun pass(asked: Boolean): TickResult = turn.withLock {
+        val state = try {
+            sessionState()
+        } catch (_: CredentialNotLoaded) {
+            return@withLock TickResult.Retry
+        }
+        val mayAsk = state == SessionState.Active || state == SessionState.CredentialNotPersisted ||
+            (asked && state == SessionState.ProtocolUnsupported)
+        if (!mayAsk || (!asked && tooOld()) || store.transaction { held(QUERY_HOLD) }) return@withLock TickResult.Done
+
+        // Without an answer nothing is enqueued: a run cannot be opened without the server either.
+        val result = try {
+            val etag = store.transaction { if (jobs().isEmpty()) null else config(ETAG) }
+            withContext(Dispatchers.IO) { getJobs(etag) }
+        } catch (_: RelinkRequired) {
+            return@withLock TickResult.Done
+        } catch (_: NotLinked) {
+            return@withLock TickResult.Done
+        } catch (_: LinkOutcomeUnknown) {
+            return@withLock TickResult.Done
+        } catch (_: CredentialUnreadable) {
+            return@withLock TickResult.Done
+        } catch (_: CredentialNotLoaded) {
+            return@withLock TickResult.Retry
+        } catch (e: ProtocolException) {
+            return@withLock refused(e)
+        } catch (_: IOException) {
+            return@withLock TickResult.Retry
+        }
+
+        store.transaction {
+            deleteStatusNote(PROTOCOL_NOTE)
+            putConfig(QUERY_HOLD, null)
+            if (result is JobsResult.Modified) keep(result)
+        }
+        enqueue()
+        TickResult.Done
+    }
+
+    private suspend fun refused(error: ProtocolException): TickResult {
+        if (error.status == UPGRADE_REQUIRED) {
+            val detail = JSONObject().put("appVersion", appVersion)
+            store.transaction { putStatusNote(StatusNote(PROTOCOL_NOTE, Severity.Error, detail.toString(), clock.wallNow())) }
+            return TickResult.Done
+        }
+        val retryAfter = error.retryAfter?.toJavaDuration()
+        if (retryAfter != null) {
+            store.transaction { hold(QUERY_HOLD, retryAfter) }
+            return TickResult.Done
+        }
+        val status = error.status ?: return TickResult.Done
+        return if (status >= 500 || status == TOO_MANY_REQUESTS) TickResult.Retry else TickResult.Done
+    }
+
+    /** A `426` is remembered until the app changes or a day has passed: the server may be rolled back. */
+    private suspend fun tooOld(): Boolean = store.transaction {
+        val note = statusNotes().firstOrNull { it.key == PROTOCOL_NOTE } ?: return@transaction false
+        val age = Duration.between(note.at, clock.wallNow())
+        json(note.json)?.optString("appVersion") == appVersion && !age.isNegative && age < PROTOCOL_RECHECK
+    }
+
+    private fun StateTransaction.keep(result: JobsResult.Modified) {
+        val now = clock.wallNow()
+        val before = jobs().map { it.jobId }.toSet()
+        val copies = result.value.jobs.map { JobCopy(it.id, it.revision.toLong(), it.enabled, it.toJson().toString(), now) }
+        // The limit of runs belongs to the Device that was linked then.
+        val device = result.value.deviceId
+        if (config(DEVICE).let { it != null && it != device }) putConfig(RUN_HOLD, null)
+        putConfig(DEVICE, device)
+        val ids = copies.map { it.jobId }.toSet()
+        (ids - before).forEach {
+            putConfig(REGISTERED + it, now.toString())
+            putConfig(CLOCK_ANCHOR + it, null)
+        }
+        (before - ids).forEach {
+            putConfig(REGISTERED + it, null)
+            putConfig(CLOCK_ANCHOR + it, null)
+        }
+        replaceJobs(copies)
+        putConfig(ETAG, result.etag)
+
+        val skew = Duration.between(result.value.serverTime, now).abs()
+        if (skew > CLOCK_SKEW) {
+            val detail = JSONObject().put("seconds", skew.seconds)
+            putStatusNote(StatusNote(CLOCK_NOTE, Severity.Warning, detail.toString(), now))
+        } else {
+            deleteStatusNote(CLOCK_NOTE)
+        }
+    }
+
+    /**
+     * One work for all the due Jobs, with the conditions of the least demanding one: the work picks the Jobs and
+     * checks the conditions of each. A requested or manual run skips them.
+     */
+    private suspend fun enqueue() {
+        if (store.transaction { held(RUN_HOLD) }) return
+        val due = due()
+        if (due.isEmpty()) return
+        val skips = due.any { it.trigger == RunTrigger.MANUAL }
+        background.enqueueRun(
+            RunRequest(
+                jobId = null,
+                reason = if (skips) RunRequestReason.RunRequested else RunRequestReason.Schedule,
+                requiresUnmeteredNetwork = due.all { it.trigger != RunTrigger.MANUAL && it.job.schedule.wifiOnly },
+                requiresCharging = due.all { it.trigger != RunTrigger.MANUAL && it.job.schedule.chargingOnly },
+            ),
+        )
+    }
+
+    private fun StateTransaction.evaluate(copy: JobCopy, now: Instant): DueJob? {
+        val job = try {
+            AgentJob.fromJson(JSONObject(copy.json))
+        } catch (_: JSONException) {
+            return null
+        } catch (_: ProtocolException) {
+            return null
+        }
+        if (!job.enabled) return null
+        val runs = runs(job.id)
+        runs.firstOrNull { !it.phase.isFinal }?.let { open ->
+            val trigger = RunTrigger.entries.firstOrNull { it.wire == open.trigger } ?: RunTrigger.SCHEDULED
+            return DueJob(job, trigger, open.kind, open.startedAt, open)
+        }
+
+        val lastStart = runs.maxOfOrNull { it.startedAt }
+        val reconcile = reconciliationDueAt(job, sourceStates(job.id), copy.receivedAt, now)
+        val kind = if (reconcile != null && reconcile <= now) RunKind.FullVerify else RunKind.Normal
+        if (job.runRequested) return DueJob(job, RunTrigger.MANUAL, kind, copy.receivedAt)
+
+        val anchor = anchor(job.id, runs, copy.receivedAt, now)
+        val scheduled = next(job.schedule, anchor)?.takeIf { it <= now }
+        // A reconciliation has one attempt of its own; after a failed one it goes with the pauta.
+        val alone = reconcile.takeIf { kind == RunKind.FullVerify && !(lastStart != null && it!! < lastStart) }
+        val dueAt = listOfNotNull(scheduled, alone).minOrNull() ?: return null
+        return DueJob(job, RunTrigger.SCHEDULED, kind, dueAt)
+    }
+
+    /**
+     * The start of the last run, or when the Job became known. One in the future is a clock that was set back: counting
+     * starts again from the moment it is noticed, so the Job is neither blocked until that date nor due on every tick.
+     */
+    private fun StateTransaction.anchor(jobId: String, runs: List<LocalRun>, receivedAt: Instant, now: Instant): Instant {
+        val limit = now + CLOCK_SKEW
+        val latest = runs.maxOfOrNull { it.startedAt } ?: instant(config(REGISTERED + jobId)) ?: receivedAt
+        if (latest <= limit) return latest
+        val noticed = instant(config(CLOCK_ANCHOR + jobId))?.takeIf { it <= limit }
+            ?: now.also { putConfig(CLOCK_ANCHOR + jobId, it.toString()) }
+        val since = runs.map { it.startedAt }.filter { it <= limit }.maxOrNull()
+        return if (since != null && since > noticed) since else noticed
+    }
+
+    /** Null when the pauta cannot be evaluated: only that Job is left out. */
+    private fun next(schedule: AgentSchedule, anchor: Instant): Instant? {
+        val earliest = anchor + MIN_PERIOD
+        return when (schedule.kind) {
+            ScheduleKind.INTERVAL -> schedule.intervalMinutes?.takeIf { it > 0 }
+                ?.let { maxOf(anchor + Duration.ofMinutes(it.toLong()), earliest) }
+            ScheduleKind.CRON -> {
+                val cron = CronSchedule.parse(schedule.cron) ?: return null
+                val zone = try {
+                    ZoneId.of(schedule.timeZone)
+                } catch (_: DateTimeException) {
+                    return null
+                }
+                // Firings closer than the period count from the previous run, as every 15 minutes.
+                cron.nextAfter(anchor, zone)?.let { maxOf(it, earliest) }
+            }
+        }
+    }
+
+    private fun reconciliationDueAt(job: AgentJob, states: List<SourceState>, receivedAt: Instant, now: Instant): Instant? =
+        job.sources.mapIndexedNotNull { position, source ->
+            val candidates = states.filter { it.clientPath == source.clientPath }
+            // A source without state is new: it has no index to reconcile.
+            val state = candidates.firstOrNull { it.sourcePosition == position }
+                ?: candidates.firstOrNull { it.sourceName == source.name }
+                ?: return@mapIndexedNotNull null
+            val changed = state.fullVerifyRequired || state.sourceName != source.name ||
+                state.deviceRootNodeId != job.deviceRootNodeId
+            // A date in the future is a clock that was set back: reconcile rather than wait for it.
+            val last = state.lastFullVerifyAt?.takeIf { it <= now + CLOCK_SKEW }
+            if (changed || last == null) receivedAt else last + FULL_VERIFY_INTERVAL
+        }.minOrNull()
+
+    /**
+     * A wait asked by the server, measured with the monotonic clock so that setting the time neither shortens nor
+     * lengthens it, and with the wall clock after a reboot, which starts the monotonic one again.
+     */
+    private fun StateTransaction.hold(key: String, wait: Duration?) {
+        val length = (wait ?: DEFAULT_HOLD).coerceAtMost(MAX_HOLD)
+        putConfig(
+            key,
+            JSONObject()
+                .put("until", (clock.wallNow() + length).toString())
+                .put("elapsed", clock.elapsedRealtime().toMillis())
+                .put("length", length.toMillis())
+                .toString(),
+        )
+    }
+
+    private fun StateTransaction.held(key: String): Boolean {
+        val hold = config(key)?.let { json(it) } ?: return false
+        val elapsed = clock.elapsedRealtime().toMillis()
+        val since = hold.optLong("elapsed")
+        val length = hold.optLong("length")
+        val over = if (elapsed >= since) {
+            elapsed - since >= length
+        } else {
+            elapsed >= length || instant(hold.optString("until"))?.let { clock.wallNow() >= it } != false
+        }
+        if (over) putConfig(key, null)
+        return !over
+    }
+
+    private fun json(text: String): JSONObject? = try {
+        JSONObject(text)
+    } catch (_: JSONException) {
+        null
+    }
+
+    private fun instant(text: String?): Instant? = try {
+        text?.let(Instant::parse)
+    } catch (_: DateTimeException) {
+        null
+    }
+
+    companion object {
+        val MIN_PERIOD: Duration = Duration.ofMinutes(15)
+        val FULL_VERIFY_INTERVAL: Duration = Duration.ofDays(7)
+        val CLOCK_SKEW: Duration = Duration.ofMinutes(5)
+
+        /** When the server asks to wait without saying how long. */
+        private val DEFAULT_HOLD: Duration = Duration.ofHours(1)
+        private val MAX_HOLD: Duration = Duration.ofHours(24)
+        private val PROTOCOL_RECHECK: Duration = Duration.ofDays(1)
+
+        private const val ETAG = "scheduler.jobsEtag"
+        private const val DEVICE = "scheduler.deviceId"
+        private const val REGISTERED = "scheduler.registeredAt:"
+        private const val CLOCK_ANCHOR = "scheduler.clockAnchor:"
+        private const val RUN_HOLD = "scheduler.runHold"
+        private const val QUERY_HOLD = "scheduler.queryHold"
+        private const val PROTOCOL_NOTE = "protocolUnsupported"
+        private const val CLOCK_NOTE = "clockSkew"
+        private const val UPGRADE_REQUIRED = 426
+        private const val TOO_MANY_REQUESTS = 429
+
+        /** The tick and `refreshJobs` share the process: one pass at a time. */
+        private val turn = Mutex()
+    }
 }

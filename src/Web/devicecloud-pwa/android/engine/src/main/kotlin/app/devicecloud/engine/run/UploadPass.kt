@@ -214,8 +214,8 @@ internal class UploadPass(
         var latest = queued
         try {
             send(queued, source, reader) { latest = it }
-        } catch (_: UploadSourceException) {
-            unreadable(source, reader, latest)
+        } catch (e: UploadSourceException) {
+            unreadable(source, reader, latest, e.shrunk)
         } catch (_: SecurityException) {
             unreadable(source, reader, latest)
         } catch (e: ProtocolException) {
@@ -231,8 +231,20 @@ internal class UploadPass(
      * The source is asked again: if it has gone away (an SD card taken out), the failure is not the file's and the entry
      * waits as it is, with the resource it may have.
      */
-    private suspend fun unreadable(source: AgentJobSource, reader: SourceReader, entry: LocalRunEntry) {
-        if (readable(source, reader, again = true)) clientError(entry, ClientIssueCodes.UNREADABLE)
+    private suspend fun unreadable(
+        source: AgentJobSource,
+        reader: SourceReader,
+        entry: LocalRunEntry,
+        shrunk: Boolean = false,
+    ) {
+        if (!readable(source, reader, again = true)) return
+        if (shrunk) changing(entry) else clientError(entry, ClientIssueCodes.UNREADABLE)
+    }
+
+    private suspend fun changing(entry: LocalRunEntry) {
+        clientIssue(entry, ClientIssueCodes.FILE_CHANGING)
+        save(entry.copy(result = SKIPPED))
+        abandon(entry)
     }
 
     /**
@@ -322,11 +334,7 @@ internal class UploadPass(
             clientError(entry, ClientIssueCodes.TOO_LARGE)
             return null
         }
-        if (content == null) {
-            clientIssue(entry, ClientIssueCodes.FILE_CHANGING)
-            save(entry.copy(result = SKIPPED))
-            abandon(entry)
-        }
+        if (content == null) changing(entry)
         return content
     }
 

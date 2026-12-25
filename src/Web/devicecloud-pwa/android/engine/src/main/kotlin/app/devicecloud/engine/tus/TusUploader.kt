@@ -20,6 +20,7 @@ import app.devicecloud.engine.protocol.v1.ProtocolHeaders
 import app.devicecloud.engine.protocol.v1.TusMetadataKeys
 import app.devicecloud.engine.protocol.v1.UploadStatus
 import app.devicecloud.engine.run.FileUploader
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -335,7 +336,7 @@ class TusUploader(
         private fun open(offset: Long): InputStream = try {
             source.open(offset)
         } catch (e: Exception) {
-            throw UploadSourceException("The file cannot be opened.", e)
+            throw UploadSourceException("The file cannot be opened.", e, shrunk = e is EOFException)
         }
 
         private fun tus(url: HttpUrl) = Request.Builder().url(url).header("Tus-Resumable", "1.0.0")
@@ -413,7 +414,7 @@ class TusUploader(
                     throw UploadSourceException("The file cannot be read.", e).also { failure = it }
                 }
                 if (read < 0) {
-                    throw UploadSourceException("The file is shorter than its size in the plan.").also { failure = it }
+                    throw UploadSourceException("The file is shorter than its size in the plan.", shrunk = true).also { failure = it }
                 }
                 limiter.acquire(read) { stop.isStopped }
                 sink.write(buffer, 0, read)

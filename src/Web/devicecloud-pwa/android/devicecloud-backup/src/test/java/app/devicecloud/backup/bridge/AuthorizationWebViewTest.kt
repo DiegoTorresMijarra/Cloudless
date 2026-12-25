@@ -1,5 +1,8 @@
 package app.devicecloud.backup.bridge
 
+import android.app.ActivityManager
+import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.net.http.SslError
 import android.webkit.CookieManager
@@ -8,13 +11,16 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 class AuthorizationWebViewTest {
@@ -124,8 +130,72 @@ class AuthorizationWebViewTest {
         var done = false
 
         AuthorizationWebView.clear(view) { done = true }
-        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        ShadowLooper.idleMainLooper()
 
         assertEquals(null to true, cookies.getCookie("https://nas.local") to done)
     }
+
+    @Test
+    fun endingASignInEmptiesItsStoreBeforeClosingOnce() {
+        signInCookie()
+        val cookiesAtClose = mutableListOf<String?>()
+        val session = SignInSession(view) { cookiesAtClose += storedCookie() }
+
+        session.end()
+        session.end()
+        ShadowLooper.idleMainLooper()
+
+        assertEquals(listOf<String?>(null), cookiesAtClose)
+    }
+
+    @Test
+    fun aLateDestroyKeepsTheStoreOfTheNewerSignIn() {
+        val older = SignInSession(view) {}
+        val newer = SignInSession(view) {}
+        signInCookie()
+
+        older.destroyed()
+        ShadowLooper.idleMainLooper()
+        assertEquals("__Host-dc.auth=v", storedCookie())
+
+        newer.destroyed()
+        ShadowLooper.idleMainLooper()
+        assertNull(storedCookie())
+    }
+
+    @Test
+    fun theAppRemovesWhatADeadSignInLeftUnlessOneIsRunning() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val store = File(context.dataDir, "app_webview_auth/Default").apply { mkdirs() }
+        File(store, "Cookies").writeText("x")
+        val own = File(context.dataDir, "app_webview").apply { mkdirs() }
+
+        runningProcesses(context, context.packageName, "${context.packageName}:auth")
+        AuthorizationWebView.removeLeftovers(context)
+        assertTrue(store.exists())
+
+        runningProcesses(context, context.packageName)
+        AuthorizationWebView.removeLeftovers(context)
+        assertEquals(false to true, store.parentFile!!.exists() to own.exists())
+    }
+
+    @Test
+    fun clearAlsoDeletesTheBrowsingDataWhereSupported() {
+        val steps = mutableListOf<String>()
+
+        AuthorizationWebView.clear(view, { then -> steps += "delete"; then() }) { steps += "done" }
+        ShadowLooper.idleMainLooper()
+
+        assertEquals(listOf("delete", "done"), steps)
+    }
+
+    private fun signInCookie() =
+        CookieManager.getInstance().setCookie("https://nas.local", "__Host-dc.auth=v; Secure; Path=/")
+
+    private fun storedCookie(): String? = CookieManager.getInstance().getCookie("https://nas.local")
+
+    private fun runningProcesses(context: Context, vararg names: String) =
+        shadowOf(context.getSystemService(ActivityManager::class.java)).setProcesses(
+            names.map { name -> ActivityManager.RunningAppProcessInfo().also { it.processName = name } },
+        )
 }

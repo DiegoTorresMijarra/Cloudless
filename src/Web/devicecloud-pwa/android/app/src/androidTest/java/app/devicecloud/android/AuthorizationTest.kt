@@ -1,6 +1,8 @@
 package app.devicecloud.android
 
 import android.content.Intent
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
 import android.webkit.CookieManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,6 +14,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewFeature
 import app.devicecloud.backup.bridge.AuthorizationPolicy
+import java.io.File
 import java.util.Collections
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -82,12 +85,9 @@ class AuthorizationTest {
         // The cookie of the sign-in never reaches the WebView of the app.
         assertNull(CookieManager.getInstance().getCookie(origin))
 
-        openSignIn()
-        find(By.text("Entrar"))
-        // And the store of the sign-in was emptied: the next one starts without it.
-        assertEquals(listOf<String?>(null, null), cookiesSent.toList())
-        device.pressBack()
-        assertEquals("cancelled_by_user", outcome())
+        // And the store of the sign-in was emptied when it closed.
+        assertEquals(listOf<String?>(null), cookiesSent.toList())
+        assertEquals(0, storedSignInCookies())
     }
 
     @Test
@@ -98,6 +98,7 @@ class AuthorizationTest {
 
         assertEquals("cancelled_by_user", outcome())
         assertEquals(true, shell.evaluate("window.__callback === null"))
+        assertEquals(0, storedSignInCookies())
 
         openSignIn()
         find(By.text("Entrar")).click()
@@ -141,6 +142,18 @@ class AuthorizationTest {
 
         assertEquals("invalid_server_url", outcome())
         assertEquals(0, cookiesSent.size)
+    }
+
+    /** Reads a copy of the cookie store of the `:auth` process, which is only on disk by now. */
+    private fun storedSignInCookies(): Int {
+        val context = instrumentation.targetContext
+        val files = File(context.dataDir, "app_webview_auth").walk().filter { it.name.startsWith("Cookies") }.toList()
+        check(files.isNotEmpty()) { "The sign-in left no cookie store to read" }
+        val copy = File(context.cacheDir, "sign-in-cookies").apply { deleteRecursively(); mkdirs() }
+        files.forEach { it.copyTo(File(copy, it.name)) }
+        return SQLiteDatabase.openDatabase(File(copy, "Cookies").path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            DatabaseUtils.longForQuery(it, "SELECT COUNT(*) FROM cookies WHERE name = 'dc.auth'", null).toInt()
+        }
     }
 
     private fun openSignIn() = startSignIn("$origin/connect/authorize?$QUERY")

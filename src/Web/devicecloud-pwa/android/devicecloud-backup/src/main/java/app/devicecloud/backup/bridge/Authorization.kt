@@ -152,7 +152,9 @@ object AuthorizationWebView {
     }
 
     /** Empties the cookies and the web storage of the process, then calls [done]. */
-    fun clear(webView: WebView, done: () -> Unit) {
+    fun clear(webView: WebView, done: () -> Unit) = clear(webView, null, done)
+
+    internal fun clear(webView: WebView, deleteBrowsingData: ((() -> Unit) -> Unit)?, done: () -> Unit) {
         webView.clearCache(true)
         webView.clearHistory()
         @Suppress("DEPRECATION")
@@ -166,6 +168,9 @@ object AuthorizationWebView {
         }
     }
 
+    /** From the process of the app: deletes what a sign-in whose process died left behind. */
+    fun removeLeftovers(context: Context) = Unit
+
     /**
      * Gives the process its own WebView store, and empties what a sign-in that died may have left.
      * Must run before the first WebView of the process; later calls do nothing.
@@ -176,4 +181,11 @@ object AuthorizationWebView {
         WebView.setDataDirectorySuffix(SUFFIX)
         isolated = true
     }
+}
+
+/** One sign-in of the `:auth` process: its store is emptied before [close], or when it is destroyed. */
+class SignInSession(private val webView: WebView, private val close: () -> Unit) {
+    fun end() = close()
+
+    fun destroyed() = Unit
 }

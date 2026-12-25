@@ -49,7 +49,9 @@ internal class AndroidMediaPlatform(private val context: Context) : MediaPlatfor
         }
     }
 
-    override fun originalsReadable(): Boolean = true
+    // Since API 34 MediaStore also gives them to whoever has access to all files; before, only the permission does.
+    override fun originalsReadable(): Boolean = granted(Manifest.permission.ACCESS_MEDIA_LOCATION) ||
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && Environment.isExternalStorageManager()
 
     private fun granted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

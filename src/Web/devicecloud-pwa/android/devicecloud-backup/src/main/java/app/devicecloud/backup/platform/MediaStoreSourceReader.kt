@@ -71,7 +71,9 @@ class MediaStoreSourceReader internal constructor(
 
     private fun examine(baseline: RootIdentity?): SourceProbe {
         val access = platform.access()
-        if (access == MediaAccess.Denied) return SourceProbe.AccessLost
+        // Without the originals no file of another application can be read: the source waits for the permission as a
+        // whole, instead of failing file by file.
+        if (access == MediaAccess.Denied || !platform.originalsReadable()) return SourceProbe.AccessLost
         val identity = RootIdentity(volumes = platform.volumes().associateWith(platform::version))
         if (identity.volumes.isEmpty()) return SourceProbe.NotFound
         val known = baseline?.volumes.orEmpty()
@@ -90,7 +92,8 @@ class MediaStoreSourceReader internal constructor(
     override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
         val access = attempt { platform.access() }
         val volumes = attempt { platform.volumes() }
-        if (access == null || access == MediaAccess.Denied || volumes.isNullOrEmpty()) {
+        val originals = attempt { platform.originalsReadable() } == true
+        if (access == null || access == MediaAccess.Denied || !originals || volumes.isNullOrEmpty()) {
             emit(unreadable(null))
             return@flow
         }
@@ -118,7 +121,8 @@ class MediaStoreSourceReader internal constructor(
             }
             // Access, volume and MediaStore database must still be those the listing started with.
             attempt {
-                read == rows.count && platform.access() == access && volume in platform.volumes() &&
+                read == rows.count && platform.access() == access && platform.originalsReadable() &&
+                    volume in platform.volumes() &&
                     platform.version(volume) == version
             } == true
         }
@@ -162,8 +166,8 @@ class MediaStoreSourceReader internal constructor(
         if (volume in probed.absentVolumes || volume in probed.changedVolumes) return null
 
         // The probe is cached for the batch: what it says is checked again around the listing.
-        fun stillHolds() = platform.access() == MediaAccess.Full && platform.directFileAccess() &&
-            volume in platform.volumes() && platform.version(volume) == expected
+        fun stillHolds() = platform.access() == MediaAccess.Full && platform.originalsReadable() &&
+            platform.directFileAccess() && volume in platform.volumes() && platform.version(volume) == expected
         if (!stillHolds()) return null
         val indexed = platform.folderRows(volume, relative)?.use { rows ->
             generateSequence(rows::next).toList().takeIf { it.size == rows.count }

@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.schedule.releaseStoppedRun
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.LocalRun
@@ -184,6 +185,7 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
             val asked = user?.let { id ->
                 val job = stored(id)
                 if (job == null) orderDone()
+                graph.store.releaseStoppedRun(id)
                 job?.let { Pending(it, RunTrigger.MANUAL, RunConditions.NONE) }
             }
             val due = link.scheduler.due().filter { it.job.id != user }

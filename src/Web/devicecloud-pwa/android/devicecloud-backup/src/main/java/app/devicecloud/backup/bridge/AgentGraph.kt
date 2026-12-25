@@ -1,5 +1,7 @@
 package app.devicecloud.backup.bridge
 
+import kotlinx.coroutines.Job
+import app.devicecloud.engine.schedule.holdStoppedRuns
 import android.app.ActivityManager
 import android.app.Application
 import android.app.NotificationManager
@@ -94,7 +96,14 @@ class AgentGraph private constructor(private val context: Context, private val v
         agentUpdates(context, environment, store, notifier, clock, jobs::channel)
     }
 
-    internal fun sliceRunner() = SliceRunner(runGate, runSlice, conditions, clock, jobs::jobInfo)
+    internal fun sliceRunner() =
+        SliceRunner(runGate, runSlice, conditions, clock, jobs::jobInfo, userStopped = { store.holdStoppedRuns(clock) })
+
+    /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
+    internal fun stopByUser(): Job {
+        runControl.stop(StopReason.UserStopped)
+        return processScope.launch { store.holdStoppedRuns(clock) }
+    }
 
     /** The shell asks on every start: a forced stop cancels the works (§7.4). */
     fun ensurePeriodicTick() = background.ensurePeriodicTick(TICK_MINUTES)

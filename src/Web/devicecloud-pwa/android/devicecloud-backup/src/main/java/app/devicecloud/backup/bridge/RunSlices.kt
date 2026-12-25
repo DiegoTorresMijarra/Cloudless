@@ -205,6 +205,7 @@ internal class SliceRunner(
                     attempted += listOfNotNull(permit.request)
                     when {
                         halted == StopReason.UserStopped || halted == StopReason.Unlinked -> {
+                            if (halted == StopReason.UserStopped) userStopped()
                             forget(permit)
                             next = SliceEnd()
                         }

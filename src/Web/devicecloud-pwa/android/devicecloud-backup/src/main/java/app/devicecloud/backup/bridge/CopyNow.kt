@@ -118,7 +118,9 @@ class CopyNowJobService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else 0
-        running.remove(params.jobId)?.stop(jobStopReason(reason))
+        val why = jobStopReason(reason)
+        running.remove(params.jobId)?.stop(why)
+        if (why == StopReason.UserStopped) AgentGraph.of(this).stopByUser()
         // What is left is enqueued as work by the run itself.
         return false
     }
@@ -126,6 +128,9 @@ class CopyNowJobService : JobService() {
 
 /** «Detener» of the notification of the run. */
 class StopRunReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) =
-        AgentGraph.of(context).runControl.stop(StopReason.UserStopped)
+    override fun onReceive(context: Context, intent: Intent) {
+        // Null when nobody broadcast it.
+        val pending: PendingResult? = goAsync()
+        AgentGraph.of(context).stopByUser().invokeOnCompletion { pending?.finish() }
+    }
 }

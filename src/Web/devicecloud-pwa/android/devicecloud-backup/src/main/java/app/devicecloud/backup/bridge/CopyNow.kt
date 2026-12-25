@@ -26,7 +26,7 @@ import java.time.Instant
 private const val WAKE_TAG = "devicecloud:copy-now"
 
 /** The runs of «copy now» outlive the component that started them until they reach a safe point. */
-private val copies = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+internal val copies = CoroutineScope(SupervisorJob() + Dispatchers.Default + logged)
 
 /** «Copiar ahora» on API 29 to 33, and when the user-initiated job cannot be scheduled (§7.3). */
 class CopyNowService : Service() {

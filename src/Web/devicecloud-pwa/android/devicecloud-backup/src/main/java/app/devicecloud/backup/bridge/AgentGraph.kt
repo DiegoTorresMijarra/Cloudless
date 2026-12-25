@@ -60,7 +60,8 @@ import kotlinx.coroutines.withContext
  * isolated process of the sign-in (ADR-0034).
  */
 class AgentGraph private constructor(private val context: Context, private val vault: CredentialStore) {
-    val store: EngineStateStore = SqliteEngineStateStore(context, vault)
+    internal val watched = WatchedStateStore(SqliteEngineStateStore(context, vault))
+    val store: EngineStateStore = watched
     val allowLoopbackHttp: Boolean = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     val conditions: DeviceConditions = AndroidDeviceConditions(context)
@@ -196,7 +197,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     suspend fun serverUrls(): List<String> = configurator { false }.serverUrls()
 
     /** For what has to end even when the activity that asked for it goes away. */
-    val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + logged)
 
     /** One dialog of `configure`, `link` or `unlink` in the process, whatever instance of the plugin asks. */
     internal val dialogOpen = AtomicBoolean()

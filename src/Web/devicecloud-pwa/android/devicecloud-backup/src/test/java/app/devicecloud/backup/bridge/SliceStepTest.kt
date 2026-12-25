@@ -8,6 +8,7 @@ import app.devicecloud.engine.protocol.v1.RunReport
 import app.devicecloud.engine.protocol.v1.RunState
 import app.devicecloud.engine.protocol.v1.RunStats
 import app.devicecloud.engine.run.RunOutcome
+import app.devicecloud.engine.run.RunStuck
 import app.devicecloud.engine.session.NotLinked
 import app.devicecloud.engine.session.RelinkRequired
 import java.io.IOException
@@ -96,4 +97,22 @@ class SliceStepTest {
         halt(SliceOutcome.Done),
         step(RunOutcome.Interrupted(ProtocolException(426, "protocol_unsupported"))),
     )
+
+    @Test
+    fun aRunThatIsStuckHoldsOnlyItsJob() =
+        assertEquals(JobStep.Failing, step(RunOutcome.Interrupted(RunStuck("Some uploads are left."))))
+
+    @Test
+    fun anErrorTheServerAnswersToOneRunHoldsOnlyItsJob() {
+        listOf(409, 500, 503).forEach {
+            assertEquals("$it", JobStep.Failing, step(RunOutcome.Interrupted(ProtocolException(it, null))))
+        }
+    }
+
+    @Test
+    fun whatIsOfTheWholeDeviceHaltsTheSlice() {
+        listOf(401, 429, null).forEach {
+            assertEquals("$it", halt(SliceOutcome.Wait(null)), step(RunOutcome.Interrupted(ProtocolException(it, null))))
+        }
+    }
 }

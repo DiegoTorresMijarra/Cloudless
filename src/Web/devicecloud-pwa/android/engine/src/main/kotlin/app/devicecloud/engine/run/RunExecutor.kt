@@ -30,6 +30,7 @@ import app.devicecloud.engine.protocol.v1.ProtocolLimits
 import app.devicecloud.engine.protocol.v1.RunReport
 import app.devicecloud.engine.protocol.v1.RunState
 import app.devicecloud.engine.protocol.v1.RunTrigger
+import app.devicecloud.engine.schedule.forgetStop
 import app.devicecloud.engine.scan.DeletionDetector
 import app.devicecloud.engine.scan.ScanSettings
 import app.devicecloud.engine.scan.SourceScanner
@@ -223,7 +224,7 @@ class RunExecutor(
                 scheduler.defer(left.retryAfter)
                 RunOutcome.Deferred(left.retryAfter)
             }
-            else -> RunOutcome.Interrupted(left.error ?: IOException("Some uploads are left."))
+            else -> RunOutcome.Interrupted(left.error ?: RunStuck("Some uploads are left."))
         }
     }
 
@@ -265,6 +266,7 @@ class RunExecutor(
             } else {
                 deleteStatusNote("$QUOTA_EXCEEDED:${run.jobId}")
             }
+            forgetStop(run.jobId)
             putRun(done)
         }
         val more = gate.transaction(permit) { pendingPlan(run.jobId, null, 1).isNotEmpty() }
@@ -364,6 +366,7 @@ class RunExecutor(
         val over = run.copy(phase = RunPhase.Failed, finishedAt = clock.wallNow(), endReason = reason)
         gate.transaction(permit) {
             deletePendingPlan(run.jobId)
+            forgetStop(run.jobId)
             putRun(over)
         }
         return RunOutcome.Failed(over, cause)

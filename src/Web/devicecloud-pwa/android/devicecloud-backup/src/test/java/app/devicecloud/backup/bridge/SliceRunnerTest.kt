@@ -3,6 +3,9 @@ package app.devicecloud.backup.bridge
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.ConditionState
+import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.engine.platform.RunLease
+import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.RunPhase
@@ -37,13 +40,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The slices of `devicecloud-run` and of «copy now» (app-android.md §7.3, §7.5 and §7.6), without Android. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class SliceRunnerTest {
     private val store = InMemoryEngineStateStore()
+    private val disk = FullDisk(store)
     private val clock = FakeEngineClock()
     private val device = FakeDeviceConditions()
-    private val gate = RunGate(store, clock, "boot")
+    private val gate = RunGate(disk, clock, "boot")
     private val control = RunControl()
     private val stop = control.open()
     private val beats = Channel<Unit>(Channel.UNLIMITED)
@@ -104,6 +113,46 @@ class SliceRunnerTest {
         RunRequest(null, RunRequestReason.Continuation, conditions.unmeteredNetwork, conditions.charging, delay)
 
     private suspend fun ExecutionContext.stopped(): StopReason? = stopSignal.requested().first { it != null }
+
+    /** A state that stops taking writes, as with a full disk. */
+    private class FullDisk(private val real: EngineStateStore) : EngineStateStore {
+        @Volatile
+        var full = false
+
+        override suspend fun <T> transaction(block: StateTransaction.() -> T): T = real.transaction {
+            val reads = this
+            object : StateTransaction by reads {
+                override fun putConfig(key: String, value: String?) = write { reads.putConfig(key, value) }
+                override fun putRunLease(lease: RunLease?) = write { reads.putRunLease(lease) }
+            }.block()
+        }
+
+        private fun write(block: () -> Unit) = if (full) throw IOException("database or disk is full") else block()
+    }
+
+    @Test
+    fun aHeartbeatThatCannotBeWrittenAsksTheSliceToStop() {
+        var reason: StopReason? = null
+
+        run { _, context ->
+            disk.full = true
+            beats.send(Unit)
+            reason = withTimeoutOrNull(3.seconds) { context.stopped() }
+            disk.full = false
+            SliceOutcome.Continue
+        }
+
+        assertEquals(StopReason.SystemStopped, reason)
+    }
+
+    @Test
+    fun forgettingATimeoutThatNeverWasWritesNothing() = runBlocking {
+        disk.full = true
+
+        val outcome = runCatching { disk.forgetForegroundTimeout() }
+
+        assertEquals(null, outcome.exceptionOrNull())
+    }
 
     @Test
     fun aSliceOfTheWorkHasEightMinutesAndFreesTheLease() {

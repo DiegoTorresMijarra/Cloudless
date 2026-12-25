@@ -3,11 +3,11 @@ package app.devicecloud.backup.bridge
 import app.devicecloud.engine.tus.UploadOutcome
 import app.devicecloud.engine.tus.UploadRequest
 import app.devicecloud.engine.schedule.releaseStoppedRun
+import app.devicecloud.engine.gate.LeaseLost
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.MissingCheck
-import app.devicecloud.engine.platform.PlanItemKind
 import app.devicecloud.engine.platform.ProbeCache
 import app.devicecloud.engine.platform.ReadHandle
 import app.devicecloud.engine.platform.RootIdentity
@@ -18,15 +18,15 @@ import app.devicecloud.engine.platform.SourceKind
 import app.devicecloud.engine.platform.SourceProbe
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
-import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StopController
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.platform.StopSignal
 import app.devicecloud.engine.protocol.v1.AgentJob
-import app.devicecloud.engine.protocol.v1.FileEntryResults
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolLimits
 import app.devicecloud.engine.protocol.v1.RunTrigger
+import app.devicecloud.engine.run.JOB_FAILURES
+import app.devicecloud.engine.run.RunStuck
 import app.devicecloud.engine.run.FileUploader
 import app.devicecloud.engine.run.RunExecutor
 import app.devicecloud.engine.run.RunOutcome
@@ -73,6 +73,9 @@ internal sealed interface JobStep {
     /** The copy of the Job is out of date: the Jobs are asked for before trying again. */
     data object Retry : JobStep
 
+    /** This Job cannot go on for now: the others go on, and the slice waits at the end. */
+    data object Failing : JobStep
+
     /** Nothing else is copied in this slice. */
     data class Halt(val outcome: SliceOutcome) : JobStep
 }
@@ -84,9 +87,19 @@ internal fun stepOf(outcome: RunOutcome, outOfTime: Boolean, stopRequested: Bool
     RunOutcome.JobOutdated -> JobStep.Retry
     RunOutcome.Stopped -> JobStep.Halt(if (outOfTime || stopRequested) SliceOutcome.Continue else SliceOutcome.Done)
     is RunOutcome.Deferred -> JobStep.Halt(SliceOutcome.Wait(outcome.retryAfter ?: DEFAULT_DEFER))
-    is RunOutcome.Interrupted ->
-        JobStep.Halt(if (outOfTime || stopRequested) SliceOutcome.Continue else interrupted(outcome.cause))
+    is RunOutcome.Interrupted -> when {
+        outOfTime || stopRequested -> JobStep.Halt(SliceOutcome.Continue)
+        ofOneJob(outcome.cause) -> JobStep.Failing
+        else -> JobStep.Halt(interrupted(outcome.cause))
+    }
 }
+
+/** The server answered, and not something that holds every Job of the Device (session, protocol or limits). */
+private fun ofOneJob(cause: IOException): Boolean = cause is RunStuck ||
+    (cause is ProtocolException && cause.status != null && cause.status !in OF_THE_DEVICE)
+
+/** A server that is out, behind its proxy, says nothing about the Job: it is not counted against it. */
+private fun countsAgainstTheJob(cause: IOException) = cause !is ProtocolException || cause.status !in OUTAGE
 
 /** What follows a failure to talk to the server: nothing when only the user can mend it. */
 internal fun interrupted(cause: IOException): SliceOutcome {
@@ -97,6 +110,8 @@ internal fun interrupted(cause: IOException): SliceOutcome {
 
 private val DEFAULT_DEFER = 1.hours
 private const val UPGRADE_REQUIRED = 426
+private val OF_THE_DEVICE = setOf(401, UPGRADE_REQUIRED, 429)
+private val OUTAGE = 502..504
 
 /** A Job the slice has to go through. */
 private class Pending(val job: AgentJob, val trigger: RunTrigger, val conditions: RunConditions)
@@ -169,6 +184,7 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
                     JobStep.Ended -> if (pending.job.id == user) orderDone()
                     JobStep.Unmet -> unmet += pending.conditions
                     JobStep.Retry -> waiting = true
+                    JobStep.Failing -> waiting = true
                     is JobStep.Halt -> return step.outcome
                 }
             }
@@ -191,11 +207,13 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
                 job?.let { Pending(it, RunTrigger.MANUAL, RunConditions.NONE) }
             }
             val due = link.scheduler.due().filter { it.job.id != user }
-            val starts = graph.store.transaction {
-                due.associate { it.job.id to runs(it.job.id).maxOfOrNull(LocalRun::startedAt) }
+            val (starts, stuck) = graph.store.transaction {
+                due.associate { it.job.id to runs(it.job.id).maxOfOrNull(LocalRun::startedAt) } to
+                    due.map { it.job.id }.filter { config(JOB_FAILURES + it) != null }.toSet()
             }
+            // The stuck ones last, so that they do not spend the time of the slice before the others.
             val ordered = due.sortedWith(
-                compareBy({ it.resume == null }, { starts[it.job.id] ?: Instant.MIN }),
+                compareBy({ it.job.id in stuck }, { it.resume == null }, { starts[it.job.id] ?: Instant.MIN }),
             )
             return listOfNotNull(asked) + ordered.map { Pending(it.job, it.trigger, it.conditions) }
         }
@@ -236,7 +254,23 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
             } finally {
                 progress.cancelAndJoin()
             }
-            return step(outcome)
+            val step = step(outcome)
+            count(job.id, outcome, step)
+            return step
+        }
+
+        /** How many slices in a row the Job has been stuck in, for the alert of §10. */
+        private suspend fun count(jobId: String, outcome: RunOutcome, step: JobStep) {
+            val failed = step == JobStep.Failing && countsAgainstTheJob((outcome as RunOutcome.Interrupted).cause)
+            if (!failed && step != JobStep.Ended) return
+            val key = JOB_FAILURES + jobId
+            try {
+                graph.runGate.transaction(permit) {
+                    putConfig(key, if (failed) ((config(key)?.toIntOrNull() ?: 0) + 1).toString() else null)
+                }
+            } catch (_: LeaseLost) {
+                // Whoever holds the lease now counts its own.
+            }
         }
 
         private fun step(outcome: RunOutcome) = stepOf(outcome, outOfTime, context.stopSignal.requested().value != null)
@@ -276,51 +310,19 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
 
         private suspend fun report(jobId: String) {
             var last = announcement(jobId)
-            while (true) {
-                graph.progressWait()
-                val now = graph.store.transaction { progressOf(jobId) } ?: continue
-                if (now != last) {
-                    context.reportProgress(now)
-                    last = now
-                }
-            }
-        }
-
-        /** From the entries of the open run; totals are not known until it uploads. */
-        private fun StateTransaction.progressOf(jobId: String): RunProgress? {
-            val run = unfinishedRuns().firstOrNull { it.jobId == jobId } ?: return null
-            val uploading = run.phase == RunPhase.Uploading || run.phase == RunPhase.Completing
-            var files = 0L
-            var filesDone = 0L
-            var bytes = 0L
-            var bytesDone = 0L
-            var after: Long? = null
-            do {
-                val page = runEntries(run.id, after, PAGE)
-                for (entry in page) {
-                    if (entry.kind != PlanItemKind.File || (uploading && entry.uploadId == null)) continue
-                    val size = entry.size ?: 0
-                    files++
-                    bytes += size
-                    if (entry.result != FileEntryResults.UPLOAD) {
-                        filesDone++
-                        bytesDone += size
-                    } else {
-                        bytesDone += minOf(sent[entry.uploadId]?.get() ?: 0, size)
+            ProgressCounter(graph.watched, jobId, sent).use { counter ->
+                while (true) {
+                    graph.progressWait()
+                    val now = counter.progress() ?: continue
+                    if (now != last) {
+                        context.reportProgress(now)
+                        last = now
                     }
                 }
-                after = page.lastOrNull()?.seq
-            } while (page.size >= PAGE)
-            return if (uploading) {
-                RunProgress(jobId, run.phase, filesDone, files, bytesDone, bytes)
-            } else {
-                RunProgress(jobId, run.phase, files, null, 0, null)
             }
         }
     }
 }
-
-private const val PAGE = 500
 
 private fun announcement(jobId: String) = RunProgress(jobId, RunPhase.Scanning, 0, null, 0, null)
 

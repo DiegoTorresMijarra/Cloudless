@@ -27,6 +27,7 @@ import app.devicecloud.engine.scan.DeletionDetector
 import app.devicecloud.engine.scan.ScanSettings
 import app.devicecloud.engine.scan.SourceScanner
 import app.devicecloud.engine.schedule.Scheduler
+import app.devicecloud.engine.schedule.forgetStop
 import java.io.IOException
 import java.util.UUID
 import kotlin.time.Duration
@@ -84,7 +85,7 @@ class PlanCoordinator(
             var outcome: PlanOutcome? = cancelledMeanwhile(job, permit)
             var attempts = 0
             while (outcome == null && attempts++ < ATTEMPTS) outcome = attempt(job, trigger, limits, permit)
-            outcome ?: PlanOutcome.Interrupted(IOException("The plan was outdated $ATTEMPTS times in a row."))
+            outcome ?: PlanOutcome.Interrupted(RunStuck("The plan was outdated $ATTEMPTS times in a row."))
         } catch (_: LeaseLost) {
             PlanOutcome.Stopped
         } catch (e: ProtocolException) {
@@ -256,6 +257,7 @@ class PlanCoordinator(
     private fun StateTransaction.end(run: LocalRun, phase: RunPhase, reason: String?): LocalRun {
         // A plan that never closed did not reach the server whole: its rest is not something to continue with.
         if (run.phase != RunPhase.Uploading && run.phase != RunPhase.Completing) deletePendingPlan(run.jobId)
+        forgetStop(run.jobId)
         return run.copy(phase = phase, finishedAt = clock.wallNow(), endReason = reason).also { putRun(it) }
     }
 

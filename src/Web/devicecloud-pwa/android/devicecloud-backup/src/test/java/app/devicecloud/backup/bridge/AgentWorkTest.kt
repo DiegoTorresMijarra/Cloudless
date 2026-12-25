@@ -153,7 +153,7 @@ class AgentWorkTest {
     @Test
     fun onlyAFailureOfTheNetworkIsRetried() = assertEquals(
         listOf(ListenableWorker.Result.success(), ListenableWorker.Result.retry()),
-        listOf(TickResult.Done.toWorkResult(), TickResult.Retry.toWorkResult()),
+        listOf(workResult(retry = false, attempt = 0), workResult(retry = true, attempt = 0)),
     )
 
     @Test

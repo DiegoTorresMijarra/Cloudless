@@ -39,6 +39,7 @@ import app.devicecloud.engine.protocol.v1.ManifestDeletionEntry
 import app.devicecloud.engine.protocol.v1.ManifestFileEntry
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolLimits
+import app.devicecloud.engine.schedule.forgetStop
 import app.devicecloud.engine.scan.DeletionDetector
 import app.devicecloud.engine.scan.ScanSettings
 import app.devicecloud.engine.scan.reportEmptyFolders
@@ -262,6 +263,7 @@ internal class PlanSender(
         gate.transaction(permit) {
             putStatusNote(quotaNote(run.jobId, missingBytes, now))
             deletePendingPlan(run.jobId)
+            forgetStop(run.jobId)
             putRun(ended)
         }
         return PlanOutcome.Ended(ended)

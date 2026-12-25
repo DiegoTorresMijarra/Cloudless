@@ -55,6 +55,22 @@ class AlertRulesTest {
     }
 
     @Test
+    fun aJobStuckSliceAfterSliceAlertsFromTheThirdOnOncePerDay() {
+        state { putConfig("job.failures:photos", "2") }
+        evaluate()
+        assertEquals(emptyList<EngineAlert>(), shown)
+
+        state { putConfig("job.failures:photos", "3") }
+        evaluate()
+        evaluate()
+        assertEquals(listOf(EngineAlert(AlertKind.RunFailed, "photos", jobId = "photos", jobName = "Fotos")), shown)
+
+        clock.advance(Duration.ofHours(25))
+        evaluate()
+        assertEquals(2, shown.size)
+    }
+
+    @Test
     fun aJobIsAlertedAtMostOncePerDay() {
         run("photos", RunPhase.Failed, "quota_exceeded")
         evaluate()

@@ -63,13 +63,15 @@ class UpdateManager(
         } ?: return@withLock status()
         val offer = UpdateRules.offer(published, installedApp())
         val now = clock.wallNow()
-        state.transaction {
+        val replaced = state.transaction {
             val previous = updateState(OFFER)
             val next = offer?.let(::toJson)
             if (previous != next) putUpdateState(FAILURE, null)
             putUpdateState(OFFER, next)
             putUpdateState(CHECKED_AT, now.toString())
+            previous?.let(::fromJson)?.version.takeIf { it != offer?.version }
         }
+        replaced?.let { notifier.clear(AlertKind.UpdateAvailable, it) }
         cleanUpLocked()
         if (offer != null) alertOnce(AlertKind.UpdateAvailable, offer.version)
         status()
@@ -174,9 +176,12 @@ class UpdateManager(
     }
 
     private suspend fun cleanUpLocked() {
+        var gone: String? = null
         val offer = state.transaction {
             val offer = current()
             if (offer == null) {
+                // Reached or passed by the installed app: its notification says nothing any more.
+                gone = updateState(OFFER)?.let(::fromJson)?.version
                 putUpdateState(OFFER, null)
                 putUpdateState(FAILURE, null)
                 deleteStatusNote(UPDATE_NOTE)
@@ -186,6 +191,7 @@ class UpdateManager(
             }
             offer
         }
+        gone?.let { notifier.clear(AlertKind.UpdateAvailable, it) }
         val keep = offer?.let {
             setOf(ApkDownloader.apkFile(it, directory).name, ApkDownloader.partFile(it, directory).name)
         }.orEmpty()

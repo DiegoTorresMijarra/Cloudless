@@ -457,7 +457,7 @@ class SqliteEngineStateStoreTest {
         assertThrows(NewerStateSchema::class.java) { store.tx { } }
 
         assertEquals(99, failure.found)
-        assertEquals(2, failure.supported)
+        assertEquals(3, failure.supported)
         assertTrue(before.contentEquals(database.readBytes()))
         assertEquals(emptyList<String>(), setAside())
     }

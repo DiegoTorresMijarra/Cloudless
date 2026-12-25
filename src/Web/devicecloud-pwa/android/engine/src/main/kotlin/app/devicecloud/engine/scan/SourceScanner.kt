@@ -241,7 +241,9 @@ class SourceScanner(
                 }.toSet()
                 remaining = known?.let { RootIdentity(it.root, it.volumes - changed) }
             } else {
-                val moved = found.changedRoot || (known != null && known != found.identity)
+                // The index may come from a root that never became the baseline.
+                val last = before.indexIdentity ?: known
+                val moved = found.changedRoot || (last != null && last != found.identity)
                 if (moved) distrustIndex()
                 changed = if (moved) setOf("") else emptySet()
                 remaining = known.takeUnless { moved }
@@ -249,6 +251,7 @@ class SourceScanner(
             update {
                 it.copy(
                     rootIdentity = remaining,
+                    indexIdentity = found.identity.takeUnless { byVolume },
                     baseline = if (remaining == null) BaselineState.None else BaselineState.Established,
                     accessState = if (found.partial) AccessState.Partial else AccessState.Ok,
                     lastProbe = if (changed.isEmpty()) LastProbe.Ok else LastProbe.Changed,

@@ -39,12 +39,12 @@ class UpdateBridge(
     /** At start and in the tick: nobody is waiting for the answer. */
     suspend fun checkQuietly() = updates.checkInBackground(log)
 
-    /** A failure without a bridge code is read from the status. */
+    /** A failure without a bridge code is read from the status; a rejection also says its reason. */
     private suspend fun coded(action: suspend () -> UpdateStatus): JSObject = toJson(
         try {
             action()
         } catch (failed: UpdateException) {
-            failed.failure.code?.let { throw BridgeError(it) }
+            failed.failure.code?.let { throw BridgeError(it, JSObject().put("failure", failed.failure.reason)) }
             updates.status()
         },
     )

@@ -165,6 +165,25 @@ class UpdateBridgeTest {
         assertEquals(false, file.exists())
     }
 
+    /** The code alone does not tell a web page which text to show (issue 0251). */
+    @Test
+    fun aRejectionWithACodeSaysWhyInItsData() {
+        fun reason(action: suspend UpdateBridge.() -> JSObject) = runBlocking {
+            try {
+                bridge.action()
+                null
+            } catch (refused: BridgeError) {
+                refused.data?.optString("failure")
+            }
+        }
+        checked()
+        onDisk(setOf("b2".repeat(32)))
+        val otherKey = reason { download() }
+        catalogFails = true
+
+        assertEquals(listOf("signature", "network"), listOf(otherKey, reason { check() }))
+    }
+
     @Test
     fun aFullDiskIsSaidInTheStatusBecauseItHasNoCode() {
         checked()

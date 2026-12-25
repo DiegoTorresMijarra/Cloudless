@@ -29,13 +29,31 @@ describe('«Vincular este móvil» (issue 0247)', () => {
     expect(link(fixture, 'Crear la primera copia')?.getAttribute('href')).toBe('/devices/d1/jobs');
   });
 
-  it.each(['', '   ', 'a\u0007b', 'x'.repeat(65)])('refuses the name %j without asking for a code', async (value) => {
+  it.each(['', '   ', 'a\u0007b', '«»""', 'x'.repeat(61)])('refuses the name %j without asking for a code', async (value) => {
     const fake = fakes();
     const fixture = await render(LinkDevicePage, fake);
     type(fixture, '#device-name', value);
     await click(fixture, 'Vincular este móvil');
-    expect(content(fixture)).toContain('El nombre del Dispositivo debe tener entre 1 y 64 caracteres');
+    expect(content(fixture)).toContain('El nombre del Dispositivo debe tener entre 1 y 60 caracteres');
     expect(fake.api.issueLinkCode).not.toHaveBeenCalled();
+  });
+
+  it('says the limit and the quotes rule beside the name, and sends it as the phone will keep it', async () => {
+    const fake = fakes();
+    const fixture = await render(LinkDevicePage, fake);
+    const hint = name(fixture).getAttribute('aria-describedby');
+    expect(hint && host(fixture).querySelector(`#${hint}`)?.textContent).toContain('Hasta 60 caracteres. Las comillas se quitan.');
+    type(fixture, '#device-name', 'Pixel  de “Lucía”');
+    await click(fixture, 'Vincular este móvil');
+    expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Pixel de Lucía' });
+  });
+
+  it('counts characters and not UTF-16 units', async () => {
+    const fake = fakes();
+    const fixture = await render(LinkDevicePage, fake);
+    type(fixture, '#device-name', '😀'.repeat(60));
+    await click(fixture, 'Vincular este móvil');
+    expect(fake.bridge.link).toHaveBeenCalled();
   });
 
   it('asks for a new code and retries once, without the user, after invalid_grant', async () => {
@@ -123,6 +141,14 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       expect(radios(fixture).map((r) => r.closest('label')!.textContent!.includes('Probable'))).toEqual([false, true, false]);
       expect(radios(fixture).some((r) => r.checked)).toBe(false);
       expect(button(fixture, 'Terminar la vinculación')!.disabled).toBe(true);
+    });
+
+    it('marks as probable a Device whose name only differs in what the phone drops', async () => {
+      const fake = fakes(phone({ credentialState: 'link_outcome_unknown', deviceName: 'Pixel  de «Lucía»' }), [
+        device('new', 'Pixel de "Lucía"', { linkedAt: new Date().toISOString() }),
+      ]);
+      const fixture = await render(LinkDevicePage, fake);
+      expect(radios(fixture)[0].closest('label')!.textContent).toContain('Probable');
     });
 
     it('forces the relink of the chosen Device and links with its code', async () => {

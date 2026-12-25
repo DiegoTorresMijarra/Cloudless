@@ -204,7 +204,7 @@ class DeviceSession(
     }
 
     /** The exchange of the link code; it is sent once, whatever happens. */
-    suspend fun link(code: String, deviceName: String): LinkedAccount = locked {
+    suspend fun link(code: String, deviceName: String, relinkDeviceId: String? = null): LinkedAccount = locked {
         val before = config(PHASE)
         val dead = credentialDead()
         check(unsaved == null && !alreadyLinked(before)) { "The Device is already linked." }

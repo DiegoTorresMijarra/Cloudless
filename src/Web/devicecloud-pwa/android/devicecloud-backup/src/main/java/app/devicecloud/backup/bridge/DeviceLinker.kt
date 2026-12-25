@@ -80,7 +80,7 @@ class DeviceLinker(
         if (!ask(LinkQuestion.Unlink(mode, server.host))) throw BridgeError("cancelled_by_user")
         var unlinked = false
         try {
-            Scheduler.withoutPasses {
+            Scheduler.withoutPassWrites {
                 stopWork()
                 try {
                     server.session.unlink(mode)

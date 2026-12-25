@@ -24,8 +24,7 @@ import kotlinx.coroutines.sync.Mutex
  * The one composition root of the process: there is a single `EngineStateStore` in it, and none in the
  * isolated process of the sign-in (ADR-0034).
  */
-class AgentGraph private constructor(context: Context) {
-    private val vault: CredentialStore = KeystoreCredentialStore(context)
+class AgentGraph private constructor(context: Context, private val vault: CredentialStore) {
     val store: EngineStateStore = SqliteEngineStateStore(context, vault)
     val allowLoopbackHttp: Boolean = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
@@ -74,8 +73,15 @@ class AgentGraph private constructor(context: Context) {
         fun of(context: Context): AgentGraph {
             requireAgentProcess(Application.getProcessName())
             return instance ?: synchronized(this) {
-                instance ?: AgentGraph(context.applicationContext).also { instance = it }
+                instance ?: build(context.applicationContext).also { instance = it }
             }
+        }
+
+        private fun build(context: Context) = AgentGraph(context, KeystoreCredentialStore(context))
+
+        /** For the tests of the works: there is no Android Keystore under Robolectric. Null forgets the graph. */
+        internal fun replaceForTest(context: Context?, vault: CredentialStore?) = synchronized(this) {
+            instance = if (context != null && vault != null) AgentGraph(context, vault) else null
         }
 
         internal fun requireAgentProcess(processName: String) =

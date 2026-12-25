@@ -24,7 +24,7 @@ class IdleWorker(context: Context, parameters: WorkerParameters) : Worker(contex
     override fun doWork(): Result = Result.success()
 }
 
-/** Without `work-testing`: outside the default process nothing runs in-process, so the works stay enqueued. */
+/** Without `work-testing` here: outside the default process nothing runs in-process, so the works stay enqueued. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 36])
 class WorkManagerSchedulerTest {

@@ -10,6 +10,8 @@ export interface PhoneRequest {
   line: string;
   /** It says which protocol it speaks: the engine of the app, not its web. */
   engine: boolean;
+  /** It carries no origin: it comes from the plugin or the engine, not from a web view. */
+  native: boolean;
   refused: boolean;
   /** When it arrived, and when the server finished answering it. */
   at: number;
@@ -34,6 +36,12 @@ export interface Proxy {
    * answer never delivered (`answer`). Only one at a time.
    */
   trap(point: 'request' | 'answer', matches: (line: string) => boolean): Trap;
+  /**
+   * The next request that `matches` still goes through; everything after it is dropped before the server sees it, until
+   * `restore`. It is how a spec keeps a relaunched process from asking again while a grace of the server runs out.
+   */
+  cutAfter(matches: (request: PhoneRequest) => boolean): void;
+  restore(): void;
   close(): Promise<void>;
 }
 
@@ -44,13 +52,20 @@ export interface Proxy {
 export async function startProxy(serverPort: number): Promise<Proxy> {
   const requests: PhoneRequest[] = [];
   let minimum = 1;
+  let lastBefore: ((request: PhoneRequest) => boolean) | undefined;
+  let cut = false;
   let armed: { point: 'request' | 'answer'; matches: (line: string) => boolean; caught(forward: () => Promise<void>): void } | undefined;
 
   const serve = (incoming: IncomingMessage, outgoing: ServerResponse) => {
     const spoken = incoming.headers['devicecloud-protocol'];
     const refused = spoken !== undefined && Number(spoken) < minimum && PROTOCOL_PATHS.test(incoming.url ?? '');
-    const seen: PhoneRequest = { line: `${incoming.method} ${incoming.url?.split('?')[0]}`, engine: spoken !== undefined, refused, at: Date.now() };
+    const seen: PhoneRequest = { line: `${incoming.method} ${incoming.url?.split('?')[0]}`, engine: spoken !== undefined, native: incoming.headers.origin === undefined, refused, at: Date.now() };
     requests.push(seen);
+    if (cut) {
+      incoming.socket.destroy();
+      return;
+    }
+    if (lastBefore?.(seen)) cut = true;
     if (refused) {
       incoming.resume();
       outgoing.writeHead(426, {
@@ -113,6 +128,11 @@ export async function startProxy(serverPort: number): Promise<Proxy> {
         };
       });
       return { caught, release: () => forward() };
+    },
+    cutAfter: (matches) => (lastBefore = matches),
+    restore: () => {
+      lastBefore = undefined;
+      cut = false;
     },
     close: () =>
       new Promise((resolve) => {

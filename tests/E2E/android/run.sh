@@ -49,6 +49,38 @@ collect() {
   docker logs "$E2E_SERVER_CONTAINER" 2>&1 | redact > "$artifacts/server.log" || true
 }
 
+# A freshly booted emulator may still be busy enough for «System UI isn't responding», whose dialog covers the app.
+# The dialogs of the system are hidden (the specs look for ANRs and crashes of the app in logcat), and the run starts
+# once the boot broadcasts are done and the launcher stays in front with no new ANR.
+settle() {
+  local launcher anrs focus seen="" calm=0 deadline=$((SECONDS + 300))
+  adb shell settings put global hide_error_dialogs 1
+  adb logcat -G 16M
+  timeout 240 adb shell am wait-for-broadcast-idle > /dev/null
+  launcher="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN \
+    -c android.intent.category.HOME | tr -d '\r' | tail -n 1)"
+  launcher="${launcher%%/*}"
+  [[ -n "$launcher" ]] || { echo "no launcher in the emulator" >&2; exit 1; }
+  while (( calm < 5 )); do
+    (( SECONDS < deadline )) || { echo "the emulator does not settle" >&2; adb shell dumpsys window | grep mCurrentFocus >&2; exit 1; }
+    anrs="$(adb logcat -d -b main,system | grep -c 'ANR in ' || true)"
+    # A dialog shown before it was hidden.
+    focus="$(adb shell dumpsys window | grep 'mCurrentFocus=' || true)"
+    if [[ "$focus" == *"Not Responding"* ]]; then
+      adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+    fi
+    adb shell input keyevent HOME
+    focus="$(adb shell dumpsys window | grep 'mCurrentFocus=' || true)"
+    if [[ "$anrs" == "$seen" && "$focus" == *" $launcher/"* ]]; then
+      calm=$((calm + 1))
+    else
+      calm=0
+    fi
+    seen="$anrs"
+    sleep 2
+  done
+}
+
 need_build() {
   [[ -f "$apk" && -f "$ca" ]] || { echo "Build the app first: cd $android && ./gradlew assembleDebug" >&2; exit 1; }
 }
@@ -112,6 +144,7 @@ case "${1:-}" in
       export E2E_OLD_WEBVIEW=1
       spec=(webview-notice.spec.ts)
     fi
+    settle
     adb reverse "tcp:$port" "tcp:$port"
     adb logcat -c || true
     trap collect EXIT

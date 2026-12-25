@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { SecurityNoticeState } from '../../core/security/security-notice-state';
 import { Me, OwnSession, SecurityActivity } from '../../shared/api/identity-api';
+import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
 import { settle, submit, text, type } from '../form-testing';
 import { AccountPage } from './account-page';
 
@@ -43,6 +44,10 @@ describe('AccountPage', () => {
 
   it('links to the own Tokens, which the bottom bar of a phone does not list (issue 0153)', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('a[href="/tokens"]')?.textContent?.trim()).toBe('Tokens');
+  });
+
+  it('offers no change of server in the browser', () => {
+    expect((fixture.nativeElement as HTMLElement).querySelector('a[href="/setup/server"]')).toBeNull();
   });
 
   it('shows the profile', () => {
@@ -116,6 +121,23 @@ describe('AccountPage', () => {
     await settle(fixture);
     backend.expectNone('/api/me/password');
     expect(text(fixture, '[role="alert"]')).toBe('Las contraseñas no coinciden');
+  });
+});
+
+describe('AccountPage in the Android app (issue 0244)', () => {
+  it('offers to change the server', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } },
+        { provide: AuthService, useValue: { user: signal<Me | null>(ana), logout: vi.fn() } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AccountPage);
+    await settle(fixture);
+    expect((fixture.nativeElement as HTMLElement).querySelector('a[href="/setup/server"]')?.textContent?.trim()).toBe('Cambiar de servidor');
   });
 });
 

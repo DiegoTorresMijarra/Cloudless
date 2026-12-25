@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { ShellError } from './features/setup-server/shell-error';
 import { DEVICE_CLOUD_BACKUP, SHELL } from './shared/native/shell';
+import { AuthService } from './core/auth/auth.service';
 import { followShellNavigation } from './shared/native/shell-navigation';
 
 @Component({
@@ -15,6 +16,6 @@ export class App {
 
   constructor() {
     if (this.shell.native && !this.shell.failure)
-      followShellNavigation(inject(DEVICE_CLOUD_BACKUP), inject(Router));
+      followShellNavigation(inject(DEVICE_CLOUD_BACKUP), inject(Router), inject(AuthService));
   }
 }

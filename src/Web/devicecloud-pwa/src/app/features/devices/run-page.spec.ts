@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { AuthService } from '../../core/auth/auth.service';
 import { RunDetail, RunIssue } from '../../shared/api/backup-api';
@@ -165,5 +165,31 @@ describe('RunPage (/runs/:runId, issue 0170)', () => {
     harness = await RouterTestingHarness.create('/runs/run1');
     await flush('GET', '/api/backup/runs/run1', { code: 'run_not_found' }, { status: 404, statusText: 'Not Found' });
     expect(alertText()).toBe('No existe o no tienes acceso');
+  });
+
+  describe('read again', () => {
+    const finished = detail({ state: 'completed', finishedAt: '2026-11-20T10:05:00Z' });
+
+    async function expectFreshRun(): Promise<void> {
+      expect(root().querySelector('h1')!.textContent).toContain('Documentos');
+      await flush('GET', '/api/backup/runs/run1', finished);
+      await flush('GET', '/api/backup/runs/run1/issues', { items: [], truncated: false });
+      expect(text(harness.fixture, '[data-testid="run-state"]')).toContain('Completada');
+    }
+
+    it('when the app navigates to it again, as a tapped notification does', async () => {
+      await open(detail());
+      await TestBed.inject(Router).navigateByUrl('/runs/run1', { onSameUrlNavigation: 'reload' });
+      await settle(harness.fixture);
+      await expectFreshRun();
+    });
+
+    it('when it comes back to the front', async () => {
+      await open(detail());
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle(harness.fixture);
+      await expectFreshRun();
+    });
   });
 });

@@ -1,10 +1,11 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { describeBridgeError } from '../../core/http/error-messages';
 import { UpdateFailure, UpdateStatus, bridgeErrorCode, bridgeErrorData } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP, SHELL } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
+import { injectFocus } from '../../shared/ui/focus';
 import { formatBytes } from '../../shared/ui/format';
 
 /** The bridge code each `failure` of a resolved status stands for; `disk_full` has no code. */
@@ -20,7 +21,9 @@ const FAILURE_CODES: Record<Exclude<UpdateFailure, 'disk_full'>, string> = {
 
 /**
  * «Versión de la app» of «Este móvil» (issue 0251; app-android.md section 11): the plugin checks, downloads,
- * verifies and installs; the explanation of the permission and the confirmation are native.
+ * verifies and installs; the explanation of the permission and the confirmation are native. Only the plugin decides
+ * whether there is a new version: it is asked again when the connection returns, when its status announces one and when
+ * the app comes back to the front.
  */
 @Component({
   selector: 'app-app-update',
@@ -28,7 +31,7 @@ const FAILURE_CODES: Record<Exclude<UpdateFailure, 'disk_full'>, string> = {
   imports: [Button],
   template: `
     <section class="dc-card mt-6" aria-labelledby="app-update-title">
-      <h2 i18n id="app-update-title" class="text-lg font-semibold">Versión de la app</h2>
+      <h2 i18n id="app-update-title" tabindex="-1" class="text-lg font-semibold">Versión de la app</h2>
       @if (installed(); as version) {
         <p class="dc-hint mt-1"><ng-container i18n>Versión instalada:</ng-container> {{ version }}</p>
       }
@@ -42,9 +45,9 @@ const FAILURE_CODES: Record<Exclude<UpdateFailure, 'disk_full'>, string> = {
           @if (s.available; as offer) {
             <p class="mt-3"><ng-container i18n>Hay una versión nueva:</ng-container> {{ offer.version }} ({{ size() }})</p>
             @if (s.downloaded) {
-              <p i18n class="dc-hint mt-1">La actualización está descargada y comprobada.</p>
+              <p i18n class="dc-hint mt-1" tabindex="-1" data-focus="downloaded">La actualización está descargada y comprobada.</p>
             }
-          } @else if (!s.failure) {
+          } @else if (!s.failure && !error() && !announced()) {
             <p i18n class="mt-3">La app está al día.</p>
           }
         }
@@ -86,6 +89,9 @@ const FAILURE_CODES: Record<Exclude<UpdateFailure, 'disk_full'>, string> = {
 export class AppUpdate {
   private readonly bridge = inject(DEVICE_CLOUD_BACKUP);
   private readonly shell = inject(SHELL);
+  private readonly focus = injectFocus();
+  /** The status of the phone carries the notice of a new version. */
+  readonly announced = input(false);
   protected readonly online = inject(ConnectivityService).online;
   protected readonly installPage = `${this.shell.apiBaseUrl || inject(DOCUMENT).location.origin}/devices/install`;
 
@@ -101,26 +107,43 @@ export class AppUpdate {
   protected readonly size = computed(() => formatBytes(this.status()?.available?.sizeBytes ?? 0));
 
   constructor() {
-    if (this.online()) void this.check();
+    const document = inject(DOCUMENT);
+    effect(() => {
+      this.announced();
+      if (this.online()) untracked(() => void this.recheck());
+    });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && this.online()) void this.recheck();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', onVisible));
+  }
+
+  /** A check nobody asked for: what was said of the last installation stays. */
+  private recheck(): Promise<void> | undefined {
+    if (this.unsupported()) return;
+    return this.run('checking', () => this.bridge.checkForUpdate(), true);
   }
 
   protected check(): Promise<void> {
     return this.run('checking', () => this.bridge.checkForUpdate());
   }
 
-  protected download(): Promise<void> {
-    return this.run('downloading', () => this.bridge.downloadUpdate());
+  protected async download(): Promise<void> {
+    await this.run('downloading', () => this.bridge.downloadUpdate());
+    // «Descargar» was disabled meanwhile and may be gone: the result, or the title of the section.
+    this.focus(this.status()?.downloaded ? '[data-focus="downloaded"]' : '#app-update-title');
   }
 
   protected install(): Promise<void> {
     return this.run('installing', () => this.bridge.installUpdate());
   }
 
-  private async run(activity: 'checking' | 'downloading' | 'installing', call: () => Promise<UpdateStatus>): Promise<void> {
+  private async run(activity: 'checking' | 'downloading' | 'installing', call: () => Promise<UpdateStatus>, unasked = false): Promise<void> {
     if (this.activity() !== null) return;
     this.activity.set(activity);
     this.error.set(null);
-    this.notInstalled.set(false);
+    if (!unasked) this.notInstalled.set(false);
     try {
       const status = await call();
       this.status.set(status);

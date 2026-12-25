@@ -11,12 +11,20 @@ import { bridgeErrorCode } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { FormError } from '../../shared/ui/form-error';
+import { injectFocus } from '../../shared/ui/focus';
+import { DEVICE_NAME_MAX, cleanDeviceName, pluginDeviceName } from './device-name';
 import { PhoneUnavailable } from './phone-unavailable';
 import { proposedDeviceName } from './proposed-device-name';
 import { ThisPhone } from './this-phone';
 
 /** How recent a link has to be to mark that Device as the probable one after a lost response. */
 const PROBABLE_WINDOW_MS = 15 * 60_000;
+
+/** A rejected relink does not revoke: the Device waits for it as before (Q148.3). */
+const rejectedRelink = (code: string | null) =>
+  code === 'link_rejected'
+    ? $localize`Cancelado: el móvil sigue pendiente de volver a vincularse. Puedes intentarlo de nuevo.`
+    : null;
 
 /** «Vincular este móvil» (`/this-device/link`): link, finish a link and relink (issue 0247). */
 @Component({
@@ -25,7 +33,7 @@ const PROBABLE_WINDOW_MS = 15 * 60_000;
   imports: [DatePipe, RouterLink, Button, FormError, PhoneUnavailable],
   providers: [ThisPhone],
   template: `
-    <h1 i18n>Vincular este móvil</h1>
+    <h1 i18n tabindex="-1">Vincular este móvil</h1>
     <div role="status">
       @if (done(); as done) {
         <p class="mt-4">
@@ -116,7 +124,8 @@ const PROBABLE_WINDOW_MS = 15 * 60_000;
         <form class="mt-4 flex flex-col gap-4" (submit)="linkNew($event)" novalidate [attr.aria-busy]="phone.busy()">
           <div class="dc-field">
             <label i18n class="dc-label" for="device-name">Nombre del Dispositivo</label>
-            <input class="dc-input" id="device-name" type="text" autocomplete="off" required [value]="name()" (input)="typed.set($any($event.target).value)" />
+            <input class="dc-input" id="device-name" type="text" autocomplete="off" required aria-describedby="device-name-hint" [value]="name()" (input)="typed.set($any($event.target).value)" />
+            <p i18n class="dc-hint" id="device-name-hint">Hasta 60 caracteres. Las comillas se quitan.</p>
           </div>
           <button dcButton type="submit" [disabled]="disabled()">
             @if (s.kind === 'revoked') {
@@ -163,6 +172,11 @@ export class LinkDevicePage {
   protected readonly disabled = computed(() => this.phone.busy() || !this.phone.online());
 
   constructor() {
+    const focus = injectFocus();
+    // The form goes away with what was pressed in it.
+    effect(() => {
+      if (this.done()) focus('h1');
+    });
     // Nothing typed, chosen or achieved in a Session is shown in the next one.
     effect(() => {
       this.phone.session();
@@ -178,14 +192,15 @@ export class LinkDevicePage {
   }
 
   protected isProbable(device: DeviceSummary): boolean {
-    return device.name === this.name().trim() && Date.now() - Date.parse(device.relinkedAt ?? device.linkedAt) < PROBABLE_WINDOW_MS;
+    return pluginDeviceName(device.name) === pluginDeviceName(this.name()) && Date.now() - Date.parse(device.relinkedAt ?? device.linkedAt) < PROBABLE_WINDOW_MS;
   }
 
   protected linkNew(event: Event): void {
     event.preventDefault();
-    const deviceName = this.name().trim();
-    if (deviceName.length < 1 || deviceName.length > 64 || /\p{Cc}/u.test(deviceName)) {
-      this.nameError.set({ text: $localize`El nombre del Dispositivo debe tener entre 1 y 64 caracteres`, details: [] });
+    const deviceName = cleanDeviceName(this.name());
+    const length = [...deviceName].length;
+    if (length < 1 || length > DEVICE_NAME_MAX || /\p{Cc}/u.test(this.name().trim())) {
+      this.nameError.set({ text: $localize`El nombre del Dispositivo debe tener entre 1 y 60 caracteres`, details: [] });
       return;
     }
     this.start((alive) => this.linkWithCode(alive, deviceName));
@@ -193,7 +208,7 @@ export class LinkDevicePage {
 
   protected relink(deviceId: string, deviceName: string | undefined): void {
     const name = deviceName ?? this.name();
-    this.start((alive) => this.linkWithCode(alive, name, deviceId));
+    this.start((alive) => this.linkWithCode(alive, name, deviceId), rejectedRelink);
   }
 
   /** The exchange was done: the plugin only asks for the confirmation again. */
@@ -209,6 +224,11 @@ export class LinkDevicePage {
   protected takeOver(): void {
     const device = this.candidates().find((d) => d.id === this.chosen());
     if (!device) return;
+    // Once forced, rejecting the confirmation does not undo it: the old credential is already gone.
+    const reword = (code: string | null) =>
+      code === 'cancelled_by_user' && this.forced.has(device.id)
+        ? $localize`Cancelado, pero el Dispositivo ya necesita revincularse: vuelve a pulsar «Terminar la vinculación»`
+        : rejectedRelink(code);
     this.start(async (alive) => {
       if (device.status !== 'relink_required' && !this.forced.has(device.id)) {
         try {
@@ -221,12 +241,12 @@ export class LinkDevicePage {
       }
       // For the person this finishes a link, even if the server sees a relink.
       if (alive()) await this.linkWithCode(alive, device.name, device.id, false);
-    });
+    }, reword);
   }
 
-  private start(operation: (alive: () => boolean) => Promise<void>): void {
+  private start(operation: (alive: () => boolean) => Promise<void>, reword?: (code: string | null) => string | null): void {
     this.nameError.set(null);
-    void this.phone.run(operation);
+    void this.phone.run(operation, reword);
   }
 
   /**

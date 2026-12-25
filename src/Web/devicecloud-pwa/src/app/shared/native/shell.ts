@@ -38,8 +38,12 @@ const answers: ServerProbe = (baseUrl) =>
 /** The one that answered at the start, the main one first; with none, the main one (app-android.md section 3.4). */
 async function chooseServer(urls: readonly string[], responds: ServerProbe): Promise<string> {
   if (urls.length < 2) return urls[0] ?? '';
-  const up = await Promise.all(urls.map(responds));
-  return urls[Math.max(up.indexOf(true), 0)];
+  // Probed at once, read in order of preference: an answer of the main one does not wait for the rest.
+  const probes = urls.map(responds);
+  for (const [index, probe] of probes.entries()) {
+    if (await probe) return urls[index];
+  }
+  return urls[0];
 }
 
 /** Never rejects: a failure of the bridge is part of the state, so that there is a screen for it. */

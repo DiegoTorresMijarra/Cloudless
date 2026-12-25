@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { NativeSignIn } from '../../core/auth/native-sign-in';
@@ -29,7 +29,7 @@ function pendingAuthorizeRequest(value: string | null): string | null {
 @Component({
   selector: 'app-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, AuthLayout, FormError],
+  imports: [ReactiveFormsModule, RouterLink, AuthLayout, FormError],
   template: `
     <app-auth-layout>
       <h1 i18n>Iniciar sesión</h1>
@@ -42,6 +42,7 @@ function pendingAuthorizeRequest(value: string | null): string | null {
           <button i18n class="dc-button dc-button-primary" type="button" [disabled]="busy()" (click)="signInNative()">
             Iniciar sesión
           </button>
+          <a i18n class="dc-touch self-start underline" routerLink="/setup/server">Cambiar de servidor</a>
         </div>
       } @else {
         <form class="mt-6 flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()" novalidate [attr.aria-busy]="busy()">

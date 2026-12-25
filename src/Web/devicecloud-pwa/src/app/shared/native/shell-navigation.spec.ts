@@ -1,5 +1,6 @@
+import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { NavigationEnd, Router, provideRouter } from '@angular/router';
 import { App } from '../../app';
 import { authGuard } from '../../core/auth/guards';
 import { AuthService } from '../../core/auth/auth.service';
@@ -12,6 +13,11 @@ const RUN = '1b0c9d8e-7f60-4e5d-9c3b-2a1f0e9d8c7b';
 describe('the screen of a tapped notification', () => {
   let navigate: ((event: NavigateEvent) => void) | undefined;
 
+  /** Who the phone copies for. */
+  let owner: string | undefined;
+
+  beforeEach(() => (owner = 'lucia'));
+
   async function start(native: boolean): Promise<Router> {
     navigate = undefined;
     const bridge = {
@@ -19,6 +25,7 @@ describe('the screen of a tapped notification', () => {
         if (event === 'navigate') navigate = listener;
         return { remove: async () => undefined };
       }),
+      getDeviceStatus: vi.fn(async () => ({ ownerUserName: owner })),
     } as unknown as DeviceCloudBackup;
     TestBed.configureTestingModule({
       imports: [App],
@@ -26,6 +33,7 @@ describe('the screen of a tapped notification', () => {
         provideRouter([{ path: '**', children: [] }]),
         { provide: SHELL, useValue: { ...BROWSER_SHELL, native } },
         { provide: DEVICE_CLOUD_BACKUP, useValue: bridge },
+        { provide: AuthService, useValue: { ensureSession: async () => true, user: () => ({ userName: 'Lucia' }) } },
       ],
     });
     TestBed.createComponent(App);
@@ -36,8 +44,8 @@ describe('the screen of a tapped notification', () => {
     const router = await start(true);
     await router.navigateByUrl('/files');
     navigate!(event);
-    await TestBed.inject(Router).navigated;
     await new Promise((done) => setTimeout(done));
+    await TestBed.inject(ApplicationRef).whenStable();
     return router.url;
   }
 
@@ -70,6 +78,14 @@ describe('the screen of a tapped notification', () => {
     ['a route that needs a Job and has none', { route: 'pending-deletions', params: {} }],
   ])('stays where it was with %s', async (_, event) => {
     expect(await urlAfter(event as NavigateEvent)).toBe('/files');
+  });
+
+  it.each<[string, NavigateEvent]>([
+    ['the report of a Run', { route: 'job-runs', params: { jobId: JOB, runId: RUN } }],
+    ['the deletions waiting', { route: 'pending-deletions', params: { jobId: JOB } }],
+  ])('opens «Este móvil» instead of %s when the phone copies for another account', async (_, event) => {
+    owner = 'marta';
+    expect(await urlAfter(event)).toBe('/this-device');
   });
 
   it('does not listen in the browser', async () => {
@@ -106,5 +122,16 @@ describe('the screen of a tapped notification', () => {
 
     await vi.waitFor(() => expect(auth.rememberReturnUrl).toHaveBeenCalledWith(`/runs/${RUN}`));
     expect(TestBed.inject(Router).url).toBe('/login');
+  });
+
+  it('navigates again to the screen it is already on, so that it is read again', async () => {
+    const router = await start(true);
+    await router.navigateByUrl(`/runs/${RUN}`);
+    const ended: string[] = [];
+    router.events.subscribe((e) => e instanceof NavigationEnd && ended.push(e.url));
+
+    navigate!({ route: 'job-runs', params: { runId: RUN } });
+
+    await vi.waitFor(() => expect(ended).toEqual([`/runs/${RUN}`]));
   });
 });

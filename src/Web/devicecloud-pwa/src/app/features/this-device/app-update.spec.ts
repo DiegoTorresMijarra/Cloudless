@@ -3,6 +3,7 @@ import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
 import { ThisDevicePage } from './this-device-page';
 import { Fakes, bridgeFailure, button, click, content, device, fakes, host, linkedPhone, phone, render } from './this-device-testing';
 import { TestBed } from '@angular/core/testing';
+import { settle } from '../form-testing';
 
 const current: UpdateStatus = { installedVersion: '1.0.0', downloaded: false };
 const offered: UpdateStatus = { ...current, available: { version: '1.1.0', sizeBytes: 12 * 1024 * 1024 } };
@@ -161,5 +162,65 @@ describe('«Versión de la app» (issue 0251)', () => {
     const fixture = await open(fake);
     expect(content(fixture)).not.toContain('Versión de la app');
     expect(fake.bridge.checkForUpdate).not.toHaveBeenCalled();
+  });
+
+  it('checks once the connection is back when it was opened without it', async () => {
+    const fake = setup();
+    fake.online.set(false);
+    const fixture = await open(fake);
+    expect(fake.bridge.checkForUpdate).not.toHaveBeenCalled();
+    fake.online.set(true);
+    await settle(fixture);
+    expect(content(fixture)).toContain('Hay una versión nueva: 1.1.0 (12 MB)');
+  });
+
+  const announcement = { key: 'updateAvailable', severity: 'info', at: '2026-12-01T08:00:00Z' } as const;
+
+  it('checks again when the phone announces a new version, instead of saying it is up to date', async () => {
+    const fake = setup(current);
+    const fixture = await open(fake);
+    fake.bridge.getDeviceStatus.mockResolvedValue(linkedPhone({ notices: [announcement] }));
+    fake.bridge.checkForUpdate.mockResolvedValue(offered);
+    fake.statusChanged();
+    await settle(fixture);
+    expect(content(fixture)).toContain('Hay una versión nueva: 1.1.0 (12 MB)');
+    expect(content(fixture)).not.toContain('La app está al día');
+  });
+
+  it('does not say it is up to date beside the announcement, even if the check finds nothing', async () => {
+    const fake = setup(current);
+    fake.bridge.getDeviceStatus.mockResolvedValue(linkedPhone({ notices: [announcement] }));
+    const fixture = await open(fake);
+    expect(content(fixture)).toContain('Hay una versión nueva de la app');
+    expect(content(fixture)).not.toContain('La app está al día');
+  });
+
+  it('checks again when the app comes back to the front, keeping what it said of the installation', async () => {
+    const fake = setup(downloaded);
+    fake.bridge.checkForUpdate.mockResolvedValue(downloaded);
+    fake.bridge.installUpdate.mockRejectedValue(bridgeFailure('cancelled_by_user'));
+    const fixture = await open(fake);
+    await click(fixture, 'Instalar');
+    fake.bridge.checkForUpdate.mockClear();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle(fixture);
+    expect(fake.bridge.checkForUpdate).toHaveBeenCalledTimes(1);
+    expect(content(fixture)).toContain('No se ha instalado nada');
+    vi.restoreAllMocks();
+  });
+
+  it('moves the focus to the result of the download, as «Descargar» gives way to «Instalar»', async () => {
+    const fixture = await open(setup());
+    await click(fixture, 'Descargar');
+    expect(document.activeElement?.textContent?.trim()).toBe('La actualización está descargada y comprobada.');
+  });
+
+  it('keeps the focus in the section when the download fails', async () => {
+    const fake = setup();
+    fake.bridge.downloadUpdate.mockRejectedValue(bridgeFailure('network'));
+    const fixture = await open(fake);
+    await click(fixture, 'Descargar');
+    expect(document.activeElement?.textContent?.trim()).toBe('Versión de la app');
   });
 });

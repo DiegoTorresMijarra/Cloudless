@@ -23,28 +23,38 @@ const statusRegion = (fixture: Awaited<ReturnType<typeof view>>) =>
   [...host(fixture).querySelectorAll('[role="status"]')].map((e) => e.textContent!.replace(/\s+/g, ' ').trim()).join('|');
 
 describe('«Este móvil»: estado de las copias (issue 0249)', () => {
-  it('shows the date of the last successful Run, read from the server', async () => {
-    const fake = linked([job({ lastRun: { startedAt: ago(1), finishedAt: ago(1), phase: 'failed' } })]);
+  it('shows the date of the last successful Run that the server keeps for the Job', async () => {
+    const fake = linked([job({ lastRun: { startedAt: ago(1), finishedAt: ago(1), phase: 'done' } })]);
     const good = ago(30);
-    fake.backup.runs.mockReturnValue(of({ items: [serverRun('failed', ago(1)), serverRun('completed_with_errors', good)], nextCursor: null }));
+    fake.backup.jobs.mockReturnValue(of([{ id: 'j1', lastSuccessfulRunAt: good }]));
+    // A newer Run that ended with errors is not a success.
+    fake.backup.runs.mockReturnValue(of({ items: [serverRun('completed_with_errors', ago(1))], nextCursor: null }));
     const fixture = await view(fake);
     expect(content(fixture)).toContain(`Última Ejecución correcta: ${formatDateTime(good)}`);
-    expect(fake.backup.runs).toHaveBeenCalledWith('j1');
   });
 
-  it('says there is no successful Run yet', async () => {
-    const fixture = await view(linked([job()]));
-    expect(content(fixture)).toContain('Todavía no hay ninguna Ejecución correcta.');
+  it('says there is no successful Run yet when the server says so', async () => {
+    const fake = linked([job()]);
+    fake.backup.jobs.mockReturnValue(of([{ id: 'j1', lastSuccessfulRunAt: null }]));
+    fake.backup.runs.mockReturnValue(of({ items: [serverRun('completed', ago(1))], nextCursor: null }));
+    expect(content(await view(fake))).toContain('Todavía no hay ninguna Ejecución correcta.');
   });
 
-  it('falls back to the bridge, or says it does not know, without the server', async () => {
-    const done = ago(2);
-    const fake = linked([job({ lastRun: { startedAt: done, finishedAt: done, phase: 'done' } }), job({ jobId: 'j2', name: 'Docs' })]);
-    fake.backup.jobs.mockReturnValue(throwError(() => new Error('offline')));
-    fake.backup.runs.mockReturnValue(throwError(() => new Error('offline')));
+  it('claims nothing when the server does not give the field', async () => {
+    const fake = linked([job({ lastRun: { startedAt: ago(1), finishedAt: ago(1), phase: 'done' } })]);
+    fake.backup.jobs.mockReturnValue(of([{ id: 'j1' }]));
+    fake.backup.runs.mockReturnValue(of({ items: [serverRun('completed', ago(1))], nextCursor: null }));
     const fixture = await view(fake);
-    expect(content(fixture)).toContain(`Última Ejecución correcta: ${formatDateTime(done)}`);
+    expect(content(fixture)).toContain('Fotos');
+    expect(content(fixture)).not.toContain('Ejecución correcta');
+  });
+
+  it('says it does not know without the server, whatever the phone did', async () => {
+    const fake = linked([job({ lastRun: { startedAt: ago(2), finishedAt: ago(2), phase: 'done' } })]);
+    fake.backup.jobs.mockReturnValue(throwError(() => new Error('offline')));
+    const fixture = await view(fake);
     expect(content(fixture)).toContain('Fecha de la última Ejecución correcta no disponible sin conexión con el servidor.');
+    expect(content(fixture)).not.toContain('Última Ejecución correcta:');
   });
 
   it('shows the next time as approximate, a disabled Job and why the last Run ended', async () => {
@@ -154,6 +164,31 @@ describe('«Este móvil»: estado de las copias (issue 0249)', () => {
       expect(statusRegion(fixture)).toContain('Copia de «Fotos»: subiendo');
       // The counts change all the time: a screen reader only hears the phase.
       expect(statusRegion(fixture)).not.toContain('1,5 KB');
+    });
+
+    it('does not keep promising a few seconds once they have passed', async () => {
+      const fake = linked([job()]);
+      const fixture = await view(fake);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        button(fixture, 'Copiar ahora')!.click();
+        await vi.advanceTimersByTimeAsync(30_000);
+        fixture.detectChanges();
+        expect(statusRegion(fixture)).toContain('La copia pedida todavía no ha empezado: Android decide el momento.');
+        expect(statusRegion(fixture)).not.toContain('en unos segundos');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('says the requested copy waits for the connection while there is none', async () => {
+      const fake = linked([job()]);
+      const fixture = await view(fake);
+      await click(fixture, 'Copiar ahora');
+      fake.online.set(false);
+      await settle(fixture);
+      expect(statusRegion(fixture)).toContain('Se ha pedido la copia: empezará cuando vuelva la conexión.');
+      expect(statusRegion(fixture)).not.toContain('en unos segundos');
     });
 
     it('stops it and says when it goes on', async () => {

@@ -204,8 +204,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test('estado, exención aceptada, «Copiar ahora» y «Detener»', async ({ page }) => {
       const app = await launch(page, NAS);
       app.server.devices.push(fakeDevice('d1', 'Pixel de Lucía'));
-      app.server.jobs.push({ id: 'j1', overdueSince: new Date(Date.now() - 3600_000).toISOString() });
       const done = new Date(Date.now() - 4 * 3600_000).toISOString();
+      app.server.jobs.push({ id: 'j1', overdueSince: new Date(Date.now() - 3600_000).toISOString(), lastSuccessfulRunAt: done });
       app.server.runs.push({ id: 'r1', state: 'completed', startedAt: done, finishedAt: done, endReason: null });
       app.phone.status = { ...lucias, jobs: [fotos], battery: restricted, notificationsAllowed: false };
       await open(page, app);

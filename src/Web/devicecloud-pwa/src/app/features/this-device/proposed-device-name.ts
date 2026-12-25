@@ -4,5 +4,5 @@
  */
 export function proposedDeviceName(userAgent: string): string {
   const model = /Android [\d.]+; ([^;)]+?)(?: Build\/[^;)]*)?[;)]/.exec(userAgent)?.[1].trim();
-  return model && model !== 'K' ? model.slice(0, 64) : $localize`Mi móvil`;
+  return model && model !== 'K' ? model.slice(0, 60) : $localize`Mi móvil`;
 }

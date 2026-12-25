@@ -1,23 +1,27 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, PendingTasks, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { BackupApi } from '../../shared/api/backup-api';
+import { BackupApi, Job } from '../../shared/api/backup-api';
 import { DeviceStatus, JobStatus, RunProgressEvent } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { endReasonText } from '../../shared/ui/end-reason';
+import { injectFocus } from '../../shared/ui/focus';
 import { formatBytes, formatDateTime } from '../../shared/ui/format';
 import { RegrantSource } from '../../shared/native/regrant-source';
 import { actionError } from '../../shared/native/action-error';
 import { isTerminalPhase, noticeView, phaseText, sourceView } from './status-texts';
 import { ThisPhone } from './this-phone';
 
-/** When the server says the last successful Run of a Job ended. */
-type LastSuccess = { readonly kind: 'at'; readonly at: string } | { readonly kind: 'never' | 'not_recent' | 'unknown' };
+/** After this long without progress a requested copy is no longer announced as about to start. */
+const REQUEST_PATIENCE_MS = 30_000;
 
+/** What the server says about the Jobs of this phone. */
 interface ServerData {
+  readonly reachable: boolean;
   readonly overdue: ReadonlySet<string>;
-  readonly lastSuccess: ReadonlyMap<string, LastSuccess>;
+  /** Per Job: the end of its last successful Run, or null when there is none. Jobs without the field are left out. */
+  readonly lastSuccess: ReadonlyMap<string, string | null>;
 }
 
 /** What was heard of a Job since the phone was last read; it lapses once the phone reports another end of Run. */
@@ -36,7 +40,7 @@ interface Heard {
   imports: [RouterLink, Button, RegrantSource],
   template: `
     <section class="dc-card mt-6" aria-labelledby="backup-status-title">
-      <h2 i18n id="backup-status-title" class="text-lg font-semibold">Copias</h2>
+      <h2 i18n id="backup-status-title" tabindex="-1" class="text-lg font-semibold">Copias</h2>
       @for (notice of notices(); track $index) {
         <p class="mt-2 break-words" [class]="notice.severity === 'error' ? 'dc-alert' : notice.severity === 'warning' ? 'dc-warning' : 'dc-hint'">
           {{ notice.text }}
@@ -90,7 +94,11 @@ interface Heard {
             <div role="status" class="mt-2">
               @if (view.progress; as progress) {
                 <p><ng-container i18n>Copia de «{{ view.job.name }}»:</ng-container> {{ phase(progress.phase) }}</p>
-              } @else if (view.requested) {
+              } @else if (view.requested === 'offline') {
+                <p i18n class="dc-hint">Se ha pedido la copia: empezará cuando vuelva la conexión.</p>
+              } @else if (view.requested === 'late') {
+                <p i18n class="dc-hint">La copia pedida todavía no ha empezado: Android decide el momento.</p>
+              } @else if (view.requested === 'soon') {
                 <p i18n class="dc-hint">Se ha pedido la copia: empezará en unos segundos.</p>
               }
             </div>
@@ -120,6 +128,7 @@ export class BackupStatus {
   private readonly api = inject(BackupApi);
   private readonly phone = inject(ThisPhone);
   private readonly pending = inject(PendingTasks);
+  private readonly focus = injectFocus();
 
   readonly status = input.required<DeviceStatus>();
 
@@ -129,6 +138,9 @@ export class BackupStatus {
   private readonly server = signal<ServerData | null>(null);
   private readonly live = signal<ReadonlyMap<string, Heard>>(new Map());
   private readonly requested = signal<ReadonlyMap<string, Heard>>(new Map());
+  /** The requests that have waited too long. */
+  private readonly late = signal<ReadonlySet<Heard>>(new Set());
+  private readonly timers: ReturnType<typeof setTimeout>[] = [];
   /** Start of the Runs stopped here: the phone may go on reporting them as unfinished. */
   private readonly stopped = signal<ReadonlySet<string>>(new Set());
   private loads = 0;
@@ -142,12 +154,13 @@ export class BackupStatus {
       const run = job.lastRun;
       const unfinished = !!run && !run.finishedAt && !isTerminalPhase(run.phase) && !this.stopped().has(run.startedAt);
       const quota = status.notices.find((n) => n.key === `quota_exceeded:${job.jobId}`);
+      const request = current(this.requested().get(job.jobId), job);
       return {
         job,
         progress,
-        requested: !!current(this.requested().get(job.jobId), job),
+        requested: request && (!this.phone.online() ? 'offline' : this.late().has(request) ? 'late' : 'soon'),
         running: !!progress || unfinished,
-        lastSuccess: server ? successText(server.lastSuccess.get(job.jobId), job) : null,
+        lastSuccess: server ? successText(server, job.jobId) : null,
         endReason: run?.endReason ? endReasonText(run.endReason) : null,
         next: job.enabled && job.nextRunAt ? $localize`Próxima copia prevista hacia el ${formatDateTime(job.nextRunAt)}:date: (aproximada: Android decide el momento)` : null,
         quota: run?.endReason === 'quota_exceeded' || !!quota,
@@ -187,6 +200,7 @@ export class BackupStatus {
     const listener = this.bridge.addListener('runProgress', (event) => this.heard(event));
     inject(DestroyRef).onDestroy(() => {
       this.loads++;
+      this.timers.forEach(clearTimeout);
       void listener.then((handle) => handle.remove()).catch(() => undefined);
     });
   }
@@ -206,8 +220,14 @@ export class BackupStatus {
   protected runNow(jobId: string): Promise<void> {
     return this.act(async () => {
       await this.bridge.runNow({ jobId });
-      if (!this.live().has(jobId)) this.requested.update((all) => new Map(all).set(jobId, { since: this.finishedAt(jobId) }));
+      if (!this.live().has(jobId)) this.waitFor(jobId);
     });
+  }
+
+  private waitFor(jobId: string): void {
+    const request: Heard = { since: this.finishedAt(jobId) };
+    this.requested.update((all) => new Map(all).set(jobId, request));
+    this.timers.push(setTimeout(() => this.late.update((all) => new Set([...all, request])), REQUEST_PATIENCE_MS));
   }
 
   protected stop(): Promise<void> {
@@ -222,6 +242,8 @@ export class BackupStatus {
 
   protected regranted(): void {
     this.granted.set($localize`Permiso concedido de nuevo.`);
+    // The button goes away with the missing permission.
+    this.focus('#backup-status-title');
     void this.phone.refresh();
   }
 
@@ -260,27 +282,12 @@ export class BackupStatus {
 
   private async load(): Promise<void> {
     const load = ++this.loads;
-    const { deviceId, jobs } = this.status();
+    const { deviceId } = this.status();
     if (!deviceId) return;
-    const [overdue, lastSuccess] = await Promise.all([
-      firstValueFrom(this.api.jobs(deviceId))
-        .then((all) => all.filter((job) => job.overdueSince).map((job) => job.id))
-        .catch(() => []),
-      Promise.all(jobs.map(async (job) => [job.jobId, await this.lastSuccessOf(job.jobId)] as const)),
-    ]);
-    if (load === this.loads) this.server.set({ overdue: new Set(overdue), lastSuccess: new Map(lastSuccess) });
-  }
-
-  /** Only the first page, the most recent Runs, is looked at. */
-  private async lastSuccessOf(jobId: string): Promise<LastSuccess> {
-    try {
-      const page = await firstValueFrom(this.api.runs(jobId));
-      const good = page.items.find((run) => run.state === 'completed' || run.state === 'completed_with_errors');
-      if (good?.finishedAt) return { kind: 'at', at: good.finishedAt };
-      return { kind: page.nextCursor ? 'not_recent' : 'never' };
-    } catch {
-      return { kind: 'unknown' };
-    }
+    const data = await firstValueFrom(this.api.jobs(deviceId))
+      .then((jobs) => serverData(jobs))
+      .catch(() => ({ reachable: false, overdue: new Set<string>(), lastSuccess: new Map<string, string | null>() }));
+    if (load === this.loads) this.server.set(data);
   }
 }
 
@@ -294,11 +301,18 @@ function without<T>(all: ReadonlyMap<string, T>, key: string): ReadonlyMap<strin
   return next;
 }
 
-/** Without the server, a finished last Run of the phone is as good a date; an older success cannot be known. */
-function successText(success: LastSuccess | undefined, job: JobStatus): string {
-  const at = success?.kind === 'at' ? success.at : success?.kind === 'unknown' && job.lastRun?.phase === 'done' ? job.lastRun.finishedAt : undefined;
-  if (at) return $localize`Última Ejecución correcta: ${formatDateTime(at)}:date:`;
-  if (success?.kind === 'never') return $localize`Todavía no hay ninguna Ejecución correcta.`;
-  if (success?.kind === 'not_recent') return $localize`Ninguna de las Ejecuciones más recientes fue correcta.`;
-  return $localize`Fecha de la última Ejecución correcta no disponible sin conexión con el servidor.`;
+function serverData(jobs: readonly Job[]): ServerData {
+  return {
+    reachable: true,
+    overdue: new Set(jobs.filter((job) => job.overdueSince).map((job) => job.id)),
+    lastSuccess: new Map(jobs.flatMap((job) => (job.lastSuccessfulRunAt === undefined ? [] : [[job.id, job.lastSuccessfulRunAt] as const]))),
+  };
+}
+
+/** Only the server knows it: what the phone reports of its last Run does not say whether it was a success. */
+function successText(server: ServerData, jobId: string): string | null {
+  if (!server.reachable) return $localize`Fecha de la última Ejecución correcta no disponible sin conexión con el servidor.`;
+  const at = server.lastSuccess.get(jobId);
+  if (at === undefined) return null;
+  return at === null ? $localize`Todavía no hay ninguna Ejecución correcta.` : $localize`Última Ejecución correcta: ${formatDateTime(at)}:date:`;
 }

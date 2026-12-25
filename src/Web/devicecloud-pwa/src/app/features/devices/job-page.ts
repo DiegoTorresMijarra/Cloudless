@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { combineLatest, firstValueFrom } from 'rxjs';
@@ -8,6 +8,7 @@ import { describeError } from '../../core/http/error-messages';
 import { BackupApi, Job, RunSummary } from '../../shared/api/backup-api';
 import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
+import { onRevisit } from '../../shared/ui/revisit';
 import { runStateLabel } from '../../shared/ui/run-state';
 import { RunAccess } from './run-access';
 import { PendingDeletionSection } from './pending-deletion-section';
@@ -100,6 +101,7 @@ export class JobPage {
   protected readonly moreError = signal<string | null>(null);
   protected readonly overdueSince = signal<string | null>(null);
   protected readonly deviceText = signal('');
+  private readonly deletions = viewChild(PendingDeletionSection);
   private generation = 0;
 
   constructor() {
@@ -111,6 +113,7 @@ export class JobPage {
         this.userId.set(query.get('userId'));
         void this.load();
       });
+    onRevisit(() => void this.reread());
   }
 
   protected state(run: RunSummary): string {
@@ -156,6 +159,28 @@ export class JobPage {
       if (generation === this.generation) this.moreError.set(describeError(toApiError(error)).text);
     } finally {
       if (generation === this.generation) this.busy.set(false);
+    }
+  }
+
+  /** Without blanking the screen: the Runs already loaded with «Cargar más» stay below the newest ones. */
+  private async reread(): Promise<void> {
+    if (!this.runs()) return this.loadError() ? this.load() : undefined;
+    const generation = this.generation;
+    try {
+      const job = await firstValueFrom(this.api.job(this.jobId()));
+      if (generation !== this.generation) return;
+      this.job.set(job);
+      void this.deletions()?.reread();
+      void this.loadDevice(job, generation);
+      const page = await firstValueFrom(this.api.runs(job.id));
+      if (generation !== this.generation) return;
+      const fresh = new Set(page.items.map((run) => run.id));
+      const older = this.runs()!.filter((run) => !fresh.has(run.id));
+      // With nothing older on screen, this page says whether there is more.
+      if (!older.length) this.cursor.set(page.nextCursor);
+      this.runs.set([...page.items, ...older]);
+    } catch {
+      // What is on screen stays: the next visit reads it again.
     }
   }
 

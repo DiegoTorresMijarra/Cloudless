@@ -13,6 +13,13 @@ const serverRoute = {
   loadComponent: () => import('./features/setup-server/server-page').then((m) => m.ServerPage),
 };
 
+/** Unlinking this phone only, with no Session: the one way out when the old server is gone (Q148.2). */
+const localUnlinkRoute = {
+  path: 'setup/server/unlink',
+  title: $localize`Desvincular este móvil · Device Cloud`,
+  loadComponent: () => import('./features/this-device/unlink-local-page').then((m) => m.UnlinkLocalPage),
+};
+
 /** «Este móvil», inside the shell and only in the Android app (pwa.md section 15.2). */
 const thisDeviceRoutes: Routes = [
   {
@@ -228,5 +235,5 @@ export function appRoutes(shell: ShellState): Routes {
   const withThisDevice = routes.map((route) =>
     route.path === '' && route.children ? { ...route, children: [...thisDeviceRoutes, ...route.children] } : route,
   );
-  return [serverRoute, ...withThisDevice];
+  return [serverRoute, localUnlinkRoute, ...withThisDevice];
 }

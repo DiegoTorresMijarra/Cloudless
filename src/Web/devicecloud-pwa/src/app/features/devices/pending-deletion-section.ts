@@ -122,6 +122,21 @@ export class PendingDeletionSection implements OnInit {
     void this.refresh();
   }
 
+  /** Read again without undoing what the user is doing on the deletion that is still waiting. */
+  async reread(): Promise<void> {
+    if (this.busy()) return;
+    const round = this.round;
+    try {
+      const list = await firstValueFrom(this.api.pendingDeletions(this.jobId()));
+      const waiting = list.find((d) => d.state === 'pending') ?? null;
+      if (round !== this.round || waiting?.id === this.pending()?.id) return;
+      this.loadError.set(null);
+      this.show(waiting);
+    } catch {
+      // What is on screen stays.
+    }
+  }
+
   protected countText(count: number): string {
     return pendingCountText(count);
   }

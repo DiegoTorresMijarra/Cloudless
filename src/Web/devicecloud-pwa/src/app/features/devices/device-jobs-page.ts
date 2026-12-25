@@ -216,14 +216,14 @@ export class DeviceJobsPage {
       );
     }
     this.focus(edited ? `edit-${edited.id}` : 'new');
-    this.refreshPhone();
+    void this.refreshPhone();
     await this.loadJobs(this.generation);
   }
 
   protected async runNow(job: Job): Promise<void> {
     await this.act(job, async () => {
       const { runRequestedAt } = await firstValueFrom(this.api.runNow(job.id));
-      this.refreshPhone();
+      void this.refreshPhone();
       return $localize`El equipo lo recogerá en su próxima consulta (pedido el ${formatDateTime(runRequestedAt)}:date:).`;
     });
   }
@@ -231,6 +231,7 @@ export class DeviceJobsPage {
   protected async toggle(job: Job): Promise<void> {
     await this.act(job, async () => {
       await firstValueFrom(this.api.setEnabled(job.id, !job.enabled));
+      void this.refreshPhone();
       return job.enabled ? $localize`Job desactivado.` : $localize`Job activado.`;
     });
   }
@@ -244,6 +245,7 @@ export class DeviceJobsPage {
     if (!confirmed) return;
     const done = await this.act(job, async () => {
       await firstValueFrom(this.api.delete(job.id));
+      void this.refreshPhone();
       return $localize`Job eliminado.`;
     });
     if (done) {
@@ -253,8 +255,14 @@ export class DeviceJobsPage {
   }
 
   /** In the app, the engine reads the Jobs now instead of at its next round; the server already has them. */
-  private refreshPhone(): void {
-    if (this.native) void this.bridge.refreshJobs().catch(() => undefined);
+  private async refreshPhone(): Promise<void> {
+    if (!this.native) return;
+    const deviceId = this.deviceId();
+    try {
+      if ((await this.bridge.getDeviceStatus()).deviceId === deviceId) await this.bridge.refreshJobs();
+    } catch {
+      // The engine reads them at its next round.
+    }
   }
 
   private async act(job: Job, run: () => Promise<string>): Promise<boolean> {

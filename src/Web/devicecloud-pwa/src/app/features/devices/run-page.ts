@@ -6,6 +6,7 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
 import { BackupApi, Job, RunDetail, RunIssue, RunIssues } from '../../shared/api/backup-api';
+import { onRevisit } from '../../shared/ui/revisit';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { formatBytes, formatDateTime } from '../../shared/ui/format';
@@ -160,6 +161,7 @@ export class RunPage {
         this.userId.set(query.get('userId'));
         void this.load();
       });
+    onRevisit(() => void this.reread());
   }
 
   protected state(run: RunDetail): string {
@@ -217,6 +219,21 @@ export class RunPage {
     if (generation !== this.generation) return;
     if (ended) await this.reload(generation);
     this.busy.set(false);
+  }
+
+  /** Without blanking the screen or moving the focus; what failed to load is loaded from the start. */
+  private async reread(): Promise<void> {
+    if (!this.run()) return this.error() ? this.load() : undefined;
+    if (this.busy()) return;
+    const generation = this.generation;
+    try {
+      const run = await firstValueFrom(this.api.run(this.runId()));
+      if (generation !== this.generation) return;
+      this.run.set(run);
+      await this.loadIssues(generation);
+    } catch {
+      // What is on screen stays: the next visit reads it again.
+    }
   }
 
   /** After an end: the button goes away, so the focus moves to the heading. */

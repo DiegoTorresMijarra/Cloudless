@@ -340,4 +340,19 @@ describe('Formulario de Jobs en este móvil (issue 0248)', () => {
     expect(root().textContent).toContain('Job «Móvil» guardado.');
     expect(root().querySelector('[role=alert]')).toBeNull();
   });
+
+  it.each([
+    ['Desactivar', (url: string) => url === '/api/backup/jobs/j1/disable' || url.startsWith('/api/backup/jobs/j1')],
+    ['Eliminar', (url: string) => url === '/api/backup/jobs/j1'],
+  ])('«%s» makes this phone read its Jobs again, and not for another Device', async (action, matches) => {
+    for (const [deviceId, calls] of [['d1', 1], ['other', 0]] as const) {
+      TestBed.resetTestingModule();
+      configure(true, deviceId);
+      await open([job([{ name: 'Docs', clientPath: TREE, filters: null }])]);
+      await click(action);
+      backend.expectOne((r) => r.method !== 'GET' && matches(r.url)).flush(null);
+      await settle(harness.fixture);
+      expect(bridge.refreshJobs, deviceId).toHaveBeenCalledTimes(calls);
+    }
+  });
 });

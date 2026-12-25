@@ -70,6 +70,9 @@ class AgentGraph private constructor(private val context: Context, private val v
     val runGate by lazy { RunGate(store, clock, environment.processBootId) }
     internal val runControl = RunControl()
 
+    /** How long a stopped run keeps its notification and its component (app-android.md §7.3). */
+    internal var stopBudget = SliceLimits.OnTimeoutStopBudget
+
     /** Whether an activity of the app is on screen, one of the cases that may start a foreground service. */
     internal var appVisible: () -> Boolean = ::processVisible
 

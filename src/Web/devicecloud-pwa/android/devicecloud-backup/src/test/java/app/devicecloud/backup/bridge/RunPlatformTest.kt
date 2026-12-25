@@ -1,5 +1,8 @@
 package app.devicecloud.backup.bridge
 
+import org.robolectric.util.ReflectionHelpers
+import kotlin.time.Duration.Companion.milliseconds
+import android.os.PersistableBundle
 import android.app.Application
 import android.app.Notification
 import android.app.job.JobParameters
@@ -272,5 +275,85 @@ class RunPlatformTest {
 
         assertEquals(true to true, stopped)
         assertEquals(StopReason.ForegroundTimeout, runBlocking { reason.await() })
+    }
+
+    /** A slice whose engine takes long to reach a safe point once stopped. */
+    private fun slowToStop(release: CompletableDeferred<Unit>, started: CompletableDeferred<Unit>) {
+        graph.stopBudget = 50.milliseconds
+        graph.runSlice = RunSlice { _, _ ->
+            started.complete(Unit)
+            release.await()
+            SliceOutcome.Done
+        }
+    }
+
+    private fun pressStop() = StopRunReceiver().onReceive(context, Intent(context, StopRunReceiver::class.java))
+
+    private fun leaseIsTaken(): Boolean = runBlocking {
+        graph.runGate.tryAcquire(LeaseKind.Worker)?.also { graph.runGate.release(it) } == null
+    }
+
+    @Test
+    fun theServiceStopsInTimeWhenTheEngineIsSlowToStop() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val service = startCopyNow()
+        await("the slice starts") { started.isCompleted }
+
+        pressStop()
+        await("the service stops while the engine goes on") { shadowOf(service).isStoppedBySelf }
+        val seen = shadowOf(service).isForegroundStopped to leaseIsTaken()
+        release.complete(Unit)
+
+        assertEquals(true to true, seen)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theJobIsFinishedInTimeWhenTheEngineIsSlowToStop() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val service = Robolectric.buildService(CopyNowJobService::class.java).create().get()
+        val params = jobParameters(7, "job")
+        service.onStartJob(params)
+        await("the slice starts") { started.isCompleted }
+
+        pressStop()
+        await("the job is finished while the engine goes on") { shadowOf(service).isJobFinished }
+        val taken = leaseIsTaken()
+        release.complete(Unit)
+
+        assertEquals(true, taken)
+    }
+
+    @Test
+    fun theWorkEndsInTimeWhenTheEngineIsSlowToStop() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val result = java.util.concurrent.CompletableFuture<ListenableWorker.Result>()
+        val worker = Thread { result.complete(work()) }.apply { start() }
+        await("the slice starts") { started.isCompleted }
+
+        pressStop()
+        val ended = runCatching { result.get(5, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+        val taken = leaseIsTaken()
+        release.complete(Unit)
+        worker.join()
+
+        assertEquals(ListenableWorker.Result.success() to true, ended to taken)
+    }
+
+    /** JobParameters has no public constructor: only the two fields the service reads are filled. */
+    private fun jobParameters(id: Int, jobId: String): JobParameters {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe")
+            .apply { isAccessible = true }.get(null)
+        val params = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+            .invoke(unsafe, JobParameters::class.java) as JobParameters
+        ReflectionHelpers.setField(params, "jobId", id)
+        ReflectionHelpers.setField(params, "extras", PersistableBundle().apply { putString(CopyNowStarter.EXTRA_JOB_ID, jobId) })
+        return params
     }
 }

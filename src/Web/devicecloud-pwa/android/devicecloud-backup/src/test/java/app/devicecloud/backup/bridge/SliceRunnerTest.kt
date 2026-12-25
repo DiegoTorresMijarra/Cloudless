@@ -22,13 +22,16 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -358,6 +361,39 @@ class SliceRunnerTest {
         }
 
         assertEquals(StopReason.SystemStopped to true, stop.requested().value to leaseIsFree())
+    }
+
+    @Test
+    fun aSliceThatCannotBeInterruptedKeepsItsLeaseAfterTheBudget() = runBlocking {
+        val started = Channel<Unit>(1)
+        val cancelled = Channel<Unit>(1)
+        val release = CompletableDeferred<Unit>()
+        val runner = runner({ _, _ ->
+            try {
+                started.send(Unit)
+                awaitCancellation()
+            } finally {
+                // Still writing, in a call that cannot be interrupted.
+                cancelled.trySend(Unit)
+                withContext(NonCancellable) { release.await() }
+            }
+        }, stopBudget = 10.milliseconds)
+
+        withTimeout(10.seconds) {
+            val running = launch(Dispatchers.Default) { runner.run(permit(), host, stop, 8.minutes) }
+            assertNotNull("the slice never started", withTimeoutOrNull(2.seconds) { started.receive() })
+            assertNotNull("no heartbeat", withTimeoutOrNull(2.seconds) { beaten.receive() })
+            running.cancel()
+            cancelled.receive()
+            clock.advance(RunGate.HEARTBEAT_INTERVAL)
+            beats.send(Unit)
+            val renewed = withTimeoutOrNull(2.seconds) { beaten.receive() }
+            release.complete(Unit)
+            running.join()
+
+            assertNotNull("the lease is no longer renewed", renewed)
+        }
+        assertEquals(true, leaseIsFree())
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewFeature
 import app.devicecloud.backup.bridge.AuthorizationPolicy
+import app.devicecloud.testing.Screen
 import java.io.File
 import java.util.Collections
 import okhttp3.mockwebserver.Dispatcher
@@ -171,7 +172,9 @@ class AuthorizationTest {
     }
 
     private fun find(selector: BySelector): UiObject2 =
-        checkNotNull(device.wait(Until.findObject(selector), TIMEOUT_MILLIS)) { "Not on screen: $selector" }
+        checkNotNull(device.wait(Until.findObject(selector), TIMEOUT_MILLIS)) {
+            "Not on screen: $selector. ${Screen.describe("authorization")}"
+        }
 
     private fun respond(request: RecordedRequest): MockResponse {
         val path = request.path.orEmpty()

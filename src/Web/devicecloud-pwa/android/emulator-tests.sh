@@ -107,6 +107,8 @@ for scale in window_animation_scale transition_animation_scale animator_duration
   shell settings put global "$scale" 0
 done
 shell svc power stayon true
+# No swipe lockscreen over the tests; a PIN set by one of them still locks.
+shell locksettings set-disabled true
 shell input keyevent KEYCODE_WAKEUP
 shell wm dismiss-keyguard
 

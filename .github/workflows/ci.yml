@@ -539,8 +539,10 @@ jobs:
             src/Web/devicecloud-pwa/android/build/emulator
             src/Web/devicecloud-pwa/android/devicecloud-backup/build/reports
             src/Web/devicecloud-pwa/android/devicecloud-backup/build/outputs/androidTest-results
+            src/Web/devicecloud-pwa/android/devicecloud-backup/build/outputs/connected_android_test_additional_output
             src/Web/devicecloud-pwa/android/app/build/reports
             src/Web/devicecloud-pwa/android/app/build/outputs/androidTest-results
+            src/Web/devicecloud-pwa/android/app/build/outputs/connected_android_test_additional_output
           if-no-files-found: ignore
 
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS

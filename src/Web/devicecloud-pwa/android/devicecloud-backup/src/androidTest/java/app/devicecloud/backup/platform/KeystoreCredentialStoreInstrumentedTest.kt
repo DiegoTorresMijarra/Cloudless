@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.StoredCredential
+import app.devicecloud.testing.Screen
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
@@ -97,16 +98,21 @@ class KeystoreCredentialStoreInstrumentedTest {
     private fun removePin(keyguard: KeyguardManager) {
         device.executeShellCommand("locksettings clear --old $PIN")
         waitUntil("the PIN is removed") { !keyguard.isDeviceSecure }
+        // Without a PIN the device counts as unlocked while the keyguard still covers every window, and a
+        // dismissal asked before the screen is awake leaves its PIN pad there for the rest of the run.
         device.executeShellCommand("input keyevent KEYCODE_WAKEUP")
-        device.executeShellCommand("wm dismiss-keyguard")
-        waitUntil("the device is unlocked") { !keyguard.isDeviceLocked }
+        waitUntil("the screen is on") { device.isScreenOn }
+        waitUntil("the keyguard is gone") {
+            device.executeShellCommand("wm dismiss-keyguard")
+            !keyguard.isKeyguardLocked
+        }
         assertFalse(keyguard.isDeviceSecure)
     }
 
     private fun waitUntil(what: String, condition: () -> Boolean) {
         val limit = SystemClock.elapsedRealtime() + 30_000
         while (!condition()) {
-            check(SystemClock.elapsedRealtime() < limit) { "Timed out waiting until $what" }
+            check(SystemClock.elapsedRealtime() < limit) { "Timed out waiting until $what. ${Screen.describe("keyguard")}" }
             SystemClock.sleep(100)
         }
     }

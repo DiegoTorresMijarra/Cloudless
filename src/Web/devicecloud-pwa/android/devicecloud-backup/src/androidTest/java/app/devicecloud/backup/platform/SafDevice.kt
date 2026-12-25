@@ -13,6 +13,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import app.devicecloud.engine.platform.SourceRef
+import app.devicecloud.testing.Screen
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -34,8 +35,11 @@ internal object SafDevice {
 
     fun emptyRoot() {
         allowFileAccess()
-        root.deleteRecursively()
-        check(root.mkdirs()) { "Cannot create $root" }
+        // The storage is unmounted for a moment after a test changes the disks of the device.
+        await("the shared storage to take $root") {
+            root.deleteRecursively()
+            true.takeIf { root.mkdirs() }
+        }
     }
 
     private fun allowFileAccess() {
@@ -94,7 +98,9 @@ internal object SafDevice {
         context.startActivity(intent)
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MILLIS
         while (PickerActivity.chosen.poll(100, TimeUnit.MILLISECONDS) == null) {
-            check(SystemClock.elapsedRealtime() < deadline) { "The picker did not give $initialId" }
+            check(SystemClock.elapsedRealtime() < deadline) {
+                "The picker did not give $initialId. ${Screen.describe("picker")}"
+            }
             runCatching(tap) // The picker may redraw between finding and tapping.
         }
     }
@@ -104,7 +110,7 @@ internal object SafDevice {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MILLIS
         while (true) {
             value()?.let { return it }
-            check(SystemClock.elapsedRealtime() < deadline) { "Timed out waiting for $what" }
+            check(SystemClock.elapsedRealtime() < deadline) { "Timed out waiting for $what. ${Screen.describe("await")}" }
             SystemClock.sleep(200)
         }
     }

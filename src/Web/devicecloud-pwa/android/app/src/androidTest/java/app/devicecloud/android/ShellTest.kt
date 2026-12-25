@@ -22,7 +22,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
@@ -145,14 +144,27 @@ class ShellTest {
         shell.await("Capacitor.Plugins.WebView.setServerBasePath({ path: '/sdcard/x' })"),
     )
 
+    /**
+     * Asks the native side: `registerPlugin` answers from the script of the app, which the WebView 74 of
+     * the API 29 image cannot even parse.
+     */
     @Test
-    fun capacitorHttpAndCookiesAreNotImplemented() = assertEquals(
-        listOf("error:UNIMPLEMENTED", "error:UNIMPLEMENTED"),
-        listOf(
-            "Capacitor.registerPlugin('CapacitorHttp').request({ url: 'https://localhost/x', method: 'GET' })",
-            "Capacitor.registerPlugin('CapacitorCookies').getCookies()",
-        ).map { shell.await(it) },
-    )
+    fun capacitorHttpAndCookiesAreNotImplemented() {
+        val calls = listOf(
+            "'CapacitorHttp', 'request', { url: 'https://localhost/x', method: 'GET' }",
+            "'CapacitorCookies', 'getCookies', {}",
+        )
+
+        assertEquals(
+            listOf("unable to find plugin : CapacitorHttp", "unable to find plugin : CapacitorCookies"),
+            calls.map { shell.await("Capacitor.nativePromise($it).then(() => 'answered', e => e.message)") },
+        )
+        // Nor the interfaces that each of them adds to the WebView when it loads.
+        assertEquals(
+            "undefined,undefined",
+            shell.evaluate("[typeof window.CapacitorHttpAndroidInterface, typeof window.CapacitorCookiesAndroidInterface].join()"),
+        )
+    }
 
     @Test
     fun onlyTheShellPluginsReachTheBridge() = assertEquals(
@@ -172,8 +184,10 @@ class ShellTest {
 
         assertEquals(0, application.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
         shellCommand("bmgr enable true")
-        val output = shellCommand("bmgr backupnow ${instrumentation.targetContext.packageName}")
-        assertFalse(output, output.contains("with result: Success"))
+        val name = instrumentation.targetContext.packageName
+        val output = shellCommand("bmgr backupnow $name")
+        // The line of the package: the run as a whole ends with `Success` even so.
+        assertTrue(output, output.contains("Package $name with result: Backup is not allowed"))
     }
 
     @Test

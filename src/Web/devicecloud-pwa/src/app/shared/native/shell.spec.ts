@@ -63,6 +63,31 @@ describe('shell configuration read before the start (issue 0244)', () => {
     expect(shell.apiBaseUrl).toBe(expected);
   });
 
+  describe('with slow probes', () => {
+    const two = android(async () => config({ serverUrls: ['https://a.lan', 'https://b.example'] }));
+    const never = new Promise<boolean>(() => undefined);
+    const macrotask = () => new Promise((resolve) => setTimeout(resolve));
+
+    it('does not wait for the alternative once the main one has answered', async () => {
+      let chosen: string | undefined;
+      void readShell(two, async (url) => (url === 'https://a.lan' ? true : never)).then((shell) => (chosen = shell.apiBaseUrl));
+      await macrotask();
+      expect(chosen).toBe('https://a.lan');
+    });
+
+    it('waits for the main one even if the alternative answered before', async () => {
+      let answer!: (up: boolean) => void;
+      let chosen: string | undefined;
+      const main = new Promise<boolean>((resolve) => (answer = resolve));
+      void readShell(two, (url) => (url === 'https://a.lan' ? main : Promise.resolve(true))).then((shell) => (chosen = shell.apiBaseUrl));
+      await macrotask();
+      expect(chosen).toBeUndefined();
+      answer(false);
+      await macrotask();
+      expect(chosen).toBe('https://b.example');
+    });
+  });
+
   it('knows that no server is configured', async () => {
     const shell = await readShell(android(async () => config({ configured: false, serverUrls: [] })), async () => true);
     expect(shell).toMatchObject({ native: true, configured: false, apiBaseUrl: '', failure: null });

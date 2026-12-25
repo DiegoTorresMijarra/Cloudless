@@ -199,14 +199,19 @@ internal class SliceRunner(
 
         override suspend fun promoteToForeground(progress: RunProgress): Boolean {
             watch(progress.jobId)
-            if (!promoted) promoted = host.promote(progress, current?.second?.name)
+            // Stopped, nothing is published again: a notification posted now would stay for ever.
+            if (!promoted && !stopped) promoted = host.promote(progress, current?.second?.name)
             return promoted
         }
 
         override suspend fun reportProgress(progress: RunProgress) {
             watch(progress.jobId)
-            if (promoted) host.update(progress, current?.second?.name)
+            if (!promoted || stopped) return
+            host.update(progress, current?.second?.name)
+            if (stopped) host.withdraw()
         }
+
+        private val stopped get() = stop.requested().value != null
 
         suspend fun slices(first: RunPermit): SliceEnd = coroutineScope {
             val conditions = launch {

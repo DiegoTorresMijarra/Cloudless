@@ -4,6 +4,7 @@ import app.devicecloud.engine.platform.StopController
 import kotlinx.coroutines.async
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
+import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -203,5 +204,8 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
 
         override fun update(progress: RunProgress, jobName: String?) =
             graph.postRunNotification(applicationContext, progress, jobName)
+
+        override fun withdraw() = applicationContext.getSystemService(NotificationManager::class.java)
+            .cancel(AndroidNotifier.PROGRESS_NOTIFICATION_ID)
     }
 }

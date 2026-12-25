@@ -45,6 +45,9 @@ internal class ForegroundHost(private val graph: AgentGraph, private val context
 
     override fun update(progress: RunProgress, jobName: String?) =
         graph.postRunNotification(context, progress, jobName)
+
+    override fun withdraw() =
+        context.getSystemService(NotificationManager::class.java).cancel(AndroidNotifier.PROGRESS_NOTIFICATION_ID)
 }
 
 /**

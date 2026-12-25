@@ -245,7 +245,7 @@ internal class UploadPass(
         while (true) {
             if (halt.isStopped) return
             val uploadId = entry.uploadId ?: return save(entry.copy(result = UPLOAD_FAILED))
-            if (entry.mtimeUtc == null) entry = dated(entry, source, reader)
+            if (entry.mtimeUtc == null) entry = dated(entry, source, reader) ?: return
             changed(entry)
             var current = entry
             val request = request(entry, uploadId, "${source.name}/${entry.relativePath}")
@@ -272,16 +272,34 @@ internal class UploadPass(
         }
     }
 
-    /** An adopted upload: the date that travels is the one the file has now. */
-    private suspend fun dated(entry: LocalRunEntry, source: AgentJobSource, reader: SourceReader): LocalRunEntry {
-        val mtime = withContext(Dispatchers.IO) {
-            try {
-                reader.openRead(SourceRef(source.clientPath), entry.relativePath).use { it.mtimeUtc }
-            } catch (e: IOException) {
-                throw UploadSourceException("The file cannot be opened.", e)
-            }
+    /**
+     * An adopted upload has no date: the one the file has now travels. The server may already hold the content that was
+     * planned, so the file is read again, and if it is another one the entry is marked: what is confirmed then does not
+     * serve as a prefilter. Null when there is nothing to upload.
+     */
+    private suspend fun dated(entry: LocalRunEntry, source: AgentJobSource, reader: SourceReader): LocalRunEntry? {
+        val content = read(entry, source, reader) ?: return null
+        val planned = content.size == entry.size && content.sha256 == entry.sha256?.removePrefix(ContentHash.PREFIX)
+        return entry.copy(
+            mtimeUtc = content.mtime ?: Instant.EPOCH,
+            sourceMtimeUtc = if (planned) content.mtime else OTHER_CONTENT,
+        )
+    }
+
+    /** Null, with the entry closed, when the file cannot be taken as it is. */
+    private suspend fun read(entry: LocalRunEntry, source: AgentJobSource, reader: SourceReader): Content? {
+        val content = try {
+            hash(source, reader, entry.relativePath)
+        } catch (_: TooLarge) {
+            clientError(entry, ClientIssueCodes.TOO_LARGE)
+            return null
         }
-        return entry.copy(mtimeUtc = mtime ?: Instant.EPOCH, sourceMtimeUtc = mtime)
+        if (content == null) {
+            clientIssue(entry, ClientIssueCodes.FILE_CHANGING)
+            save(entry.copy(result = SKIPPED))
+            abandon(entry)
+        }
+        return content
     }
 
     private class Content(val size: Long, val mtime: Instant?, val sha256: String)
@@ -324,21 +342,13 @@ internal class UploadPass(
     /** Null when there is nothing more to upload for the entry. */
     private suspend fun replan(entry: LocalRunEntry, source: AgentJobSource, reader: SourceReader): LocalRunEntry? {
         val entryId = entry.entryId ?: return attempted(entry).let { null }
-        val content = try {
-            hash(source, reader, entry.relativePath)
-        } catch (_: TooLarge) {
-            clientError(entry, ClientIssueCodes.TOO_LARGE)
-            return null
-        }
-        if (content == null) {
-            clientIssue(entry, ClientIssueCodes.FILE_CHANGING)
-            save(entry.copy(result = SKIPPED))
-            return null
-        }
+        val content = read(entry, source, reader) ?: return null
         // Same rule as the scan: a content that changed under the same date travels with the moment it was seen.
         val changed = content.sha256 != entry.sha256?.removePrefix(ContentHash.PREFIX)
         val provider = content.mtime
-        val unmoved = provider == null || provider.millis() == entry.sourceMtimeUtc?.millis()
+        // For a marked adopted upload, the date the server accepted is the one that travelled.
+        val known = if (entry.sourceMtimeUtc == OTHER_CONTENT) entry.mtimeUtc else entry.sourceMtimeUtc
+        val unmoved = provider == null || provider.millis() == known?.millis()
         val seen = when {
             changed -> clock.wallNow().takeIf { unmoved }
             else -> entry.changeSeenAtUtc?.takeIf { unmoved }
@@ -374,6 +384,7 @@ internal class UploadPass(
         turn.withLock { rejectionsInARow = 0 }
         gate.transaction(permit) {
             putRunEntry(entry.copy(result = result))
+            val other = entry.sourceMtimeUtc == OTHER_CONTENT
             putIndexEntry(
                 IndexEntry(
                     jobId = run.jobId,
@@ -382,10 +393,10 @@ internal class UploadPass(
                     size = entry.size!!,
                     mtimeUtc = entry.sourceMtimeUtc ?: entry.mtimeUtc!!,
                     sha256 = entry.sha256,
-                    state = IndexState.Confirmed,
+                    state = if (other) IndexState.Pending else IndexState.Confirmed,
                     lastResult = result,
                     lastSeenScanId = run.scanId,
-                    confirmedAt = clock.wallNow(),
+                    confirmedAt = clock.wallNow().takeUnless { other },
                     changeSeenAtUtc = entry.changeSeenAtUtc,
                 ),
             )
@@ -504,5 +515,8 @@ internal class UploadPass(
         const val SKIPPED = "skipped"
         const val DENIED = "denied"
         const val CLIENT_ERROR = "client_error"
+
+        /** `sourceMtimeUtc` of an adopted upload whose file no longer has the planned content. */
+        val OTHER_CONTENT: Instant = Instant.EPOCH
     }
 }

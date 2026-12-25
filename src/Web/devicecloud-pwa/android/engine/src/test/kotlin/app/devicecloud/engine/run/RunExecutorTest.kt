@@ -354,7 +354,11 @@ class RunExecutorTest {
         u.scan.write("x", "other", u.scan.t0.plusSeconds(60))
         runOpenInTheServer()
         u.server.pendingUploads += adoptable("x")
-        u.server.committed += "u-x"
+        // Committed between the list of pending uploads and this one.
+        u.intercept = { request, _ ->
+            u.server.committed += request.uploadId
+            UploadOutcome.Confirmed(UploadResult.CREATED)
+        }
 
         completed(u.run())
 

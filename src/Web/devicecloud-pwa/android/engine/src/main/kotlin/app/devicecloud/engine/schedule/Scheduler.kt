@@ -376,6 +376,15 @@ class Scheduler(
         private const val TOO_MANY_REQUESTS = 429
 
         /** The tick and `refreshJobs` share the process: one pass at a time. */
+        /** Forgets what was asked, counted and waited for on behalf of an account. Call before its Jobs are deleted. */
+        internal fun StateTransaction.forgetSchedule() {
+            jobs().forEach {
+                putConfig(REGISTERED + it.jobId, null)
+                putConfig(CLOCK_ANCHOR + it.jobId, null)
+            }
+            listOf(ETAG, UPLOAD_LIMIT, DEVICE, RUN_HOLD, QUERY_HOLD).forEach { putConfig(it, null) }
+        }
+
         private val turn = Mutex()
 
         /** Runs [block] with no query of the Jobs under way, so that none writes over what [block] leaves. */

@@ -17,6 +17,7 @@ import app.devicecloud.engine.platform.Severity
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.StoredCredential
+import app.devicecloud.engine.schedule.Scheduler.Companion.forgetSchedule
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -259,7 +260,10 @@ class DeviceSession(
         write {
             val device = credential.deviceId
             // Unknown counts as another: after `state.db` is made again, what is indexed may be anyone's.
-            if (config(INDEX_DEVICE) != device) deleteBackupData()
+            if (config(INDEX_DEVICE) != device) {
+                forgetSchedule()
+                deleteBackupData()
+            }
             if (config(DEVICE) != device) {
                 putConfig(OWNER_USER, null)
                 putConfig(OWNER_DISPLAY, null)
@@ -312,6 +316,7 @@ class DeviceSession(
         forgetCredential()
         // The settings of the app (addresses, origin, generation of the index) are not of the account.
         write {
+            forgetSchedule()
             deleteBackupData()
             SESSION_KEYS.forEach { putConfig(it, null) }
         }

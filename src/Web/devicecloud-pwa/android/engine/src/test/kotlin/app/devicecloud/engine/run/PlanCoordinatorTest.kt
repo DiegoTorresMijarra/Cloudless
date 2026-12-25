@@ -1,5 +1,6 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.protocol.v1.DeletionSummary
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.BatchState
 import app.devicecloud.engine.platform.IndexState
@@ -286,6 +287,17 @@ class PlanCoordinatorTest {
         ready(world.plan())
 
         assertTrue(world.pending().isEmpty())
+    }
+
+    // What the alert of mass deletions is made of (app-android.md §10).
+    @Test
+    fun theRunKeepsHowManyDeletionsItsCloseLeftWaiting() {
+        world.write("a")
+        server.closeAnswers += ClosePlanOutcome.Uploading(0, 0, DeletionSummary(0, 150, 0))
+
+        ready(world.plan())
+
+        assertEquals(150, JSONObject(world.lastRun().statsJson ?: "{}").optInt("pendingDeletions", -1))
     }
 
     @Test

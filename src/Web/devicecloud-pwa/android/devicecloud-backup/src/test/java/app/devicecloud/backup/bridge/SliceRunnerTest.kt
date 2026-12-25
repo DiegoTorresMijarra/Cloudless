@@ -40,8 +40,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The slices of `devicecloud-run` and of «copy now» (app-android.md §7.3, §7.5 and §7.6), without Android. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class SliceRunnerTest {
     private val store = InMemoryEngineStateStore()
     private val disk = FullDisk(store)

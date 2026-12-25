@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.util.Log
 import app.devicecloud.engine.gate.LeaseLost
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
@@ -78,7 +79,8 @@ private const val TIMED_OUT_AT = "foreground.timedOutAt"
 internal suspend fun EngineStateStore.foregroundTimedOut(clock: EngineClock) =
     transaction { putConfig(TIMED_OUT_AT, clock.wallNow().toString()) }
 
-internal suspend fun EngineStateStore.forgetForegroundTimeout() = transaction { putConfig(TIMED_OUT_AT, null) }
+internal suspend fun EngineStateStore.forgetForegroundTimeout() =
+    transaction { if (config(TIMED_OUT_AT) != null) putConfig(TIMED_OUT_AT, null) }
 
 internal suspend fun EngineStateStore.foregroundQuotaSpent(clock: EngineClock): Boolean {
     val at = transaction { config(TIMED_OUT_AT) } ?: return false
@@ -148,11 +150,17 @@ internal class SliceRunner(
         cancelReason: () -> StopReason = { StopReason.SystemStopped },
     ): SliceEnd {
         // Apart from the caller, so that its cancellation does not cut the slice off before a safe point.
-        val apart = CoroutineScope(currentCoroutineContext().minusKey(Job) + SupervisorJob())
+        val apart = CoroutineScope(currentCoroutineContext().minusKey(Job) + SupervisorJob() + logged)
         // Not part of the slices: the lease is renewed for as long as the engine may still be writing.
         val heartbeat = apart.launch {
-            gate.keepAlive(permit, heartbeatWait)
-            // It only returns when the lease is another's, and two Executions must never run at once.
+            try {
+                gate.keepAlive(permit, heartbeatWait)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("DeviceCloud", "The lease of the run cannot be renewed: ${e.javaClass.simpleName}")
+            }
+            // It returns when the lease is another's, or nobody can tell: two Executions must never run at once.
             stop.stop(StopReason.SystemStopped)
         }
         val running = apart.async { Run(host, stop, limit, workConditions).slices(permit) }

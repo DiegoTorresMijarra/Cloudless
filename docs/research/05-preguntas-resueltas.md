@@ -1011,7 +1011,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 
 **Resuelta** (2026-12-25, decisión del usuario durante la implementación de E7; las seis propuestas del PM, aprobadas):
 
-1. **Ubicación de las fotos**. Android 10+ entrega las fotos sin su ubicación GPS si la app no tiene `ACCESS_MEDIA_LOCATION`. La app pide ese permiso junto al de medios y lee el original; si se deniega, avisa y no da por copiada en silencio la versión sin ubicación.
+1. **Ubicación de las fotos**. Android 10+ entrega las fotos sin su ubicación GPS si la app no tiene `ACCESS_MEDIA_LOCATION`. La app pide ese permiso junto al de medios y lee el original; si se deniega, el origen «Cámara y galería» **no se copia hasta que se conceda**, con un solo aviso claro; los demás orígenes se copian igual (sin el permiso, Android rechaza la lectura del original de cualquier foto o vídeo de otra aplicación, tenga ubicación o no).
 2. **Wi-Fi sin internet**. Las copias se hacen también por una red sin salida a internet, porque el servidor está en casa: la condición de red no exige internet validado.
 3. **`base-uri 'self'`** en la CSP de la app, en lugar de `'none'`: sin él, recargar una ruta anidada deja la app en blanco.
 4. **`androidx.appcompat`** se acepta como dependencia directa de `:app` (Capacitor ya la incluye).

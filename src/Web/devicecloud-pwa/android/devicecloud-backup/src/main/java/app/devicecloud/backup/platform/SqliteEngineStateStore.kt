@@ -25,6 +25,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.sync.Mutex
@@ -110,7 +111,7 @@ class SqliteEngineStateStore internal constructor(
 
     private suspend fun <T> locked(block: (SQLiteDatabase) -> T): T = mutex.withLock {
         withContext(threads) {
-            val db = database ?: open().also { database = it }
+            val db = database ?: openingAlone().also { database = it }
             try {
                 block(db)
             } catch (e: SQLiteDatabaseCorruptException) {
@@ -120,6 +121,10 @@ class SqliteEngineStateStore internal constructor(
             }
         }
     }
+
+    /** One instance of the process at a time: opening deletes and renames files of the folder. */
+    private suspend fun openingAlone(): SQLiteDatabase =
+        opening.computeIfAbsent(directory.absolutePath) { Mutex() }.withLock { open() }
 
     private suspend fun open(): SQLiteDatabase {
         // Another thread may create it meanwhile, which is not a failure.
@@ -308,6 +313,8 @@ class SqliteEngineStateStore internal constructor(
 
     internal companion object {
         const val FILE_NAME = "state.db"
+
+        private val opening = ConcurrentHashMap<String, Mutex>()
 
         fun directoryOf(context: Context) = File(context.noBackupFilesDir, "engine")
     }

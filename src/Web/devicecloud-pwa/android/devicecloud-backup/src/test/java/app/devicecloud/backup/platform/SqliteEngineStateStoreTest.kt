@@ -1,5 +1,6 @@
 package app.devicecloud.backup.platform
 
+import app.devicecloud.engine.platform.CredentialStore
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteDatabaseLockedException
@@ -22,10 +23,12 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,6 +123,34 @@ class SqliteEngineStateStoreTest {
         val raced = LosingTheCreation(File(folder.root, "raced").path)
 
         assertEquals(emptyList<Any>(), open(raced).tx { pendingUserRuns() })
+    }
+
+    /** Two instances creating the base at once would delete each other's side files. */
+    @Test
+    fun oneInstanceAtATimeOpensAFolder() = runBlocking {
+        val inside = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val slow = object : CredentialStore by credentials {
+            override suspend fun load(): StoredCredential? {
+                inside.complete(Unit)
+                release.await()
+                return credentials.load()
+            }
+        }
+        val dir = File(folder.root, "shared")
+        val first = SqliteEngineStateStore(dir, slow).also { stores += it }
+        val second = open(dir)
+        val one = async { first.transaction { pendingUserRuns() } }
+        inside.await()
+
+        val two = async { second.transaction { pendingUserRuns() } }
+        // Bounded wait for something that must not happen: it can only pass by mistake, never fail by it.
+        val early = withTimeoutOrNull(1_000) { two.await() }
+        release.complete(Unit)
+
+        assertNull("the second instance opened while the first one was opening", early)
+        assertEquals(emptyList<Any>(), one.await())
+        assertEquals(emptyList<Any>(), two.await())
     }
 
     @Test
@@ -321,8 +352,9 @@ class SqliteEngineStateStoreTest {
 
     @Test
     fun aBaseCreatedByAnotherConnectionMeanwhileIsNotMigratedAgain() {
-        val other = open()
-        val racing = object : app.devicecloud.engine.platform.CredentialStore by credentials {
+        // Another spelling of the folder: a connection that the lock of the process does not cover.
+        val other = open(File(directory, "."))
+        val racing = object : CredentialStore by credentials {
             override suspend fun load(): StoredCredential? {
                 other.transaction { putConfig("kept", "by the other") }
                 return credentials.load()

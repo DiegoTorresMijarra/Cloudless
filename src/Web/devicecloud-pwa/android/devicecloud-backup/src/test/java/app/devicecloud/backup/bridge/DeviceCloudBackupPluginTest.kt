@@ -3,6 +3,7 @@ package app.devicecloud.backup.bridge
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.devicecloud.backup.platform.PathAccess
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
@@ -11,12 +12,14 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class DeviceCloudBackupPluginTest {
@@ -56,6 +59,18 @@ class DeviceCloudBackupPluginTest {
     private fun configure(url: String) = RecordingCall(JSObject().put("url", url)).also(plugin::configureServer)
 
     private fun shellConfig() = RecordingCall().also(plugin::getShellConfig)
+
+    /** Capacitor 8.7.2 sets the reply proxy of a page after handing over its first message, on the main thread. */
+    @Test
+    fun answersACallOnlyOnceTheMainThreadIsDoneWithTheMessageThatBroughtIt() {
+        val call = RecordingCall()
+
+        thread { plugin.getShellConfig(call) }.join()
+        val whileTheMessageIsBeingHandled = call.ended
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(0, 1), listOf(whileTheMessageIsBeingHandled, call.ended))
+    }
 
     @Test
     fun openingTheShellSchedulesTheTickAgain() {

@@ -14,13 +14,13 @@ import app.devicecloud.engine.platform.Severity
 import app.devicecloud.engine.platform.SourceState
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
-import app.devicecloud.engine.run.JOB_FAILURES
 import app.devicecloud.engine.protocol.JobsResult
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentSchedule
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.RunTrigger
 import app.devicecloud.engine.protocol.v1.ScheduleKind
+import app.devicecloud.engine.run.JOB_FAILURES
 import app.devicecloud.engine.session.CredentialNotLoaded
 import app.devicecloud.engine.session.LinkOutcomeUnknown
 import app.devicecloud.engine.session.NotLinked
@@ -30,10 +30,12 @@ import app.devicecloud.engine.session.SessionState
 import java.io.IOException
 import java.time.DateTimeException
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicInteger
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.logging.Logger
 import kotlin.time.toJavaDuration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -82,6 +84,8 @@ private const val STOPPED_AT = "scheduler.stoppedAt:"
 
 /** The stop of the user is over: the run it held went on or ended. */
 internal fun StateTransaction.forgetStop(jobId: String) = putConfig(STOPPED_AT + jobId, null)
+
+private val log = Logger.getLogger("Scheduler")
 
 /**
  * When the Jobs of the Device run (app-android.md §7.1): asks for them, keeps the copy and enqueues the work of the
@@ -174,7 +178,14 @@ class Scheduler(
                     if (result is JobsResult.Modified) keep(result)
                 }
                 // Apart: a failed retention must not undo the answer. The copy lists the Jobs also after a 304.
-                store.transaction { prune(jobs().mapTo(HashSet()) { it.jobId }, clock.wallNow()) }
+                try {
+                    store.transaction { prune(jobs().mapTo(HashSet()) { it.jobId }, clock.wallNow()) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A nearly full disk: the copies matter more than what was to be forgotten.
+                    log.warning("The retention of the state failed: ${e.javaClass.name}")
+                }
                 enqueue()
                 sourcePaths()?.let { onAnswered(it) }
             }

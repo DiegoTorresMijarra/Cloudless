@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.app.NotificationManager
 import android.app.Service
 import android.app.job.JobParameters
 import android.app.job.JobService
@@ -33,6 +34,7 @@ class CopyNowService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val running = mutableSetOf<StopController>()
     private var lastStartId = 0
+    private var foregroundRefused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,7 +47,9 @@ class CopyNowService : Service() {
                 graph.runNotification(this, null, null),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
+            foregroundRefused = false
         } catch (e: IllegalStateException) {
+            foregroundRefused = true
             // The daily quota of `dataSync` is spent: the order is still noted and run while the process lives.
             Log.w("CopyNow", "The foreground was refused", e)
         }
@@ -89,6 +93,10 @@ class CopyNowService : Service() {
     private fun finish() {
         if (running.isNotEmpty()) return
         stopForeground(STOP_FOREGROUND_REMOVE)
+        // Without the foreground the progress is a plain notification, which nothing else takes away.
+        if (foregroundRefused) {
+            getSystemService(NotificationManager::class.java).cancel(AndroidNotifier.PROGRESS_NOTIFICATION_ID)
+        }
         stopSelf(lastStartId)
     }
 }

@@ -256,13 +256,12 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
                 "SELECT Id AS JobId FROM Indexed WHERE Id IS NOT NULL UNION SELECT JobId FROM SourceState " +
                 "UNION SELECT JobId FROM LocalRun UNION SELECT JobId FROM LocalPendingPlan",
         ) { text("JobId") }
-        val unfinished = unfinishedRuns().mapTo(HashSet()) { it.jobId }
         (withState - listed).forEach { jobId ->
             val key = StateRetention.ABSENT_SINCE + jobId
             val since = config(key)?.let(Instant::parse)
             if (since == null) {
                 putConfig(key, now.toString())
-            } else if (jobId !in unfinished && Duration.between(since, now) >= StateRetention.AGE) {
+            } else if (Duration.between(since, now) >= StateRetention.AGE) {
                 deleteJobData(jobId)
                 putConfig(key, null)
             }
@@ -457,6 +456,7 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
             "JobCopy", "SourceState", "IndexEntry", "LocalRun", "LocalRunBatch", "LocalRunEntry", "LocalRunIssue",
             "LocalPendingPlan", "PendingUserRun", "AlertState", "StatusNote",
         ).forEach { write("DELETE FROM $it") }
+        write("DELETE FROM AgentConfig WHERE Key LIKE '${StateRetention.ABSENT_SINCE}%'")
     }
 
     override fun deleteAll() {

@@ -54,4 +54,6 @@ internal val STATE_MIGRATIONS: List<Migration> = listOf({ db ->
         db.execSQL("ALTER TABLE $table ADD COLUMN SourceMtimeUtc TEXT")
         db.execSQL("ALTER TABLE $table ADD COLUMN ChangeSeenAtUtc TEXT")
     }
+}, { db ->
+    db.execSQL("ALTER TABLE SourceState ADD COLUMN IndexIdentity TEXT")
 })

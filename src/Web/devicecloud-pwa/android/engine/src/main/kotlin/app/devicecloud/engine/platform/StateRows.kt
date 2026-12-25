@@ -30,6 +30,11 @@ data class SourceState(
     val fullVerifyRequired: Boolean,
     val lastProbe: LastProbe?,
     val indexGeneration: Long,
+    /**
+     * The root the hashes of the index were read from, apart from the baseline: a source that never had one can
+     * still be replaced. Null on MediaStore.
+     */
+    val indexIdentity: RootIdentity? = null,
 )
 
 enum class IndexState { Pending, Confirmed, DeletionReported }

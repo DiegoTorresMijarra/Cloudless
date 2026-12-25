@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The session with the configured server and the host shown to the user. */
-data class ServerSession(val session: DeviceSession, val host: String)
+data class ServerSession(val session: DeviceSession, val host: String, val alternativeHost: String? = null)
 
 /** `link` and `unlink` of the bridge (app-android.md §9). */
 class DeviceLinker(

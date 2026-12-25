@@ -138,4 +138,29 @@ test.describe('Ejecuciones de un Job', () => {
       await expectNoA11yViolations(page, `job runs ${scheme}`);
     }
   });
+
+  test('el admin gestor ve el permiso perdido de un móvil, sin la ruta del cliente', async ({ page }) => {
+    const owner = await setUp('android', 'Pixel');
+    const source = 'Cámara y galería';
+    const jobId = await createJob(owner.bearer, {
+      ...jobBody(owner.deviceId, owner.targetId, 'Fotos'),
+      sources: [{ name: source, clientPath: 'content://media/external/file' }],
+    });
+    const runId = await uploadingRun(owner, jobId, ['foto.jpg'], undefined, source);
+    await completeRun(owner.deviceToken, runId, [{ source, path: '', code: 'client_source_access_lost' }]);
+    const root = await accessTokenFor(superadmin.userName, superadmin.password);
+    const marta = await createActiveUser('admin', 'e2e-marta');
+    await assignUserToAdmin(root, marta.id, owner.user.id);
+    await openRun(page, marta.userName, userPassword, runId);
+    const issue = page.getByTestId('run-issue').filter({ hasText: `Se perdió el acceso al origen ${source}` });
+    await expect(issue).toContainText(
+      'La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde «Este móvil». No se ha borrado nada',
+    );
+    await expect(issue).toContainText('permiso de ubicación de las fotos');
+    await expect(page.locator('main')).not.toContainText('content://');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expectNoA11yViolations(page, `run access lost ${scheme}`);
+    }
+  });
 });

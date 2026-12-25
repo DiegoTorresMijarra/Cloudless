@@ -40,8 +40,23 @@ describe('error catalog (pwa.md section 6)', () => {
     'cancelled_by_user',
     'bridge_unsupported',
     'not_configured',
+    'invalid_grant',
+    'link_outcome_unknown',
+    'network',
+    'link_rejected',
+    'credential_not_persisted',
+    'permission_denied',
+    'unsupported_provider',
+    'regrant_mismatch',
+    'update_signature_mismatch',
+    'update_hash_mismatch',
+    'unknown_sources_not_allowed',
   ])('has an own Spanish text for the bridge code %s', (code) => {
     expect(describeBridgeError(code)).not.toBe(describeBridgeError('algo_nuevo'));
+  });
+
+  it('says why an update signed with another key is not installed (app-android.md section 11)', () => {
+    expect(describeBridgeError('update_signature_mismatch')).toBe('El APK descargado no está firmado con la misma clave que esta app: no se instala');
   });
 
   it('shows the generic text with the code for an unknown code', () => {

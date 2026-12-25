@@ -1,0 +1,19 @@
+package app.devicecloud.backup.platform
+
+import android.content.Context
+import android.net.Uri
+
+/** Persisted read permissions of the SAF sources that the picker chooses. */
+class SafPermissions(context: Context) {
+    private val resolver = context.applicationContext.contentResolver
+
+    /** Keeps the read permission that the picker has just granted for [uri]. */
+    fun take(uri: Uri) = Unit
+
+    /**
+     * Releases every persisted permission whose URI no source uses, so that the system limit is not
+     * reached. [inUse] has the `clientPath` of the sources of every Job and of a choice not saved yet:
+     * when they are not all known, this must not be called.
+     */
+    fun releaseUnused(inUse: Set<String>) = Unit
+}

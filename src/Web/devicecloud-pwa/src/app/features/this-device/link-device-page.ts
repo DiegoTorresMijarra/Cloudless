@@ -218,6 +218,11 @@ export class LinkDevicePage {
   protected takeOver(): void {
     const device = this.candidates().find((d) => d.id === this.chosen());
     if (!device) return;
+    // Once forced, rejecting the confirmation does not undo it: the old credential is already gone.
+    const reword = (code: string | null) =>
+      code === 'cancelled_by_user' && this.forced.has(device.id)
+        ? $localize`Cancelado, pero el Dispositivo ya necesita revincularse: vuelve a pulsar «Terminar la vinculación»`
+        : null;
     this.start(async (alive) => {
       if (device.status !== 'relink_required' && !this.forced.has(device.id)) {
         try {
@@ -230,12 +235,12 @@ export class LinkDevicePage {
       }
       // For the person this finishes a link, even if the server sees a relink.
       if (alive()) await this.linkWithCode(alive, device.name, device.id, false);
-    });
+    }, reword);
   }
 
-  private start(operation: (alive: () => boolean) => Promise<void>): void {
+  private start(operation: (alive: () => boolean) => Promise<void>, reword?: (code: string | null) => string | null): void {
     this.nameError.set(null);
-    void this.phone.run(operation);
+    void this.phone.run(operation, reword);
   }
 
   /**

@@ -167,6 +167,22 @@ describe('RunPage (/runs/:runId, issue 0170)', () => {
     expect(alertText()).toBe('No existe o no tienes acceso');
   });
 
+  it('does not repaint a cancelled Run with a read that was in flight when it was cancelled', async () => {
+    await open(detail());
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle(harness.fixture);
+    const stale = expect1('GET', '/api/backup/runs/run1');
+    await cancel();
+    await flush('POST', '/api/backup/runs/run1/cancel', null);
+    await flush('GET', '/api/backup/runs/run1', detail({ state: 'cancelled', endReason: 'user_stopped', finishedAt: '2026-11-20T10:05:00Z' }));
+    await flush('GET', '/api/backup/runs/run1/issues', { items: [], truncated: false });
+    stale.flush(detail());
+    await settle(harness.fixture);
+    expect(text(harness.fixture, '[data-testid="run-state"]')).toContain('Cancelada');
+    expect(cancelButton()).toBeUndefined();
+  });
+
   describe('read again', () => {
     const finished = detail({ state: 'completed', finishedAt: '2026-11-20T10:05:00Z' });
 

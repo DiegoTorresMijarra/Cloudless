@@ -12,7 +12,7 @@ import { ShellError } from './shell-error';
 describe('«Conectar con tu servidor» (issue 0244)', () => {
   let bridge: { [K in keyof DeviceCloudBackup]: ReturnType<typeof vi.fn> };
   let location: { assign: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
-  let session: { clear: ReturnType<typeof vi.fn> };
+  let session: { clear: ReturnType<typeof vi.fn>; moveTo: ReturnType<typeof vi.fn> };
 
   async function render(serverUrls: string[] = [], signedIn = false) {
     bridge = {
@@ -39,7 +39,7 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
       openAllFilesAccessSettings: vi.fn(),
     };
     location = { assign: vi.fn(), reload: vi.fn() };
-    session = { clear: vi.fn() };
+    session = { clear: vi.fn(), moveTo: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -106,6 +106,15 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
     await connect(['https://nas.local', 'https://alt.example'], 'https://NAS.local/', '');
     expect(location.assign).toHaveBeenCalled();
     expect(session.clear).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['only the other one', 'https://alt.example', '', 'https://alt.example'],
+    ['a known one next to a new one', 'https://new.example', 'https://nas.local', 'https://nas.local'],
+  ])('keeps the Session and notes a known address when what is left is %s', async (_, url, altUrl, noted) => {
+    await connect(['https://nas.local', 'https://alt.example'], url, altUrl);
+    expect(session.clear).not.toHaveBeenCalled();
+    expect(session.moveTo).toHaveBeenCalledWith(noted);
   });
 
   it.each([

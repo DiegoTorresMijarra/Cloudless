@@ -109,7 +109,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await context.setOffline(true);
       await button(page, 'Desvincular').click();
 
-      await expect(page.getByRole('alert')).toContainText('en la web seguirá activo');
+      await expect(page.getByRole('alert')).toContainText('El servidor no se entera: si sigue en «Dispositivos», revócalo allí');
       await expectNoA11yViolations(page, 'desvincular sin red');
       await button(page, 'Desvincular solo en este móvil').click();
       await expect(page.getByRole('status').filter({ hasText: 'Este móvil ya no está vinculado' })).toBeVisible();

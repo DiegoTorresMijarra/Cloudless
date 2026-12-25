@@ -127,6 +127,45 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
     expect(text(harness.fixture, '[data-testid="run-row"]')).toContain('5 pendientes de borrar');
   });
 
+  describe('read again with more new Runs than one page', () => {
+    const hrefs = () => rows().map((r) => r.querySelector('a')!.getAttribute('href'));
+
+    async function revisit(items: RunSummary[], nextCursor: string | null): Promise<void> {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle(harness.fixture);
+      await flush('/api/backup/jobs/j1', job);
+      await flush('/api/backup/devices/d1/status', { lastContactAt: null, jobs: [] });
+      await flush('/api/backup/jobs/j1/runs', { items, nextCursor });
+      pendingRequests().forEach((r) => r.flush([]));
+      await settle(harness.fixture);
+    }
+
+    it('replaces the list and the cursor, so that «Cargar más» leaves no gap', async () => {
+      await open([summary('r2'), summary('r1')], { nextCursor: 'old' });
+      await revisit([summary('r6'), summary('r5')], 'new');
+      expect(hrefs()).toEqual(['/runs/r6', '/runs/r5']);
+      moreButton()!.click();
+      await settle(harness.fixture);
+      const next = expect1('/api/backup/jobs/j1/runs');
+      expect(next.request.params.get('cursor')).toBe('new');
+      next.flush({ items: [summary('r4')], nextCursor: null });
+      await settle(harness.fixture);
+    });
+
+    it('drops the page of «Cargar más» that was asked for before replacing the list', async () => {
+      await open([summary('r2')], { nextCursor: 'old' });
+      moreButton()!.click();
+      await settle(harness.fixture);
+      const stale = expect1('/api/backup/jobs/j1/runs');
+      await revisit([summary('r6'), summary('r5')], 'new');
+      stale.flush({ items: [summary('r1')], nextCursor: null });
+      await settle(harness.fixture);
+      expect(hrefs()).toEqual(['/runs/r6', '/runs/r5']);
+      expect(moreButton()).toBeDefined();
+    });
+  });
+
   describe('read again', () => {
     async function expectFreshRuns(): Promise<void> {
       // What was on screen stays while it is read.

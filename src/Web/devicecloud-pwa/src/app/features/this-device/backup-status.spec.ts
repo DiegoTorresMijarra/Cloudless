@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { JobStatus, MissingPermission, RunProgressEvent } from '../../shared/native/bridge';
 import { formatDateTime } from '../../shared/ui/format';
@@ -55,6 +56,14 @@ describe('«Este móvil»: estado de las copias (issue 0249)', () => {
     const fixture = await view(fake);
     expect(content(fixture)).toContain('Fecha de la última Ejecución correcta no disponible sin conexión con el servidor.');
     expect(content(fixture)).not.toContain('Última Ejecución correcta:');
+  });
+
+  it.each([403, 500])('does not blame the connection when the server answers %i', async (status) => {
+    const fake = linked([job()]);
+    fake.backup.jobs.mockReturnValue(throwError(() => new HttpErrorResponse({ status, error: {} })));
+    const fixture = await view(fake);
+    expect(content(fixture)).toContain('Fecha de la última Ejecución correcta no disponible: el servidor ha respondido con un error.');
+    expect(content(fixture)).not.toContain('sin conexión con el servidor');
   });
 
   it('shows the next time as approximate, a disabled Job and why the last Run ended', async () => {

@@ -167,7 +167,11 @@ class DeviceCloudBackupPlugin : Plugin() {
     /** The page only brings the code and a name; the account that is confirmed is the one the server answers. */
     @PluginMethod
     fun link(call: PluginCall) = changingTheLink(call) { linker ->
-        val deviceId = linker.link(call.getString("code").orEmpty(), call.getString("deviceName").orEmpty())
+        val deviceId = linker.link(
+            call.getString("code").orEmpty(),
+            call.getString("deviceName").orEmpty(),
+            call.getString("relinkDeviceId")?.takeIf { it.isNotEmpty() },
+        )
         JSObject().put("deviceId", deviceId)
     }
 

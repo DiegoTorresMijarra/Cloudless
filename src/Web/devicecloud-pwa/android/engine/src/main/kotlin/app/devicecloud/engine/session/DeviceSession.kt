@@ -66,6 +66,9 @@ private const val RELINK = "relink_required"
 
 /** The Device of a link that waits for its confirmation, when this phone already had it. */
 private const val KNOWN_DEVICE = "session.known_device"
+
+/** The Device the page asked to relink: the exchange that answers with it is of a Device that already existed. */
+private const val RELINK_DEVICE = "session.relink_device_id"
 private const val OUTCOME_UNKNOWN = "link_outcome_unknown"
 
 /** Set while [PHASE] is [OUTCOME_UNKNOWN] and the stored credential was already dead when the link was tried. */
@@ -73,7 +76,7 @@ private const val DEAD_CREDENTIAL = "session.credential_dead"
 
 /** The id of the Device as the rest of the engine reads it. */
 private const val ENGINE_DEVICE = "deviceId"
-private val SESSION_KEYS = listOf(PHASE, DEVICE, OWNER_USER, OWNER_DISPLAY, INDEX_DEVICE, DEAD_CREDENTIAL, KNOWN_DEVICE, ENGINE_DEVICE)
+private val SESSION_KEYS = listOf(PHASE, DEVICE, OWNER_USER, OWNER_DISPLAY, INDEX_DEVICE, DEAD_CREDENTIAL, KNOWN_DEVICE, RELINK_DEVICE, ENGINE_DEVICE)
 
 private const val SAVE_NOTE = "credential_not_persisted"
 
@@ -203,7 +206,10 @@ class DeviceSession(
         SessionStatus(current, account)
     }
 
-    /** The exchange of the link code; it is sent once, whatever happens. */
+    /**
+     * The exchange of the link code; it is sent once, whatever happens. [relinkDeviceId] is the Device the code was asked for,
+     * when the user chose to relink one: the phone itself may know nothing of it (a reinstalled app).
+     */
     suspend fun link(code: String, deviceName: String, relinkDeviceId: String? = null): LinkedAccount = locked {
         val before = config(PHASE)
         val dead = credentialDead()
@@ -212,6 +218,7 @@ class DeviceSession(
         write {
             putConfig(PHASE, OUTCOME_UNKNOWN)
             putConfig(DEAD_CREDENTIAL, "1".takeIf { dead })
+            putConfig(RELINK_DEVICE, relinkDeviceId)
         }
         linkNotSaved = false
         val issued = try {
@@ -272,6 +279,7 @@ class DeviceSession(
 
     private suspend fun restorePhase(before: String?, dead: Boolean) = write {
         putConfig(PHASE, before)
+        putConfig(RELINK_DEVICE, null)
         putConfig(DEAD_CREDENTIAL, "1".takeIf { dead && before == OUTCOME_UNKNOWN })
     }
 
@@ -304,6 +312,7 @@ class DeviceSession(
             putConfig(PHASE, null)
             putConfig(DEAD_CREDENTIAL, null)
             putConfig(KNOWN_DEVICE, null)
+            putConfig(RELINK_DEVICE, null)
         }
         try {
             credentials.save(credential.copy(confirmed = true))
@@ -321,7 +330,7 @@ class DeviceSession(
 
     private suspend fun knownDevice(deviceId: String): Boolean = state.transaction {
         // With the state of the new link unwritten, what the phone had is still there to compare with.
-        config(KNOWN_DEVICE) == deviceId ||
+        config(KNOWN_DEVICE) == deviceId || config(RELINK_DEVICE) == deviceId ||
             (config(PHASE) == OUTCOME_UNKNOWN && (config(DEVICE) == deviceId || config(INDEX_DEVICE) == deviceId))
     }
 
@@ -344,9 +353,16 @@ class DeviceSession(
         forgetCredential()
         if (known) {
             write {
+                // The state of the new link may not have been written: the phone waits to relink this Device and no other.
+                if (config(DEVICE) != pending.deviceId) {
+                    putConfig(DEVICE, pending.deviceId)
+                    putConfig(OWNER_USER, null)
+                    putConfig(OWNER_DISPLAY, null)
+                }
                 putConfig(PHASE, RELINK)
                 putConfig(DEAD_CREDENTIAL, null)
                 putConfig(KNOWN_DEVICE, null)
+                putConfig(RELINK_DEVICE, null)
             }
         } else {
             clearPhase()
@@ -704,6 +720,7 @@ class DeviceSession(
         putConfig(DEVICE, null)
         putConfig(OWNER_USER, null)
         putConfig(OWNER_DISPLAY, null)
+        putConfig(RELINK_DEVICE, null)
     }
 
     private suspend fun config(key: String): String? = state.transaction { config(key) }

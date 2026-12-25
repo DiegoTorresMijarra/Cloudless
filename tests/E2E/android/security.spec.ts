@@ -134,9 +134,13 @@ let forced = 0;
 async function forceTick(): Promise<void> {
   // Forcing a job that is running restarts it: leave the one forced before the time to finish.
   if (performance.now() - forced < 30_000) return;
+  // Since API 34 a job of a namespace (those of WorkManager) is printed as «JOB <namespace>:u0a216/1:», and the rest as
+  // «JOB #u0a216/1:».
+  const jobs = [...(await shell('dumpsys jobscheduler')).matchAll(/^\s*JOB (?:([\w.]+):|#)u0a\d+\/(\d+):.*app\.devicecloud\.android\//gm)];
+  // Without a job to force, what waits for it would time out without saying why.
+  if (jobs.length === 0) throw new Error('JobScheduler has no job of the app');
   forced = performance.now();
-  const jobs = await shell('dumpsys jobscheduler');
-  for (const [, namespace, id] of jobs.matchAll(/^\s*JOB (?:@([^@\s]+)@|#)u\d+a\d+\/(\d+):.*app\.devicecloud\.android/gm)) {
+  for (const [, namespace, id] of jobs) {
     await shell(`cmd jobscheduler run -f ${namespace ? `-n ${namespace} ` : ''}${appId} ${id} || true`);
   }
 }
@@ -288,27 +292,16 @@ test('ignores what a hostile page tries against the bridge', async () => {
   expect(await unlinkCalls(marker)).toBe(0);
   expect(new URL(page.url()).origin).toBe(APP_ORIGIN);
 
-  // A frame of the same origin: Capacitor does not dispatch what comes through the bridge object of the frame.
+  // A frame of the same origin gets no bridge object of its own...
   const element = await page.evaluateHandle(() => document.body.appendChild(document.createElement('iframe')));
   const frame = (await element.asElement()!.contentFrame())!;
-  const hasBridge = await frame.evaluate((message) => {
-    const bridge = (window as unknown as { androidBridge?: { postMessage(m: string): void } }).androidBridge;
-    bridge?.postMessage(message);
-    return !!bridge;
-  }, UNLINK_MESSAGE);
-  await deviceStatus();
-  expect(await dialogOpen()).toBe(false);
-  expect(await unlinkCalls(marker)).toBe(0);
+  expect(await frame.evaluate(() => 'androidBridge' in window)).toBe(false);
 
-  // Through the object of its parent the message counts as one of the main frame (see §3.5): whatever Capacitor does with
-  // it, unlinking still needs the person to confirm it.
+  // ...but it reaches the one of its parent, and Capacitor dispatches the call as one of the page: what protects is that
+  // the app has no frames (frame-src 'none') and that unlinking needs the native confirmation (§3.5).
   await frame.evaluate((message) => (window.parent as unknown as { androidBridge: { postMessage(m: string): void } }).androidBridge.postMessage(message), UNLINK_MESSAGE);
-  await deviceStatus();
-  const asked = await until('the dialog of a call through the parent', dialogOpen, 5_000).catch(() => false);
-  test.info().annotations.push({ type: 'parent.androidBridge from a frame', description: asked ? 'dispatched' : 'ignored' });
-  console.log(`parent.androidBridge from a frame: ${asked ? 'dispatched, the native dialog asks' : 'ignored'}`);
-  if (asked) await cancelDialog();
-  console.log(`androidBridge inside a frame: ${hasBridge ? 'present and ignored' : 'absent'}`);
+  await until('the dialog of a call through the parent', dialogOpen);
+  await cancelDialog();
   await element.evaluate((node) => (node as HTMLElement).remove());
   expect(await status()).toBe('active');
 });
@@ -368,6 +361,49 @@ test('opens uploaded files in the system browser, away from the bridge', async (
   expect(await status()).toBe('active');
 });
 
+/**
+ * Names and sizes of the entries of a tar, never their content. Pax headers carry the names that do not fit in the header.
+ */
+function tarEntries(tar: Buffer): { name: string; size: number }[] {
+  const text = (from: number, length: number) => tar.toString('utf8', from, from + length).split('\0')[0];
+  const entries: { name: string; size: number }[] = [];
+  let longName: string | undefined;
+  for (let at = 0; at + 512 <= tar.length && tar[at] !== 0; ) {
+    const size = parseInt(text(at + 124, 12).trim() || '0', 8);
+    const type = text(at + 156, 1);
+    if (type === 'x') longName = / path=([^\n]*)\n/.exec(text(at + 512, size))?.[1];
+    else {
+      const prefix = text(at + 345, 155);
+      entries.push({ name: longName ?? (prefix ? `${prefix}/${text(at, 100)}` : text(at, 100)), size });
+      longName = undefined;
+    }
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return entries;
+}
+
+/**
+ * What a transfer to another phone takes: the test transport of the system, told to behave as one, keeps the tar it
+ * receives in its own folder (read as root, which the emulator images of the tests allow).
+ */
+async function transferred(): Promise<{ name: string; size: number }[]> {
+  const kept = async () => (await shell(`su 0 find /data/data /data/user_de/0 -type f -path '*localtransport*/_full/${appId}'`)).split('\n').filter(Boolean);
+  for (const file of await kept()) await shell(`su 0 rm ${file}`);
+  await shell('settings put secure backup_local_transport_parameters is_device_transfer=true');
+  try {
+    // The transport reads the setting when it notices the change. Only as a transfer is the app eligible at all
+    // (allowBackup is false), so a success also says that the transfer was the one asked for.
+    await until('a transfer of the app', async () => (await shell(`bmgr backupnow ${appId}`)).includes(`Package ${appId} with result: Success`));
+    const [file] = await kept();
+    expect(file, 'the tar kept by the transport').toBeTruthy();
+    const entries = tarEntries(await adb('exec-out', 'su', '0', 'cat', file));
+    await shell(`su 0 rm ${file}`);
+    return entries;
+  } finally {
+    await shell('settings delete secure backup_local_transport_parameters');
+  }
+}
+
 test('gives nothing to the backups of the system', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'dc-backup-'));
   try {
@@ -380,7 +416,11 @@ test('gives nothing to the backups of the system', async () => {
     let start = 0;
     for (let line = 0; line < 4 && archive.length > 0; line++) start = archive.indexOf(10, start) + 1;
     const tar = archive.length > start ? inflateSync(archive.subarray(start)) : Buffer.alloc(0);
-    for (const name of ['credential.bin', 'state.db', 'app_webview']) expect(tar.includes(name), name).toBe(false);
+    // `adb backup` only takes the app because this build is debuggable (targetSdk 31+), and then Android applies no rules
+    // to it: the storage of the WebView goes in, as run-as also gives it. The published APK is not debuggable
+    // (verify-apk.sh --release) and `adb backup` leaves it out. What lives in noBackupFilesDir never goes.
+    const names = tarEntries(tar).map((entry) => entry.name);
+    expect(names.filter((name) => /credential\.bin|state\.db/.test(name))).toEqual([]);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
@@ -389,10 +429,19 @@ test('gives nothing to the backups of the system', async () => {
   await shell('bmgr enable true');
   await shell('bmgr transport com.android.localtransport/.LocalTransport');
   try {
+    // To the cloud, nothing: allowBackup is false.
     expect(await shell(`bmgr backupnow ${appId}`)).toMatch(/Backup is not allowed/);
+    // To another phone Android 12+ ignores allowBackup: there the rules of data_extraction_rules.xml count.
+    const entries = await transferred();
+    console.log(`transferred: ${entries.map((entry) => `${entry.name} (${entry.size})`).join(', ')}`);
+    // Only the manifest that Android writes for every package: not one file of the app.
+    expect(entries.map((entry) => entry.name)).toContain(`apps/${appId}/_manifest`);
+    expect(entries.filter((entry) => ![`apps/${appId}/_manifest`, `apps/${appId}/_meta`].includes(entry.name))).toEqual([]);
   } finally {
     if (previous) await shell(`bmgr transport ${previous}`);
   }
+  // Android kills the app it has backed up: the next case starts from a new installation.
+  linked = false;
 });
 
 test('refuses an update signed with another key', async () => {
@@ -408,7 +457,8 @@ test('links another user of the phone as another Device, which sees none of the 
   const firstPhone = phone.deviceId;
   const first = phone.app;
   const switchTo = async (to: string) => {
-    await shell(`am switch-user ${to}`);
+    // -w: get-current-user names the new user while the system is still switching to it.
+    await shell(`am switch-user -w ${to}`);
     await until(`user ${to} in front`, async () => (await shell('am get-current-user')) === to);
     await shell('wm dismiss-keyguard');
   };
@@ -445,11 +495,17 @@ test('links another user of the phone as another Device, which sees none of the 
     expect(await find(user!)).toContain('credential.bin');
   } finally {
     phone.deviceId = firstPhone;
-    if (phone.app !== first) await phone.app.close().catch(() => {});
-    await switchTo('0');
-    await shell(`pm remove-user ${user}`);
-    await launch();
-    if (phone.app !== first) phone.app = await App.attach();
+    // A failure while tidying up must not hide the one of the case.
+    try {
+      if (phone.app !== first) await phone.app.close().catch(() => {});
+      await switchTo('0');
+      await shell(`pm remove-user ${user}`);
+      await launch();
+      if (phone.app !== first) phone.app = await App.attach();
+    } catch (error) {
+      linked = false;
+      console.log(`tidying up after the second user: ${String(error)}`);
+    }
   }
 });
 

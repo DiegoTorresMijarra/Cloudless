@@ -2,7 +2,7 @@ import { _android, expect, type AndroidDevice, type Locator, type Page } from '@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
-import { appFailures } from './crashes';
+import { appFailures, newAppFailures } from './crashes';
 import { confirmDialog, dump, dumpXml, fill, tap, waitNode } from './ui';
 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
@@ -177,6 +177,21 @@ export async function deviceTime(): Promise<string> {
 export async function expectNoAppFailures(since: string): Promise<void> {
   const logcat = (await adb('logcat', '-d', '-v', 'brief', '-b', 'main,system,crash', '-T', since)).toString();
   expect(appFailures(logcat), 'ANR or FATAL EXCEPTION of the app in logcat').toEqual([]);
+}
+
+/**
+ * The failures of the app written since this call, for a group that moves the clock of the phone: they are told apart by
+ * line, over the whole log, not by time. `run.sh` empties the log before the tests and makes it large.
+ */
+export async function watchAppFailures(): Promise<() => Promise<string[]>> {
+  const read = async () => appFailures((await adb('logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash')).toString());
+  let seen = await read();
+  return async () => {
+    const now = await read();
+    const fresh = newAppFailures(seen, now);
+    seen = now;
+    return fresh;
+  };
 }
 
 export async function keepEvidence(title: string): Promise<void> {

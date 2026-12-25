@@ -28,12 +28,8 @@ export ANDROID_E2E_TLS_P12="$work/server.p12"
 export ANDROID_E2E_PACKAGES="${ANDROID_E2E_PACKAGES:-$work/packages}"
 export NODE_EXTRA_CA_CERTS="$ca"
 
-# Installation codes, tokens, link codes and passwords do not leave the job.
-redact() {
-  sed -E -e 's/(Installation code: ).*/\1***/' -e 's/eyJ[A-Za-z0-9_.-]+/***/g' \
-    -e 's/(("|\b)(password|code|link_code|refresh_token|access_token|token|code_verifier)("?[=:] ?"?))[^&" ,}]+/\1***/g' \
-    -e 's/Bearer [A-Za-z0-9._~+\/=-]+/Bearer ***/g' -e 's#(invitation\#)[A-Za-z0-9_-]+#\1***#g'
-}
+# shellcheck source=redact.sh
+source "$here/redact.sh"
 
 collect() {
   local status=$?

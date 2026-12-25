@@ -4,6 +4,7 @@ import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.http.SessionTokens
+import app.devicecloud.engine.platform.StopController
 import app.devicecloud.engine.protocol.ClosePlanOutcome
 import app.devicecloud.engine.protocol.HttpBackupProtocolClient
 import app.devicecloud.engine.protocol.JobsResult
@@ -21,7 +22,6 @@ import app.devicecloud.engine.protocol.v1.ProtocolVersion
 import app.devicecloud.engine.protocol.v1.RunState
 import app.devicecloud.engine.protocol.v1.RunTrigger
 import app.devicecloud.engine.protocol.v1.TusMetadataKeys
-import app.devicecloud.engine.tus.StopController
 import app.devicecloud.engine.tus.TusUploader
 import app.devicecloud.engine.tus.UploadOutcome
 import app.devicecloud.engine.tus.UploadRequest

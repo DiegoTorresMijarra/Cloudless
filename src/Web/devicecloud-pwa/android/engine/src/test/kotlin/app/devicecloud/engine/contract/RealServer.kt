@@ -61,6 +61,18 @@ object RealServer {
             .put("deleteMode", "propagate"),
     ).getString("id")
 
+    /** A link code of the owner account; with [deviceId], to link that Device again (identity.md §6.6). */
+    fun linkCode(deviceId: String? = null): String =
+        post("api/devices/link-codes", JSONObject().put("deviceId", deviceId ?: JSONObject.NULL)).getString("code")
+
+    /** The status the owner sees: `active`, `relink_required` or `revoked`. */
+    fun deviceStatus(id: String): String {
+        userToken
+        val text = send(authorized("api/devices?includeRevoked=true").build())
+        val list = if (text.startsWith("[")) JSONArray(text) else JSONObject(text).getJSONArray("items")
+        return (0 until list.length()).map(list::getJSONObject).first { it.getString("id") == id }.getString("status")
+    }
+
     private fun setUpAndLogin(): String {
         val password = "Contract-${random(18)}"
         val setup = JSONObject()
@@ -101,7 +113,7 @@ object RealServer {
     }
 
     private fun link(): Linked {
-        val code = post("api/devices/link-codes", JSONObject().put("deviceId", JSONObject.NULL)).getString("code")
+        val code = linkCode()
         val tokens = token(
             "grant_type" to LINK_GRANT,
             "client_id" to AGENT_CLIENT,

@@ -136,6 +136,7 @@ class KeystoreCredentialStore internal constructor(
         .put("serverUrls", JSONArray(credential.serverUrls))
         .put("issuedAt", credential.issuedAt.toString())
         .put("formatVersion", credential.formatVersion)
+        .put("confirmed", credential.confirmed)
         .toString()
         .toByteArray()
 
@@ -149,6 +150,7 @@ class KeystoreCredentialStore internal constructor(
             serverUrls = List(urls.length()) { urls.getString(it) },
             issuedAt = Instant.parse(json.getString("issuedAt")),
             formatVersion = json.getInt("formatVersion"),
+            confirmed = json.getBoolean("confirmed"),
         )
     } catch (_: JSONException) {
         throw CredentialUnreadable("The credential content is not valid")

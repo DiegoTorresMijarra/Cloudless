@@ -4,6 +4,10 @@ import app.devicecloud.engine.http.AnswerTimeout
 import app.devicecloud.engine.http.ChannelClock
 import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.http.SystemChannelClock
+import app.devicecloud.engine.platform.StopController
+import app.devicecloud.engine.platform.StopSignal
+import app.devicecloud.engine.platform.isStopped
+import app.devicecloud.engine.platform.onStop
 import app.devicecloud.engine.protocol.ProtocolFailure
 import app.devicecloud.engine.protocol.brokenContract
 import app.devicecloud.engine.protocol.failure

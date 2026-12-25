@@ -7,4 +7,7 @@ interface SessionTokens {
 
     /** A new token after the server answered `401` to [rejected], or null when there is none to get. */
     fun refreshAccessToken(rejected: String): String?
+
+    /** The server answered `401` again to [token], the one [refreshAccessToken] had just given. */
+    fun rejectedAfterRefresh(token: String) = Unit
 }

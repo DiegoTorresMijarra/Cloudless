@@ -7,6 +7,7 @@ import app.devicecloud.engine.platform.RunKind
 import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.protocol.ClosePlanOutcome
+import app.devicecloud.engine.protocol.v1.ClientIssueCodes
 import app.devicecloud.engine.protocol.v1.ClosePlanRequest
 import app.devicecloud.engine.protocol.v1.DeleteMode
 import app.devicecloud.engine.protocol.v1.FileEntryResults
@@ -335,5 +336,47 @@ class PlanCoordinatorTest {
         ready(world.plan())
 
         assertTrue(server.received.all { it.deletions.isEmpty() })
+    }
+
+    private fun backedUp(vararg paths: String) {
+        world.write(*paths)
+        server.result = { FileEntryResults.UNCHANGED }
+        ready(world.plan())
+        world.complete()
+        world.scan.clock.advance(Duration.ofDays(1))
+        server.received.clear()
+    }
+
+    private fun issues() = world.read { runIssues(lastRunId()) }.map { Triple(it.sourceName, it.relativePath, it.code) }
+
+    private fun emptyFolder(path: String) = Triple("docs", path, ClientIssueCodes.SOURCE_SUSPICIOUS_EMPTY)
+
+    // Q147: an empty folder deletes nothing and is reported once per folder and run, over several pages.
+    @Test
+    fun anEmptiedFolderSendsNoDeletionAndIsReportedOnce() {
+        backedUp("keep", "sub/a", "sub/b", "two/c")
+        world.scan.settings = world.scan.settings.copy(batchSize = 1)
+        listOf("sub/a", "sub/b", "two/c").forEach { world.scan.files.delete("primary", "Docs/$it") }
+
+        ready(world.plan())
+
+        assertTrue(server.received.all { it.deletions.isEmpty() })
+        assertEquals(listOf(emptyFolder("sub"), emptyFolder("two")), issues())
+        assertEquals(IndexState.Confirmed, world.scan.entry("sub/a")!!.state)
+    }
+
+    @Test
+    fun aFolderEmptiedJustBeforeItsDeletionIsSentIsReportedOnce() {
+        backedUp("sub/a", "sub/b", "sub/keep")
+        world.scan.files.delete("primary", "Docs/sub/a")
+        world.scan.files.delete("primary", "Docs/sub/b")
+        world.write("new")
+        world.scan.limits = world.scan.limits.copy(batchMaxEntries = 1)
+        server.beforeBatch = { if (server.received.isEmpty()) world.scan.files.delete("primary", "Docs/sub/keep") }
+
+        ready(world.plan())
+
+        assertTrue(server.received.all { it.deletions.isEmpty() })
+        assertEquals(listOf(emptyFolder("sub")), issues())
     }
 }

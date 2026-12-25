@@ -407,7 +407,7 @@ class SourceScannerTest {
 
     @Test
     fun aFileThatReappearsBeforeTheBatchIsNotSent() {
-        val world = phone("a", "b", "sub/c").apply { backUp() }
+        val world = phone("a", "b", "sub/c", "sub/d").apply { backUp() }
         world.delete("a")
         world.delete("sub/c")
         val run = world.run()

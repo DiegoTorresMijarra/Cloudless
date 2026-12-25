@@ -651,6 +651,30 @@ abstract class SourceReaderContract {
         assertEquals(MissingCheck.Unknown, check("a", cache))
     }
 
+    /** A folder source cannot tell an emptied folder from one that its provider failed to read. */
+    private val emptyFolderAnswer
+        get() = if (reader.kind == SourceKind.Saf) MissingCheck.EmptyFolder else MissingCheck.Missing
+
+    @Test
+    fun aFolderLeftEmptyIsFlaggedByAFolderSource() {
+        write("sub/a")
+        write("other")
+        val cache = baselineCache()
+        deleteFile("sub/a")
+
+        assertEquals(emptyFolderAnswer, check("sub/a", cache))
+    }
+
+    @Test
+    fun anAncestorLeftEmptyIsFlaggedByAFolderSource() {
+        write("top/sub/a")
+        write("other")
+        val cache = baselineCache()
+        harness.delete(path("top/sub"))
+
+        assertEquals(emptyFolderAnswer, check("top/sub/a", cache))
+    }
+
     @Test
     fun accessRevokedAfterTheBatchProbeIsUnknown() {
         need(SourceCapability.RevokeAccess)

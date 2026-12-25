@@ -89,7 +89,11 @@ data class SourceEntry(
     val type: EntryType = EntryType.File,
 )
 
-enum class MissingCheck { Missing, Present, Unknown }
+/**
+ * [EmptyFolder] is an [Unknown] that the user has to be told about: the folder that would prove the absence of
+ * the name is listed empty, which a provider that could not read it also answers (§4.5).
+ */
+enum class MissingCheck { Missing, Present, Unknown, EmptyFolder }
 
 /**
  * The baselines and the root probes of one batch of deletions: at most one probe per source and

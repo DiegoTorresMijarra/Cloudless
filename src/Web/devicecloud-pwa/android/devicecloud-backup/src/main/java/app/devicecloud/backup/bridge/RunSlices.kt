@@ -42,7 +42,7 @@ internal sealed interface SliceOutcome {
     data object Done : SliceOutcome
     data object Continue : SliceOutcome
     data class Wait(val retryAfter: Duration?) : SliceOutcome
-    data object ConditionsNotMet : SliceOutcome
+    data class ConditionsNotMet(val conditions: RunConditions) : SliceOutcome
 }
 
 /** The figures of app-android.md §15 that the platform applies. */
@@ -50,6 +50,9 @@ internal object SliceLimits {
     val SliceMaxDuration = 8.minutes
     val OnTimeoutStopBudget = 5.seconds
     val ConditionRecheckInterval = 60.seconds
+
+    /** A network failure without a time limit has no backoff of WorkManager to wait for. */
+    val UnlimitedRetryDelay = 30.seconds
 }
 
 /** The stops of the slices in progress, for «Detener» and `unlink`, which come from outside them (§7.5). */
@@ -192,8 +195,9 @@ internal class SliceRunner(
                         outcome == SliceOutcome.Continue -> if (limit != null && !promoted) next = continuation(null)
                         outcome is SliceOutcome.Wait -> next =
                             if (outcome.retryAfter == null && limit != null) SliceEnd(retry = true)
-                            else continuation(outcome.retryAfter)
-                        else -> next = continuation(SliceLimits.ConditionRecheckInterval)
+                            else continuation(outcome.retryAfter ?: SliceLimits.UnlimitedRetryDelay)
+                        outcome is SliceOutcome.ConditionsNotMet ->
+                            next = continuation(SliceLimits.ConditionRecheckInterval, outcome.conditions)
                     }
                 }
                 next
@@ -207,8 +211,10 @@ internal class SliceRunner(
             permit.request?.let { gate.userRunDone(permit, it) }
         }
 
-        private fun continuation(delay: Duration?): SliceEnd {
-            val conditions = current?.second?.conditions ?: workConditions
+        private fun continuation(
+            delay: Duration?,
+            conditions: RunConditions = current?.second?.conditions ?: workConditions,
+        ): SliceEnd {
             return SliceEnd(
                 RunRequest(
                     jobId = null,

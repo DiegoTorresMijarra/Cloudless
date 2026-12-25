@@ -12,6 +12,9 @@ import app.devicecloud.backup.platform.AndroidEngineClock
 import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.CopyNowStarter
 import app.devicecloud.backup.platform.KeystoreCredentialStore
+import app.devicecloud.backup.platform.MediaStoreSourceReader
+import app.devicecloud.backup.platform.PathSourceReader
+import app.devicecloud.backup.platform.SafSourceReader
 import app.devicecloud.backup.platform.SqliteEngineStateStore
 import app.devicecloud.backup.platform.WorkManagerScheduler
 import app.devicecloud.engine.gate.RunGate
@@ -23,12 +26,16 @@ import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.session.DeviceSession
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -66,8 +73,16 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** Whether an activity of the app is on screen, one of the cases that may start a foreground service. */
     internal var appVisible: () -> Boolean = ::processVisible
 
-    /** The slice of the engine; empty until it is wired. */
-    internal var runSlice = RunSlice { _, _ -> SliceOutcome.Done }
+    /** The readers of the sources; a test puts its own. */
+    internal var sourceReaders: () -> List<SourceReader> = {
+        listOf(MediaStoreSourceReader(context), SafSourceReader(context), PathSourceReader(context))
+    }
+
+    /** How the slice waits for its deadline and between two reports of progress. */
+    internal var deadlineWait: suspend (Duration) -> Unit = { delay(it) }
+    internal var progressWait: suspend () -> Unit = { delay(1.seconds) }
+
+    internal var runSlice: RunSlice = RunSlice { permit, context -> BackupSlice(this).run(permit, context) }
     internal val jobs by lazy {
         JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp, conditions)
     }

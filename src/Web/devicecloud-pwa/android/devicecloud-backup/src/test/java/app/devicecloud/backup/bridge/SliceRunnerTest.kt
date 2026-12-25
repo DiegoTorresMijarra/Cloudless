@@ -173,12 +173,12 @@ class SliceRunnerTest {
     fun aRunWithoutTimeLimitLeavesItsRetryToTheWork() {
         val end = run(limit = null) { _, _ -> SliceOutcome.Wait(null) }
 
-        assertEquals(SliceEnd(continuation()), end)
+        assertEquals(SliceEnd(continuation(delay = Duration.ofSeconds(30))), end)
     }
 
     @Test
     fun aJobPausedByItsConditionsIsContinuedWhenTheyHoldAgain() {
-        val end = run { _, context -> context.reportProgress(progress()); SliceOutcome.ConditionsNotMet }
+        val end = run { _, context -> context.reportProgress(progress()); SliceOutcome.ConditionsNotMet(jobs.getValue("wifi").conditions) }
 
         assertEquals(SliceEnd(continuation(jobs.getValue("wifi").conditions, Duration.ofSeconds(60))), end)
     }
@@ -267,7 +267,7 @@ class SliceRunnerTest {
                 runner({ _, context ->
                     control.stop(StopReason.UserStopped)
                     reason = context.stopSignal.requested().value
-                    SliceOutcome.ConditionsNotMet
+                    SliceOutcome.ConditionsNotMet(RunConditions.NONE)
                 }).run(permit("wifi"), host, stop, null)
             }
         }
@@ -309,7 +309,7 @@ class SliceRunnerTest {
             started.send(Unit)
             val reason = context.stopped()
             seen = reason to leaseIsFree()
-            SliceOutcome.ConditionsNotMet
+            SliceOutcome.ConditionsNotMet(RunConditions.NONE)
         })
         var end: SliceEnd? = null
 

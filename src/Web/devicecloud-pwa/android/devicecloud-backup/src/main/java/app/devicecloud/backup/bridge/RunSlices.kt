@@ -256,9 +256,12 @@ internal class SliceRunner(
                     attempted += listOfNotNull(permit.request)
                     when {
                         halted == StopReason.UserStopped || halted == StopReason.Unlinked -> {
-                            if (halted == StopReason.UserStopped) userStopped()
+                            val byUser = halted == StopReason.UserStopped
+                            if (byUser) userStopped()
                             forget(permit)
-                            next = SliceEnd()
+                            // What was asked for after the stop is not stopped by it, and found the gate taken.
+                            val later = byUser && orders(permit, emptySet(), closing = true).left
+                            next = if (later) continuation(Duration.ZERO, RunConditions.NONE) else SliceEnd()
                         }
                         // Stopped by the system with work left: the order stays for whoever goes on with it.
                         halted != null && !paused -> next = continuation((outcome as? SliceOutcome.Wait)?.retryAfter)

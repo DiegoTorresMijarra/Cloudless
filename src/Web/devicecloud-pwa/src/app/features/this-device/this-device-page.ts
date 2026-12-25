@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { DeviceStatus } from '../../shared/native/bridge';
 import { AppUpdate } from './app-update';
 import { BackupStatus } from './backup-status';
 import { PhoneSettings } from './phone-settings';
@@ -55,7 +56,7 @@ import { ThisPhone } from './this-phone';
         </div>
         <app-backup-status [status]="s.status" />
         <app-phone-settings [status]="s.status" />
-        <app-app-update />
+        <app-app-update [announced]="announcesUpdate(s.status)" />
       }
       @case ('unreadable') {
         <app-phone-unavailable [situation]="s" />
@@ -69,4 +70,8 @@ import { ThisPhone } from './this-phone';
 })
 export class ThisDevicePage {
   protected readonly phone = inject(ThisPhone);
+
+  protected announcesUpdate(status: DeviceStatus): boolean {
+    return status.notices.some((notice) => notice.key === 'updateAvailable');
+  }
 }

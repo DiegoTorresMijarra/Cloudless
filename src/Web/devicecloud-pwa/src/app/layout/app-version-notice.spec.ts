@@ -10,7 +10,7 @@ const native: ShellState = { ...BROWSER_SHELL, native: true, apiBaseUrl: 'https:
 
 describe('version notice of the app (issue 0244)', () => {
   async function render(shell: ShellState) {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), { provide: SHELL, useValue: shell }] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: SHELL, useValue: shell }] });
     const fixture = TestBed.createComponent(AppVersionNotice);
     await settle(fixture);
     return fixture;

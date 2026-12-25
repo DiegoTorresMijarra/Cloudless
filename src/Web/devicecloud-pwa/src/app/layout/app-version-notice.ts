@@ -1,11 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { EMPTY, catchError, map } from 'rxjs';
+import { NavigationEnd, Router } from '@angular/router';
+import { EMPTY, catchError, filter, map } from 'rxjs';
 import { versionMismatch } from '../core/update/app-version';
 import { AgentReleaseApi } from '../shared/api/agent-release-api';
 import { SHELL } from '../shared/native/shell';
 
-/** Non-blocking notice of the Android app when its version and the one of the server differ. */
+/**
+ * Non-blocking notice of the Android app when its version and the one of the server differ. Not in «Este móvil»: there
+ * only the plugin says whether there is a new version.
+ */
 @Component({
   selector: 'app-version-notice',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -19,6 +23,14 @@ import { SHELL } from '../shared/native/shell';
 })
 export class AppVersionNotice {
   private readonly shell = inject(SHELL);
+  private readonly router = inject(Router);
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
   private readonly serverVersion = toSignal(
     this.shell.native
       ? inject(AgentReleaseApi)
@@ -32,6 +44,7 @@ export class AppVersionNotice {
   );
 
   protected readonly message = computed(() => {
+    if (this.url().split('?')[0] === '/this-device') return '';
     switch (versionMismatch(this.shell.appVersion, this.serverVersion())) {
       case 'app_outdated':
         return $localize`Actualiza la app`;

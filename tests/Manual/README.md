@@ -36,7 +36,7 @@ Levanta el servidor con el Docker del proyecto, como explica [deploy/README.md](
    ```
    Abre los puertos 80 y 443 en el cortafuegos solo para tu red.
 2. Instala el certificado `device-cloud-ca.crt` que acabas de copiar:
-   - **Android**: pásala al móvil y ve a *Ajustes → Seguridad → Más ajustes → Cifrado y credenciales → Instalar un certificado → Certificado CA* (los nombres cambian según la marca).
+   - **Android**: pásalo al móvil y ve a *Ajustes → Seguridad → Más ajustes → Cifrado y credenciales → Instalar un certificado → Certificado CA* (los nombres cambian según la marca).
    - **Portátil**: en el almacén del sistema o del navegador. Firefox: *Ajustes → Privacidad → Certificados → Autoridades → Importar*.
 3. Abre `https://<IP>/setup` y crea el superadmin con el código. En *Administración → Usuarios* crea una cuenta `admin` y otra `user`.
 4. Consigue los programas de prueba:

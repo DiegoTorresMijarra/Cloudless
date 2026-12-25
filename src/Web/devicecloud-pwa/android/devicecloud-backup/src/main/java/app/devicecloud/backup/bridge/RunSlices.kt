@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.gate.LeaseLost
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
 import android.app.job.JobParameters
@@ -8,6 +9,7 @@ import app.devicecloud.engine.platform.Deadline
 import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.ExecutionContext
+import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.platform.RunRequest
 import app.devicecloud.engine.platform.RunRequestReason
@@ -135,6 +137,12 @@ internal class SliceRunner(
         }
     }
 
+    private class Orders(val untried: PendingUserRun?, val left: Boolean)
+
+    /** What the user asked for by hand does not wait for the conditions of anything else. */
+    private fun SliceEnd.withoutConditions() =
+        copy(next = next?.copy(requiresUnmeteredNetwork = false, requiresCharging = false))
+
     /** One run: what it asks of the Device and what its notification shows. It is the context of its slices. */
     private inner class Run(
         private val host: SliceHost,
@@ -179,6 +187,7 @@ internal class SliceRunner(
             try {
                 var permit = first
                 var next: SliceEnd? = null
+                val attempted = mutableSetOf<PendingUserRun>()
                 while (next == null) {
                     userJobId = permit.request?.jobId
                     current = null
@@ -191,31 +200,64 @@ internal class SliceRunner(
                         throw e
                     }
                     val halted = stop.requested().value
+                    attempted += listOfNotNull(permit.request)
                     when {
                         halted == StopReason.UserStopped || halted == StopReason.Unlinked -> {
                             forget(permit)
                             next = SliceEnd()
                         }
-                        paused -> next = continuation(SliceLimits.ConditionRecheckInterval)
-                        outcome == SliceOutcome.Done -> {
+                        // Stopped by the system with work left: the order stays for whoever goes on with it.
+                        halted != null && !paused -> next = continuation((outcome as? SliceOutcome.Wait)?.retryAfter)
+                        outcome == SliceOutcome.Done && !paused -> {
                             forget(permit)
-                            val pending = if (halted == null) gate.releaseOrNext(permit) else null
+                            val pending = gate.releaseOrNext(permit)
                             if (pending == null) next = SliceEnd() else permit = permit.copy(request = pending)
                         }
-                        // Stopped by the system with work left: the order stays for whoever goes on with it.
-                        halted != null -> next = continuation((outcome as? SliceOutcome.Wait)?.retryAfter)
-                        outcome == SliceOutcome.Continue -> if (limit != null && !promoted) next = continuation(null)
-                        outcome is SliceOutcome.Wait -> next =
-                            if (outcome.retryAfter == null && limit != null) SliceEnd(retry = true)
-                            else continuation(outcome.retryAfter ?: SliceLimits.UnlimitedRetryDelay)
-                        outcome is SliceOutcome.ConditionsNotMet ->
-                            next = continuation(SliceLimits.ConditionRecheckInterval, outcome.conditions)
+                        else -> {
+                            next = when {
+                                paused -> continuation(SliceLimits.ConditionRecheckInterval)
+                                outcome == SliceOutcome.Continue ->
+                                    if (limit != null && !promoted) continuation(null) else null
+                                outcome is SliceOutcome.Wait ->
+                                    if (outcome.retryAfter == null && limit != null) SliceEnd(retry = true)
+                                    else continuation(outcome.retryAfter ?: SliceLimits.UnlimitedRetryDelay)
+                                else -> continuation(
+                                    SliceLimits.ConditionRecheckInterval,
+                                    (outcome as SliceOutcome.ConditionsNotMet).conditions,
+                                )
+                            }
+                            val outOfTime = outcome == SliceOutcome.Continue && next != null && !paused
+                            val order = orders(permit, attempted, closing = next != null)
+                            when {
+                                order.untried == null || outOfTime -> if (order.left) next = next?.withoutConditions()
+                                paused -> next = continuation(Duration.ZERO, RunConditions.NONE)
+                                else -> {
+                                    permit = permit.copy(request = order.untried)
+                                    next = null
+                                }
+                            }
+                        }
                     }
                 }
                 next
             } finally {
                 conditions.cancel()
             }
+        }
+
+        /**
+         * The orders noted meanwhile: the oldest this run has not tried, and whether any is left. With none to try
+         * and [closing], the gate is freed in the same transaction, so no order slips in between.
+         */
+        private suspend fun orders(permit: RunPermit, attempted: Set<PendingUserRun>, closing: Boolean): Orders = try {
+            gate.transaction(permit) {
+                val pending = pendingUserRuns()
+                val untried = pending.firstOrNull { it !in attempted }
+                if (untried == null && closing) putRunLease(null)
+                Orders(untried, pending.isNotEmpty())
+            }
+        } catch (e: LeaseLost) {
+            Orders(null, false)
         }
 
         private suspend fun forget(permit: RunPermit) {

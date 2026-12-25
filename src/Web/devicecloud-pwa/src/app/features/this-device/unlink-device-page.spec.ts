@@ -72,6 +72,7 @@ describe('«Desvincular este móvil» (issue 0247)', () => {
     const fixture = await render(UnlinkDevicePage, fakes(linkedPhone({ deviceId: 'theirs', ownerUserName: 'pablo' })));
     expect(content(fixture)).toContain('Este móvil hace copias para otra cuenta');
     expect(host(fixture).querySelectorAll('button, input')).toHaveLength(0);
+    expect(link(fixture, 'Desvincular solo en este móvil')?.getAttribute('href')).toBe('/setup/server/unlink');
   });
 
   it('says the phone is not linked', async () => {

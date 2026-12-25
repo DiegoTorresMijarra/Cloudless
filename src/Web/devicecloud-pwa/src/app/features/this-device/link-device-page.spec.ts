@@ -117,6 +117,30 @@ describe('«Vincular este móvil» (issue 0247)', () => {
     expect(link(fixture, 'Revocarlo en «Dispositivos»')?.getAttribute('href')).toBe('/devices');
   });
 
+  it('believes the plugin over its own deduction when it says whether the Device existed', async () => {
+    const fake = fakes(linkedPhone({ credentialState: 'relink_required' }), [device('d1', 'Pixel de Lucía', { status: 'relink_required' })]);
+    fake.bridge.link.mockRejectedValue(bridgeFailure('link_rejected', { revoked: false, existingDevice: false }));
+    const fixture = await render(LinkDevicePage, fake);
+    await click(fixture, 'Revincular');
+    expect(content(fixture)).toContain(REJECTED);
+    expect(content(fixture)).not.toContain(STILL_PENDING);
+    expect(link(fixture, 'Revocarlo en «Dispositivos»')).toBeDefined();
+  });
+
+  it.each([
+    ['says it did', { revoked: false, existingDevice: true }, true],
+    ['says it did not', { revoked: true, existingDevice: false }, false],
+    ['says nothing', { revoked: true }, false],
+  ])('words a rejection while finishing a link when the plugin %s', async (_label, data, pending) => {
+    const fake = fakes(linkedPhone({ credentialState: 'link_pending_confirmation' }), [device('d1', 'Pixel de Lucía')]);
+    fake.bridge.link.mockRejectedValue(bridgeFailure('link_rejected', data));
+    const fixture = await render(LinkDevicePage, fake);
+    await click(fixture, 'Terminar la vinculación');
+    expect(content(fixture)).toContain(pending ? STILL_PENDING : REJECTED);
+    expect(button(fixture, 'Terminar la vinculación')).toBeDefined();
+    expect(link(fixture, 'Revocarlo en «Dispositivos»')).toBeUndefined();
+  });
+
   it.each([
     ['cancelled_by_user', 'Cancelado: no se ha cambiado nada'],
     ['network', 'No se pudo conectar con el servidor'],
@@ -182,7 +206,7 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       await click(fixture, 'Terminar la vinculación');
       expect(fake.api.forceRelink).toHaveBeenCalledWith('new');
       expect(fake.api.issueLinkCode).toHaveBeenCalledWith('new');
-      expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Pixel 7' });
+      expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Pixel 7', relinkDeviceId: 'new' });
       expect(fake.api.forceRelink.mock.invocationCallOrder[0]).toBeLessThan(fake.api.issueLinkCode.mock.invocationCallOrder[0]);
       expect(content(fixture)).toContain('El móvil está vinculado');
     });
@@ -224,7 +248,7 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       await click(fixture, 'Terminar la vinculación');
       expect(fake.api.forceRelink).not.toHaveBeenCalled();
       expect(fake.api.issueLinkCode).toHaveBeenCalledWith('wait');
-      expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Otro' });
+      expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Otro', relinkDeviceId: 'wait' });
       expect(content(fixture)).toContain('El móvil está vinculado');
     });
 
@@ -265,7 +289,7 @@ describe('«Vincular este móvil» (issue 0247)', () => {
     await click(fixture, 'Revincular');
     expect(fake.api.forceRelink).not.toHaveBeenCalled();
     expect(fake.api.issueLinkCode).toHaveBeenCalledWith('d1');
-    expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Pixel de Lucía' });
+    expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Pixel de Lucía', relinkDeviceId: 'd1' });
     expect(content(fixture)).toContain('El móvil está revinculado');
   });
 

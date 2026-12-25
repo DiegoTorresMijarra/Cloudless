@@ -160,11 +160,13 @@ export async function launch(page: Page, bridge: Bridge) {
   const linkCodes = new Map<string, string | null>();
   let linked = 0;
 
-  const linkPhone = ({ code, deviceName }: { code: string; deviceName: string }) => {
+  const linkPhone = ({ code, deviceName, relinkDeviceId }: { code: string; deviceName: string; relinkDeviceId?: string }) => {
     if (!linkCodes.has(code)) return { code: 'invalid_grant' };
     const id = linkCodes.get(code) ?? `dev-new-${++linked}`;
     linkCodes.delete(code);
-    if (phone.link === 'reject') return { code: 'link_rejected', data: { revoked: true } };
+    // A rejected relink leaves the Device pending, it does not revoke it (Q148.3).
+    const existingDevice = relinkDeviceId !== undefined;
+    if (phone.link === 'reject') return { code: 'link_rejected', data: { revoked: !existingDevice, existingDevice } };
     const user = USERS[server.user];
     const old = server.devices.find((d) => d.id === id);
     const now = new Date().toISOString();

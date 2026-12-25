@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { DeviceStatus } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
-import { actionError } from './action-error';
+import { actionError } from '../../shared/native/action-error';
 import { ThisPhone } from './this-phone';
 
 /**

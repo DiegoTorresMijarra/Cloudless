@@ -1,5 +1,5 @@
 import { describeBridgeError } from '../../core/http/error-messages';
-import { bridgeErrorCode, bridgeErrorData } from '../../shared/native/bridge';
+import { bridgeErrorCode, bridgeErrorData } from './bridge';
 
 /** An installed app older than the PWA does not have the newer methods: say what to do instead of the code. */
 export function actionError(failure: unknown): string {

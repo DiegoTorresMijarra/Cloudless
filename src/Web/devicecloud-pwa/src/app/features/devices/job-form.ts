@@ -4,13 +4,17 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { toApiError } from '../../core/http/api-error';
 import { NETWORK_PATH_TEXT, PATH_FORMAT_TEXT, describeError } from '../../core/http/error-messages';
 import { BackupApi, Job } from '../../shared/api/backup-api';
+import { MissingPermission } from '../../shared/native/bridge';
+import { DEVICE_CLOUD_BACKUP, SHELL } from '../../shared/native/shell';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { Field, FieldControl } from '../../shared/ui/field';
 import { FolderDestination, FolderPicker, FolderPickerData } from '../../shared/ui/folder-picker';
-import { clientPathProblem } from './client-path';
+import { GALLERY_URI, clientPathProblem, sourceLabel } from './client-path';
 import { JobDraft, draftOf, emptyDraft, mergeDraft, requestOf } from './job-draft';
 import { WEEKDAYS } from './job-labels';
+import { ChosenSource, PhoneSources } from './phone-sources';
+import { RegrantSource } from '../../shared/native/regrant-source';
 
 type Errors = Readonly<Record<string, string>>;
 
@@ -24,7 +28,7 @@ const PATH_EXAMPLES: Readonly<Record<string, string>> = {
 @Component({
   selector: 'app-job-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Button, Field, FieldControl],
+  imports: [Button, Field, FieldControl, PhoneSources, RegrantSource],
   template: `
     <form class="dc-card flex flex-col gap-4" data-testid="job-form" aria-labelledby="job-form-title" (submit)="save($event)" novalidate>
       <h2 class="text-lg font-semibold" id="job-form-title">{{ original() ? editTitle : createTitle }}</h2>
@@ -49,15 +53,32 @@ const PATH_EXAMPLES: Readonly<Record<string, string>> = {
             <dc-field i18n-label label="Nombre de la carpeta de origen" [error]="errors()['source-name-' + $index] ?? null">
               <input dcControl class="dc-input" type="text" autocomplete="off" [attr.data-focus]="'source-name-' + $index" [value]="source.name" (input)="patchSource($index, 'name', value($event))" />
             </dc-field>
-            <dc-field i18n-label label="Ruta en el equipo" [hint]="pathHint()" [error]="errors()['source-path-' + $index] ?? null">
-              <input dcControl class="dc-input" type="text" autocomplete="off" spellcheck="false" [attr.data-focus]="'source-path-' + $index" [value]="source.clientPath" (input)="patchSource($index, 'clientPath', value($event))" />
-            </dc-field>
-            @if (draft().sources.length > 1) {
-              <button dcButton variant="secondary" type="button" class="self-start" (click)="removeSource($index)" i18n>Quitar esta carpeta de origen</button>
+            @if (chosen(source.clientPath)) {
+              <p class="break-words" tabindex="-1" [attr.data-focus]="'source-path-' + $index"><ng-container i18n>Origen elegido en este móvil:</ng-container> {{ label(source.clientPath) }}</p>
+              @if (errors()['source-path-' + $index]; as problem) {
+                <p class="dc-field-error" role="alert">{{ problem }}</p>
+              }
+              @if (stored(source.clientPath)) {
+                <app-regrant-source [name]="source.name" [permissions]="needs(source.clientPath)" [clientPath]="source.clientPath" (granted)="regranted.set(source.clientPath)" />
+                @if (regranted() === source.clientPath) {
+                  <p role="status" class="dc-hint" i18n>Permiso concedido de nuevo.</p>
+                }
+              }
+              <button dcButton variant="secondary" type="button" class="self-start" (click)="removeSource($index)" i18n>Quitar este origen</button>
+            } @else {
+              <dc-field i18n-label label="Ruta en el equipo" [hint]="pathHint()" [error]="errors()['source-path-' + $index] ?? null">
+                <input dcControl class="dc-input" type="text" autocomplete="off" spellcheck="false" [attr.data-focus]="'source-path-' + $index" [value]="source.clientPath" (input)="patchSource($index, 'clientPath', value($event))" />
+              </dc-field>
+              @if (draft().sources.length > 1) {
+                <button dcButton variant="secondary" type="button" class="self-start" (click)="removeSource($index)" i18n>Quitar esta carpeta de origen</button>
+              }
             }
           </div>
         }
         <button dcButton variant="secondary" type="button" class="self-start" (click)="addSource()" i18n>Añadir otra carpeta de origen</button>
+        @if (thisPhone()) {
+          <app-phone-sources (added)="addChosen($event)" />
+        }
       </fieldset>
 
       <fieldset class="flex flex-col gap-3">
@@ -147,6 +168,16 @@ const PATH_EXAMPLES: Readonly<Record<string, string>> = {
         </label>
       </fieldset>
 
+      @if (keepProposed()) {
+        <div role="status" class="dc-warning flex flex-col gap-2">
+          <p i18n>Conviene «Conservar» para cámara y galería: con «Propagar», lo que borres del móvil con «Liberar espacio» de Google Fotos o con la papelera de la galería, aunque siga en el servidor, se mandaría también a la papelera del servidor.</p>
+          <div class="flex flex-wrap gap-3">
+            <button dcButton variant="secondary" type="button" (click)="patch({ deleteMode: 'keep' })" i18n>Cambiar a «Conservar»</button>
+            <button dcButton variant="secondary" type="button" (click)="proposeKeep.set(false)" i18n>Mantener «Propagar»</button>
+          </div>
+        </div>
+      }
+
       <label class="dc-touch flex items-center gap-2">
         <input type="checkbox" [checked]="draft().enabled" (change)="patch({ enabled: checked($event) })" />
         <span i18n>Job activo</span>
@@ -168,6 +199,8 @@ export class JobForm implements OnInit {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly online = inject(ConnectivityService).online;
+  private readonly native = inject(SHELL).native;
+  private readonly bridge = inject(DEVICE_CLOUD_BACKUP);
 
   readonly deviceId = input.required<string>();
   readonly platform = input.required<string>();
@@ -192,11 +225,54 @@ export class JobForm implements OnInit {
     return this.draft().frequency === 'custom' || (!!original && draftOf(original).frequency === 'custom');
   });
 
+  /** True when the Device of the Job is this phone: only then can its selectors be used. */
+  protected readonly thisPhone = signal(false);
+  protected readonly label = sourceLabel;
+  /** Set when the gallery is added here, never on opening a Job that already has it. */
+  protected readonly proposeKeep = signal(false);
+  protected readonly keepProposed = computed(
+    () => this.proposeKeep() && this.draft().deleteMode === 'propagate' && this.draft().sources.some((s) => s.clientPath === GALLERY_URI),
+  );
+  protected readonly regranted = signal<string | null>(null);
+
   ngOnInit(): void {
     const job = this.job();
     this.original.set(job);
     this.draft.set(job ? draftOf(job) : emptyDraft(Intl.DateTimeFormat().resolvedOptions().timeZone));
     this.focus('name');
+    if (this.native) void this.findThisPhone();
+  }
+
+  protected chosen(clientPath: string): boolean {
+    return this.thisPhone() && clientPath.startsWith('content://');
+  }
+
+  /** Only a saved source has a permission to lose. */
+  protected stored(clientPath: string): boolean {
+    return !!this.original()?.sources.some((s) => s.clientPath === clientPath);
+  }
+
+  protected needs(clientPath: string): readonly MissingPermission[] {
+    return clientPath === GALLERY_URI ? ['media'] : ['folder_access'];
+  }
+
+  /** Fills the first row without a path, or adds one. */
+  protected addChosen({ clientPath, name }: ChosenSource): void {
+    const sources = this.draft().sources;
+    const empty = sources.findIndex((s) => !s.clientPath);
+    const index = empty < 0 ? sources.length : empty;
+    const base = sources[index] ?? { name: '', filters: null };
+    const row = { ...base, name: base.name.trim() ? base.name : name, clientPath };
+    this.patch({ sources: empty < 0 ? [...sources, row] : sources.map((s, i) => (i === index ? row : s)) });
+    this.errors.set({});
+    if (clientPath === GALLERY_URI) this.proposeKeep.set(true);
+    this.focus(`source-name-${index}`);
+  }
+
+  private async findThisPhone(): Promise<void> {
+    // Without an answer the form stays as in the browser.
+    const status = await this.bridge.getDeviceStatus().catch(() => null);
+    this.thisPhone.set(status?.deviceId === this.deviceId());
   }
 
   protected value(event: Event): string {
@@ -231,7 +307,8 @@ export class JobForm implements OnInit {
   }
 
   protected removeSource(index: number): void {
-    this.patch({ sources: this.draft().sources.filter((_, i) => i !== index) });
+    const rest = this.draft().sources.filter((_, i) => i !== index);
+    this.patch({ sources: rest.length ? rest : [{ name: '', clientPath: '', filters: null }] });
     this.errors.set({});
     this.focus('source-name-0');
   }

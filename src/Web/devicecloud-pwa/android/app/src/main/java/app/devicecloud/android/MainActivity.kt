@@ -1,6 +1,7 @@
 package app.devicecloud.android
 
 import android.os.Bundle
+import app.devicecloud.backup.bridge.AuthorizationWebView
 import app.devicecloud.backup.bridge.DeviceCloudBackupPlugin
 import app.devicecloud.backup.bridge.LaunchPolicy
 import app.devicecloud.backup.bridge.LockedSystemBarsPlugin
@@ -14,6 +15,7 @@ class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         duplicate = LaunchPolicy.isDuplicate(isTaskRoot, intent)
         WebViewBasePath.clear(this)
+        AuthorizationWebView.removeLeftovers(this)
         registerPlugin(DeviceCloudBackupPlugin::class.java)
         registerPlugin(LockedWebViewPlugin::class.java)
         registerPlugin(LockedSystemBarsPlugin::class.java)

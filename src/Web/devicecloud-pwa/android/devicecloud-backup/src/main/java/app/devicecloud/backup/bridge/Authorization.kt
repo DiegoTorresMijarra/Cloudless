@@ -1,5 +1,7 @@
 package app.devicecloud.backup.bridge
 
+import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -14,6 +16,8 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebStorageCompat
+import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 import java.io.File
 
@@ -95,7 +99,7 @@ class AuthorizationWebClient(
         }
     }
 
-    /** Also sees the POSTs that skip `shouldOverrideUrlLoading`: a main frame never leaves the server. */
+    /** Also sees the POSTs that skip `shouldOverrideUrlLoading`, but not their redirects: [onPageStarted] stops those. */
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         if (!request.isForMainFrame || decide(request.url.toString(), true) == AuthorizationDecision.LOAD) return null
         return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -152,7 +156,7 @@ object AuthorizationWebView {
     }
 
     /** Empties the cookies and the web storage of the process, then calls [done]. */
-    fun clear(webView: WebView, done: () -> Unit) = clear(webView, null, done)
+    fun clear(webView: WebView, done: () -> Unit) = clear(webView, browsingDataDeletion(), done)
 
     internal fun clear(webView: WebView, deleteBrowsingData: ((() -> Unit) -> Unit)?, done: () -> Unit) {
         webView.clearCache(true)
@@ -160,16 +164,30 @@ object AuthorizationWebView {
         @Suppress("DEPRECATION")
         webView.clearFormData()
         WebStorage.getInstance().deleteAllData()
-        CookieManager.getInstance().apply {
-            removeAllCookies {
-                flush()
-                done()
+        val removeCookies = {
+            CookieManager.getInstance().apply {
+                removeAllCookies {
+                    flush()
+                    done()
+                }
             }
+            Unit
         }
+        if (deleteBrowsingData == null) removeCookies() else deleteBrowsingData(removeCookies)
+    }
+
+    /** Everything a site can keep, including what the calls above leave out, where the WebView can. */
+    @SuppressLint("RequiresFeature")
+    private fun browsingDataDeletion(): ((() -> Unit) -> Unit)? {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) return null
+        return { then -> WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { then() } }
     }
 
     /** From the process of the app: deletes what a sign-in whose process died left behind. */
-    fun removeLeftovers(context: Context) = Unit
+    fun removeLeftovers(context: Context) {
+        val processes = context.getSystemService(ActivityManager::class.java).runningAppProcesses ?: return
+        if (processes.none { it.processName == "${context.packageName}:$SUFFIX" }) store(context).deleteRecursively()
+    }
 
     /**
      * Gives the process its own WebView store, and empties what a sign-in that died may have left.
@@ -177,15 +195,34 @@ object AuthorizationWebView {
      */
     fun isolate(context: Context) {
         if (isolated) return
-        File(context.dataDir, "app_webview_$SUFFIX").deleteRecursively()
+        store(context).deleteRecursively()
         WebView.setDataDirectorySuffix(SUFFIX)
         isolated = true
     }
+
+    private fun store(context: Context) = File(context.dataDir, "app_webview_$SUFFIX")
 }
 
-/** One sign-in of the `:auth` process: its store is emptied before [close], or when it is destroyed. */
+/**
+ * One sign-in of the `:auth` process. Its store is emptied before [close]; an Activity the system destroys
+ * without that empties it then, unless a newer sign-in is already using it.
+ */
 class SignInSession(private val webView: WebView, private val close: () -> Unit) {
-    fun end() = close()
+    private val attempt = ++latest
+    private var ending = false
 
-    fun destroyed() = Unit
+    fun end() {
+        if (ending) return
+        ending = true
+        AuthorizationWebView.clear(webView, close)
+    }
+
+    fun destroyed() {
+        if (!ending && attempt == latest) AuthorizationWebView.clear(webView) {}
+    }
+
+    private companion object {
+        /** Only touched on the main thread. */
+        var latest = 0
+    }
 }

@@ -8,6 +8,8 @@ services:
       ASPNETCORE_URLS: "http://+:8080;https://+:8443"
       ASPNETCORE_Kestrel__Certificates__Default__Path: /app/tls/server.p12
       ASPNETCORE_Kestrel__Certificates__Default__Password: changeit
+      # One log line per request: the group `link` checks there that a revoked or unlinked phone stops asking.
+      Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics: Information
     ports:
       - "127.0.0.1:${ANDROID_E2E_TLS_PORT:-8443}:8443"
     volumes:

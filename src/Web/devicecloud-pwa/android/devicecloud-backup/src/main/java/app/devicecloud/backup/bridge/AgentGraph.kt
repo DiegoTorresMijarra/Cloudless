@@ -137,9 +137,9 @@ class AgentGraph private constructor(private val context: Context, private val v
                 } catch (_: IllegalArgumentException) {
                     return@synchronized null
                 }
-                val host = ServerUrl.parse(urls.first(), allowLoopbackHttp)?.authority ?: return@synchronized null
+                val hosts = urls.map { ServerUrl.parse(it, allowLoopbackHttp)?.authority ?: return@synchronized null }
                 val agent = AgentIdentity(environment.appVersion, environment.abi)
-                ServerSession(DeviceSession(servers, agent, vault, store, clock), host)
+                ServerSession(DeviceSession(servers, agent, vault, store, clock), hosts.first(), hosts.getOrNull(1))
                     .also { deviceSession = key to it }
             }
         }

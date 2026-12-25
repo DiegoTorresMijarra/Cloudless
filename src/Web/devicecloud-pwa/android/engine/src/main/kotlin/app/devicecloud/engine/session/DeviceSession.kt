@@ -112,6 +112,9 @@ class DeviceSession(
 ) : SessionTokens {
     val channel = HttpChannel(servers, agent, this, log, channelClock)
 
+    /** Which of the two configured addresses answered last ([HttpChannel.answeredByAlternative]). */
+    val answeredByAlternative: Boolean? get() = channel.answeredByAlternative
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(4))
 
     private companion object {

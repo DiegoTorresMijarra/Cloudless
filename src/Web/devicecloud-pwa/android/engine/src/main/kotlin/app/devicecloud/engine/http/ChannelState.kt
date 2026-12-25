@@ -6,6 +6,10 @@ import okhttp3.Request
 
 /** What the interceptors share. */
 internal class ChannelState(val servers: ServerAddresses) {
+    /** The position in [ServerAddresses.urls] of the last one that answered; null while none has. */
+    @Volatile
+    var answered: Int? = null
+
     @Volatile
     var unsupported: ProtocolException? = null
 

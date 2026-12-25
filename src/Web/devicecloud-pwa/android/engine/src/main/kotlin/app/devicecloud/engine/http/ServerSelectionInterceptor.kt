@@ -31,6 +31,7 @@ internal class ServerSelectionInterceptor(private val state: ChannelState) : Int
             try {
                 val response = chain.proceed(request.on(index, route, marker))
                 current = index
+                state.answered = index
                 return response
             } catch (e: IOException) {
                 if (chain.isCanceled()) throw e

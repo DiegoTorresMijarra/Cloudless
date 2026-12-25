@@ -43,6 +43,9 @@ class HttpChannel(
     /** Set by the first `426`: from then on only the version catalog is asked. */
     val protocolUnsupported: ProtocolException? get() = state.unsupported
 
+    /** True when the alternative server answered last, false for the primary one, null while neither has. */
+    val answeredByAlternative: Boolean? get() = state.answered?.let { it > 0 }
+
     /** The address of [route] (no leading slash, may carry a query) on the primary server. */
     fun url(route: String): HttpUrl = servers.urls.first().resolve(route)!!
 

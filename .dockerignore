@@ -7,4 +7,3 @@ issues/
 spikes/
 **/.angular/
 src/Web/devicecloud-pwa/dist/
-tests/Manual/.lan/

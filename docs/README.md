@@ -17,7 +17,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [research/06-spike-heic-miniaturas.md](research/06-spike-heic-miniaturas.md) | Spike S6 (issue 0065): decodificación HEIC y biblioteca de imágenes para miniaturas (SkiaSharp y Magick.NET), mediciones y recomendación |
 | [adr/](adr/) | Architecture Decision Records en formato MADR |
 | [templates/issue.md](templates/issue.md) | Plantilla obligatoria de issue |
-| [../tests/Manual/README.md](../tests/Manual/README.md) | Pruebas manuales pendientes, paso a paso, con su servidor de pruebas |
+| [../tests/Manual/README.md](../tests/Manual/README.md) | Pruebas manuales pendientes, paso a paso |
 | [setup/cloud-setup.sh](setup/cloud-setup.sh) | Setup script del entorno cloud de Claude Code |
 | [prompts/sesion-setup.md](prompts/sesion-setup.md) | Pasos manuales y prompt de la sesión de verificación del entorno |
 | [prompts/fase-0.md](prompts/fase-0.md) | Prompt de arranque de la Fase 0 (especificador) |

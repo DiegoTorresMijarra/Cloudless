@@ -4,7 +4,7 @@ Lo que la CI no puede comprobar y necesita tus equipos. Está agrupado por apara
 
 | Tanda | Necesitas | Desbloquea |
 |---|---|---|
-| [0. Preparación](#0-preparación) | Portátil con Docker | Todo lo demás |
+| [0. Preparación](#0-preparación) | PC con Docker | Todo lo demás |
 | [1. Móvil: uso diario](#1-móvil-uso-diario) | Tu Android | - |
 | [2. Móvil: copia grande y una noche](#2-móvil-copia-grande-y-una-noche-spike-0006) | Android 15 o posterior, cable USB | 0006 → 0258, 0257 y 0132 |
 | [3. Navegador](#3-navegador) | Portátil, varios navegadores | - |
@@ -13,21 +13,29 @@ Lo que la CI no puede comprobar y necesita tus equipos. Está agrupado por apara
 | [6. Medidas en el portátil servidor](#6-medidas-en-el-portátil-servidor) | Portátil servidor, .NET 10, 2–3 fotos HEIC | 0066 |
 | [7. Publicar en un fork](#7-publicar-en-un-fork) | Un fork en GitHub | 0013 y la primera publicación |
 
-**Si solo haces una, que sea la 2**: es la única que tiene issues parados. Las tandas 1, 3, 4 y 5 usan el servidor de la 0.
+**Si solo haces una, que sea la 2**: es la que más issues tiene parados. Las tandas 1, 3, 4 y 5 usan el servidor de la 0.
 
 Usa datos de prueba, no tus fotos ni documentos únicos. Si algo falla, apunta la hora, el modelo y una captura; no pegues contraseñas, códigos ni claves.
 
 ## 0. Preparación
 
-El servidor de pruebas es aparte: tiene sus propios datos y contraseñas y no toca otra instalación. Hace falta HTTPS para que la app y el inicio de sesión funcionen desde otro equipo, así que crea su propia autoridad de certificados (CA). Ejecuta el script en Linux (o en WSL, con la IP de Windows en la red y los puertos accesibles).
+Levanta el servidor con el Docker del proyecto, como explica [deploy/README.md](../../deploy/README.md). Desde otro equipo o desde el móvil hace falta HTTPS, así que usa el perfil `proxy`. `<IP>` es la de tu PC en la red local.
 
-1. Con el portátil y el móvil en la misma Wi-Fi, mira la IP del portátil (`hostname -I`) y arranca:
+1. Copia `deploy/.env.example` a `deploy/.env`, cambia las contraseñas y pon estos valores:
    ```bash
-   tests/Manual/lan-server.sh up 192.168.1.50      # tu IP; la primera vez construye la imagen
-   tests/Manual/lan-server.sh code                 # código de instalación
+   DOMAIN=<IP>
+   PUBLIC_URL=https://<IP>
+   NETWORK_FORWARDED_HEADERS_ENABLED=true
    ```
-   Usa los puertos 80 y 443. Si el cortafuegos los cierra, ábrelos solo para tu red. Si la IP cambia, repite `up` con la nueva y vuelve a vincular.
-2. Instala la CA `tests/Manual/.lan/device-cloud-ca.crt`:
+   Al entrar por IP en vez de por nombre, Caddy necesita además la línea `default_sni {$DOMAIN}` dentro del primer bloque `{ … }` de `deploy/Caddyfile`. Es un cambio solo para las pruebas: no lo subas. Después, desde `deploy/`:
+   ```bash
+   ./init-secrets.sh                                                  # solo la primera vez
+   docker compose --profile rustfs --profile proxy up -d --build
+   docker compose logs devicecloud-server | grep -A1 "Installation code"
+   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt device-cloud-ca.crt
+   ```
+   Abre los puertos 80 y 443 en el cortafuegos solo para tu red.
+2. Instala el certificado `device-cloud-ca.crt` que acabas de copiar:
    - **Android**: pásala al móvil y ve a *Ajustes → Seguridad → Más ajustes → Cifrado y credenciales → Instalar un certificado → Certificado CA* (los nombres cambian según la marca).
    - **Portátil**: en el almacén del sistema o del navegador. Firefox: *Ajustes → Privacidad → Certificados → Autoridades → Importar*.
 3. Abre `https://<IP>/setup` y crea el superadmin con el código. En *Administración → Usuarios* crea una cuenta `admin` y otra `user`.
@@ -35,7 +43,7 @@ El servidor de pruebas es aparte: tiene sus propios datos y contraseñas y no to
    - **Agente**: en la última ejecución de la CI de `master`, artefactos `windows-msi-test-build` y `agent-linux-test-build`.
    - **App**: `devicecloud-android-PRUEBAS.apk`, si te la ha pasado el agente. Si no, [fírmala tú](#firmar-la-app-de-pruebas).
 
-**Al acabar todo**, quita la CA del móvil y del portátil, desinstala la app de pruebas (la oficial irá firmada con otra clave y no puede instalarse encima) y borra el servidor con `tests/Manual/lan-server.sh destroy`.
+**Al acabar todo**, quita el certificado del móvil y del PC, desinstala la app de pruebas (la oficial irá firmada con otra clave y no puede instalarse encima) y deshaz el cambio del `Caddyfile`.
 
 ## 1. Móvil: uso diario
 
@@ -76,7 +84,7 @@ adb push testdata /sdcard/DCTest5
 En cada prueba, anota la batería al empezar y al acabar, y las horas y contadores de la Ejecución en la web. Para repetir la subida, el servidor no debe tener ya esos ficheros: genera otro conjunto con `make-testdata.sh` y usa otra carpeta.
 
 - [ ] **G1. 5 GB sin cortes.** «Copiar ahora» con la carpeta `DCTest5`; deja la app en segundo plano y la pantalla apagada. *Llegan 521 ficheros, sin errores.*
-- [ ] **G2. 5 GB con cortes.** Con otro conjunto, lanza la copia y, en el portátil, `tests/Manual/lan-server.sh cut 10 20 60`. Pon además el modo avión un minuto. *Se reanuda sola y termina sin errores.*
+- [ ] **G2. 5 GB con cortes.** Con otro conjunto, lanza la copia y corta la conexión 10 veces desde `deploy/`: `for i in $(seq 10); do docker compose stop caddy; sleep 20; docker compose start caddy; sleep 60; done`. Pon además el modo avión un minuto. *Se reanuda sola y termina sin errores.*
 - [ ] **G3. Matar la app a la mitad.** Ciérrala desde recientes y, en otra copia, con `adb shell am kill app.devicecloud.android` (con la app en segundo plano). *La siguiente vez continúa: el porcentaje no vuelve a cero.* No uses «Forzar detención»: Android impide entonces cualquier trabajo hasta que abras la app.
 - [ ] **G4. 24 horas sin exención de batería.** Job cada 60 min; añade un fichero de vez en cuando y deja el móvil quieto y desenchufado toda la noche. *Anota cuántas Ejecuciones hubo, a qué horas y cuándo llegó cada fichero.* Al final, `dump`.
 - [ ] **G5. 24 horas con exención.** En «Este móvil», «Quitar las restricciones de batería», y repite G4.
@@ -92,7 +100,7 @@ Al terminar, pásame `results-<fecha>.md` y la carpeta `android-stats` y redacto
 - [ ] **N2. Arrastrar una carpeta** con subcarpetas desde el explorador del sistema. *Se crea la misma estructura.*
 - [ ] **N3. Fichero que cambia mientras sube.** Sube uno de más de 1 GB y añádele datos a mitad (`echo x >> fichero`). *Da un error claro; no queda un fichero mezclado.*
 - [ ] **N4. PDF y vídeo** en Chrome, Firefox y Safari (los que uses). Abre un PDF y un MP4 H.264. *El PDF se ve en una pestaña y el vídeo permite saltar adelante y atrás.*
-- [ ] **N5. Enlace caducado.** Abre un vídeo largo, páusalo 11 minutos (en este servidor los enlaces duran 10) y sigue. *Continúa o pide reintentar; no se queda colgado.* Pega la dirección antigua del vídeo en otra pestaña: *ya no vale.*
+- [ ] **N5. Enlace caducado.** Abre un vídeo largo, páusalo más de una hora, que es lo que dura el enlace, y sigue. Para no esperar tanto, añade `Storage__ContentTicket__InlineMaxLifetime: "00:10:00"` al `environment` del servidor en el compose: durará 10 minutos. *Continúa o pide reintentar; no se queda colgado.* Pega la dirección antigua del vídeo en otra pestaña: *ya no vale.*
 - [ ] **N6. Lector de pantalla** (NVDA, VoiceOver u Orca). Sube varios ficheros y recorre el panel «Subidas». *Dice el nombre, el progreso y los errores.*
 - [ ] **N7. Contenido hostil** en Firefox, Safari y la app. Crea y sube estos ficheros, ábrelos y descárgalos desde la web:
   ```bash
@@ -101,7 +109,7 @@ Al terminar, pásame `results-<fecha>.md` y la carpeta `android-stats` y redacto
   echo hola > '<img src=x onerror=alert(1)>.txt'
   ```
   *Nunca aparece una ventana con «1» dentro de Device Cloud; HTML y SVG se descargan, no se muestran.*
-- [ ] **N8. Panel de salud.** Repite `up <IP> 50`, que avisa con menos del 50 % libre (si tu disco tiene más, no saldrá). *Sale «Queda poco espacio» en Administración → Salud.* Para el Job atrasado, crea uno cada 15 min en un Dispositivo apagado y espera unas 2 h: *aparece «Atrasado desde…».* Vuelve a `up <IP>`.
+- [ ] **N8. Panel de salud.** El aviso sale con menos del 10 % del disco libre. Para verlo sin llenarlo, añade `Storage__Health__FreeSpaceWarnPercent: "50"` (el máximo) al `environment` del servidor en el compose. *Sale «Queda poco espacio» en Administración → Salud.* Para el Job atrasado, crea uno cada 15 min en un Dispositivo apagado y espera unas 2 h: *aparece «Atrasado desde…».*
 
 Notas (navegador y versión): ____________
 

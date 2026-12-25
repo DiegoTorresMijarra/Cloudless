@@ -167,6 +167,9 @@
       <trans-unit id="1360078458108098009" datatype="html">
         <source>No se pudo completar la operación en el móvil</source>
       </trans-unit>
+      <trans-unit id="1371675803881390843" datatype="html">
+        <source>La descarga ocupa <x id="size" equiv-text="formatBytes(available.sizeBytes)"/>.</source>
+      </trans-unit>
       <trans-unit id="1372173599787735409" datatype="html">
         <source>Guardar</source>
       </trans-unit>
@@ -400,6 +403,9 @@
       </trans-unit>
       <trans-unit id="1930275077930425064" datatype="html">
         <source>Heredada de «<x id="name" equiv-text="source.name"/>»</source>
+      </trans-unit>
+      <trans-unit id="1930649375128913456" datatype="html">
+        <source>La actualización está descargada y comprobada.</source>
       </trans-unit>
       <trans-unit id="1940124307689706438" datatype="html">
         <source>Carpetas de origen en el equipo</source>
@@ -806,6 +812,9 @@
       <trans-unit id="2695915693785161985" datatype="html">
         <source>Reanudar todo</source>
       </trans-unit>
+      <trans-unit id="269864235704133460" datatype="html">
+        <source>Versión de la app</source>
+      </trans-unit>
       <trans-unit id="2702043219651259712" datatype="html">
         <source>Falló</source>
       </trans-unit>
@@ -823,6 +832,9 @@
       </trans-unit>
       <trans-unit id="2744027217414919252" datatype="html">
         <source>Elegir carpeta de destino</source>
+      </trans-unit>
+      <trans-unit id="2745426242642790809" datatype="html">
+        <source>Versión instalada:</source>
       </trans-unit>
       <trans-unit id="2754974998595549816" datatype="html">
         <source>El Dispositivo se revoca en el servidor.</source>
@@ -1224,6 +1236,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3490250421072685845" datatype="html">
         <source>Buscar grupos</source>
       </trans-unit>
+      <trans-unit id="3498844952220696144" datatype="html">
+        <source>Descargando la actualización…</source>
+      </trans-unit>
       <trans-unit id="3500461525015098726" datatype="html">
         <source>{VAR_PLURAL, plural, =1 {1 seleccionado} other {<x id="INTERPOLATION"/> seleccionados}}</source>
       </trans-unit>
@@ -1596,6 +1611,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4217252612358469040" datatype="html">
         <source>Entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo.</source>
       </trans-unit>
+      <trans-unit id="4227207383502693416" datatype="html">
+        <source>Si ya tienes la más reciente, actualiza «Android System WebView» (o Chrome) en el móvil.</source>
+      </trans-unit>
       <trans-unit id="4242641301246737651" datatype="html">
         <source>Origen</source>
       </trans-unit>
@@ -1773,6 +1791,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4542044252640182001" datatype="html">
         <source>Completada con errores</source>
       </trans-unit>
+      <trans-unit id="454636291454227395" datatype="html">
+        <source>Buscar actualizaciones</source>
+      </trans-unit>
       <trans-unit id="4548722462586549001" datatype="html">
         <source>Tokens</source>
       </trans-unit>
@@ -1913,6 +1934,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="481440229596373313" datatype="html">
         <source>El agente copia las carpetas de un equipo Windows o Linux en este servidor.</source>
+      </trans-unit>
+      <trans-unit id="4821417998833010782" datatype="html">
+        <source>Esta versión de la app no puede actualizarse sola. Para instalar la más reciente, abre esta página en el navegador: <x id="INTERPOLATION" equiv-text="{{ installPage }}"/></source>
       </trans-unit>
       <trans-unit id="4830167408120704348" datatype="html">
         <source>Fuera del intervalo: de 1 a <x id="INTERPOLATION" equiv-text="{{ field.max }}"/></source>
@@ -2073,6 +2097,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5111919191474317599" datatype="html">
         <source>Guardados después de terminar</source>
       </trans-unit>
+      <trans-unit id="5112432298227795585" datatype="html">
+        <source>La app está al día.</source>
+      </trans-unit>
       <trans-unit id="5112834580480450049" datatype="html">
         <source>Has llegado al máximo de Jobs</source>
       </trans-unit>
@@ -2093,6 +2120,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5124986847673213278" datatype="html">
         <source>Solo lectura: los Jobs los gestiona su propietario.</source>
+      </trans-unit>
+      <trans-unit id="5127571347284950735" datatype="html">
+        <source>Este paquete no es una actualización válida de la app instalada</source>
       </trans-unit>
       <trans-unit id="5128944357100244860" datatype="html">
         <source>Hay demasiados elementos para moverlos de una vez; muévelos por partes</source>
@@ -2208,6 +2238,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5299218461070639270" datatype="html">
         <source>Plataforma</source>
       </trans-unit>
+      <trans-unit id="5305031735937414220" datatype="html">
+        <source>Buscando actualizaciones…</source>
+      </trans-unit>
       <trans-unit id="5307946834563340700" datatype="html">
         <source>Alta, invitaciones, roles y desactivación de cuentas.</source>
       </trans-unit>
@@ -2298,8 +2331,8 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5450446769728775671" datatype="html">
         <source>Los enlaces simbólicos no se siguen: añade como origen la carpeta de destino si quieres copiarla.</source>
       </trans-unit>
-      <trans-unit id="5463457775120441600" datatype="html">
-        <source>El APK descargado no está firmado con la misma clave que esta app: no se instala</source>
+      <trans-unit id="5458903245739901590" datatype="html">
+        <source>Descarga de la actualización</source>
       </trans-unit>
       <trans-unit id="5467035578593518722" datatype="html">
         <source>Job eliminado.</source>
@@ -2369,6 +2402,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5587473490450976498" datatype="html">
         <source>El enlace de descarga ha caducado</source>
+      </trans-unit>
+      <trans-unit id="5597213482729395580" datatype="html">
+        <source>No se ha instalado nada. La descarga se conserva.</source>
       </trans-unit>
       <trans-unit id="5604527250376771926" datatype="html">
         <source>Restaurada de una Versión anterior</source>
@@ -3456,6 +3492,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7875020720193209895" datatype="html">
         <source><x id="percent" equiv-text="percent"/> % usado (<x id="committed" equiv-text="committedPercent"/> % con lo reservado)</source>
       </trans-unit>
+      <trans-unit id="7880161727844701063" datatype="html">
+        <source>Instalar</source>
+      </trans-unit>
       <trans-unit id="788280792964265494" datatype="html">
         <source>Solo se libera lo que retiene esta Ejecución: <x id="INTERPOLATION" equiv-text="{{ held }}"/> en «<x id="INTERPOLATION_1" equiv-text="{{ data.spaceName }}"/>».</source>
       </trans-unit>
@@ -3710,6 +3749,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8365964164804052177" datatype="html">
         <source>Fichero que solo está en otra nube, omitido</source>
+      </trans-unit>
+      <trans-unit id="8369014320595418214" datatype="html">
+        <source>Hay una versión nueva:</source>
       </trans-unit>
       <trans-unit id="8384267197068958927" datatype="html">
         <source>Se aplican las ACEs de sus grupos.</source>
@@ -3998,6 +4040,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8946592085526363571" datatype="html">
         <source>Esa carpeta no se puede copiar: elige una del almacenamiento del dispositivo</source>
+      </trans-unit>
+      <trans-unit id="8954657309255125720" datatype="html">
+        <source>No hay espacio suficiente para la actualización: libera espacio en el móvil y vuelve a intentarlo.</source>
       </trans-unit>
       <trans-unit id="8962914386906245107" datatype="html">
         <source>Valor</source>

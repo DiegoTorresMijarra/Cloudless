@@ -1,0 +1,156 @@
+import { UpdateStatus } from '../../shared/native/bridge';
+import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
+import { ThisDevicePage } from './this-device-page';
+import { Fakes, bridgeFailure, button, click, content, device, fakes, host, linkedPhone, phone, render } from './this-device-testing';
+import { TestBed } from '@angular/core/testing';
+
+const current: UpdateStatus = { installedVersion: '1.0.0', downloaded: false };
+const offered: UpdateStatus = { ...current, available: { version: '1.1.0', sizeBytes: 12 * 1024 * 1024 } };
+const downloaded: UpdateStatus = { ...offered, downloaded: true };
+const INVALID = 'Este paquete no es una actualización válida de la app instalada';
+const INSTALL_PAGE = 'https://nas.local:8443/devices/install';
+
+function setup(status: UpdateStatus = offered): Fakes {
+  const fake = fakes(linkedPhone(), [device('d1', 'Pixel de Lucía')]);
+  fake.bridge.checkForUpdate.mockResolvedValue(status);
+  fake.bridge.downloadUpdate.mockResolvedValue(downloaded);
+  fake.bridge.installUpdate.mockResolvedValue(downloaded);
+  return fake;
+}
+
+async function open(fake: Fakes) {
+  TestBed.overrideProvider(SHELL, { useValue: { ...BROWSER_SHELL, native: true, apiBaseUrl: 'https://nas.local:8443', appVersion: '1.0.0' } });
+  return render(ThisDevicePage, fake);
+}
+
+const alert = (fixture: Parameters<typeof host>[0]) => host(fixture).querySelector('app-app-update [role="alert"]')?.textContent!.trim() ?? '';
+
+describe('«Versión de la app» (issue 0251)', () => {
+  it('shows the installed version and says it is up to date', async () => {
+    const fake = setup(current);
+    const fixture = await open(fake);
+    expect(content(fixture)).toContain('Versión instalada: 1.0.0');
+    expect(content(fixture)).toContain('La app está al día');
+    expect(button(fixture, 'Descargar')).toBeUndefined();
+  });
+
+  it('downloads and installs the offered version, without asking for a confirmation of its own', async () => {
+    const fake = setup();
+    const fixture = await open(fake);
+    expect(content(fixture)).toContain('Hay una versión nueva: 1.1.0 (12 MB)');
+    expect(button(fixture, 'Instalar')).toBeUndefined();
+    await click(fixture, 'Descargar');
+    expect(content(fixture)).toContain('La actualización está descargada y comprobada');
+    await click(fixture, 'Instalar');
+    expect(fake.bridge.installUpdate).toHaveBeenCalledTimes(1);
+    expect(alert(fixture)).toBe('');
+  });
+
+  it('shows an indeterminate indicator while it downloads and does not start twice', async () => {
+    const fake = setup();
+    let finish!: (status: UpdateStatus) => void;
+    fake.bridge.downloadUpdate.mockReturnValue(new Promise<UpdateStatus>((resolve) => (finish = resolve)));
+    const fixture = await open(fake);
+    await click(fixture, 'Descargar');
+    const progress = host(fixture).querySelector('app-app-update progress');
+    expect(progress).not.toBeNull();
+    expect(progress!.hasAttribute('value')).toBe(false);
+    expect(content(fixture)).toContain('Descargando la actualización');
+    expect(content(fixture)).not.toContain('%');
+    expect(button(fixture, 'Descargar')!.disabled).toBe(true);
+    finish(downloaded);
+  });
+
+  it.each([
+    ['update_signature_mismatch', INVALID],
+    ['update_hash_mismatch', 'El APK descargado está dañado: vuelve a descargarlo'],
+    ['network', 'No se pudo conectar con el servidor'],
+  ])('explains a download rejected with %s and lets it be repeated', async (code, text) => {
+    const fake = setup();
+    fake.bridge.downloadUpdate.mockRejectedValueOnce(bridgeFailure(code));
+    const fixture = await open(fake);
+    await click(fixture, 'Descargar');
+    expect(alert(fixture)).toContain(text);
+    expect(content(fixture)).not.toContain('desinstal');
+    expect(button(fixture, 'Instalar')).toBeUndefined();
+    await click(fixture, 'Descargar');
+    expect(alert(fixture)).toBe('');
+    expect(button(fixture, 'Instalar')).toBeDefined();
+  });
+
+  it('offers to download again a file refused when installing', async () => {
+    const fake = setup(downloaded);
+    fake.bridge.installUpdate.mockRejectedValue(bridgeFailure('update_signature_mismatch'));
+    const fixture = await open(fake);
+    await click(fixture, 'Instalar');
+    expect(alert(fixture)).toBe(INVALID);
+    expect(button(fixture, 'Instalar')).toBeUndefined();
+    expect(button(fixture, 'Descargar')).toBeDefined();
+  });
+
+  it.each(['cancelled_by_user', 'unknown_sources_not_allowed'])('does not treat %s as an error and keeps the download', async (code) => {
+    const fake = setup(downloaded);
+    fake.bridge.installUpdate.mockRejectedValue(bridgeFailure(code));
+    const fixture = await open(fake);
+    await click(fixture, 'Instalar');
+    expect(alert(fixture)).toBe('');
+    expect(content(fixture)).toContain('No se ha instalado nada');
+    expect(button(fixture, 'Instalar')!.disabled).toBe(false);
+  });
+
+  it('asks to free space, saying how much the download takes, when the call resolves with disk_full', async () => {
+    const fake = setup();
+    fake.bridge.downloadUpdate.mockResolvedValue({ ...offered, failure: 'disk_full' });
+    const fixture = await open(fake);
+    await click(fixture, 'Descargar');
+    expect(alert(fixture)).toBe('No hay espacio suficiente para la actualización: libera espacio en el móvil y vuelve a intentarlo. La descarga ocupa 12 MB.');
+  });
+
+  it.each([
+    ['integrity', 'El APK descargado está dañado: vuelve a descargarlo'],
+    ['signature', INVALID],
+    ['package_name', INVALID],
+    ['version_code', INVALID],
+    ['min_sdk', INVALID],
+    ['unreadable', INVALID],
+    ['network', 'No se pudo conectar con el servidor. Comprueba la conexión y vuelve a intentarlo'],
+  ] as const)('reads the failure %s of a resolved status', async (failure, text) => {
+    const fixture = await open(setup({ ...offered, failure }));
+    expect(alert(fixture)).toBe(text);
+  });
+
+  it('keeps the page usable when the catalogue cannot be read, and checks again on request', async () => {
+    const fake = setup(current);
+    fake.bridge.checkForUpdate.mockRejectedValueOnce(bridgeFailure('network'));
+    const fixture = await open(fake);
+    expect(alert(fixture)).toContain('No se pudo conectar con el servidor');
+    expect(content(fixture)).not.toContain('La app está al día');
+    await click(fixture, 'Buscar actualizaciones');
+    expect(alert(fixture)).toBe('');
+    expect(content(fixture)).toContain('La app está al día');
+  });
+
+  it.each(['UNIMPLEMENTED', 'bridge_unsupported'])('sends to the install page in the browser when the APK answers %s', async (code) => {
+    const fake = setup();
+    fake.bridge.checkForUpdate.mockRejectedValue(bridgeFailure(code));
+    const fixture = await open(fake);
+    expect(content(fixture)).toContain(`abre esta página en el navegador: ${INSTALL_PAGE}`);
+    expect(content(fixture)).toContain('Android System WebView');
+    expect(button(fixture, 'Buscar actualizaciones')).toBeUndefined();
+    expect(alert(fixture)).toBe('');
+  });
+
+  it('is offered when the server no longer accepts the protocol of the app', async () => {
+    const fake = setup();
+    fake.bridge.getDeviceStatus.mockResolvedValue(linkedPhone({ credentialState: 'protocol_unsupported' }));
+    const fixture = await open(fake);
+    expect(button(fixture, 'Descargar')).toBeDefined();
+  });
+
+  it('is not asked on a phone that is not linked: there is no catalogue for it', async () => {
+    const fake = fakes(phone());
+    const fixture = await open(fake);
+    expect(content(fixture)).not.toContain('Versión de la app');
+    expect(fake.bridge.checkForUpdate).not.toHaveBeenCalled();
+  });
+});

@@ -63,6 +63,9 @@ private const val OWNER_DISPLAY = "session.owner_display_name"
 /** The Device the index on this phone belongs to: another one starts without a baseline. */
 private const val INDEX_DEVICE = "session.index_device_id"
 private const val RELINK = "relink_required"
+
+/** The Device of a link that waits for its confirmation, when this phone already had it. */
+private const val KNOWN_DEVICE = "session.known_device"
 private const val OUTCOME_UNKNOWN = "link_outcome_unknown"
 
 /** Set while [PHASE] is [OUTCOME_UNKNOWN] and the stored credential was already dead when the link was tried. */
@@ -70,7 +73,7 @@ private const val DEAD_CREDENTIAL = "session.credential_dead"
 
 /** The id of the Device as the rest of the engine reads it. */
 private const val ENGINE_DEVICE = "deviceId"
-private val SESSION_KEYS = listOf(PHASE, DEVICE, OWNER_USER, OWNER_DISPLAY, INDEX_DEVICE, DEAD_CREDENTIAL, ENGINE_DEVICE)
+private val SESSION_KEYS = listOf(PHASE, DEVICE, OWNER_USER, OWNER_DISPLAY, INDEX_DEVICE, DEAD_CREDENTIAL, KNOWN_DEVICE, ENGINE_DEVICE)
 
 private const val SAVE_NOTE = "credential_not_persisted"
 
@@ -242,6 +245,9 @@ class DeviceSession(
             write {
                 putConfig(PHASE, null)
                 putConfig(DEAD_CREDENTIAL, null)
+                // Read before the new Device is written over what the phone had. The server does not say whether it existed.
+                val known = config(DEVICE) == account.deviceId || config(INDEX_DEVICE) == account.deviceId
+                putConfig(KNOWN_DEVICE, account.deviceId.takeIf { known })
                 putConfig(DEVICE, account.deviceId)
                 putConfig(OWNER_USER, account.ownerUserName)
                 putConfig(OWNER_DISPLAY, account.ownerDisplayName)
@@ -297,6 +303,7 @@ class DeviceSession(
             putConfig(INDEX_DEVICE, device)
             putConfig(PHASE, null)
             putConfig(DEAD_CREDENTIAL, null)
+            putConfig(KNOWN_DEVICE, null)
         }
         try {
             credentials.save(credential.copy(confirmed = true))
@@ -306,22 +313,45 @@ class DeviceSession(
         confirmed = true
     }
 
+    /** Whether the link that waits for its confirmation renews a Device this phone already had. */
+    suspend fun linkIsOfKnownDevice(): Boolean = locked {
+        val pending = load()?.takeIf { !it.confirmed }
+        pending != null && knownDevice(pending.deviceId)
+    }
+
+    private suspend fun knownDevice(deviceId: String): Boolean = state.transaction {
+        // With the state of the new link unwritten, what the phone had is still there to compare with.
+        config(KNOWN_DEVICE) == deviceId ||
+            (config(PHASE) == OUTCOME_UNKNOWN && (config(DEVICE) == deviceId || config(INDEX_DEVICE) == deviceId))
+    }
+
     /**
-     * The user says the account is not theirs, or closes the question: the link is revoked and the credential deleted. Returns
-     * false when the server could not be told; the credential is gone either way, and the Device stays on the web until revoked.
+     * The user says the account is not theirs, or closes the question: the credential of the link is deleted. A new Device is
+     * revoked; false when the server could not be told, so it stays on the web until revoked. A Device the phone already had
+     * is never revoked (false): the server is told to close the credential and the phone keeps waiting to be relinked.
      */
     suspend fun rejectLink(): Boolean = locked {
-        if (config(PHASE) == RELINK || load()?.confirmed != false) return@locked true
-        val revoked = try {
-            tellServer(revoke = true)
+        val pending = load()
+        if (config(PHASE) == RELINK || pending?.confirmed != false) return@locked true
+        val known = knownDevice(pending.deviceId)
+        val told = try {
+            tellServer(revoke = !known)
             true
         } catch (e: IOException) {
-            log("The rejected link could not be revoked: ${e.javaClass.simpleName}.")
+            log("The server could not be told about the rejected link: ${e.javaClass.simpleName}.")
             false
         }
         forgetCredential()
-        clearPhase()
-        revoked
+        if (known) {
+            write {
+                putConfig(PHASE, RELINK)
+                putConfig(DEAD_CREDENTIAL, null)
+                putConfig(KNOWN_DEVICE, null)
+            }
+        } else {
+            clearPhase()
+        }
+        told && !known
     }
 
     /**

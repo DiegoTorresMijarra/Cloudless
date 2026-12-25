@@ -73,9 +73,11 @@ class DeviceLinker(
             optional { store.transaction { putConfig(DEVICE_NAME, name) } }
         }
         if (!ask(LinkQuestion.Link(name, label(account), server.shownHost()))) {
+            val existing = session.linkIsOfKnownDevice()
             val revoked = session.rejectLink()
-            optional { store.transaction { putConfig(DEVICE_NAME, null) } }
-            throw BridgeError("link_rejected", JSObject().put("revoked", revoked))
+            // A Device that keeps waiting to be relinked keeps the name the phone knows it by.
+            if (!existing) optional { store.transaction { putConfig(DEVICE_NAME, null) } }
+            throw BridgeError("link_rejected", JSObject().put("revoked", revoked).put("existingDevice", existing))
         }
         try {
             session.confirmLink(account.deviceId)

@@ -42,6 +42,14 @@ class MediaStoreSourceReader internal constructor(
 ) : SourceReader {
     constructor(context: Context) : this(AndroidMediaPlatform(context))
 
+    /**
+     * Ids of the items seen, by volume and path, so that opening one does not search the collection by name,
+     * which has no index. The least recently used ones are dropped; a dropped one is searched by name.
+     */
+    private val remembered = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>) = size > rememberedItems
+    }
+
     override val kind = SourceKind.MediaStore
 
     override fun accepts(clientPath: String): Boolean = clientPath == CLIENT_PATH
@@ -104,7 +112,9 @@ class MediaStoreSourceReader internal constructor(
             while (true) {
                 val row = attempt { rows.next() } ?: break
                 read++
-                if (!row.pending) emit(entry(volume, row))
+                if (row.pending) continue
+                remember(volume, row)
+                emit(entry(volume, row))
             }
             // Access, volume and MediaStore database must still be those the listing started with.
             attempt {
@@ -228,15 +238,35 @@ class MediaStoreSourceReader internal constructor(
     private fun open(relativePath: String): ReadHandle {
         val volume = volumeOfPrefix(relativePath.substringBefore('/')) ?: throw IOException("Not a media path")
         val path = relativePath.substringAfter('/', "")
+        val folder = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
-        val rows = platform.folderRows(volume, path.substringBeforeLast('/', ""), name)
-            ?: throw IOException("MediaStore gave no listing")
-        val files = rows.use { generateSequence(rows::next).filterNot { it.pending }.toList() }
-        val row = files.firstOrNull { it.name == name } ?: files.firstOrNull { sameName(it.name, name) }
-            ?: throw IOException("No such media item")
+        val row = rememberedRow(volume, folder, name) ?: searchRow(volume, folder, name)
         val opened = platform.open(volume, row.id)
         return ReadHandle(opened.stream, opened.size ?: row.size ?: 0, row.mtime())
     }
+
+    /** The row of the remembered id, only if it is still the item of that exact path. */
+    private fun rememberedRow(volume: String, folder: String, name: String): MediaRow? {
+        val id = synchronized(remembered) { remembered[key(volume, folder, name)] } ?: return null
+        val rows = platform.row(volume, id) ?: return null
+        val row = rows.use { rows.next() } ?: return null
+        return row.takeIf { !it.pending && it.folder == folder && it.name == name }
+    }
+
+    private fun searchRow(volume: String, folder: String, name: String): MediaRow {
+        val rows = platform.folderRows(volume, folder, name) ?: throw IOException("MediaStore gave no listing")
+        val files = rows.use { generateSequence(rows::next).filterNot { it.pending }.toList() }
+        val row = files.firstOrNull { it.name == name } ?: files.firstOrNull { sameName(it.name, name) }
+            ?: throw IOException("No such media item")
+        if (row.folder == folder && row.name == name) remember(volume, row)
+        return row
+    }
+
+    private fun remember(volume: String, row: MediaRow) {
+        synchronized(remembered) { remembered[key(volume, row.folder, row.name)] = row.id }
+    }
+
+    private fun key(volume: String, folder: String, name: String) = "$volume/${join(folder, name)}"
 
     private fun MediaRow.mtime() = (dateModified?.takeIf { it > 0 } ?: dateAdded)?.let(Instant::ofEpochSecond)
 

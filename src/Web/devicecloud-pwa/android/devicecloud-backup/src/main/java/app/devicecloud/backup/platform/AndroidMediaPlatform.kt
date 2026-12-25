@@ -98,7 +98,14 @@ internal class AndroidMediaPlatform(private val context: Context) : MediaPlatfor
         return cursor?.let(::CursorRows)
     }
 
-    override fun row(volume: String, id: Long): MediaRows? = null
+    // The collection, not the item: its query leaves out what is pending or in the trash.
+    override fun row(volume: String, id: Long): MediaRows? = resolver.query(
+        collection(volume),
+        PROJECTION,
+        "${FileColumns._ID} = ?",
+        arrayOf(id.toString()),
+        null,
+    )?.let(::CursorRows)
 
     // The only way of API 29 to see pending items; QUERY_ARG_MATCH_PENDING replaces it since API 30.
     @Suppress("DEPRECATION")

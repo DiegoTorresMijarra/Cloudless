@@ -17,6 +17,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +70,41 @@ class RunGateTest {
         assertNull(gate().tryAcquire(LeaseKind.Worker))
 
         assertEquals(emptyList<String>(), pending())
+    }
+
+    @Test
+    fun aShutGateWaitsForItsHolderAndGivesItselfToNobody() = runBlocking<Unit> {
+        val gate = gate()
+        val permit = gate.tryAcquire(LeaseKind.Worker)!!
+        val signalled = CompletableDeferred<Unit>()
+        var ran = false
+
+        val shutting = async(Dispatchers.Default) {
+            gate.whileShut(Duration.ofSeconds(10), { signalled.complete(Unit) }) { ran = true }
+        }
+        assertNotNull("The holder was not told to stop", withTimeoutOrNull(5_000) { signalled.await() })
+        assertFalse("Ran with the gate held", ran)
+        assertNull(gate.tryAcquire(LeaseKind.UserInitiated, "photos"))
+        assertEquals(emptyList<String>(), pending())
+
+        gate.release(permit)
+
+        assertTrue(shutting.await())
+        assertTrue(ran)
+        assertNotNull(gate.tryAcquire(LeaseKind.Worker))
+    }
+
+    @Test
+    fun aHolderThatDoesNotLeaveKeepsTheBlockFromRunning() = runBlocking<Unit> {
+        val gate = gate()
+        val permit = gate.tryAcquire(LeaseKind.Worker)!!
+        var ran = false
+
+        assertFalse(gate.whileShut(Duration.ofMillis(200), {}) { ran = true })
+
+        assertFalse(ran)
+        gate.release(permit)
+        assertNotNull(gate.tryAcquire(LeaseKind.Worker))
     }
 
     @Test

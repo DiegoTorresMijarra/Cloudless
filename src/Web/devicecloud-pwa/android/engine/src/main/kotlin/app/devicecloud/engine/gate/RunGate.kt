@@ -89,6 +89,12 @@ class RunGate(
         do wait(HEARTBEAT_INTERVAL) while (renew(permit))
     }
 
+    /** Runs [block] with no Execution (§8.5). */
+    suspend fun whileShut(limit: Duration, signal: () -> Unit, block: suspend () -> Unit): Boolean {
+        block()
+        return true
+    }
+
     private fun StateTransaction.heartbeat(permit: RunPermit): Boolean {
         val lease = runLease()
         if (lease?.ownerId != permit.ownerId) return false

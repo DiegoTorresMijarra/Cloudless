@@ -26,6 +26,7 @@ import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.session.DeviceSession
 import java.util.concurrent.atomic.AtomicBoolean
+import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,6 +96,9 @@ class AgentGraph private constructor(private val context: Context, private val v
 
     /** Stops the live Run at a safe point; the Runs (0242) put theirs here. */
     var stopLiveRun: suspend (StopReason) -> Unit = {}
+
+    /** How long `unlink` waits for the live Run to stop. */
+    internal var unlinkWait: Duration = Duration.ofSeconds(30)
 
     private var deviceSession: Pair<List<String>, ServerSession>? = null
 

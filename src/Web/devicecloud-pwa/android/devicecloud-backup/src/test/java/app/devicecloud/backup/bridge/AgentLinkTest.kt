@@ -7,42 +7,49 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.devicecloud.backup.platform.WorkManagerScheduler
 import app.devicecloud.engine.platform.CredentialStore
+import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.RunRequest
 import app.devicecloud.engine.platform.RunRequestReason
+import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.platform.StoredCredential
 import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
+import app.devicecloud.engine.protocol.v1.AgentJob
+import app.devicecloud.engine.protocol.v1.AgentSchedule
+import app.devicecloud.engine.protocol.v1.DeleteMode
+import app.devicecloud.engine.protocol.v1.ScheduleKind
 import app.devicecloud.engine.session.SessionState
 import app.devicecloud.engine.session.UnlinkMode
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONArray
 import org.json.JSONObject
-import app.devicecloud.backup.platform.WorkManagerScheduler
-import app.devicecloud.engine.protocol.v1.AgentJob
-import app.devicecloud.engine.protocol.v1.AgentSchedule
-import app.devicecloud.engine.protocol.v1.DeleteMode
-import app.devicecloud.engine.protocol.v1.ScheduleKind
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,6 +83,8 @@ class AgentLinkTest {
     @Volatile private var holdJobs: CountDownLatch? = null
     @Volatile private var jobsArrived = CountDownLatch(1)
     @Volatile private var served = JSONArray()
+    @Volatile private var holdUnlink: CountDownLatch? = null
+    private val unlinkArrived = CountDownLatch(1)
     private lateinit var graph: AgentGraph
 
     @Before
@@ -124,7 +133,14 @@ class AgentLinkTest {
                     .put("jobs", served).put("device", JSONObject.NULL).toString(),
             )
         }
-        "/api/devices/me/unlink" -> MockResponse().setResponseCode(204)
+        "/api/devices/me/unlink" -> {
+            holdUnlink?.let { held ->
+                holdUnlink = null
+                unlinkArrived.countDown()
+                held.await(HELD.seconds, TimeUnit.SECONDS)
+            }
+            MockResponse().setResponseCode(204)
+        }
         else -> MockResponse().setResponseCode(404)
     }
 
@@ -134,6 +150,76 @@ class AgentLinkTest {
             .put("expires_in", 3600).put("token_type", "Bearer").put("device_id", "device-$account")
             .put("dc_owner_user_name", account).put("dc_owner_display_name", account).toString(),
     )
+
+    /** A "copy now" whose Run goes on until it is told to stop; answers why it was. */
+    private fun CoroutineScope.liveCopy(running: CompletableDeferred<StopReason>, leave: CompletableDeferred<Unit>): Job {
+        val started = CountDownLatch(1)
+        graph.runSlice = RunSlice { _, run ->
+            started.countDown()
+            running.complete(run.stopSignal.requested().first { it != null }!!)
+            leave.await()
+            SliceOutcome.Continue
+        }
+        val copy = launch(Dispatchers.Default) { graph.copyNow("job", context, graph.runControl.open()) }
+        assertTrue("The copy never started", started.await(UNLINK_LIMIT.seconds, TimeUnit.SECONDS))
+        return copy
+    }
+
+    private fun runWorks() =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWork(WorkManagerScheduler.RUN).get()
+
+    @Test
+    fun anUnlinkStopsTheLiveRunAndWaitsForItToLeave() = runBlocking {
+        val told = CompletableDeferred<StopReason>()
+        val leave = CompletableDeferred<Unit>()
+        val copy = liveCopy(told, leave)
+
+        val unlinking = launch(Dispatchers.Default) { linker().unlink(UnlinkMode.Local) }
+
+        assertEquals(StopReason.Unlinked, withTimeoutOrNull(UNLINK_LIMIT.toMillis()) { told.await() })
+        assertNull("Unlinked with the Run still there", withTimeoutOrNull(SETTLE.toMillis()) { unlinking.join() })
+        assertEquals(DEVICE_A to true, stored())
+
+        leave.complete(Unit)
+        unlinking.join()
+        copy.join()
+        assertNull(stored())
+        assertEquals(emptyList<Any>(), runWorks())
+    }
+
+    @Test
+    fun anUnlinkThatCannotStopTheRunUnlinksNothing() = runBlocking {
+        graph.unlinkWait = SHORT_WAIT
+        val leave = CompletableDeferred<Unit>()
+        val copy = liveCopy(CompletableDeferred(), leave)
+
+        val refused = runCatching { linker().unlink(UnlinkMode.Local) }.exceptionOrNull()
+
+        assertTrue("Unlinked under a live Run: $refused", refused is BridgeError)
+        assertEquals(DEVICE_A to true, stored())
+        leave.complete(Unit)
+        copy.join()
+        // The gate is open again.
+        assertNotNull(graph.runGate.tryAcquire(LeaseKind.Worker))
+        Unit
+    }
+
+    @Test
+    fun aCopyAskedWhileUnlinkingDoesNotRun() = runBlocking {
+        val held = CountDownLatch(1)
+        holdUnlink = held
+        var slices = 0
+        graph.runSlice = RunSlice { _, _ -> slices++; SliceOutcome.Done }
+        val unlinking = launch(Dispatchers.Default) { linker().unlink(UnlinkMode.Relink) }
+        assertTrue("The server was never told", unlinkArrived.await(UNLINK_LIMIT.seconds, TimeUnit.SECONDS))
+
+        graph.copyNow("job", context, graph.runControl.open())
+        held.countDown()
+        unlinking.join()
+
+        assertEquals("A Run started during the unlink", 0, slices)
+        assertEquals(emptyList<Any>(), graph.store.transaction { pendingUserRuns() })
+    }
 
     private fun linker() = graph.linker({ true }, "Phone")
 
@@ -274,6 +360,8 @@ class AgentLinkTest {
 
     private companion object {
         val HELD: Duration = Duration.ofSeconds(20)
+        val SETTLE: Duration = Duration.ofSeconds(1)
+        val SHORT_WAIT: Duration = Duration.ofSeconds(1)
         val UNLINK_HEAD_START: Duration = Duration.ofSeconds(2)
         val UNLINK_LIMIT: Duration = Duration.ofSeconds(10)
         const val DEVICE_A = "device-A"

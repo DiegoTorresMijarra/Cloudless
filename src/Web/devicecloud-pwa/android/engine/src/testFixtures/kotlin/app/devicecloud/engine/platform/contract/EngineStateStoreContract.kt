@@ -298,6 +298,20 @@ abstract class EngineStateStoreContract {
     }
 
     @Test
+    fun aPlanItemKeepsTheSourceTimeAndTheSeenChange() {
+        val source = java.time.Instant.parse("2026-01-02T03:04:05.006Z")
+        val seen = java.time.Instant.parse("2026-02-02T03:04:05.006Z")
+        val item = PendingPlanItem("j1", 1, "docs", "a", PlanItemKind.File, 1, seen, null, source, seen)
+        val entry = LocalRunEntry("r1", 1, "docs", "a", PlanItemKind.File, 1, seen, null, null, null, null, null, 0, source, seen)
+        tx {
+            putPendingPlanItem(item)
+            putRunEntry(entry)
+        }
+        assertEquals(listOf(item), tx { pendingPlan("j1", null, 10) })
+        assertEquals(listOf(entry), tx { runEntries("r1", null, 10) })
+    }
+
+    @Test
     fun aPendingPlanAddedInChunksIsReadBackInPages() {
         (1L..1200L).chunked(500).forEach { chunk ->
             tx {

@@ -69,7 +69,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** The slice of the engine; empty until it is wired. */
     internal var runSlice = RunSlice { _, _ -> SliceOutcome.Done }
     internal val jobs by lazy {
-        JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp, conditions)
+        JobTicks(vault, store, clock, environment, { serverSession()?.session }, { background }, conditions)
     }
 
     internal val updates by lazy {
@@ -96,7 +96,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** Stops the live Run at a safe point; the Runs (0242) put theirs here. */
     var stopLiveRun: suspend (StopReason) -> Unit = {}
 
-    private var bridgeSession: Pair<List<String>, ServerSession>? = null
+    private var deviceSession: Pair<List<String>, ServerSession>? = null
 
     fun linker(confirmation: LinkConfirmation, fallbackName: String) = DeviceLinker(
         ::serverSession, store, linkLock, serverUrlCache, confirmation, linking,
@@ -121,12 +121,17 @@ class AgentGraph private constructor(private val context: Context, private val v
         { context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() }, clock,
     )
 
-    /** One session for as long as the addresses stay: it remembers a link whose credential could not be saved. */
-    private suspend fun serverSession(): ServerSession? {
+    /**
+     * The one `DeviceSession` of the process, for the bridge, the works and the engine: the tokens at hand and a
+     * credential still to be saved live in it (ADR-0033). The addresses only change while nothing is linked.
+     */
+    internal suspend fun serverSession(): ServerSession? {
         val urls = serverUrls()
         if (urls.isEmpty()) return null
+        // The credential writes them with a trailing slash and the configuration without it.
+        val key = urls.map { ServerUrl.parse(it, allowLoopbackHttp)?.origin ?: it }
         return synchronized(linking) {
-            bridgeSession?.takeIf { it.first == urls }?.second ?: run {
+            deviceSession?.takeIf { it.first == key }?.second ?: run {
                 val servers = try {
                     ServerAddresses(urls.first(), urls.getOrNull(1), allowLoopbackHttp)
                 } catch (_: IllegalArgumentException) {
@@ -135,7 +140,7 @@ class AgentGraph private constructor(private val context: Context, private val v
                 val host = ServerUrl.parse(urls.first(), allowLoopbackHttp)?.authority ?: return@synchronized null
                 val agent = AgentIdentity(environment.appVersion, environment.abi)
                 ServerSession(DeviceSession(servers, agent, vault, store, clock), host)
-                    .also { bridgeSession = urls to it }
+                    .also { deviceSession = key to it }
             }
         }
     }

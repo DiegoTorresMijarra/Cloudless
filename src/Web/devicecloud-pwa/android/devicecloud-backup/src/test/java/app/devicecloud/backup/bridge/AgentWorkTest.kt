@@ -3,6 +3,9 @@ package app.devicecloud.backup.bridge
 import androidx.work.ListenableWorker
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.gate.RunGate
+import app.devicecloud.engine.http.AgentIdentity
+import app.devicecloud.engine.http.ServerAddresses
+import app.devicecloud.engine.session.DeviceSession
 import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.StoredCredential
 import app.devicecloud.engine.platform.fakes.FakeEngineClock
@@ -38,14 +41,22 @@ class AgentWorkTest {
         override val legacyExternalStorage = false
     }
 
+    private var session: DeviceSession? = null
+
+    private suspend fun deviceSession(): DeviceSession? {
+        val url = vault.load()?.serverUrls?.single() ?: return null
+        return session ?: DeviceSession(
+            ServerAddresses(url, allowLoopbackHttp = true), AgentIdentity("0.1.0", "arm64-v8a"), vault, store, clock,
+        ).also { session = it }
+    }
+
     private val ticks = JobTicks(
         vault,
         store,
         clock,
         environment,
-        { vault.load()?.serverUrls.orEmpty() },
+        ::deviceSession,
         { RecordingBackgroundScheduler() },
-        allowLoopbackHttp = true,
     )
 
     @After

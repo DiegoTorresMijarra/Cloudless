@@ -252,6 +252,7 @@ class DeviceSession(
     suspend fun confirmLink(deviceId: String) = locked {
         val credential = if (config(PHASE) == RELINK) null else load()
         checkNotNull(credential) { "There is no link to confirm." }
+        check(credential.deviceId == deviceId) { "The link to confirm is not the one that was shown." }
         if (credential.confirmed) return@locked
         write {
             val device = credential.deviceId

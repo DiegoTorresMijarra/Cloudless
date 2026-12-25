@@ -547,4 +547,31 @@ class SqliteEngineStateStoreTest {
         assertEquals(20, second.tx { pendingUserRuns().size })
         assertNotNull(first.tx { runLease() })
     }
+
+    @Test
+    fun aBaseOfTheFirstVersionKeepsItsRowsWhenItIsUpgraded() {
+        val first = open(migrations = STATE_MIGRATIONS.take(1))
+        first.tx { putConfig("indexGeneration", "4") }
+        first.sql { db ->
+            db.execSQL(
+                "INSERT INTO LocalRunEntry(LocalRunId, Seq, SourceName, RelativePath, Kind, Size, MtimeUtc, Sha256, Attempts) " +
+                    "VALUES ('run', 0, 'photos', 'a.jpg', 'File', 10, '$at', 'aa', 2)",
+            )
+            db.execSQL(
+                "INSERT INTO LocalPendingPlan(JobId, Seq, SourceName, RelativePath, Kind, Size, MtimeUtc, Sha256) " +
+                    "VALUES ('job', 0, 'photos', 'b.jpg', 'File', 11, '$at', 'bb')",
+            )
+        }
+        first.close()
+
+        open().tx {
+            assertEquals("4", config("indexGeneration"))
+            val row = runEntries("run", null, 10).single()
+            assertEquals(listOf("a.jpg", "aa", 2), listOf(row.relativePath, row.sha256, row.attempts))
+            assertNull(row.sourceMtimeUtc)
+            assertNull(row.changeSeenAtUtc)
+            assertEquals("b.jpg", pendingPlan("job", null, 10).single().relativePath)
+        }
+        assertEquals(emptyList<String>(), setAside())
+    }
 }

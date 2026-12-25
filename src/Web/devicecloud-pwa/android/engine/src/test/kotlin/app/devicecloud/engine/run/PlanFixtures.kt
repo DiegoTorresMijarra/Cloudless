@@ -3,6 +3,7 @@ package app.devicecloud.engine.run
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.PendingPlanItem
 import app.devicecloud.engine.platform.RunPhase
+import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.fakes.InMemorySourceReader
 import app.devicecloud.engine.platform.fakes.RecordingBackgroundScheduler
@@ -59,6 +60,16 @@ internal class FakeBackup(private val world: ScanWorld) {
     var result: (String) -> String = { FileEntryResults.UPLOAD }
     var closeAnswers = ArrayDeque<ClosePlanOutcome>()
     var beforeBatch: () -> Unit = {}
+    var deletionResult: (String) -> String = { DeletionEntryResults.ACCEPTED }
+    /** The paths answered `link` that the close turns into uploads. */
+    var converted: (String) -> Boolean = { false }
+    /** The server does accept it; only the answer is lost. */
+    var lostBatchAnswer: (Int) -> IOException? = { null }
+    var lostCloseAnswer: (Int) -> IOException? = { null }
+    var closeError: (Int) -> IOException? = { null }
+    var answer: (ManifestBatchResponse) -> ManifestBatchResponse = { it }
+    var jobRevision = 1
+    private val accepted = LinkedHashMap<String, ManifestBatchResponse>()
     private var sent = 0
     var pendingUploads = mutableListOf<PendingUpload>()
     val replans = mutableListOf<ReplanRequest>()
@@ -74,10 +85,11 @@ internal class FakeBackup(private val world: ScanWorld) {
         override fun getRun(runId: String) = getRunAnswer?.invoke(runId) ?: run!!
         override fun submitBatch(runId: String, batch: ManifestBatchRequest) = submit(batch)
         override fun closePlan(runId: String, request: ClosePlanRequest) = close(request)
-        override fun listPendingUploads(runId: String) = pendingUploads.toList().asSequence()
+        override fun listPendingUploads(runId: String) = (uploads() + pendingUploads).asSequence()
         override fun cancel(runId: String, request: CancelRunRequest) {
             cancels += request
             run = null
+            forget()
         }
 
         override fun getProtocol() = unexpected()
@@ -111,32 +123,63 @@ internal class FakeBackup(private val world: ScanWorld) {
         openError?.let { throw it }
         run?.let { return it.copy(resumed = true, acceptedBatches = batches.size) }
         opened++
-        batches.clear()
-        return RunDto("run-$opened", request.jobId, RunState.PLANNING, null, 1, world.clock.wallNow(), 0, 0, resumed = false)
+        forget()
+        return RunDto("run-$opened", request.jobId, RunState.PLANNING, null, jobRevision, world.clock.wallNow(), 0, 0, resumed = false)
             .also { run = it }
+    }
+
+    private fun forget() {
+        batches.clear()
+        accepted.clear()
+    }
+
+    private fun uploads() = accepted.flatMap { (id, response) ->
+        val entries = batches.getValue(id).entries
+        response.entries.mapNotNull {
+            val e = entries[it.index]
+            val upload = it.result == FileEntryResults.UPLOAD || (it.result == FileEntryResults.LINK && converted(e.path))
+            if (upload) PendingUpload("e-${e.path}", e.source, e.path, e.size, e.sha256, "u-${e.path}") else null
+        }
     }
 
     private fun submit(request: ManifestBatchRequest): ManifestBatchResponse {
         calls += "batch"
         beforeBatch()
         batchError(++sent)?.let { throw it }
+        if (run == null) throw ProtocolException(409, "run_not_active")
+        batches[request.batchId]?.let {
+            if (it.toJson().toString() != request.toJson().toString()) throw ProtocolException(409, "batch_id_reused")
+        }
+        if (run?.state != RunState.PLANNING && request.batchId !in batches) throw ProtocolException(409, "plan_closed")
         received += request
         batches[request.batchId] = request
         val entries = request.entries.mapIndexed { i, e ->
             val code = result(e.path)
             FileEntryResult(i, "e-${e.path}", code, if (code == FileEntryResults.UPLOAD) "u-${e.path}" else null, null, null)
         }
-        val deletions = request.deletions.mapIndexed { i, d -> DeletionEntryResult(i, "e-${d.path}", DeletionEntryResults.ACCEPTED, null) }
-        return ManifestBatchResponse(request.batchId, entries, deletions)
+        val deletions = request.deletions.mapIndexed { i, d -> DeletionEntryResult(i, "e-${d.path}", deletionResult(d.path), null) }
+        val response = ManifestBatchResponse(request.batchId, entries, deletions)
+        accepted[request.batchId] = response
+        lostBatchAnswer(sent)?.let { throw it }
+        return answer(response)
     }
 
     private fun close(request: ClosePlanRequest): ClosePlanOutcome {
         calls += "close"
         closes += request
-        val answer = closeAnswers.removeFirstOrNull() ?: ClosePlanOutcome.Uploading(0, 0, null)
-        if (answer is ClosePlanOutcome.Uploading) run = run?.copy(state = RunState.UPLOADING)
-        if (answer is ClosePlanOutcome.QuotaExceeded) run = null
-        return answer
+        closeError(closes.size)?.let { throw it }
+        val scripted = closeAnswers.removeFirstOrNull()
+        val totals = ClosePlanRequest(
+            batches.size,
+            batches.values.sumOf { it.entries.size },
+            batches.values.sumOf { it.deletions.size },
+        )
+        val result = scripted
+            ?: if (totals == request) ClosePlanOutcome.Uploading(0, 0, null) else ClosePlanOutcome.Incomplete(request, totals)
+        if (result is ClosePlanOutcome.Uploading) run = run?.copy(state = RunState.UPLOADING)
+        if (result is ClosePlanOutcome.QuotaExceeded) run = null
+        lostCloseAnswer(closes.size)?.let { throw it }
+        return result
     }
 
     /** What `complete` (0240) leaves behind: the server run is over. */
@@ -149,6 +192,7 @@ internal class PlanWorld {
     val scan = ScanWorld()
     val server = FakeBackup(scan)
     val source = AgentJobSource("docs", InMemorySourceReader.folder("primary", scan.folder).clientPath, null)
+    var reader: SourceReader = scan.reader
     var job: AgentJob = aJob(source).copy(deleteMode = DeleteMode.PROPAGATE)
     val pauses = mutableListOf<Duration>()
     private var ids = 0
@@ -173,7 +217,7 @@ internal class PlanWorld {
         scheduler,
         scan.clock,
         scan.stop,
-        { scan.reader },
+        { reader },
         scan.settings,
         { "id-${++ids}" },
         { pauses += it },

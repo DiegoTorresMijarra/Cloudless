@@ -136,6 +136,7 @@ class ShellPackagingTest {
                 "android.permission.READ_MEDIA_VIDEO",
                 "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
                 "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+                "android.permission.REQUEST_INSTALL_PACKAGES",
                 "android.permission.RUN_USER_INITIATED_JOBS",
             ),
             permissions,
@@ -168,7 +169,10 @@ class ShellPackagingTest {
             components("service"),
         )
         assertEquals(
-            mapOf("app.devicecloud.backup.bridge.StopRunReceiver" to listOf("false", "", "")),
+            mapOf(
+                "app.devicecloud.backup.bridge.StopRunReceiver" to listOf("false", "", ""),
+                "app.devicecloud.backup.platform.InstallStatusReceiver" to listOf("false", "", ""),
+            ),
             components("receiver"),
         )
     }

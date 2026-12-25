@@ -92,7 +92,8 @@ export class ThisPhone {
   /**
    * One operation at a time (the plugin answers `cancelled_by_user` to a second one). `alive()` turns false once the
    * Session it started in has ended or the page is gone: check it after every `await`. `reword` replaces the text of
-   * a failure whose usual one would not be true after what the operation had already done.
+   * a failure whose usual one would not be true after what the operation had already done, and then nothing is left to
+   * revoke in the web.
    */
   async run(operation: (alive: () => boolean) => Promise<void>, reword?: (code: string | null) => string | null): Promise<void> {
     if (this.busy()) return;
@@ -106,7 +107,7 @@ export class ThisPhone {
       if (alive()) {
         const problem = problemOf(failure);
         const text = reword?.(problem.code);
-        this.problem.set(text ? { ...problem, message: { text, details: [] } } : problem);
+        this.problem.set(text ? { ...problem, message: { text, details: [] }, revokeInWeb: false } : problem);
       }
     }
     if (!alive()) return;

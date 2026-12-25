@@ -20,6 +20,12 @@ import { ThisPhone } from './this-phone';
 /** How recent a link has to be to mark that Device as the probable one after a lost response. */
 const PROBABLE_WINDOW_MS = 15 * 60_000;
 
+/** A rejected relink does not revoke: the Device waits for it as before (Q148.3). */
+const rejectedRelink = (code: string | null) =>
+  code === 'link_rejected'
+    ? $localize`Cancelado: el móvil sigue pendiente de volver a vincularse. Puedes intentarlo de nuevo.`
+    : null;
+
 /** «Vincular este móvil» (`/this-device/link`): link, finish a link and relink (issue 0247). */
 @Component({
   selector: 'app-link-device-page',
@@ -202,7 +208,7 @@ export class LinkDevicePage {
 
   protected relink(deviceId: string, deviceName: string | undefined): void {
     const name = deviceName ?? this.name();
-    this.start((alive) => this.linkWithCode(alive, name, deviceId));
+    this.start((alive) => this.linkWithCode(alive, name, deviceId), rejectedRelink);
   }
 
   /** The exchange was done: the plugin only asks for the confirmation again. */
@@ -222,7 +228,7 @@ export class LinkDevicePage {
     const reword = (code: string | null) =>
       code === 'cancelled_by_user' && this.forced.has(device.id)
         ? $localize`Cancelado, pero el Dispositivo ya necesita revincularse: vuelve a pulsar «Terminar la vinculación»`
-        : null;
+        : rejectedRelink(code);
     this.start(async (alive) => {
       if (device.status !== 'relink_required' && !this.forced.has(device.id)) {
         try {

@@ -22,6 +22,16 @@ export async function clearApp(): Promise<void> {
   await shell('am wait-for-broadcast-idle');
 }
 
+/**
+ * The new version is in place before the package manager is done with the old one: it still stops the package, and an
+ * app started in between is removed with it, leaving a process without an activity.
+ */
+export async function settleInstall(): Promise<void> {
+  await shell('pm wait-for-handler --timeout 60000');
+  await shell('pm wait-for-background-handler --timeout 60000');
+  await shell('am wait-for-broadcast-idle');
+}
+
 export class App {
   private constructor(
     private readonly device: AndroidDevice,

@@ -109,6 +109,9 @@ export async function startProxy(serverPort: number): Promise<Proxy> {
 
   const pem = readFileSync(join(__dirname, '..', '.android', 'proxy.pem'));
   const server = createServer({ key: pem, cert: pem }, serve);
+  // As Kestrel. The 5 s of Node close a connection the app still holds in its pool: its next request is lost.
+  server.keepAliveTimeout = 130_000;
+  server.headersTimeout = 135_000;
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   return {

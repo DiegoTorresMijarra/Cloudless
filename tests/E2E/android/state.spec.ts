@@ -5,7 +5,7 @@ import { documentsFolder, write } from './media';
 import { notified } from './notifications';
 import { startProxy, type Proxy } from './proxy';
 import * as server from './server';
-import { content, story } from './story';
+import { content, independent } from './story';
 
 /**
  * Group «state» (issue 0255): what the phone keeps between Runs is damaged or cut. `state.db` overwritten with noise, and the
@@ -26,7 +26,11 @@ test.beforeAll(async () => {
   await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
 });
 
-const phone = story(1, 10);
+const phone = independent(1, 10, async (current) => {
+  await current.link();
+  jobId = await current.documentsJob('propagate');
+  await current.copy('Documentos', jobId);
+});
 
 test.afterAll(async () => {
   await adb('reverse', `tcp:${tlsPort}`, `tcp:${tlsPort}`);
@@ -51,9 +55,6 @@ const names = async () => (await phone.onServer('Documentos')).map((file) => fil
 
 test('a corrupt state.db is rebuilt without a baseline and the next Run deletes nothing', async () => {
   test.setTimeout(10 * 60_000);
-  await phone.link();
-  jobId = await phone.documentsJob('propagate');
-  await phone.copy('Documentos', jobId);
   const copied = await phone.onServer('Documentos');
   expect(content(copied)).toEqual(content(phone.phone.documents));
   const earlier = new Set((await server.runs(phone.bearer, jobId)).map((run) => run.id));
@@ -82,9 +83,10 @@ test('a corrupt state.db is rebuilt without a baseline and the next Run deletes 
 });
 
 test('dying before the rotated refresh token is saved ends in «relink required», without a loop', async () => {
-  test.setTimeout(8 * 60_000);
+  test.setTimeout(10 * 60_000);
   await write(documentsFolder, new Map([['doc-11.txt', Buffer.from('never copied\n')]]));
   const kept = await names();
+  const trashed = await server.trashedNames(phone.bearer);
   const tokenRequests = (from: number) => proxy.requests.slice(from).filter((r) => r.native && r.line === 'POST /connect/token');
 
   await shell(`am force-stop ${appId}`);
@@ -139,5 +141,5 @@ test('dying before the rotated refresh token is saved ends in «relink required�
   await phone.app.askForJobs().catch(() => undefined);
   expect(tokenRequests(restored)).toHaveLength(1);
   expect(await names()).toEqual(kept);
-  expect(await server.trashedNames(phone.bearer)).toEqual(['doc-02.txt']);
+  expect(await server.trashedNames(phone.bearer)).toEqual(trashed);
 });

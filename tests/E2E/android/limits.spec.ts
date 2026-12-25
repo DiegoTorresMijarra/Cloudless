@@ -5,7 +5,7 @@ import { App, deviceTime } from './app';
 import { documentsFolder, write, type PhoneFile } from './media';
 import { startProxy, type Proxy } from './proxy';
 import * as server from './server';
-import { content, story } from './story';
+import { content, independent } from './story';
 
 /**
  * Group «limits» (issue 0255): what Android takes away from a Run (another Run at once, the network, being awake, the app
@@ -28,7 +28,12 @@ test.beforeAll(async () => {
   await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
 });
 
-const phone = story(1, 3);
+const phone = independent(1, 3, async (current) => {
+  await current.link();
+  jobId = await current.documentsJob('keep');
+  expected = [...current.phone.documents];
+  await current.copy('Documentos', jobId);
+});
 
 const connected = async () => {
   await shell('svc wifi enable');
@@ -101,11 +106,6 @@ async function consistent(before: Set<string>, count: number): Promise<server.Ru
 
 test('«Copiar ahora» while another Run is going on waits for it instead of opening a second one', async () => {
   test.setTimeout(10 * 60_000);
-  await phone.link();
-  jobId = await phone.documentsJob('keep');
-  expected = [...phone.phone.documents];
-  await phone.copy('Documentos', jobId);
-
   const { before, trap } = await held('twice');
   // The web does not offer it while a Run is going on; the plugin takes the call all the same.
   await expect(await phone.app.copyNowButton('Documentos')).toBeDisabled();

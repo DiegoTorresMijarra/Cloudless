@@ -35,6 +35,19 @@
       "size": 52,
       "sha256": "sha256:3540c43de0dd0777c077fdbd09da1c73f3002d9f1c494681523d32403ea7d9da",
       "signatureFileName": "devicecloud-agent-pc-1.5.0-linux-x64.tar.gz.minisig"
+    },
+    {
+      "product": "devicecloud-android",
+      "os": "android",
+      "arch": "universal",
+      "kind": "apk",
+      "fileName": "devicecloud-android-1.5.0.apk",
+      "size": 47,
+      "sha256": "sha256:88754662aeae6597128e3b47ca3f24f925f298d7e426fcc01ad67dfe978e55b9",
+      "signatureFileName": "devicecloud-android-1.5.0.apk.minisig",
+      "androidVersionCode": 1005000,
+      "androidMinSdk": 29,
+      "signingCertificateSha256": "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"
     }
   ]
 }

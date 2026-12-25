@@ -76,4 +76,17 @@ describe('AgentSection (issue 0210)', () => {
     await settle(fixture);
     expect(section()).toContain('No existe o no tienes acceso');
   });
+
+  it('names the product and the architecture of the Android app, and its newer version', async () => {
+    await open(
+      status({
+        agent: { product: 'devicecloud-android', version: '1.0.0', os: 'android', arch: 'arm64', reportedAt: '2026-12-02T10:00:00Z' },
+        latestAgentVersion: '1.1.0',
+        updateAvailable: true,
+      }),
+    );
+    expect(section()).toContain('devicecloud-android 1.0.0 (arm64)');
+    expect(section()).toContain('Hay una versión nueva (1.1.0)');
+    expect(newVersion()).toBeNull();
+  });
 });

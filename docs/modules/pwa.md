@@ -294,7 +294,7 @@ Mensajes propios de E5 (además de los de E1–E4): `move_requires_superadmin`, 
 
 Mensajes de E6 (0210 y 0211): `package_not_found`, `session_kind_not_allowed`, `invalid_bandwidth_limit`, `device_settings_not_manageable`.
 
-Códigos del puente de la app Android (E7, [app-android.md §9](app-android.md#9-puente-api-del-plugin)); no llegan como Problem Details, sino como `code` del rechazo, y van en el mismo catálogo. Con 0244: `invalid_server_url`, `server_not_reachable`, `server_change_requires_unlink`, `cancelled_by_user` y `bridge_unsupported`; cualquier otro `code` de `configureServer` muestra «No se pudo guardar la dirección del servidor». Los demás se añaden con los issues que usan sus métodos.
+Códigos del puente de la app Android (E7, [app-android.md §9](app-android.md#9-puente-api-del-plugin)); no llegan como Problem Details, sino como `code` del rechazo, y van en el mismo catálogo. Con 0244: `invalid_server_url`, `server_not_reachable`, `server_change_requires_unlink`, `cancelled_by_user` y `bridge_unsupported`; cualquier otro `code` de `configureServer` muestra «No se pudo guardar la dirección del servidor». Con 0253 se añaden los textos de `invalid_grant`, `link_outcome_unknown`, `network`, `link_rejected`, `credential_not_persisted`, `permission_denied`, `unsupported_provider`, `regrant_mismatch`, `update_signature_mismatch`, `update_hash_mismatch` y `unknown_sources_not_allowed`.
 
 **Nombres de usuario en los mensajes**: siempre por interpolación de Angular (escapada), nunca como HTML.
 
@@ -513,9 +513,9 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 
 ### 15.3 Cambios en pantallas existentes
 
-- **Instalar el agente** (`/devices/install`, 0210): tarjeta del **APK** con versión, tamaño, SHA-256, firma `.minisig` y la **huella del certificado de firma** (`signingCertificateSha256`), con instrucciones para la primera instalación: descargar en el móvil, permitir «instalar apps desconocidas» para el navegador, y comprobar la huella con `apksigner verify --print-certs` o la firma con `minisign` en un PC (0253).
-- **Informe de una Ejecución** (0170): texto de `client_source_access_lost` («La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde "Este móvil". No se ha borrado nada») (0253).
-- **Sección «Agente»** de un Dispositivo Android (0210): la misma, con producto `devicecloud-android` (0253).
+- **Instalar el agente** (`/devices/install`, 0210): tarjeta del **APK** con versión, tamaño, SHA-256, firma `.minisig` y la **huella del certificado de firma** (`signingCertificateSha256`), con instrucciones para la primera instalación: descargar en el móvil, permitir «instalar apps desconocidas» para el navegador, y comprobar la huella con `apksigner verify --print-certs` o la firma con `minisign` en un PC (0253). La tarjeta avisa, a la vista, de que la huella y la clave las sirve el propio servidor y hay que compararlas con las de la documentación; una huella que no tenga el formato de 32 pares hexadecimales en mayúsculas separados por `:` no se muestra. Sin entrada `apk` en el catálogo: «Este servidor no tiene la app Android». Dentro de la app no se ofrece ninguna descarga (las `blob:` no funcionan en el WebView): se remite al navegador.
+- **Informe de una Ejecución** (0170): texto de `client_source_access_lost` («La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde "Este móvil". No se ha borrado nada»), seguido de «En "Cámara y galería", puede faltar el permiso de ubicación de las fotos» (Q147: el código no lo distingue) (0253).
+- **Sección «Agente»** de un Dispositivo Android (0210): la misma, con la versión como `devicecloud-android x.y.z (arquitectura)` (0253).
 - Mensajes nuevos en la tabla de §6 para los códigos del puente ([app-android.md §9](app-android.md#9-puente-api-del-plugin)).
 
 ## 16. Ampliaciones de E8

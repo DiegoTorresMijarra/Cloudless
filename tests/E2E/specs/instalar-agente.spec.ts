@@ -13,9 +13,13 @@ import { login } from '../support/pages';
 // of agent-packages/ and a made-up public key (docker-compose.e2e.yml).
 const KEY = 'RWQtestOnlytestOnlytestOnlytestOnlytestOnlytestOnlyNotAK';
 const MSI = 'devicecloud-agent-pc-1.5.0-win-x64.msi';
+const APK = 'devicecloud-android-1.5.0.apk';
+/** Made up, like the APK of the test catalog. */
+const FINGERPRINT = Array.from({ length: 32 }, () => 'AB').join(':');
 const REJECTED = 'Este agente usa un protocolo que el servidor ya no admite: actualízalo';
 
 const cards = (page: Page) => page.getByTestId('package-card');
+const apkCard = (page: Page) => page.getByTestId('apk-card');
 const agentSection = (page: Page) => page.getByTestId('agent-section');
 
 /** A request of the Device with the headers of the agent (protocolo-backup.md 8.2). */
@@ -66,6 +70,61 @@ test.describe('Instalar el agente', () => {
     await page.getByRole('button', { name: 'Generar código', exact: true }).click();
     await expect(page.getByTestId('link-code')).not.toBeEmpty();
     await expect(page.getByTestId('link-server-url')).toHaveText(new URL(pwaUrl).origin);
+  });
+
+  test('la tarjeta del APK muestra versión, huella y firma, y descarga con la sesión @mobile', async ({ page }) => {
+    const user = await createActiveUser('user', 'e2e-lucia');
+    await openInstall(page, user.userName);
+    const card = apkCard(page);
+    await expect(card).toContainText('1.5.0');
+    await expect(card).toContainText(APK);
+    await expect(card).toContainText('SHA-256');
+    await expect(card.getByTestId('apk-fingerprint')).toHaveText(FINGERPRINT);
+    await expect(card).toContainText('instalar apps desconocidas');
+    await expect(card).toContainText(`apksigner verify --print-certs ${APK}`);
+    await expect(card).toContainText(`minisign -Vm ${APK} -P ${KEY}`);
+    await expect(card.getByText('compáralas con las de la documentación')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Copiar la huella', exact: true })).toBeVisible();
+
+    const download = page.waitForEvent('download');
+    await card.getByRole('button', { name: 'Descargar el APK', exact: true }).click();
+    const saved = await download;
+    expect(saved.suggestedFilename()).toBe(APK);
+    expect(readFileSync(await saved.path(), 'utf8')).toBe(readFileSync(join(__dirname, '..', 'agent-packages', APK), 'utf8'));
+    const signature = page.waitForEvent('download');
+    await card.getByRole('button', { name: 'Descargar la firma (.minisig) del APK', exact: true }).click();
+    expect((await signature).suggestedFilename()).toBe(`${APK}.minisig`);
+    await axe(page, 'install apk');
+  });
+
+  test.describe('sin APK', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('con un catálogo sin la app lo dice y mantiene los paquetes del agente', async ({ page }) => {
+      await page.route('**/api/agent-releases', async (route) => {
+        const response = await route.fetch();
+        const catalog = (await response.json()) as { packages: { kind: string }[] };
+        await route.fulfill({ response, json: { ...catalog, packages: catalog.packages.filter((p) => p.kind !== 'apk') } });
+      });
+      const user = await createActiveUser('user', 'e2e-lucia');
+      await openInstall(page, user.userName);
+      await expect(apkCard(page)).toContainText('Este servidor no tiene la app Android');
+      await expect(cards(page)).toHaveCount(3);
+      await axe(page, 'install without apk');
+    });
+  });
+
+  test('la sección Agente de un móvil muestra el producto, la arquitectura y la versión nueva', async ({ page }) => {
+    const owner = await setUp('android', 'Pixel');
+    const response = await fetch(`${pwaUrl}/api/backup/device/jobs`, {
+      headers: { authorization: `Bearer ${owner.deviceToken}`, 'devicecloud-protocol': '1', 'devicecloud-agent': 'devicecloud-android/1.0.0 (android; arm64)' },
+    });
+    expect(response.status).toBe(200);
+    await login(page, owner.user.userName, userPassword);
+    await page.goto(`/devices/${owner.deviceId}/jobs`);
+    await expect(agentSection(page)).toContainText('devicecloud-android 1.0.0 (arm64)');
+    await expect(agentSection(page)).toContainText('Hay una versión nueva (1.5.0)');
+    await axe(page, 'agent section android');
   });
 
   test.describe('sin paquetes', () => {

@@ -57,4 +57,12 @@ describe('Texts of a Run (issue 0170)', () => {
   it('names no origin when the counters by code have none', () => {
     expect(issueText('client_source_not_found', '')).toBe('No se encontró el origen del Job en el equipo');
   });
+
+  it('says that the app lost the permission, that nothing was deleted, and where to grant it again (issue 0253)', () => {
+    const help = issueHelp('client_source_access_lost')!;
+    expect(help).toContain(
+      'La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde «Este móvil». No se ha borrado nada',
+    );
+    expect(help).toContain('En «Cámara y galería», puede faltar el permiso de ubicación de las fotos');
+  });
 });

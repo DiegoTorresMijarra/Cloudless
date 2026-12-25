@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AgentPackage, AgentReleaseCatalog } from '../../shared/api/agent-release-api';
+import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
 import { settle, text } from '../form-testing';
 import { InstallPage } from './install-page';
 
@@ -31,6 +32,23 @@ const catalog = (extra: Partial<AgentReleaseCatalog> = {}): AgentReleaseCatalog 
   packages: [pkg('windows', 'msi', MSI), pkg('linux', 'deb', DEB), pkg('linux', 'tar.gz', TAR)],
   signingPublicKey: KEY,
   ...extra,
+});
+
+const APK = 'devicecloud-android-1.1.0.apk';
+const FINGERPRINT = Array.from({ length: 32 }, () => 'AB').join(':');
+const apk = (extra: Partial<AgentPackage> = {}): AgentPackage => ({
+  ...pkg('android', 'apk', APK),
+  product: 'devicecloud-android',
+  arch: 'universal',
+  size: 8 * 1024 * 1024,
+  androidVersionCode: 1001000,
+  androidMinSdk: 29,
+  signingCertificateSha256: FINGERPRINT,
+  ...extra,
+});
+const withApk = (extra: Partial<AgentPackage> = {}): Partial<AgentReleaseCatalog> => ({
+  version: '1.1.0',
+  packages: [pkg('windows', 'msi', MSI), apk(extra)],
 });
 
 describe('InstallPage (/devices/install, issue 0210)', () => {
@@ -177,5 +195,87 @@ describe('InstallPage (/devices/install, issue 0210)', () => {
     await settle(fixture);
     expect(text(fixture, '[data-testid=link-code]')).toBe('ABCD-1234');
     expect(text(fixture, '[data-testid=link-server-url]')).toBe(location.origin);
+  });
+
+  describe('Android app (issue 0253)', () => {
+    const card = () => root().querySelector<HTMLElement>('[data-testid=apk-card]')!;
+    const content = () => card()?.textContent?.replace(/\s+/g, ' ') ?? '';
+
+    it('shows the APK with version, size, SHA-256, signature and certificate fingerprint', async () => {
+      await open(catalog(withApk()));
+      expect(content()).toContain('1.1.0');
+      expect(content()).toContain('8 MB');
+      expect(content()).toContain('ab'.repeat(32));
+      expect(text(fixture, '[data-testid=apk-fingerprint]')).toBe(FINGERPRINT);
+      expect(button(card(), 'Descargar la firma (.minisig)')).toBeDefined();
+      expect(cards().length).toBe(1);
+    });
+
+    it('explains the first installation and how to check the file on a computer', async () => {
+      await open(catalog(withApk()));
+      expect(content()).toContain('instalar apps desconocidas');
+      expect(content()).toContain(`apksigner verify --print-certs ${APK}`);
+      expect(content()).toContain(`minisign -Vm ${APK} -P ${KEY}`);
+      expect(content()).toContain('compáralas con las de la documentación');
+      expect(card().querySelector('details')).toBeNull();
+    });
+
+    it('copies the fingerprint', async () => {
+      const writeText = vi.fn(async () => undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      await open(catalog(withApk()));
+      expect(card()).not.toBeNull();
+      button(card(), 'Copiar la huella')!.click();
+      await settle(fixture);
+      expect(writeText).toHaveBeenCalledWith(FINGERPRINT);
+      expect(content()).toContain('Huella copiada');
+    });
+
+    it('downloads the APK', async () => {
+      await open(catalog(withApk()));
+      expect(card()).not.toBeNull();
+      button(card(), 'Descargar el APK')!.click();
+      await settle(fixture);
+      backend.expectOne(`/api/agent-releases/packages/${APK}`).flush(new Blob(['apk']));
+      await settle(fixture);
+      expect(saved.map((s) => s.name)).toEqual([APK]);
+    });
+
+    it('says the server has no app when the catalog has no APK', async () => {
+      await open();
+      expect(content()).toContain('Este servidor no tiene la app Android');
+      expect(cards().length).toBe(3);
+    });
+
+    it('shows the app when the catalog has no PC packages', async () => {
+      await open(catalog({ version: '1.1.0', packages: [apk()] }));
+      expect(content()).toContain(APK);
+      expect(root().textContent).toContain('Este servidor no tiene paquetes del agente');
+    });
+
+    it.each([undefined, null, 'AB:CD', `${FINGERPRINT}; rm`])('does not show a missing or malformed fingerprint (%s)', async (signingCertificateSha256) => {
+      await open(catalog(withApk({ signingCertificateSha256 })));
+      expect(content()).toContain(APK);
+      expect(root().querySelector('[data-testid=apk-fingerprint]')).toBeNull();
+      expect(content()).toContain('no publica la huella');
+    });
+  });
+
+  describe('inside the Android app (issue 0253)', () => {
+    beforeEach(() => {
+      // The outer setup already created the module: build it again as the app has it.
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } }],
+      });
+      backend = TestBed.inject(HttpTestingController);
+    });
+
+    it('offers no download, which would do nothing there, and says where to get the files', async () => {
+      await open(catalog(withApk()));
+      expect(root().textContent).toContain('APK');
+      expect([...root().querySelectorAll('button')].filter((b) => b.textContent!.includes('Descargar'))).toEqual([]);
+      expect(root().textContent).toContain('abre esta página en el navegador');
+    });
   });
 });

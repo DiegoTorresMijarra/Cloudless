@@ -175,6 +175,8 @@ class Scheduler(
                     putConfig(QUERY_HOLD, null)
                     if (result is JobsResult.Modified) keep(result)
                 }
+                // Apart: a failed retention must not undo the answer. The copy lists the Jobs also after a 304.
+                store.transaction { prune(jobs().mapTo(HashSet()) { it.jobId }, clock.wallNow()) }
                 enqueue()
                 sourcePaths()?.let { onAnswered(it) }
             }
@@ -280,8 +282,7 @@ class Scheduler(
             return null
         }
         if (!job.enabled) return null
-        val runs = runs(job.id)
-        runs.firstOrNull { !it.phase.isFinal }?.let { open ->
+        unfinishedRuns().lastOrNull { it.jobId == job.id }?.let { open ->
             val trigger = RunTrigger.entries.firstOrNull { it.wire == open.trigger } ?: RunTrigger.SCHEDULED
             val stopped = instant(config(STOPPED_AT + job.id))?.takeIf { it <= now + CLOCK_SKEW }
             if (stopped == null || job.runRequested) return DueJob(job, trigger, open.kind, open.startedAt, open)
@@ -290,12 +291,12 @@ class Scheduler(
             return DueJob(job, RunTrigger.SCHEDULED, open.kind, at, open)
         }
 
-        val lastStart = runs.maxOfOrNull { it.startedAt }
+        val lastStart = lastRunStart(job.id)
         val reconcile = reconciliationDueAt(job, sourceStates(job.id), copy.receivedAt, now)
         val kind = if (reconcile != null && reconcile <= now) RunKind.FullVerify else RunKind.Normal
         if (job.runRequested) return DueJob(job, RunTrigger.MANUAL, kind, copy.receivedAt)
 
-        val anchor = anchor(job.id, runs, copy.receivedAt, now)
+        val anchor = anchor(job.id, lastStart, copy.receivedAt, now)
         val scheduled = next(job.schedule, anchor)?.takeIf { it <= now }
         // A reconciliation has one attempt of its own; after a failed one it goes with the pauta.
         val alone = reconcile.takeIf { kind == RunKind.FullVerify && !(lastStart != null && it!! < lastStart) }
@@ -307,13 +308,13 @@ class Scheduler(
      * The start of the last run, or when the Job became known. One in the future is a clock that was set back: counting
      * starts again from the moment it is noticed, so the Job is neither blocked until that date nor due on every tick.
      */
-    private fun StateTransaction.anchor(jobId: String, runs: List<LocalRun>, receivedAt: Instant, now: Instant): Instant {
+    private fun StateTransaction.anchor(jobId: String, lastStart: Instant?, receivedAt: Instant, now: Instant): Instant {
         val limit = now + CLOCK_SKEW
-        val latest = runs.maxOfOrNull { it.startedAt } ?: instant(config(REGISTERED + jobId)) ?: receivedAt
+        val latest = lastStart ?: instant(config(REGISTERED + jobId)) ?: receivedAt
         if (latest <= limit) return latest
         val noticed = instant(config(CLOCK_ANCHOR + jobId))?.takeIf { it <= limit }
             ?: now.also { putConfig(CLOCK_ANCHOR + jobId, it.toString()) }
-        val since = runs.map { it.startedAt }.filter { it <= limit }.maxOrNull()
+        val since = lastRunStart(jobId, limit)
         return if (since != null && since > noticed) since else noticed
     }
 

@@ -411,7 +411,7 @@ class SqliteEngineStateStoreTest {
             File(directory, "state.db.corrupt-20260304T050607Z").path, null, SQLiteDatabase.OPEN_READWRITE,
         )
         old.use {
-            assertEquals(3, it.version)
+            assertEquals(4, it.version)
             it.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE name = 'Half'", null).use { c ->
                 c.moveToFirst()
                 assertEquals(0, c.getInt(0))
@@ -458,7 +458,7 @@ class SqliteEngineStateStoreTest {
         assertThrows(NewerStateSchema::class.java) { store.tx { } }
 
         assertEquals(99, failure.found)
-        assertEquals(3, failure.supported)
+        assertEquals(4, failure.supported)
         assertTrue(before.contentEquals(database.readBytes()))
         assertEquals(emptyList<String>(), setAside())
     }

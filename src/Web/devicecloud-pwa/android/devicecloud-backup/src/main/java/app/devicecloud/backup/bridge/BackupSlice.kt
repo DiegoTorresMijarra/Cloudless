@@ -6,7 +6,6 @@ import app.devicecloud.engine.schedule.releaseStoppedRun
 import app.devicecloud.engine.gate.LeaseLost
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.ExecutionContext
-import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.MissingCheck
 import app.devicecloud.engine.platform.ProbeCache
 import app.devicecloud.engine.platform.ReadHandle
@@ -205,7 +204,7 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
             }
             val due = link.scheduler.due().filter { it.job.id != user }
             val (starts, stuck) = graph.store.transaction {
-                due.associate { it.job.id to runs(it.job.id).maxOfOrNull(LocalRun::startedAt) } to
+                due.associate { it.job.id to lastRunStart(it.job.id) } to
                     due.map { it.job.id }.filter { config(JOB_FAILURES + it) != null }.toSet()
             }
             // The stuck ones last, so that they do not spend the time of the slice before the others.

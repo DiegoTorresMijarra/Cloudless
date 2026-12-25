@@ -97,7 +97,7 @@ class DeviceStatusReport(
             val jobs = jobs().mapNotNull { copy ->
                 val job = parse(copy.json) ?: return@mapNotNull null
                 val registered = config(REGISTERED + job.id)?.let { runCatching { Instant.parse(it) }.getOrNull() }
-                Stored(job, runs(job.id), sourceStates(job.id), registered ?: copy.receivedAt)
+                Stored(job, runs(job.id, 0, 1), sourceStates(job.id), registered ?: copy.receivedAt)
             }
             jobs to statusNotes()
         }

@@ -353,6 +353,8 @@ StoreMeta(Id PK = 1, DbId, Commits)
 
 `AgentConfig` guarda además `appOrigin`, `serverUrls` y `lastServerVersion`. Ningún secreto vive en `state.db`.
 
+**Retención** (la de [agente-pc.md §3.2](agente-pc.md#32-tablas)): tras cada respuesta buena de la consulta de Jobs, también un `304` y nunca si falla, se borran las entradas y lotes de las Ejecuciones terminadas y las Ejecuciones más allá de las 100 más recientes de cada Job. De un Job que lleva 30 días sin aparecer en las respuestas se borran `SourceState`, `IndexEntry`, `LocalRun`, `LocalPendingPlan` y `PendingUserRun`; mientras figure en la lista, o tenga una Ejecución sin terminar, no se toca nada. La versión 4 del esquema añade el índice `LocalRun(JobId, StartedAt)`; el tick y las alertas leen el historial por páginas, no entero.
+
 ### 5.3 Integridad y reconstrucción
 
 Como [agente-pc.md §3.3](agente-pc.md#33-integridad-y-reconstrucción): `PRAGMA quick_check` al abrir; si falla, la base se renombra a `state.db.corrupt-<fecha>` (se conserva una, **propuesta local**), se crea otra, se reconstruye `AgentConfig` desde la credencial y **todas** las fuentes quedan sin línea base. Un índice perdido o rehecho **nunca** propaga borrados. Si la base es de un esquema más nuevo (se instaló un APK anterior a mano), el motor no arranca y el estado lo dice.

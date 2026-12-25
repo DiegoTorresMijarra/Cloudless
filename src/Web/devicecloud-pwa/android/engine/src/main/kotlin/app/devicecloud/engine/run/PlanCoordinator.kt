@@ -222,7 +222,7 @@ class PlanCoordinator(
         }
         gate.transaction(permit) {
             // What was left of a plan made for another revision of the Job no longer holds.
-            val latest = runs(job.id).firstOrNull()
+            val latest = runs(job.id, 0, 1).firstOrNull()
             if (latest != null && latest.jobRevision != server.jobRevision.toLong()) deletePendingPlan(job.id)
         }
         return Resumed.Run(create(job, server, trigger, RunPhase.Scanning, permit))

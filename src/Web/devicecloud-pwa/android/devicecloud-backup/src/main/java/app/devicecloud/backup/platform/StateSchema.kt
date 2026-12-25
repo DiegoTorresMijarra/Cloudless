@@ -56,4 +56,7 @@ internal val STATE_MIGRATIONS: List<Migration> = listOf({ db ->
     }
 }, { db ->
     db.execSQL("ALTER TABLE SourceState ADD COLUMN IndexIdentity TEXT")
+}, { db ->
+    // The runs of a Job are read and pruned by their start.
+    db.execSQL("CREATE INDEX LocalRunByJob ON LocalRun(JobId, StartedAt)")
 })

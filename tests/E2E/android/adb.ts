@@ -19,8 +19,10 @@ export async function adb(...args: string[]): Promise<Buffer> {
     return stdout;
   } catch (error) {
     // Only the verb: the arguments of `input text` are credentials.
-    const failure = error as { stderr?: Buffer; code?: unknown };
-    throw new Error(`adb ${args.slice(0, 3).join(' ')} failed (${String(failure.code)}): ${failure.stderr?.toString().slice(0, 500) ?? ''}`);
+    const failure = error as { stdout?: Buffer; stderr?: Buffer; code?: unknown };
+    // `am` and `pm` explain their failures on stdout.
+    const output = [failure.stderr, failure.stdout].map((part) => part?.toString().trim().slice(0, 500)).filter(Boolean).join(' | ');
+    throw new Error(`adb ${args.slice(0, 3).join(' ')} failed (${String(failure.code)}): ${output}`);
   }
 }
 

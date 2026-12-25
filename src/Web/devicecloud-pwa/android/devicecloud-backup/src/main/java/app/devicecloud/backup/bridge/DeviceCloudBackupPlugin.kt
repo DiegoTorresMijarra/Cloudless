@@ -50,6 +50,7 @@ internal class ShellHost(
     val progressGap: suspend () -> Unit = { delay(1.seconds) },
     val sources: SourceDialogs? = null,
     val startSettings: (Intent) -> Unit = {},
+    val phone: PhoneDialogs? = null,
 )
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
@@ -61,6 +62,7 @@ interface RunCommands {
 
 private const val SIGN_IN_REQUEST = 0x0a17
 internal const val PICK_REQUEST = 0x0a18
+internal const val PHONE_REQUEST = 0x0a19
 
 /** Bridge between the PWA and the engine (app-android.md §2.1). Methods arrive with later issues. */
 @CapacitorPlugin(
@@ -189,6 +191,18 @@ class DeviceCloudBackupPlugin : Plugin() {
         sources.openAllFilesSettings(host.startSettings)
         call.resolve()
     }
+
+    @PluginMethod
+    fun requestBatteryExemption(call: PluginCall) = call.unimplemented()
+
+    @PluginMethod
+    fun requestNotificationPermission(call: PluginCall) = call.unimplemented()
+
+    @PluginMethod
+    fun openNotificationSettings(call: PluginCall) = call.unimplemented()
+
+    @PermissionCallback
+    fun onNotificationPermission(call: PluginCall) = Unit
 
     /** Resolves once the sign-in screen closes with an answer, which `authCallback` carries. */
     @PluginMethod

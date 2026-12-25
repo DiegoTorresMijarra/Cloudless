@@ -271,6 +271,7 @@ class DeviceCloudBackupPluginTest {
             "getShellConfig", "configureServer", "openAuthorization", "refreshJobs", "getDeviceStatus", "link", "unlink",
             "runNow", "stopRun", "checkForUpdate", "downloadUpdate", "installUpdate",
             "pickFolder", "pickDocument", "requestMediaAccess", "getAllFilesAccess", "openAllFilesAccessSettings",
+            "requestBatteryExemption", "requestNotificationPermission", "openNotificationSettings",
         ),
         DeviceCloudBackupPlugin::class.java.declaredMethods
             .filter { it.isAnnotationPresent(PluginMethod::class.java) }

@@ -129,13 +129,12 @@ class InMemoryEngineStateStore : EngineStateStore {
                 runs.values.forEach { add(it.jobId) }
                 plan.keys.forEach { add(it.first) }
             }
-            val unfinished = unfinishedRuns().mapTo(HashSet()) { it.jobId }
             (withState - listedJobIds).forEach { jobId ->
                 val key = StateRetention.ABSENT_SINCE + jobId
                 val since = config[key]?.let(Instant::parse)
                 if (since == null) {
                     config[key] = now.toString()
-                } else if (jobId !in unfinished && Duration.between(since, now) >= StateRetention.AGE) {
+                } else if (Duration.between(since, now) >= StateRetention.AGE) {
                     deleteJobData(jobId)
                     config.remove(key)
                 }
@@ -250,6 +249,7 @@ class InMemoryEngineStateStore : EngineStateStore {
 
         override fun deleteBackupData() {
             listOf(jobs, sources, index, runs, batches, entries, issues, plan, userRuns, alerts, notes).forEach { it.clear() }
+            config.keys.removeAll { it.startsWith(StateRetention.ABSENT_SINCE) }
         }
 
         override fun deleteAll() {

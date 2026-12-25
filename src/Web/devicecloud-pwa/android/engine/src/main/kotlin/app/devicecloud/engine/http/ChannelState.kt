@@ -27,7 +27,8 @@ internal class ChannelState(val servers: ServerAddresses, val protocolVerdict: (
      * next refusal.
      */
     fun answered(route: Route?) {
-        if (route == null || route.isCatalog || route.path == "connect/token") return
+        // Only an answer to a request that carries the protocol says anything about it (protocolo-backup.md §2).
+        if (route == null || !route.carriesProtocol) return
         if (unsupported != null) {
             if (!route.isJobsQuery) return
             unsupported = null
@@ -49,12 +50,13 @@ internal class ChannelState(val servers: ServerAddresses, val protocolVerdict: (
     }
 
     /**
-     * After a `426` only the version catalog is asked, and the query of Jobs, with the token it may need
-     * (app-android.md §11): who asks it, and how often, is the scheduler.
+     * After a `426` only the version catalog is asked, and the query of Jobs, with what the token they may need
+     * takes: the metadata of the server and the token itself (app-android.md §11). Who asks, and how often, is the
+     * scheduler.
      */
     fun throwIfUnsupported(route: Route?) {
         val rejected = unsupported ?: return
-        if (route != null && (route.isCatalog || route.isJobsQuery || route.path == "connect/token")) return
+        if (route != null && (route.isCatalog || route.isJobsQuery || route.isAnonymous)) return
         // A new instance: the stack of this request, not of the one that got the answer.
         throw ProtocolException(
             rejected.status, rejected.code, rejected.retryable, rejected.retryAfter, rejected.problem, rejected.location,

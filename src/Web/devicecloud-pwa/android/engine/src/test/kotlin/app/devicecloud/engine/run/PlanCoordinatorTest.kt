@@ -270,6 +270,34 @@ class PlanCoordinatorTest {
         assertEquals(2, alerts.size)
     }
 
+    // A copy asked for keeps its request until a run opens: every tick tries again.
+    @Test
+    fun aRequestRefusedAgainAndAgainKeepsOneRow() {
+        world.write("a")
+        world.job = world.job.copy(runRequested = true)
+        server.openError = ProtocolException(409, "job_target_unavailable")
+        world.plan()
+        val first = world.lastRun()
+
+        repeat(3) {
+            world.scan.clock.advance(Duration.ofMinutes(15))
+            world.plan()
+        }
+
+        val run = world.runs().single()
+        assertEquals(first.id to world.scan.clock.wallNow(), run.id to run.startedAt)
+        assertEquals(world.scan.clock.wallNow(), run.finishedAt)
+
+        // The continuation: another reason is another row, and so is a copy of the pauta.
+        server.openError = ProtocolException(403, "job_not_authorized")
+        world.plan()
+        assertEquals(2, world.runs().size)
+        world.job = world.job.copy(runRequested = false)
+        world.scan.clock.advance(Duration.ofMinutes(15))
+        world.plan()
+        assertEquals(3, world.runs().size)
+    }
+
     @Test
     fun aRunLeftUnfinishedEndsWhenItsOpenIsRefused() {
         world.write("a", "b")

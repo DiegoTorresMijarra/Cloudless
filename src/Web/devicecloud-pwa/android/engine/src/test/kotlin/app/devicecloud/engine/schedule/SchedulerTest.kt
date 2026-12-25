@@ -3,6 +3,8 @@ package app.devicecloud.engine.schedule
 import app.devicecloud.engine.platform.PlanItemKind
 import app.devicecloud.engine.platform.LocalRunEntry
 import app.devicecloud.engine.platform.ConditionState
+import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
 import app.devicecloud.engine.platform.AccessState
 import app.devicecloud.engine.platform.BaselineState
@@ -131,6 +133,34 @@ class SchedulerTest {
         failure = IOException("offline")
         tick()
         assertEquals(1, entries("third"))
+    }
+
+    @Test
+    fun `a retention that cannot be written does not hold the copies back`() {
+        val full = object : EngineStateStore {
+            override suspend fun <T> transaction(block: StateTransaction.() -> T): T = store.transaction {
+                val real = this
+                block(object : StateTransaction by real {
+                    override fun prune(listedJobIds: Set<String>, now: Instant) = throw IOException("disk full")
+                })
+            }
+        }
+        serve(job())
+        ranAgo(61)
+        val scheduler = Scheduler(
+            full,
+            clock,
+            { JobsResult.Modified(DeviceJobsResponse("device", clock.wallNow(), served, null), etag) },
+            { SessionState.Active },
+            background,
+            appVersion,
+            conditionsNow,
+        )
+
+        // Every tick, for as long as the disk stays full.
+        repeat(2) { assertNull(runCatching { runBlocking { scheduler.tick() } }.exceptionOrNull()) }
+
+        assertEquals(2, background.runs.size)
     }
 
     private fun tick() = runBlocking { scheduler().tick() }

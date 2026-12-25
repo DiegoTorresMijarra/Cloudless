@@ -20,6 +20,7 @@ import app.devicecloud.engine.protocol.v1.ProtocolHeaders
 import app.devicecloud.engine.protocol.v1.TusMetadataKeys
 import app.devicecloud.engine.protocol.v1.UploadStatus
 import app.devicecloud.engine.run.FileUploader
+import app.devicecloud.engine.run.RunStuck
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
@@ -232,15 +233,15 @@ class TusUploader(
                 "cancelled" -> return UploadOutcome.Gone
                 "received", "pending_retry", "failed" ->
                     if (finalized) {
-                        failed(IOException("The upload could not be finalized (${status.state})."), Step.STATUS)
+                        failed(RunStuck("The upload could not be finalized (${status.state})."), Step.STATUS)
                     } else {
                         post(channel.url("api/uploads/${entry.uploadId}/finalize"))
                         return settle(status(), finalized = true)
                     }
-                "waiting", "ready" -> failed(IOException("The server has no content for the upload."), Step.CREATE, immediate = true)
-                "receiving" -> failed(IOException("The upload is not complete."), resume(), immediate = true)
+                "waiting", "ready" -> failed(RunStuck("The server has no content for the upload."), Step.CREATE, immediate = true)
+                "receiving" -> failed(RunStuck("The upload is not complete."), resume(), immediate = true)
                 "finalizing" -> {
-                    if (++polls > MAX_FINALIZING_POLLS) throw IOException("The server is still finalizing the upload.")
+                    if (++polls > MAX_FINALIZING_POLLS) throw RunStuck("The server is still finalizing the upload.")
                     pause(minOf(10, 1 shl minOf(polls, 4)).seconds)
                     step = Step.STATUS
                 }

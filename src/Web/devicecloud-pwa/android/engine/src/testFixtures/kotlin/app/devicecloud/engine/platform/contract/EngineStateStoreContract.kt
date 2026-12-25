@@ -410,9 +410,12 @@ abstract class EngineStateStoreContract {
             putIndexEntry(anEntry("j1", "a", "x"))
             putStatusNote(StatusNote("note", Severity.Error, "{}", at))
             putRunLease(lease)
+            putConfig(StateRetention.ABSENT_SINCE + "j2", at.toString())
         }
         tx { deleteBackupData() }
 
+        // What says since when a Job of that account was not listed goes with it.
+        assertNull(tx { config(StateRetention.ABSENT_SINCE + "j2") })
         assertEquals("g-1", tx { config("indexGeneration") })
         assertEquals(emptyList<JobCopy>(), tx { jobs() })
         assertNull(tx { indexEntry("j1", "a", "x") })
@@ -516,14 +519,18 @@ abstract class EngineStateStoreContract {
         assertNull(tx { config(StateRetention.ABSENT_SINCE + "j1") })
     }
 
+    // No answer of Jobs will ever close it: after the same thirty days it goes with the rest.
     @Test
-    fun aJobWithAnUnfinishedRunIsNotForgotten() {
+    fun aRunLeftUnfinishedOfADeletedJobDoesNotKeepItsStateForEver() {
         savedJobState(RunPhase.Uploading)
 
         tx { prune(emptySet(), at) }
-        tx { prune(emptySet(), days(90)) }
-
+        tx { prune(emptySet(), days(29)) }
         assertEquals(listOf(1, 1, 1, 1, 1), jobState())
+
+        tx { prune(emptySet(), days(30)) }
+        assertEquals(listOf(0, 0, 0, 0, 0), jobState())
+        assertNull(tx { config(StateRetention.ABSENT_SINCE + "j1") })
     }
 
     @Test

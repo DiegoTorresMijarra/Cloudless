@@ -108,6 +108,7 @@ internal fun interrupted(cause: IOException): SliceOutcome {
 }
 
 private val DEFAULT_DEFER = 1.hours
+private const val HALTED_JOB = "slice.haltedJob"
 private const val UPGRADE_REQUIRED = 426
 private val OF_THE_DEVICE = setOf(401, UPGRADE_REQUIRED, 429)
 private val OUTAGE = 502..504
@@ -203,13 +204,22 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
                 job?.let { Pending(it, RunTrigger.MANUAL, RunConditions.NONE) }
             }
             val due = link.scheduler.due().filter { it.job.id != user }
-            val (starts, stuck) = graph.store.transaction {
-                due.associate { it.job.id to lastRunStart(it.job.id) } to
-                    due.map { it.job.id }.filter { config(JOB_FAILURES + it) != null }.toSet()
+            val (starts, stuck, halted) = graph.store.transaction {
+                Triple(
+                    due.associate { it.job.id to lastRunStart(it.job.id) },
+                    due.map { it.job.id }.filter { config(JOB_FAILURES + it) != null }.toSet(),
+                    config(HALTED_JOB),
+                )
             }
-            // The stuck ones last, so that they do not spend the time of the slice before the others.
+            // The stuck ones last, so that they do not spend the time of the slice before the others; before them, the
+            // one the last slice had to stop at, which may stop this one too.
             val ordered = due.sortedWith(
-                compareBy({ it.job.id in stuck }, { it.resume == null }, { starts[it.job.id] ?: Instant.MIN }),
+                compareBy(
+                    { it.job.id in stuck },
+                    { it.job.id == halted },
+                    { it.resume == null },
+                    { starts[it.job.id] ?: Instant.MIN },
+                ),
             )
             return listOfNotNull(asked) + ordered.map { Pending(it.job, it.trigger, it.conditions) }
         }
@@ -258,11 +268,16 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
         /** How many slices in a row the Job has been stuck in, for the alert of §10. */
         private suspend fun count(jobId: String, outcome: RunOutcome, step: JobStep) {
             val failed = step == JobStep.Failing && countsAgainstTheJob((outcome as RunOutcome.Interrupted).cause)
-            if (!failed && step != JobStep.Ended) return
+            val halted = step is JobStep.Halt && step.outcome is SliceOutcome.Wait
+            // A slice that ran out of time, or was stopped, says nothing about the Job.
+            if (step is JobStep.Halt && !halted) return
             val key = JOB_FAILURES + jobId
             try {
                 graph.runGate.transaction(permit) {
-                    putConfig(key, if (failed) ((config(key)?.toIntOrNull() ?: 0) + 1).toString() else null)
+                    if (halted) putConfig(HALTED_JOB, jobId) else if (config(HALTED_JOB) == jobId) putConfig(HALTED_JOB, null)
+                    if (failed || step == JobStep.Ended) {
+                        putConfig(key, if (failed) ((config(key)?.toIntOrNull() ?: 0) + 1).toString() else null)
+                    }
                 }
             } catch (_: LeaseLost) {
                 // Whoever holds the lease now counts its own.

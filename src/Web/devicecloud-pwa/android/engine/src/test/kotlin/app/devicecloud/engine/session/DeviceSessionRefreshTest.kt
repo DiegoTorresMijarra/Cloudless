@@ -1,5 +1,6 @@
 package app.devicecloud.engine.session
 
+import app.devicecloud.engine.alert.AlertRules
 import app.devicecloud.engine.http.get
 import app.devicecloud.engine.platform.StoredCredential
 import java.net.ServerSocket
@@ -26,6 +27,37 @@ class DeviceSessionRefreshTest {
 
     /** The token of a session is renewed when less than a third of its hour is left. */
     private fun expire() = h.clock.advance(41.minutes.toJavaDuration())
+
+    @Test
+    fun `with an expired token a closed channel still asks for the catalog and for the Jobs`() {
+        val session = h.linked()
+        h.apiAnswers += { h.status(426, """{"code":"protocol_unsupported"}""") }
+        failure { session.channel.get("api/backup/device/jobs") }
+
+        expire()
+        assertEquals(200, runCatching<Any> { session.channel.get("api/agent-releases") }.getOrElse { it })
+        expire()
+        assertEquals(200, runCatching<Any> { session.channel.get("api/backup/device/jobs") }.getOrElse { it })
+
+        // The continuation: the accepted query opened the channel for the rest.
+        assertEquals(200, runCatching<Any> { session.channel.get("api/backup/runs") }.getOrElse { it })
+        assertEquals(2, h.presented().size)
+    }
+
+    @Test
+    fun `the probe of the server does not take back the note of an app that is refused`() {
+        val session = h.linked()
+        h.apiAnswers += { h.status(426, """{"code":"protocol_unsupported"}""") }
+        failure { session.channel.get("api/backup/device/jobs") }
+        fun refused() = runBlocking { h.db.transaction { statusNotes().any { it.key == AlertRules.PROTOCOL_NOTE } } }
+        assertTrue(refused())
+
+        // The next process: its token is renewed, which asks the server who it is first.
+        expire()
+        assertEquals("access-2", token(h.session()))
+
+        assertTrue("The note was taken back", refused())
+    }
 
     @Test
     fun `the token is renewed when less than a third of its life is left and saved before it is given`() {

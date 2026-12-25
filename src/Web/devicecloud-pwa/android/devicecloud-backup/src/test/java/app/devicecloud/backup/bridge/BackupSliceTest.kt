@@ -227,6 +227,49 @@ class BackupSliceTest {
     }
 
     @Test
+    fun aJobThatStoppedTheSliceIsNotTheFirstOfTheNextOne() {
+        server.jobs = listOf(server.job(JOB, PHOTOS), server.job("second", PHOTOS))
+        server.override = { request ->
+            // The connection is lost each time in the middle of the answer that opens the run of the first one.
+            if (opensTheRunOf(request, JOB)) {
+                MockResponse().setBody("x".repeat(100)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+            } else {
+                null
+            }
+        }
+        makeDue(JOB, "second")
+        startTheTick()
+
+        attempt(1)
+        attempt(2)
+
+        assertEquals(listOf("second"), server.completed)
+        // The continuation: the first one is still tried, and is copied once the network lets it.
+        server.override = { null }
+        runTheWork()
+        assertEquals(listOf("second", JOB), server.completed)
+    }
+
+    @Test
+    fun anOutageOfTheServerNeverAlerts() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        server.override = { request ->
+            if (request.requestUrl!!.encodedPath == "/api/backup/runs") server.problem(502, "bad_gateway") else null
+        }
+        makeDue(JOB)
+        startTheTick()
+
+        (1..4).forEach(::attempt)
+
+        assertEquals(null, graph.store.transaction { alertState(AlertKind.RunFailed, JOB) })
+        assertEquals(null, graph.store.transaction { config("job.failures:$JOB") })
+    }
+
+    private fun opensTheRunOf(request: RecordedRequest, jobId: String) =
+        request.requestUrl!!.encodedPath == "/api/backup/runs" && request.method == "POST" &&
+            request.body.clone().readUtf8().contains("\"$jobId\"")
+
+    @Test
     fun aRunThatGoesOnFailingStopsAskingForRetriesAndTheNextOneStartsAnew() {
         server.jobs = listOf(server.job(JOB, PHOTOS))
         server.override = { request -> failingRuns(request) }
@@ -369,7 +412,7 @@ class BackupSliceTest {
         server.override = { request ->
             if (request.path == "/api/backup/runs") {
                 stop.stop(StopReason.SystemStopped)
-                server.problem(503, "unavailable")
+                server.problem(502, "bad_gateway")
             } else {
                 null
             }

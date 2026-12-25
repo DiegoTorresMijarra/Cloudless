@@ -1,5 +1,11 @@
 package app.devicecloud.backup.bridge
 
+import java.util.concurrent.CountDownLatch
+import org.robolectric.shadows.ShadowService
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.Implementation
+import android.app.Service
+import android.app.NotificationManager
 import android.content.ComponentName
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.launch
@@ -337,6 +343,26 @@ class RunPlatformTest {
         Intent(context, CopyNowService::class.java).putExtra(CopyNowStarter.EXTRA_JOB_ID, "job"),
     ).create().startCommand(0, 1).get()
 
+    @Test
+    @Config(sdk = [29, 33], shadows = [RefusedForeground::class])
+    fun aServiceRefusedItsForegroundTakesTheProgressNotificationWithIt() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val posted = CountDownLatch(1)
+        graph.runSlice = RunSlice { _, _ ->
+            // What the run does with each advance, foreground or not.
+            val progress = Notification.Builder(context, "progress").setSmallIcon(android.R.drawable.stat_sys_upload).build()
+            manager.notify(AndroidNotifier.PROGRESS_NOTIFICATION_ID, progress)
+            posted.countDown()
+            SliceOutcome.Done
+        }
+
+        val service = startCopyNow()
+
+        await("the service stops") { shadowOf(service).isStoppedBySelf }
+        assertEquals(0L, posted.count)
+        assertEquals(emptyList<Int>(), manager.activeNotifications.map { it.id })
+    }
+
     private fun await(what: String, condition: () -> Boolean) {
         val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
         while (!condition()) {
@@ -631,3 +657,9 @@ class RunPlatformTest {
     }
 }
 
+@Implements(Service::class)
+class RefusedForeground : ShadowService() {
+    @Implementation
+    override fun startForeground(id: Int, notification: Notification, foregroundServiceType: Int): Unit =
+        throw IllegalStateException("Time limit already exhausted")
+}

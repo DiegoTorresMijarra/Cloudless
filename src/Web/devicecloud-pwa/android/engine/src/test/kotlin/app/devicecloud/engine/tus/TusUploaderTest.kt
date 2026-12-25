@@ -3,6 +3,7 @@ package app.devicecloud.engine.tus
 import java.io.EOFException
 import java.io.FileNotFoundException
 import org.junit.Assert.assertNull
+import app.devicecloud.engine.run.RunStuck
 import app.devicecloud.engine.http.ChannelClock
 import app.devicecloud.engine.http.ChannelHarness
 import app.devicecloud.engine.platform.StopController
@@ -469,9 +470,25 @@ class TusUploaderTest {
             }
         }
 
-        uploader().failureOf<IOException>(content(100))
+        // The server answers: this is the file's trouble, not the network's.
+        uploader().failureOf<RunStuck>(content(100))
 
         assertTrue(harness.clock.time.inWholeMinutes in 5..15)
+    }
+
+    @Test
+    fun `an upload the server cannot finalize is not taken for a lost network`() {
+        for (state in listOf("failed", "received", "pending_retry", "waiting", "receiving")) {
+            tus.override = {
+                when (it.method) {
+                    "PATCH" -> answer(202, """{"state":"finalizing"}""")
+                    "GET" -> tus.status(state)
+                    else -> null
+                }
+            }
+
+            uploader().failureOf<RunStuck>(content(100))
+        }
     }
 
     @Test

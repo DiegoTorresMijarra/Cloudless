@@ -264,6 +264,15 @@ class PlanCoordinator(
         open.forEach { end(it, RunPhase.Failed, code) }
         if (open.isNotEmpty()) return
         val now = clock.wallNow()
+        // A request to run stays until a run opens, so every tick asks again: the same refusal keeps its row, which
+        // is not to push the history and the pending alerts out (§13).
+        val last = runs(job.id, 0, 1).firstOrNull()
+        if (job.runRequested && last != null && last.phase == RunPhase.Failed && last.serverRunId == null &&
+            last.endReason == code && last.jobRevision == job.revision.toLong()
+        ) {
+            putRun(last.copy(trigger = trigger.wire, startedAt = now, finishedAt = now))
+            return
+        }
         putRun(
             LocalRun(
                 newId(), job.id, job.revision.toLong(), null, trigger.wire, RunKind.Normal,

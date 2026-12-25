@@ -1,5 +1,7 @@
 package app.devicecloud.backup.bridge
 
+import android.app.Activity
+import android.content.Intent
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
 import com.getcapacitor.JSObject
 import com.getcapacitor.PluginMethod
@@ -15,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 class DeviceCloudBackupPluginTest {
     private var supported = true
     private var asked = 0
+    private val launched = mutableListOf<Intent>()
     private val plugin = DeviceCloudBackupPlugin().apply {
         shell = ShellHost(
             { supported },
@@ -22,6 +25,7 @@ class DeviceCloudBackupPluginTest {
             "0.1.0",
             1L,
             CoroutineScope(Dispatchers.Unconfined),
+            launchSignIn = { _, intent -> launched.add(intent) },
         )
     }
 
@@ -73,9 +77,90 @@ class DeviceCloudBackupPluginTest {
         assertEquals(0, asked)
     }
 
+    private val authorization = "https://nas.local:8443/connect/authorize?client_id=devicecloud-android" +
+        "&redirect_uri=https%3A%2F%2Fapp.devicecloud.invalid%2Foauth%2Fcallback"
+
+    private fun open(url: String) =
+        RecordingCall(JSObject().put("url", url)).also(plugin::openAuthorization)
+
+    private fun listen() = RecordingCall(JSObject().put("eventName", "authCallback")).also(plugin::addListener)
+
+    private fun signedIn(url: String) =
+        plugin.onSignInResult(Activity.RESULT_OK, Intent().putExtra(AuthorizationContract.EXTRA_CALLBACK, url))
+
+    @Test
+    fun opensTheSignInActivityForTheConfiguredServer() {
+        configure("https://nas.local:8443")
+
+        val call = open(authorization)
+
+        val intent = launched.singleOrNull()
+        assertEquals(
+            listOf("app.devicecloud.android.AuthActivity", authorization, listOf("https://nas.local:8443")),
+            listOf(
+                intent?.component?.className,
+                intent?.getStringExtra(AuthorizationContract.EXTRA_URL),
+                intent?.getStringArrayListExtra(AuthorizationContract.EXTRA_SERVERS),
+            ),
+        )
+        // It stays open until the Activity closes.
+        assertEquals(0, call.ended)
+    }
+
+    @Test
+    fun emitsTheCallbackAndResolves() {
+        configure("https://nas.local:8443")
+        val listener = listen()
+        val call = open(authorization)
+
+        signedIn("https://app.devicecloud.invalid/oauth/callback?code=a&state=s")
+
+        assertEquals("https://app.devicecloud.invalid/oauth/callback?code=a&state=s", listener.resolved?.opt("url"))
+        assertEquals(1 to null, call.ended to call.code)
+    }
+
+    @Test
+    fun closingWithoutResultIsACancellationThatCanBeRetried() {
+        configure("https://nas.local:8443")
+        val listener = listen()
+        val call = open(authorization)
+
+        plugin.onSignInResult(Activity.RESULT_CANCELED, null)
+        open(authorization)
+
+        assertEquals("cancelled_by_user", call.code)
+        assertEquals(0 to 2, listener.ended to launched.size)
+    }
+
+    @Test
+    fun aSecondSignInDoesNotStackAnotherActivity() {
+        configure("https://nas.local:8443")
+        open(authorization)
+
+        val second = open(authorization)
+
+        assertEquals("cancelled_by_user" to 1, second.code to launched.size)
+    }
+
+    @Test
+    fun opensNothingForAUrlOfAnotherServer() {
+        configure("https://nas.local:8443")
+
+        val call = open(authorization.replace("nas.local:8443", "evil.example"))
+
+        assertEquals("invalid_server_url" to 0, call.code to launched.size)
+    }
+
+    @Test
+    fun cannotSignInWithoutAServer() {
+        val call = open(authorization)
+
+        assertEquals("not_configured" to 0, call.code to launched.size)
+    }
+
     @Test
     fun exposesItsMethodsToCapacitor() = assertEquals(
-        setOf("getShellConfig", "configureServer"),
+        setOf("getShellConfig", "configureServer", "openAuthorization"),
         DeviceCloudBackupPlugin::class.java.declaredMethods
             .filter { it.isAnnotationPresent(PluginMethod::class.java) }
             .map { it.name }

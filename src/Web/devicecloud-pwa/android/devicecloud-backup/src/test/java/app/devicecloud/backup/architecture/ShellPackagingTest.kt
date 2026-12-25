@@ -74,6 +74,21 @@ class ShellPackagingTest {
     }
 
     @Test
+    fun theSignInActivityIsPrivateAndHasItsOwnProcess() {
+        val activity = xml("main/AndroidManifest.xml").all("activity")
+            .singleOrNull { it.getAttributeNS(android, "name") == ".AuthActivity" }
+
+        assertEquals(
+            listOf("false", ":auth", emptyList<Element>()),
+            listOf(
+                activity?.getAttributeNS(android, "exported"),
+                activity?.getAttributeNS(android, "process"),
+                activity.all("intent-filter"),
+            ),
+        )
+    }
+
+    @Test
     fun theApplicationHasAnIcon() {
         val application = xml("main/AndroidManifest.xml").all("application").single()
 

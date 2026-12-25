@@ -1,6 +1,7 @@
 package app.devicecloud.backup.bridge
 
 import android.app.Activity
+import android.content.Intent
 import androidx.webkit.WebViewFeature
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -21,6 +22,8 @@ class ShellHost(
     val appVersion: String,
     val versionCode: Long,
     val scope: CoroutineScope,
+    val allowLoopbackHttp: Boolean = false,
+    val launchSignIn: (PluginCall, Intent) -> Unit = { _, _ -> },
 )
 
 /** Bridge between the PWA and the engine (app-android.md §2.1). Methods arrive with later issues. */
@@ -43,6 +46,13 @@ class DeviceCloudBackupPlugin : Plugin() {
         host.configurator.configure(call.getString("url"), call.getString("altUrl"))
         JSObject()
     }
+
+    @PluginMethod
+    fun openAuthorization(call: PluginCall) {
+        call.resolve()
+    }
+
+    internal fun onSignInResult(resultCode: Int, data: Intent?) = Unit
 
     override fun handleOnDestroy() {
         shell?.scope?.cancel()

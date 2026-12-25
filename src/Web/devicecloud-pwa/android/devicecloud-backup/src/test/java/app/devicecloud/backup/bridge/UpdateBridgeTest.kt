@@ -44,6 +44,7 @@ class UpdateBridgeTest {
     private val offer = UpdateOffer("1.1.0", 10100, "devicecloud-1.1.0.apk", bytes.size.toLong(), sha)
     private var room = Long.MAX_VALUE
     private var catalogFails = false
+    private var notifierFails = false
     private var accepts = true
     private val asked = mutableListOf<String>()
     private val installer = FakeUpdateInstaller(own).apply { unknownSourcesAllowed = true }
@@ -66,7 +67,9 @@ class UpdateBridgeTest {
             installer,
             ApkDownloader({ throw UpdateException(UpdateFailure.Network, "no server") }, { room }),
             object : Notifier {
-                override fun alert(alert: EngineAlert) = Unit
+                override fun alert(alert: EngineAlert) {
+                    if (notifierFails) throw SecurityException("no notifications")
+                }
 
                 override fun clear(kind: AlertKind, key: String) = Unit
             },
@@ -220,15 +223,12 @@ class UpdateBridgeTest {
 
     @Test
     fun theCheckNobodyAskedForDoesNotFail() {
-        catalogFails = true
+        notifierFails = true
         val logged = mutableListOf<String>()
-        val failing = UpdateBridge(manager, NativeUpdateDialogs { null }, { message, _ -> logged += message })
-        file.parentFile?.parentFile?.mkdirs()
-        // Something that is not a directory where the updates go: cleaning up cannot do its work.
-        File(environment.paths.updatesDirectory).writeText("in the way")
+        val quiet = UpdateBridge(manager, NativeUpdateDialogs { null }, { message, _ -> logged += message })
 
-        val result = runCatching { runBlocking { failing.checkQuietly() } }
+        val result = runCatching { runBlocking { quiet.checkQuietly() } }
 
-        assertEquals(true, result.isSuccess)
+        assertEquals(listOf(true, 1), listOf(result.isSuccess, logged.size))
     }
 }

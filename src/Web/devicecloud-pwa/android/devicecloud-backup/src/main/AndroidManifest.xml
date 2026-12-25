@@ -27,6 +27,8 @@
     <uses-permission
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:ignore="BatteryLife" />
+    <!-- The update of the app (§11): the user allows it for this app in Settings, and confirms every install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application>
         <service
@@ -44,6 +46,9 @@
             tools:node="merge" />
         <receiver
             android:name="app.devicecloud.backup.bridge.StopRunReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="app.devicecloud.backup.platform.InstallStatusReceiver"
             android:exported="false" />
     </application>
 </manifest>

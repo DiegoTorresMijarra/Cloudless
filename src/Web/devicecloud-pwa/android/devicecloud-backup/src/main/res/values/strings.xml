@@ -35,4 +35,10 @@
     <string name="webview_update_from_store">Actualízalo desde la tienda de aplicaciones del dispositivo.</string>
     <string name="webview_missing">Device Cloud necesita Android System WebView. Instálalo o actívalo en los ajustes de aplicaciones y vuelve a abrir la app.</string>
     <string name="webview_backups_go_on">Las copias ya configuradas siguen funcionando.</string>
+    <string name="update_confirmation_title">Instalar actualización</string>
+    <string name="update_confirmation_message">Se instalará la versión %1$s de Device Cloud. La app se cerrará y, si hay una copia en curso, se interrumpirá y continuará más tarde.</string>
+    <string name="update_confirmation_accept">Instalar</string>
+    <string name="unknown_sources_title">Permitir instalar la actualización</string>
+    <string name="unknown_sources_message">Para actualizarse, Device Cloud necesita que permitas «Instalar apps desconocidas» para esta app en los ajustes. Después vuelve y pulsa instalar otra vez.</string>
+    <string name="unknown_sources_accept">Abrir ajustes</string>
 </resources>

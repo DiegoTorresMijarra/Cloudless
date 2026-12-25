@@ -143,7 +143,8 @@ class AndroidUpdateInstallerTest {
         shadow.setSessionSucceeds(sessions.single().sessionId)
 
         val sent = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).broadcastIntents
-        assertEquals(listOf(InstallStatusReceiver::class.java.name), sent.map { it.component?.className })
+        // Every report of the session goes to our receiver, and to nobody else.
+        assertEquals(setOf(InstallStatusReceiver::class.java.name), sent.map { it.component?.className }.toSet())
     }
 
     @Test

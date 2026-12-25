@@ -350,6 +350,44 @@ class UpdateManagerTest {
     }
 
     @Test
+    fun aForcedCheckSaysThatTheCatalogCannotBeRead() {
+        val broken = UpdateManager(
+            PACKAGE, environment, store, installer, ApkDownloader({ http.channel }), notifier, clock,
+            { throw IOException("down") },
+        )
+
+        val failure = runCatching { runBlocking { broken.check(force = true) } }.exceptionOrNull()
+
+        assertEquals(UpdateFailure.Network, (failure as? UpdateException)?.failure)
+    }
+
+    @Test
+    fun anOfferThatChangesWhileTheUserConfirmsIsNotInstalled() {
+        downloaded()
+
+        val outcome = install(
+            onAsked = {
+                published = catalog("1.2.0")
+                run { check(force = true) }
+            },
+        ).getOrNull()
+
+        assertEquals(InstallOutcome.NotDownloaded, outcome)
+        assertEquals(emptyList<LocalFile>(), installer.launched)
+    }
+
+    @Test
+    fun aFullDiskWhileHandingOverIsSaidAndLeavesNothing() {
+        downloaded()
+        installer.contentOf = { throw IOException("No space left on device") }
+
+        val failure = install().exceptionOrNull()
+
+        assertEquals(UpdateFailure.DiskFull, (failure as? UpdateException)?.failure)
+        assertEquals(emptyList<String>(), files())
+    }
+
+    @Test
     fun withoutALinkedDeviceNothingIsOffered() {
         published = null
 

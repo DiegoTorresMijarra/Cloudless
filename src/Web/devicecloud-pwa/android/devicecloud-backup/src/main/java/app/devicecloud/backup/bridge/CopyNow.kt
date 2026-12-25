@@ -53,13 +53,11 @@ class CopyNowService : Service() {
         val stop = graph.runControl.open()
         running += stop
         copies.launch {
-            try {
-                graph.copyNow(jobId, applicationContext, stop)
-            } finally {
-                main.post {
-                    running -= stop
-                    finish()
-                }
+            val copy = launch { graph.copyNow(jobId, applicationContext, stop) }
+            copy.joinOrLetGo(stop, graph.stopBudget)
+            main.post {
+                running -= stop
+                finish()
             }
         }
         return START_NOT_STICKY
@@ -102,11 +100,9 @@ class CopyNowJobService : JobService() {
         val stop = graph.runControl.open()
         running[params.jobId] = stop
         copies.launch {
-            try {
-                graph.copyNow(jobId, applicationContext, stop)
-            } finally {
-                main.post { if (running.remove(params.jobId, stop)) jobFinished(params, false) }
-            }
+            val copy = launch { graph.copyNow(jobId, applicationContext, stop) }
+            copy.joinOrLetGo(stop, graph.stopBudget)
+            main.post { if (running.remove(params.jobId, stop)) jobFinished(params, false) }
         }
         return true
     }

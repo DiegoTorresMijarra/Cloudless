@@ -1,5 +1,9 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.StopController
+import kotlinx.coroutines.async
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -143,6 +147,19 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val graph = AgentGraph.of(applicationContext)
         val stop = graph.runControl.open()
+        // Apart from the work, which may end before an engine that is slow to stop.
+        val run = graph.processScope.async { slice(graph, stop) }
+        try {
+            run.joinOrLetGo(stop, graph.stopBudget)
+        } catch (e: CancellationException) {
+            run.cancel()
+            withContext(NonCancellable) { run.join() }
+            throw e
+        }
+        return if (run.isCompleted && run.await().retry) Result.retry() else Result.success()
+    }
+
+    private suspend fun slice(graph: AgentGraph, stop: StopController): SliceEnd {
         var end = SliceEnd()
         try {
             runSlice(graph.runGate) { permit ->
@@ -154,7 +171,7 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
             graph.runControl.close(stop)
         }
         end.next?.let { withContext(Dispatchers.IO) { graph.background.enqueueRun(it) } }
-        return if (end.retry) Result.retry() else Result.success()
+        return end
     }
 
     private fun cancelReason(): StopReason =

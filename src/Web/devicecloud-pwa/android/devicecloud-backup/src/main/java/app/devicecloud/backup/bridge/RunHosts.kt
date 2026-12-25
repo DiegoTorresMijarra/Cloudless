@@ -1,5 +1,13 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.StopSignal
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
+import kotlin.time.Duration
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -59,3 +67,20 @@ internal suspend fun AgentGraph.copyNow(jobId: String, context: Context, stop: S
         runControl.close(stop)
     }
 }
+
+/**
+ * Returns when this run ends, or [budget] after the user or the system took its foreground away: its notification
+ * and its component do not wait for an engine that is slow to reach a safe point (§7.3). The run goes on.
+ */
+internal suspend fun Job.joinOrLetGo(stop: StopSignal, budget: Duration) = coroutineScope {
+    val overdue = launch {
+        stop.requested().first { it != null && it != StopReason.SystemStopped }
+        delay(budget)
+    }
+    select {
+        onJoin {}
+        overdue.onJoin {}
+    }
+    overdue.cancel()
+}
+

@@ -106,6 +106,12 @@ internal class SliceRunner(
     ): SliceEnd {
         // Apart from the caller, so that its cancellation does not cut the slice off before a safe point.
         val apart = CoroutineScope(currentCoroutineContext().minusKey(Job) + SupervisorJob())
+        // Not part of the slices: the lease is renewed for as long as the engine may still be writing.
+        val heartbeat = apart.launch {
+            gate.keepAlive(permit, heartbeatWait)
+            // It only returns when the lease is another's, and two Executions must never run at once.
+            stop.stop(StopReason.SystemStopped)
+        }
         val running = apart.async { Run(host, stop, limit, workConditions).slices(permit) }
         try {
             return running.await()
@@ -118,7 +124,10 @@ internal class SliceRunner(
             }
             throw e
         } finally {
-            gate.release(permit)
+            withContext(NonCancellable) {
+                heartbeat.cancelAndJoin()
+                gate.release(permit)
+            }
         }
     }
 
@@ -157,11 +166,6 @@ internal class SliceRunner(
         }
 
         suspend fun slices(first: RunPermit): SliceEnd = coroutineScope {
-            val heartbeat = launch {
-                gate.keepAlive(first, heartbeatWait)
-                // It only returns when the lease is another's, and two Executions must never run at once.
-                stop.stop(StopReason.SystemStopped)
-            }
             val conditions = launch {
                 while (true) {
                     recheckWait(SliceLimits.ConditionRecheckInterval)
@@ -206,7 +210,6 @@ internal class SliceRunner(
                 }
                 next
             } finally {
-                heartbeat.cancel()
                 conditions.cancel()
             }
         }

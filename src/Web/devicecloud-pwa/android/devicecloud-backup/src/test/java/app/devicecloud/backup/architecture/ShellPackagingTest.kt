@@ -124,6 +124,7 @@ class ShellPackagingTest {
 
         assertEquals(
             listOf(
+                "android.permission.ACCESS_MEDIA_LOCATION",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.HIDE_OVERLAY_WINDOWS",
                 "android.permission.MANAGE_EXTERNAL_STORAGE",

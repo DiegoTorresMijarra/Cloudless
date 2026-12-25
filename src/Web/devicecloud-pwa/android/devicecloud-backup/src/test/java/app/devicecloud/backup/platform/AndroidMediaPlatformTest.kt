@@ -28,6 +28,10 @@ class RecordingMediaProvider : ContentProvider() {
     val queries = mutableListOf<Pair<Uri, Bundle?>>()
     var rows: List<List<Any?>> = emptyList()
     var file: File? = null
+    val opened = mutableListOf<Uri>()
+
+    /** As MediaStore without the location permission: it has no original to give. */
+    var locationDenied = false
 
     override fun onCreate() = true
 
@@ -47,8 +51,13 @@ class RecordingMediaProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle =
         Bundle().apply { putString(android.content.Intent.EXTRA_TEXT, "V-$method") }
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        opened += uri
+        if (locationDenied && MediaStore.getRequireOriginal(uri)) {
+            throw UnsupportedOperationException("Caller must hold ACCESS_MEDIA_LOCATION permission to access original")
+        }
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 
     override fun getType(uri: Uri): String? = null
 
@@ -175,5 +184,24 @@ class AndroidMediaPlatformTest {
         val opened = runCatching { platform.open("external_primary", 7) }.getOrNull()
 
         assertEquals("original" to 8L, opened?.let { media -> media.stream.use { String(it.readBytes()) } to media.size })
+    }
+
+    @Test
+    fun theOriginalBytesAreAskedForWithTheirLocation() {
+        provider.file = File(context.cacheDir, "a.jpg").apply { writeText("original") }
+
+        platform.open("external_primary", 7).stream.close()
+
+        assertEquals(listOf(true), provider.opened.map { MediaStore.getRequireOriginal(it) })
+    }
+
+    @Test
+    fun aCopyWithoutItsLocationIsNeverGivenAsTheFile() {
+        provider.file = File(context.cacheDir, "a.jpg").apply { writeText("redacted") }
+        provider.locationDenied = true
+
+        val refused = runCatching { platform.open("external_primary", 7).stream.close() }.exceptionOrNull()
+
+        assertEquals(UnsupportedOperationException::class.java, refused?.javaClass)
     }
 }

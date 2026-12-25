@@ -46,6 +46,8 @@ class DeviceLinker(
     private val fallbackName: String,
     /** Runs the block once no Run is live, and lets none start meanwhile. */
     private val withoutRuns: suspend (suspend () -> Unit) -> Unit = { it() },
+    /** Tells the server that the Runs it has open end here (§8.5). Never fails nor waits for long. */
+    private val cancelOpenRuns: suspend () -> Unit = {},
     /** Linked or unlinked: the alerts of before may be over. */
     private val linkChanged: suspend () -> Unit = {},
 ) {
@@ -99,6 +101,8 @@ class DeviceLinker(
             withoutRuns {
                 Scheduler.withoutPassWrites {
                     stopWork()
+                    // While there is a credential to ask with. A local unlink asks nothing of the server.
+                    if (mode != UnlinkMode.Local) cancelOpenRuns()
                     try {
                         server.session.unlink(mode)
                     } catch (_: RelinkRequired) {

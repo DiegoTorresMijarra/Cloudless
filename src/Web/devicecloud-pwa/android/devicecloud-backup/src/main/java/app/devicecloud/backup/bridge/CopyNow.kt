@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 private const val WAKE_TAG = "devicecloud:copy-now"
 
@@ -99,6 +100,7 @@ class CopyNowJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val jobId = params.extras.getString(CopyNowStarter.EXTRA_JOB_ID) ?: return false
+        val orderedAt = params.extras.getLong(CopyNowStarter.EXTRA_ORDERED_AT).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
         val graph = AgentGraph.of(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             setNotification(
@@ -110,10 +112,15 @@ class CopyNowJobService : JobService() {
         }
         val stop = graph.runControl.open()
         running[params.jobId] = stop
+        graph.systemCopies += params.jobId
         copies.launch {
-            val copy = launch { graph.copyNow(jobId, applicationContext, stop) }
+            val copy = launch { graph.copyNow(jobId, applicationContext, stop, orderedAt) }
             copy.joinOrLetGo(stop, graph.stopBudget)
-            main.post { if (running.remove(params.jobId, stop)) jobFinished(params, false) }
+            main.post {
+                if (!running.remove(params.jobId, stop)) return@post
+                graph.systemCopies -= params.jobId
+                jobFinished(params, false)
+            }
         }
         return true
     }
@@ -122,7 +129,9 @@ class CopyNowJobService : JobService() {
         val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else 0
         val why = jobStopReason(reason)
         running.remove(params.jobId)?.stop(why)
-        if (why == StopReason.UserStopped) AgentGraph.of(this).stopByUser()
+        val graph = AgentGraph.of(this)
+        graph.systemCopies -= params.jobId
+        if (why == StopReason.UserStopped) graph.stopByUser()
         // What is left is enqueued as work by the run itself.
         return false
     }

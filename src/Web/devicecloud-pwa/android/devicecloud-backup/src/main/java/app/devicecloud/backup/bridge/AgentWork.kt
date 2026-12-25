@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
+import java.time.Instant
 
 /** The linked server as the engine asks it. */
 internal class ServerLink(val channel: HttpChannel, val client: BackupProtocolClient, val scheduler: Scheduler)
@@ -119,10 +120,11 @@ internal suspend fun runSlice(
     gate: RunGate,
     kind: LeaseKind = LeaseKind.Worker,
     userJobId: String? = null,
+    orderedAt: Instant? = null,
     slice: suspend (RunPermit) -> Unit,
 ): ListenableWorker.Result {
     // Someone else is running: a success, so that nothing is retried.
-    val permit = gate.tryAcquire(kind, userJobId) ?: return ListenableWorker.Result.success()
+    val permit = gate.tryAcquire(kind, userJobId, orderedAt) ?: return ListenableWorker.Result.success()
     try {
         slice(permit)
     } finally {

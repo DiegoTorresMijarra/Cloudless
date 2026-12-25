@@ -48,6 +48,7 @@ internal class ShellHost(
     val runProgress: Flow<RunProgress> = emptyFlow(),
     /** Between two `runProgress` events (§9). */
     val progressGap: suspend () -> Unit = { delay(1.seconds) },
+    val statusChanges: Flow<Unit> = emptyFlow(),
     val sources: SourceDialogs? = null,
     val startSettings: (Intent) -> Unit = {},
     val phone: PhoneDialogs? = null,
@@ -103,6 +104,7 @@ class DeviceCloudBackupPlugin : Plugin() {
         host.ensureTick()
         host.scope.launch { host.updates()?.checkQuietly() }
         host.scope.launch { tellProgress(host) }
+        host.scope.launch { host.statusChanges.collect { statusChanged() } }
         // The activity may have been opened by a notification.
         onNavigationIntent((bridge?.context as? Activity)?.intent)
     }
@@ -362,6 +364,7 @@ class DeviceCloudBackupPlugin : Plugin() {
             linkScope = graph.processScope,
             runControl = AgentRunCommands(graph),
             runProgress = graph.runProgress,
+            statusChanges = graph.statusChanges,
             sources = SourceDialogs(
                 application,
                 PathAccess(application),

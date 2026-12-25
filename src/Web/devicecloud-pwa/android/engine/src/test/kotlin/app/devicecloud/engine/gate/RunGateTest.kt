@@ -64,6 +64,23 @@ class RunGateTest {
     }
 
     @Test
+    fun anOrderOfAJobStartedAgainKeepsItsTimeAndDoesNotReplaceANewerOne() = runBlocking<Unit> {
+        val gate = gate()
+        val first = clock.wallNow()
+        seconds(10)
+
+        val permit = gate.tryAcquire(LeaseKind.UserInitiated, "photos", orderedAt = first)!!
+        assertEquals(first, permit.request?.requestedAt)
+        gate.release(permit)
+
+        seconds(10)
+        gate.release(gate.tryAcquire(LeaseKind.UserInitiated, "photos")!!)
+        val newer = clock.wallNow()
+
+        assertEquals(newer, gate.tryAcquire(LeaseKind.UserInitiated, "photos", orderedAt = first)?.request?.requestedAt)
+    }
+
+    @Test
     fun aRejectedScheduledRunNotesNothing() = runBlocking<Unit> {
         assertNotNull(gate().tryAcquire(LeaseKind.Worker))
 

@@ -81,7 +81,7 @@ class PlanCoordinator(
 
     suspend fun run(job: AgentJob, trigger: RunTrigger, limits: ProtocolLimits, permit: RunPermit): PlanOutcome =
         try {
-            var outcome: PlanOutcome? = null
+            var outcome: PlanOutcome? = cancelledMeanwhile(job, permit)
             var attempts = 0
             while (outcome == null && attempts++ < ATTEMPTS) outcome = attempt(job, trigger, limits, permit)
             outcome ?: PlanOutcome.Interrupted(IOException("The plan was outdated $ATTEMPTS times in a row."))
@@ -97,6 +97,25 @@ class PlanCoordinator(
         } catch (e: IOException) {
             PlanOutcome.Interrupted(e)
         }
+
+    /**
+     * The run that was left unfinished may have been cancelled from the web while the process was dead: it ends
+     * here and the Job waits for its next pauta (0243). What the user asked for after it started copies anyway.
+     */
+    private suspend fun cancelledMeanwhile(job: AgentJob, permit: RunPermit): PlanOutcome? {
+        val run = gate.transaction(permit) {
+            val open = unfinishedRuns().firstOrNull { it.jobId == job.id && it.serverRunId != null }
+            open?.takeIf { run -> pendingUserRuns().none { it.jobId == job.id && it.requestedAt > run.startedAt } }
+        } ?: return null
+        val remote = try {
+            call { getRun(run.serverRunId!!) }
+        } catch (e: ProtocolException) {
+            if (e.failure !in OVER) throw e
+            return null
+        }
+        if (remote.state != RunState.CANCELLED) return null
+        return PlanOutcome.Ended(gate.transaction(permit) { end(run, RunPhase.Cancelled, remote.endReason) })
+    }
 
     /** Null when the run had to be given up and another one opened. */
     private suspend fun attempt(

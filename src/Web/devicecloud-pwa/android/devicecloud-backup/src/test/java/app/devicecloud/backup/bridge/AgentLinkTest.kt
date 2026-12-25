@@ -90,6 +90,9 @@ class AgentLinkTest {
     @Volatile private var served = JSONArray()
     @Volatile private var holdUnlink: CountDownLatch? = null
     private val unlinkArrived = CountDownLatch(1)
+    /** The cancellations of Runs: the id, the body and whether the Device still had its credential. */
+    private val cancels = CopyOnWriteArrayList<Triple<String, String, Boolean>>()
+    @Volatile private var holdCancel: CountDownLatch? = null
     @Volatile private var revoked = false
     private lateinit var graph: AgentGraph
 
@@ -151,7 +154,24 @@ class AgentLinkTest {
             }
             MockResponse().setResponseCode(204)
         }
-        else -> MockResponse().setResponseCode(404)
+        else -> cancel(request) ?: MockResponse().setResponseCode(404)
+    }
+
+    private fun cancel(request: RecordedRequest): MockResponse? {
+        val run = CANCEL.matchEntire(request.path.orEmpty())?.groupValues?.get(1) ?: return null
+        cancels += Triple(run, request.body.readUtf8(), runBlocking { vault.load() } != null)
+        holdCancel?.await(HELD.seconds, TimeUnit.SECONDS)
+        return MockResponse().setResponseCode(204)
+    }
+
+    /** A Run the server has open and nobody is executing: what is left after a slice that ended or died. */
+    private suspend fun openRun(serverRunId: String = "run-1") = graph.store.transaction {
+        putRun(
+            LocalRun(
+                "local-1", "job", 1, serverRunId, "scheduled", RunKind.Normal, RunPhase.Planning, "scan", Instant.now(),
+                null, null, null,
+            ),
+        )
     }
 
     private fun tokens(account: String) = MockResponse().setBody(
@@ -195,6 +215,49 @@ class AgentLinkTest {
         copy.join()
         assertNull(stored())
         assertEquals(emptyList<Any>(), runWorks())
+    }
+
+    @Test
+    fun anUnlinkCancelsTheOpenRunsOnTheServerWhileItStillHasTheCredential() = runBlocking {
+        for (mode in listOf(UnlinkMode.Relink, UnlinkMode.Revoke)) {
+            cancels.clear()
+            vault.save(StoredCredential("refresh-A", DEVICE_A, listOf(server.url("/").toString()), Instant.now(), confirmed = true))
+            openRun()
+
+            linker().unlink(mode)
+
+            assertEquals("$mode", listOf("run-1"), cancels.map { it.first })
+            val body = JSONObject(cancels.single().second)
+            assertEquals("$mode", false, body.getBoolean("failed"))
+            assertEquals("$mode", "user_stopped", body.getString("reason"))
+            assertTrue("$mode: cancelled without the credential", cancels.single().third)
+            assertNull("$mode", stored())
+        }
+    }
+
+    @Test
+    fun aLocalUnlinkAsksNothingOfTheServer() = runBlocking {
+        openRun()
+
+        linker().unlink(UnlinkMode.Local)
+
+        assertEquals(emptyList<Any>(), cancels.toList())
+        assertNull(stored())
+    }
+
+    @Test
+    fun aCancellationThatGetsNoAnswerDoesNotHoldTheUnlink() = runBlocking {
+        graph.cancelWait = SHORT_WAIT
+        val held = CountDownLatch(1)
+        holdCancel = held
+        openRun()
+
+        val unlinked = withTimeoutOrNull(UNLINK_LIMIT.toMillis()) { linker().unlink(UnlinkMode.Relink) }
+        held.countDown()
+
+        assertNotNull("The unlink waited for the cancellation", unlinked)
+        assertEquals(1, cancels.size)
+        assertNull(stored())
     }
 
     @Test
@@ -401,6 +464,7 @@ class AgentLinkTest {
     ).toJson()
 
     private companion object {
+        val CANCEL = Regex("/api/backup/runs/([^/]+)/cancel")
         val HELD: Duration = Duration.ofSeconds(20)
         val SETTLE: Duration = Duration.ofSeconds(1)
         val SHORT_WAIT: Duration = Duration.ofSeconds(1)

@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.content.ComponentName
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.fail
@@ -278,6 +280,17 @@ class RunPlatformTest {
             ).map(network::hasCapability),
         )
         assertEquals(0, works().size)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theUserInitiatedJobCarriesWhenTheUserAskedForTheCopy() {
+        val before = System.currentTimeMillis()
+
+        val job = userInitiated("job").single()
+
+        val ordered = job.extras.getLong(CopyNowStarter.EXTRA_ORDERED_AT)
+        assertTrue("$ordered", ordered in before..System.currentTimeMillis())
     }
 
     private fun userInitiated(vararg jobIds: String) = jobIds.map { jobId ->
@@ -549,6 +562,28 @@ class RunPlatformTest {
 
         assertEquals(StopReason.UserStopped, stop.requested().value)
         assertEquals(emptyList<PendingUserRun>(), runBlocking { graph.store.transaction { pendingUserRuns() } })
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun stoppingAlsoCancelsTheCopiesTheSystemHasNotStartedYet() {
+        jobsOfTheDevice()
+        runBlocking { AgentRunCommands(graph).runNow(null) }
+        val system = context.getSystemService(JobScheduler::class.java)
+        // Not one of ours: WorkManager numbers its own from zero.
+        system.schedule(android.app.job.JobInfo.Builder(7, ComponentName(context, "other.Service")).setMinimumLatency(1).build())
+        val running = system.allPendingJobs.first { it.extras.getString(CopyNowStarter.EXTRA_JOB_ID) == "job" }
+        graph.runSlice = RunSlice { _, run ->
+            run.stopSignal.requested().first { it != null }
+            SliceOutcome.Done
+        }
+        val service = Robolectric.buildService(CopyNowJobService::class.java).create().get()
+        service.onStartJob(jobParameters(running.id, "job"))
+
+        runBlocking { AgentRunCommands(graph).stop() }
+
+        // The one under way stops by itself at a safe point, and then tells the system.
+        assertEquals(setOf(7, running.id), system.allPendingJobs.map { it.id }.toSet())
     }
 
     @Test

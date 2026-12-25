@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.util.Log
 import androidx.annotation.RequiresApi
+import java.time.Instant
 
 /**
  * Starts «copy now» the way each API allows (§7.3): a user-initiated data transfer job from API 34, a foreground
@@ -20,6 +21,7 @@ class CopyNowStarter(
     private val context: Context,
     private val jobService: Class<out JobService>,
     private val foregroundService: Class<out Service>,
+    private val now: () -> Instant = Instant::now,
 ) {
     fun start(jobId: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && scheduled(jobId)) return
@@ -38,6 +40,15 @@ class CopyNowStarter(
         false
     }
 
+    /** Takes back the copies the system has not started yet; the ones in [started] stop by their own signal. */
+    fun cancelWaiting(started: Set<Int>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        scheduler.allPendingJobs
+            .filter { it.service.className == jobService.name && it.id !in started }
+            .forEach { scheduler.cancel(it.id) }
+    }
+
     /** WorkManager numbers its jobs from zero: this range stays clear of them. */
     private fun freeId(pending: List<JobInfo>): Int {
         val taken = pending.mapTo(mutableSetOf()) { it.id }
@@ -48,11 +59,18 @@ class CopyNowStarter(
     private fun userInitiated(jobId: String, id: Int) = JobInfo.Builder(id, ComponentName(context, jobService))
         .setUserInitiated(true)
         .setRequiredNetwork(serverNetwork(unmeteredOnly = false))
-        .setExtras(PersistableBundle().apply { putString(EXTRA_JOB_ID, jobId) })
+        .setExtras(
+            PersistableBundle().apply {
+                putString(EXTRA_JOB_ID, jobId)
+                putLong(EXTRA_ORDERED_AT, now().toEpochMilli())
+            },
+        )
         .build()
 
     companion object {
         const val EXTRA_JOB_ID = "jobId"
+        /** When the user asked for the copy, in milliseconds since the epoch: a job the system starts again keeps it. */
+        const val EXTRA_ORDERED_AT = "orderedAt"
         private const val FIRST_JOB_ID = 0x0DC00000
     }
 }

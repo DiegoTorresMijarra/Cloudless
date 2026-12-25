@@ -90,7 +90,9 @@ internal class FakeBackup(private val world: ScanWorld) {
     /** Not a proxy: it would wrap the `IOException`s, which Kotlin does not declare. */
     val client: BackupProtocolClient = object : BackupProtocolClient {
         override fun openRun(request: OpenRunRequest) = open(request)
-        override fun getRun(runId: String) = getRunAnswer?.invoke(runId) ?: run!!
+        override fun getRun(runId: String) = getRunAnswer?.invoke(runId)
+            ?: run?.takeIf { it.id == runId }
+            ?: throw ProtocolException(404, "run_not_found")
         override fun submitBatch(runId: String, batch: ManifestBatchRequest) = submit(batch)
         override fun closePlan(runId: String, request: ClosePlanRequest) = close(request)
         override fun listPendingUploads(runId: String) = (uploads() + pendingUploads)

@@ -2,6 +2,7 @@ import { _android, expect, type AndroidDevice, type Page } from '@playwright/tes
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
+import { appFailures } from './crashes';
 import { confirmDialog, dump, dumpXml, fill, tap, waitNode } from './ui';
 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
@@ -132,6 +133,20 @@ export class App {
 }
 
 /** Screenshot and window tree of the emulator, when a step fails. Never hides the failure with one of its own. */
+/** Now on the clock of the device, as `logcat -T` takes it. */
+export async function deviceTime(): Promise<string> {
+  return `${await shell('date +%s')}.000`;
+}
+
+/**
+ * Fails if the app had an ANR or an uncaught exception since `since`. With the error dialogs of the system hidden
+ * (run.sh) nothing else would show it.
+ */
+export async function expectNoAppFailures(since: string): Promise<void> {
+  const logcat = (await adb('logcat', '-d', '-v', 'brief', '-b', 'main,system,crash', '-T', since)).toString();
+  expect(appFailures(logcat), 'ANR or FATAL EXCEPTION of the app in logcat').toEqual([]);
+}
+
 export async function keepEvidence(title: string): Promise<void> {
   const folder = join(__dirname, '..', '.android', 'artifacts');
   const name = title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80);

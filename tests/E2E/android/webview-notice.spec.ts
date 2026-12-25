@@ -1,9 +1,17 @@
 import { test } from '@playwright/test';
-import { clearApp, keepEvidence, launch } from './app';
+import { clearApp, deviceTime, expectNoAppFailures, keepEvidence, launch } from './app';
 import { waitNode, type UiNode } from './ui';
 
 /** The only thing the app can show with the WebView of the Android 10 image (app-android.md §3.5); run.sh picks it. */
 test.skip(!process.env.E2E_OLD_WEBVIEW, 'the WebView of this image runs the app');
+
+let since = '';
+test.beforeAll(async () => {
+  since = await deviceTime();
+});
+test.afterAll(async () => {
+  if (since) await expectNoAppFailures(since);
+});
 
 test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus) await keepEvidence(info.title);

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { shell, until } from './adb';
-import { App, keepEvidence } from './app';
+import { App, deviceTime, expectNoAppFailures, keepEvidence } from './app';
 import { seed, type PhoneFile } from './media';
 import * as server from './server';
 import { chooseFolder } from './ui';
@@ -79,8 +79,10 @@ export const content = (files: { name: string; sha256: string }[]) =>
 export function story(photos: number, documents: number): Story {
   const current = new Story();
   test.describe.configure({ mode: 'serial' });
+  let since = '';
 
   test.beforeAll(async () => {
+    since = await deviceTime();
     current.user = await server.newUser();
     current.phone = await seed(photos, documents);
     current.app = await App.startClean();
@@ -88,6 +90,7 @@ export function story(photos: number, documents: number): Story {
 
   test.afterAll(async () => {
     await current.app?.close();
+    if (since) await expectNoAppFailures(since);
   });
 
   test.beforeEach(async () => {

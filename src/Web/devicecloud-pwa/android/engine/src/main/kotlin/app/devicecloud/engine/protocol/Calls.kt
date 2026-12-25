@@ -12,11 +12,11 @@ import org.json.JSONObject
 
 private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
-internal fun HttpChannel.get(url: HttpUrl): Response = client.newCall(Request.Builder().url(url).build()).execute()
+internal fun HttpChannel.get(url: HttpUrl): Response = client.newCall(Request.Builder().url(url).build()).executeInterruptibly()
 
 internal fun HttpChannel.post(url: HttpUrl, body: JSONObject?): Response {
     val content = body?.toString()?.toRequestBody(JSON_TYPE) ?: ByteArray(0).toRequestBody()
-    return client.newCall(Request.Builder().url(url).post(content).build()).execute()
+    return client.newCall(Request.Builder().url(url).post(content).build()).executeInterruptibly()
 }
 
 /** The body of a successful answer, which must be the JSON of the contract; closes the answer. */

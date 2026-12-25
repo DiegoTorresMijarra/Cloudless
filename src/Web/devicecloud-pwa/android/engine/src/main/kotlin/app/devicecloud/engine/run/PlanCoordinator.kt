@@ -13,6 +13,7 @@ import app.devicecloud.engine.platform.StopSignal
 import app.devicecloud.engine.protocol.BackupProtocolClient
 import app.devicecloud.engine.protocol.ProtocolFailure
 import app.devicecloud.engine.protocol.failure
+import app.devicecloud.engine.protocol.interruptibleBy
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentJobSource
 import app.devicecloud.engine.protocol.v1.CancelRunRequest
@@ -69,7 +70,7 @@ class PlanCoordinator(
     detector: DeletionDetector,
     private val scheduler: Scheduler,
     private val clock: EngineClock,
-    stop: StopSignal,
+    private val stop: StopSignal,
     readers: (AgentJobSource) -> SourceReader,
     settings: ScanSettings = ScanSettings(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
@@ -238,10 +239,12 @@ class PlanCoordinator(
         return run.copy(phase = phase, finishedAt = clock.wallNow(), endReason = reason).also { putRun(it) }
     }
 
-    private suspend fun cancel(serverRunId: String) = call { cancel(serverRunId, CancelRunRequest(false, null)) }
+    /** Not cut by the stop: it is what closes a run that will not go on. */
+    private suspend fun cancel(serverRunId: String) =
+        withContext(Dispatchers.IO) { protocol.cancel(serverRunId, CancelRunRequest(false, null)) }
 
     private suspend fun <T> call(block: BackupProtocolClient.() -> T): T =
-        withContext(Dispatchers.IO) { protocol.block() }
+        withContext(Dispatchers.IO) { interruptibleBy(stop) { protocol.block() } }
 
     private companion object {
         const val ATTEMPTS = 3

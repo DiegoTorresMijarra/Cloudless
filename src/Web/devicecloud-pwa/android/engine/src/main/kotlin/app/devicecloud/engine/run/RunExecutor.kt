@@ -17,6 +17,8 @@ import app.devicecloud.engine.platform.isStopped
 import app.devicecloud.engine.protocol.BackupProtocolClient
 import app.devicecloud.engine.protocol.ProtocolFailure
 import app.devicecloud.engine.protocol.failure
+import app.devicecloud.engine.protocol.interruptibleBy
+import app.devicecloud.engine.protocol.interrupting
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentJobSource
 import app.devicecloud.engine.protocol.v1.CancelRunRequest
@@ -109,7 +111,7 @@ class RunExecutor(
     private val recheck: suspend () -> Unit = { delay(CONDITION_RECHECK) },
 ) {
     private val planner =
-        PlanCoordinator(protocol, gate, scanner, detector, scheduler, clock, stop, readers, settings, newId, pause)
+        PlanCoordinator(protocol, gate, scanner, detector, scheduler, clock, stop, readers, settings, newId) { stop.interrupting { pause(it) } }
 
     /** One slice of the run of the Job: it starts it, or goes on from what was saved. */
     suspend fun run(job: AgentJob, trigger: RunTrigger, limits: ProtocolLimits, permit: RunPermit): RunOutcome =
@@ -131,7 +133,8 @@ class RunExecutor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            RunOutcome.Interrupted(e)
+            // A call cancelled by the stop fails like one without network.
+            if (stop.isStopped) RunOutcome.Stopped else RunOutcome.Interrupted(e)
         } catch (e: Exception) {
             failed(job, e, permit)
         }
@@ -146,7 +149,7 @@ class RunExecutor(
             is PlanOutcome.ReadyToUpload -> planned.run
             is PlanOutcome.Rejected -> return RunOutcome.Rejected(planned.code)
             is PlanOutcome.Deferred -> return RunOutcome.Deferred(planned.retryAfter)
-            is PlanOutcome.Interrupted -> return RunOutcome.Interrupted(planned.cause)
+            is PlanOutcome.Interrupted -> throw planned.cause
             is PlanOutcome.Ended -> return RunOutcome.Ended(planned.run)
             PlanOutcome.Stopped -> return RunOutcome.Stopped
             PlanOutcome.JobOutdated -> return RunOutcome.JobOutdated
@@ -199,7 +202,15 @@ class RunExecutor(
                 // The stop of the caller is seen at once, not when the watcher gets to run.
                 StopSignal { stop.requested().takeIf { it.value != null } ?: halt },
             )
-            pass.upload().also { watchers.forEach { it.cancel() } }
+            try {
+                pass.upload()
+            } catch (e: IOException) {
+                // The conditions stopped holding during a call, which was cancelled.
+                if (!paused && !stop.isStopped) throw e
+                UploadPass.Left(e, null)
+            } finally {
+                watchers.forEach { it.cancel() }
+            }
         }
         return when {
             stop.isStopped -> RunOutcome.Stopped
@@ -336,7 +347,7 @@ class RunExecutor(
         val reason = cause.javaClass.simpleName
         run.serverRunId?.let { id ->
             try {
-                call { cancel(id, CancelRunRequest(true, reason)) }
+                withContext(Dispatchers.IO) { protocol.cancel(id, CancelRunRequest(true, reason)) }
             } catch (_: IOException) {
                 // The server abandons it by inactivity.
             }
@@ -350,7 +361,7 @@ class RunExecutor(
     }
 
     private suspend fun <T> call(block: BackupProtocolClient.() -> T): T =
-        withContext(Dispatchers.IO) { protocol.block() }
+        withContext(Dispatchers.IO) { interruptibleBy(stop) { protocol.block() } }
 
     companion object {
         val CONDITION_RECHECK = 60.seconds

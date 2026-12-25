@@ -1,6 +1,7 @@
 package app.devicecloud.engine.run
 
 import app.devicecloud.engine.http.ChannelHarness
+import app.devicecloud.engine.platform.ConditionState
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.protocol.BackupProtocolClient
 import app.devicecloud.engine.protocol.HttpBackupProtocolClient
@@ -81,6 +82,23 @@ class RunStopTest {
         object : BackupProtocolClient by fake {
             override fun complete(runId: String, request: CompleteRunRequest) = http.complete(runId, request)
         }
+    }
+
+    @Test
+    fun `conditions that stop holding during a replan pause the slice at once`() {
+        u.world.job = u.world.job.copy(schedule = u.world.job.schedule.copy(wifiOnly = true))
+        u.world.write("photo")
+        u.intercept = { _, _ -> u.scan.write("photo", "edited!"); null }
+        u.protocol = object : BackupProtocolClient by u.server.client {
+            override fun replan(runId: String, request: ReplanRequest) = http.replan(runId, request)
+        }
+        harness.server.fallback = {
+            u.conditions.network = ConditionState.NotMet
+            u.recheck.trySend(Unit)
+            MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        }
+
+        assertEquals(RunOutcome.Paused, u.run())
     }
 
     /** The stop is raised when the request reaches a server that never answers it. */

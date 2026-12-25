@@ -18,6 +18,8 @@ import app.devicecloud.engine.platform.isStopped
 import app.devicecloud.engine.protocol.BackupProtocolClient
 import app.devicecloud.engine.protocol.ProtocolFailure
 import app.devicecloud.engine.protocol.failure
+import app.devicecloud.engine.protocol.interruptibleBy
+import app.devicecloud.engine.protocol.interrupting
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentJobSource
 import app.devicecloud.engine.protocol.v1.ClientIssueCodes
@@ -109,9 +111,9 @@ internal class UploadPass(
                 last = entry.seq
             }
         }
-        val pending = withContext(Dispatchers.IO) { protocol.listPendingUploads(run.serverRunId!!) }.iterator()
+        val pending = call { listPendingUploads(run.serverRunId!!) }.iterator()
         while (true) {
-            val chunk = withContext(Dispatchers.IO) {
+            val chunk = call {
                 ArrayList<PendingUpload>().apply { while (size < settings.batchSize && pending.hasNext()) add(pending.next()) }
             }
             if (chunk.isEmpty()) return
@@ -356,7 +358,7 @@ internal class UploadPass(
         val mtime = seen ?: provider ?: entry.mtimeUtc!!
         val request = ReplanRequest(entryId, content.size, mtime, ContentHash.parse(ContentHash.PREFIX + content.sha256))
         val answer = try {
-            withContext(Dispatchers.IO) { protocol.replan(run.serverRunId!!, request) }
+            call { replan(run.serverRunId!!, request) }
         } catch (e: ProtocolException) {
             if (e.failure != ProtocolFailure.ENTRY_NOT_REPLANNABLE) throw e
             attempted(entry)
@@ -415,8 +417,11 @@ internal class UploadPass(
         }
     }
 
+    private suspend fun <T> call(block: BackupProtocolClient.() -> T): T =
+        withContext(Dispatchers.IO) { interruptibleBy(halt) { protocol.block() } }
+
     private suspend fun running(): Boolean {
-        val state = withContext(Dispatchers.IO) { protocol.getRun(run.serverRunId!!) }.state
+        val state = call { getRun(run.serverRunId!!) }.state
         return state == RunState.UPLOADING || state == RunState.PLANNING
     }
 
@@ -442,7 +447,7 @@ internal class UploadPass(
             if (wait != null) retryAfter = wait
             if (++rejectionsInARow >= MAX_REJECTIONS || (wait != null && wait > LONGEST_WAIT)) cut = true
         }
-        if (wait != null && wait <= LONGEST_WAIT) pause(wait)
+        if (wait != null && wait <= LONGEST_WAIT) halt.interrupting { pause(wait) }
     }
 
     /** One of the three attempts an entry has. */

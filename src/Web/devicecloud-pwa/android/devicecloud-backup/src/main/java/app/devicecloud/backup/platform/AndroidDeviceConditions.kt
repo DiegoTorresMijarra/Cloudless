@@ -13,17 +13,15 @@ import app.devicecloud.engine.platform.DeviceConditions
 /** Read on every call (§7.2). A system that fails to answer never blocks the copies nor breaks them. */
 class AndroidDeviceConditions(private val context: Context) : DeviceConditions {
     /**
-     * The default network. A network that was not validated is not reported as unmetered. A VPN is taken at
-     * its own word: Android marks it metered when any network below it is, or when the VPN does not say.
+     * The default network. It does not have to be validated: a LAN without internet may still reach the server.
+     * A VPN is taken at its own word: Android marks it metered when any network below it is, or when the VPN
+     * does not say.
      */
     override fun unmeteredNetwork(): ConditionState = read(ConditionState.Unknown) {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@read ConditionState.Unknown
         val network = manager.activeNetwork ?: return@read ConditionState.NotMet
         val capabilities = manager.getNetworkCapabilities(network) ?: return@read ConditionState.Unknown
-        stateOf(
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-        )
+        stateOf(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
     }
 
     /** From the sticky broadcast: a null receiver registers nothing that could leak. */

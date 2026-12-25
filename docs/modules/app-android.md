@@ -409,7 +409,7 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 
 ### 7.2 Condiciones
 
-Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto y con `NET_CAPABILITY_VALIDATED`; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
+Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
 
 ### 7.3 Tramos, servicio en primer plano y UIDT
 

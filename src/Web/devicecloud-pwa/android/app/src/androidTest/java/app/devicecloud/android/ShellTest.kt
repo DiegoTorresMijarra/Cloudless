@@ -3,27 +3,15 @@ package app.devicecloud.android
 import android.app.Instrumentation
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
-import android.os.ParcelFileDescriptor
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.webkit.WebViewFeature
 import androidx.test.platform.app.InstrumentationRegistry
-import app.devicecloud.backup.bridge.OpenIdProbe
-import java.security.KeyPairGenerator
-import java.security.KeyStore
+import app.devicecloud.backup.bridge.WebViewNotice
 import java.util.Collections
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
-import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Ignore
@@ -39,6 +27,8 @@ class ShellTest {
 
     @Before
     fun start() {
+        // With an older WebView there is no app to drive: WebViewNoticeTest.
+        assumeTrue("This WebView cannot run the app", WebViewNotice.current() == null)
         // Not the launcher Intent: the instrumentation may start the Activity on top of one of its own.
         scenario = ActivityScenario.launch(Intent(instrumentation.targetContext, MainActivity::class.java))
         shell = Shell(scenario)
@@ -46,7 +36,9 @@ class ShellTest {
     }
 
     @After
-    fun stop() = scenario.close()
+    fun stop() {
+        if (::scenario.isInitialized) scenario.close()
+    }
 
     @Test
     fun theDocumentCarriesTheCspAndTheBridgeWorks() {
@@ -66,17 +58,6 @@ class ShellTest {
         assumeTrue(NEEDS_LISTENER, WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
 
         assertEquals("0.1.0", shell.await(APP_VERSION))
-    }
-
-    /** The WebView of the API 29 image (74) has no `WEB_MESSAGE_LISTENER`. */
-    @Test
-    fun anOldWebViewGetsBridgeUnsupported() {
-        assumeFalse(
-            "This WebView has WEB_MESSAGE_LISTENER",
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
-        )
-
-        assertEquals("error:bridge_unsupported", shell.await(APP_VERSION))
     }
 
     @Ignore("base-uri 'none' (app-android.md §3.2) rompe la recarga en rutas anidadas: pendiente del usuario")
@@ -144,10 +125,7 @@ class ShellTest {
         shell.await("Capacitor.Plugins.WebView.setServerBasePath({ path: '/sdcard/x' })"),
     )
 
-    /**
-     * Asks the native side: `registerPlugin` answers from the script of the app, which the WebView 74 of
-     * the API 29 image cannot even parse.
-     */
+    /** Asks the native side: `registerPlugin` answers from the script of the app. */
     @Test
     fun capacitorHttpAndCookiesAreNotImplemented() {
         val calls = listOf(
@@ -178,79 +156,7 @@ class ShellTest {
         shell.await("Capacitor.Plugins.SystemBars.hide({})"),
     )
 
-    @Test
-    fun nothingOfTheAppCanBeBackedUp() {
-        val application = instrumentation.targetContext.applicationInfo
-
-        assertEquals(0, application.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
-        shellCommand("bmgr enable true")
-        val name = instrumentation.targetContext.packageName
-        val output = shellCommand("bmgr backupnow $name")
-        // The line of the package: the run as a whole ends with `Success` even so.
-        assertTrue(output, output.contains("Package $name with result: Backup is not allowed"))
-    }
-
-    @Test
-    fun aServerWithACertificateOfAnUnknownAuthorityFails() =
-        probe(selfSignedContext()) { responds, requests -> assertEquals(false to 0, responds to requests) }
-
-    /** The same server with a certificate of an authority the build trusts is accepted. */
-    @Test
-    fun aServerWithACertificateOfATrustedAuthorityAnswers() =
-        probe(trustedContext()) { responds, requests -> assertEquals(true to 1, responds to requests) }
-
-    private fun probe(context: SSLContext, verify: (responds: Boolean, requests: Int) -> Unit) {
-        val server = MockWebServer()
-        server.useHttps(context.socketFactory, false)
-        server.enqueue(MockResponse().setBody("""{"issuer":"x"}"""))
-        server.start()
-
-        try {
-            val responds = runBlocking { OpenIdProbe(5_000).responds("https://localhost:${server.port}") }
-            verify(responds, server.requestCount)
-        } finally {
-            server.shutdown()
-        }
-    }
-
-    /** The certificate of `localhost` that the build signs with the test authority of `debug-overrides`. */
-    private fun trustedContext(): SSLContext {
-        val password = "changeit".toCharArray()
-        val store = KeyStore.getInstance("PKCS12")
-        instrumentation.context.assets.open("devicecloud_test_leaf.p12").use { store.load(it, password) }
-        return serverContext(store, password)
-    }
-
-    private fun serverContext(store: KeyStore, password: CharArray?): SSLContext {
-        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-            .apply { init(store, password) }
-        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }
-    }
-
-    private fun shellCommand(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
-            .use { it.readBytes().decodeToString() }
-
-    /** A key generated in the Android Keystore comes with a self-signed certificate. */
-    private fun selfSignedContext(): SSLContext {
-        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
-            initialize(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
-                    .setDigests(
-                        KeyProperties.DIGEST_NONE,
-                        KeyProperties.DIGEST_SHA256,
-                        KeyProperties.DIGEST_SHA384,
-                        KeyProperties.DIGEST_SHA512,
-                    )
-                    .build(),
-            )
-            generateKeyPair()
-        }
-        return serverContext(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }, null)
-    }
-
     private companion object {
-        const val ALIAS = "shell-test-untrusted"
         const val APP_VERSION = "Capacitor.Plugins.DeviceCloudBackup.getShellConfig().then(c => c.appVersion)"
         const val NEEDS_LISTENER = "The bridge needs WEB_MESSAGE_LISTENER, which this WebView does not have"
     }

@@ -87,13 +87,13 @@ class WebViewNoticeTest {
 
         assertEquals(
             listOf("Android System WebView", "Android System WebView", "Chrome", "org.example.&lt;view&gt;"),
-            names.map { Regex("<strong>(.*?)</strong>").find(WebViewNotice.page(it, false))?.groupValues?.get(1) },
+            names.map { Regex("<strong>(.*?)</strong>").find(WebViewNotice.page(activity, it, false))?.groupValues?.get(1) },
         )
     }
 
     @Test
     fun thePageHasTheCspOfTheShellAndNoScript() {
-        val page = WebViewNotice.page(GOOGLE, false)
+        val page = WebViewNotice.page(activity, GOOGLE, false)
 
         assertTrue(page, page.contains("""http-equiv="Content-Security-Policy" content="${ContentSecurityPolicy.build(emptyList(), false)}""""))
         assertTrue(page, page.contains("""lang="es""""))
@@ -106,7 +106,7 @@ class WebViewNoticeTest {
 
         assertEquals(
             listOf("$STORE$GOOGLE", "${STORE}com.android.chrome", null),
-            names.map { Regex("href=\"(.*?)\"").find(WebViewNotice.page(it, false))?.groupValues?.get(1) },
+            names.map { Regex("href=\"(.*?)\"").find(WebViewNotice.page(activity, it, false))?.groupValues?.get(1) },
         )
     }
 
@@ -114,7 +114,7 @@ class WebViewNoticeTest {
     @Test
     fun thePageIsDarkAtNight() = assertEquals(
         listOf(true, false),
-        listOf(true, false).map { WebViewNotice.page(GOOGLE, it).contains("background: #121212") },
+        listOf(true, false).map { WebViewNotice.page(activity, GOOGLE, it).contains("background: #121212") },
     )
 
     @Test

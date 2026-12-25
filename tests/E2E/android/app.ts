@@ -4,14 +4,31 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
 import { appFailures, newAppFailures } from './crashes';
+import { inFront, mainPid } from './retry';
 import { confirmDialog, dump, dumpXml, fill, tap, waitNode } from './ui';
 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
 export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
 
-/** By its component: `am start -p` fails on the API 36 image. */
+/** The line or lines of the activity in front, as `inFront` reads them. */
+export const resumedActivities = () => shell('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" || true');
+
+/**
+ * Opens the app, by its component (`am start -p` fails on the API 36 image), until it is the one in front. `-W` waits for
+ * a window to be drawn: with another app covering ours right away it never is, so it is given a short while.
+ */
 export async function launch(): Promise<void> {
-  await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${appId}/.MainActivity`);
+  await until(
+    'the app in front',
+    async () => {
+      const started = await shell(
+        `timeout 20 am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${appId}/.MainActivity 2>&1 || true`,
+      );
+      if (inFront(await resumedActivities(), await shell('am get-current-user'), appId)) return true;
+      throw new Error(`am start answered:\n${started}`);
+    },
+    120_000,
+  );
 }
 
 /**
@@ -31,6 +48,15 @@ export async function settleInstall(): Promise<void> {
   await shell('pm wait-for-handler --timeout 60000');
   await shell('pm wait-for-background-handler --timeout 60000');
   await shell('am wait-for-broadcast-idle');
+}
+
+/** A page that does not answer is not on screen either. */
+async function visible(page: Page): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const silent = new Promise<string>((resolve) => (timer = setTimeout(() => resolve(''), 5_000)));
+  const state = await Promise.race([page.evaluate(() => document.visibilityState as string).catch(() => ''), silent]);
+  clearTimeout(timer);
+  return state === 'visible';
 }
 
 export class App {
@@ -63,13 +89,32 @@ export class App {
   /** Starts the app as it is and takes its WebView. */
   static async attach(): Promise<App> {
     await launch();
+    return until('the page of the app on screen', () => App.onScreen(), 120_000);
+  }
 
+  /**
+   * The page the user in front sees, or null yet. By the socket of its process: by package Playwright answers the first
+   * WebView it knows, which may be of another user, of the sign-in process or one already gone.
+   */
+  private static async onScreen(): Promise<App | null> {
+    const pid = mainPid(await shell('ps -A -o PID,USER,NAME'), await shell('am get-current-user'), appId);
+    if (!pid) return null;
+    // A connection per try: what one has seen of the WebViews does not leave it.
     const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === serial());
     if (!device) throw new Error(`Playwright does not see ${serial()}`);
-    const webView = await device.webView({ pkg: appId }, { timeout: 60_000 });
-    const page = await webView.page();
-    page.setDefaultTimeout(60_000);
-    return new App(device, page);
+    let found: App | null = null;
+    try {
+      const webView = await device.webView({ socketName: `webview_devtools_remote_${pid}` }, { timeout: 10_000 });
+      for (const page of (await webView.page()).context().pages()) {
+        if (!page.url().startsWith('https://localhost/') || !(await visible(page))) continue;
+        page.setDefaultTimeout(60_000);
+        found = new App(device, page);
+        break;
+      }
+      return found;
+    } finally {
+      if (!found) await device.close();
+    }
   }
 
   async close(): Promise<void> {

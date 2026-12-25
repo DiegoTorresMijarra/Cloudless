@@ -1,4 +1,5 @@
 import { adb, shell, until } from './adb';
+import { atMostEvery } from './retry';
 
 /**
  * The windows that are not the web of the app (native confirmations, the isolated sign-in, the system picker), read with
@@ -119,6 +120,8 @@ export async function confirmDialog(question: string): Promise<void> {
  */
 export async function chooseFolder(path: string[], file: string): Promise<void> {
   const model = await shell('getprop ro.product.model');
+  // The screen may take longer than a poll to change: tapping again then would act on the next one.
+  const act = atMostEvery(5_000);
   await until(
     `the picker to show ${path.join('/')}`,
     async () => {
@@ -133,7 +136,7 @@ export async function chooseFolder(path: string[], file: string): Promise<void> 
         named('Show internal storage') ??
         nodes.find((node) => node.description === 'Show roots') ??
         nodes.find((node) => node.description === 'More options');
-      if (next) await tap(next);
+      if (next) await act(`${next.x},${next.y},${next.text},${next.description}`, () => tap(next));
       return false;
     },
     90_000,

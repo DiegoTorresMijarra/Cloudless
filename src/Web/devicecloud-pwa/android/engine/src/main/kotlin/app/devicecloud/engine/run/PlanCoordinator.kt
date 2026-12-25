@@ -227,7 +227,8 @@ class PlanCoordinator(
             startedAt = clock.wallNow(),
             finishedAt = null,
             endReason = null,
-            statsJson = null,
+            // A run that starts here already uploading: what the server holds for it is not known yet.
+            statsJson = if (phase == RunPhase.Uploading) PendingAdoption.MARK else null,
         )
         gate.transaction(permit) { putRun(run) }
         return run

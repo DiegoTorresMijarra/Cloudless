@@ -1,5 +1,7 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.protocol.v1.RunState
+import app.devicecloud.engine.protocol.v1.RunDto
 import app.devicecloud.engine.http.ChannelHarness
 import app.devicecloud.engine.platform.ConditionState
 import app.devicecloud.engine.platform.StopReason
@@ -52,6 +54,8 @@ class RunStopTest {
 
     @Test
     fun `a stop cancels the listing of pending uploads`() = stopsWhileUnanswered { fake ->
+        // Only a run the device did not plan lists them.
+        u.server.run = RunDto("run-9", "job-1", RunState.UPLOADING, null, 1, u.scan.clock.wallNow(), 0, 0)
         object : BackupProtocolClient by fake {
             override fun listPendingUploads(runId: String) = http.listPendingUploads(runId)
         }

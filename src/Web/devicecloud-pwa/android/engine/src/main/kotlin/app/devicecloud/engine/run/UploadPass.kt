@@ -105,18 +105,23 @@ internal class UploadPass(
     suspend fun adopt() {
         val known = HashMap<String, Long>()
         var last = -1L
-        gate.transaction(permit) {
+        var unanswered = false
+        val marked = gate.transaction(permit) {
             eachEntry { entry ->
                 entry.entryId?.let { known[it] = entry.seq }
                 last = entry.seq
+                if (entry.result == FileEntryResults.UPLOAD && entry.uploadId == null) unanswered = true
             }
+            PendingAdoption.marked(stored())
         }
+        // Otherwise the device knows every upload of the run: listing them costs a request per page in every slice.
+        if (!marked && !unanswered) return
         val pending = call { listPendingUploads(run.serverRunId!!) }.iterator()
         while (true) {
             val chunk = call {
                 ArrayList<PendingUpload>().apply { while (size < settings.batchSize && pending.hasNext()) add(pending.next()) }
             }
-            if (chunk.isEmpty()) return
+            if (chunk.isEmpty()) break
             gate.transaction(permit) {
                 chunk.forEach { upload ->
                     val seq = known[upload.entryId]
@@ -142,7 +147,10 @@ internal class UploadPass(
                 }
             }
         }
+        if (marked) gate.transaction(permit) { stored()?.let { putRun(PendingAdoption.clear(it)) } }
     }
+
+    private fun StateTransaction.stored(): LocalRun? = unfinishedRuns().firstOrNull { it.id == run.id }
 
     private fun PendingUpload.entry(seq: Long) = LocalRunEntry(
         localRunId = run.id,
@@ -257,7 +265,14 @@ internal class UploadPass(
         var replans = 0
         while (true) {
             if (halt.isStopped) return
-            val uploadId = entry.uploadId ?: return save(entry.copy(result = UPLOAD_FAILED))
+            val uploadId = entry.uploadId
+            if (uploadId == null) {
+                // A replan that was never answered, and the server lists no upload for the entry: it is asked again.
+                if (entry.entryId == null || replans++ >= MAX_REPLANS) return save(entry.copy(result = UPLOAD_FAILED))
+                entry = replan(entry, source, reader, changed) ?: return
+                changed(entry)
+                continue
+            }
             if (entry.mtimeUtc == null) entry = dated(entry, source, reader) ?: return
             changed(entry)
             var current = entry
@@ -275,7 +290,7 @@ internal class UploadPass(
                 is UploadOutcome.Confirmed -> return confirmed(entry, outcome.result.wire())
                 UploadOutcome.HashMismatch -> {
                     if (replans++ >= MAX_REPLANS) return save(entry.copy(result = SKIPPED))
-                    entry = replan(entry, source, reader) ?: return
+                    entry = replan(entry, source, reader, changed) ?: return
                     changed(entry)
                 }
                 UploadOutcome.Gone -> return gone(entry)
@@ -353,7 +368,12 @@ internal class UploadPass(
         }
 
     /** Null when there is nothing more to upload for the entry. */
-    private suspend fun replan(entry: LocalRunEntry, source: AgentJobSource, reader: SourceReader): LocalRunEntry? {
+    private suspend fun replan(
+        entry: LocalRunEntry,
+        source: AgentJobSource,
+        reader: SourceReader,
+        changed: (LocalRunEntry) -> Unit,
+    ): LocalRunEntry? {
         val entryId = entry.entryId ?: return attempted(entry).let { null }
         val content = read(entry, source, reader) ?: return null
         // Same rule as the scan: a content that changed under the same date travels with the moment it was seen.
@@ -368,9 +388,18 @@ internal class UploadPass(
         }
         val mtime = seen ?: provider ?: entry.mtimeUtc!!
         val request = ReplanRequest(entryId, content.size, mtime, ContentHash.parse(ContentHash.PREFIX + content.sha256))
+        // Stored before asking: without an answer the upload of the entry is unknown, and only the server can tell.
+        val asked = entry.copy(uploadId = null, tusLocation = null)
+        changed(asked)
+        save(asked)
         val answer = try {
             call { replan(run.serverRunId!!, request) }
         } catch (e: ProtocolException) {
+            // A refusal says that nothing changed; a server error says nothing.
+            if (e.status.let { it != null && it < 500 }) {
+                changed(entry)
+                save(entry)
+            }
             if (e.failure != ProtocolFailure.ENTRY_NOT_REPLANNABLE) throw e
             attempted(entry)
             return null

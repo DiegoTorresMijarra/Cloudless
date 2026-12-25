@@ -388,6 +388,8 @@ Las reglas de [agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvaguardas-de-lo
 
 Como [agente-pc.md §4.8](agente-pc.md#48-plan-cierre-y-subidas) (lotes con `batchId` guardado antes de enviarlo, plan demasiado grande con `LocalPendingPlan` y continuación, cierre con `202`, `409 plan_incomplete`, `507`, subidas, `460` y `replan`, errores de tus, `abandoned` por `max_duration`). Cifras propias de Android (**propuesta local, a revisar con S3**): como mucho **2** subidas a la vez (`MaxParallelUploads`) y trozos de `min(limits.maxPatchBytes, 8 MiB, límite de ancho de banda × 60 s)`, con un mínimo de 256 KiB. En el plan **(decisión local)**: los candidatos de un escaneo anulado, una entrada de borrado que la comprobación final ya no da por `Missing`, o un lote que el servidor no aceptó al cerrarse el plan, quedan en `LocalRunEntry` con el resultado local `withdrawn` y no se suben ni confirman nada. El **límite de subida por Dispositivo** de E6 ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) se aplica igual, con un limitador de cubo de fichas.
 
+Las subidas pendientes del servidor solo se listan cuando el dispositivo puede no conocerlas: al retomar una Ejecución que aquí no existía (la marca queda en la `LocalRun` hasta guardar el listado entero) o tras un `replan` sin respuesta (la entrada se guarda sin `uploadId` antes de pedirlo; si el servidor tampoco la lista, se vuelve a pedir). Una Ejecución que planificó el propio dispositivo no las lista en cada tramo.
+
 ### 6.6 Actualización del índice
 
 La tabla de [agente-pc.md §4.9](agente-pc.md#49-actualización-del-índice), sin cambios.

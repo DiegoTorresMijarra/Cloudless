@@ -82,7 +82,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     fun ensurePeriodicTick() = background.ensurePeriodicTick(TICK_MINUTES)
 
     fun configurator(confirmation: ServerConfirmation) = ShellConfigurator(
-        store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache,
+        store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache, dialogOpen,
     )
 
     suspend fun serverUrls(): List<String> = configurator { false }.serverUrls()
@@ -90,8 +90,8 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** For what has to end even when the activity that asked for it goes away. */
     val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** One dialog of `link` or `unlink` in the process, whatever instance of the plugin asks. */
-    private val linking = AtomicBoolean()
+    /** One dialog of `configure`, `link` or `unlink` in the process, whatever instance of the plugin asks. */
+    private val dialogOpen = AtomicBoolean()
 
     /** Stops the live Run at a safe point; the Runs (0242) put theirs here. */
     var stopLiveRun: suspend (StopReason) -> Unit = {}
@@ -99,7 +99,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     private var deviceSession: Pair<List<String>, ServerSession>? = null
 
     fun linker(confirmation: LinkConfirmation, fallbackName: String) = DeviceLinker(
-        ::serverSession, store, linkLock, serverUrlCache, confirmation, linking,
+        ::serverSession, store, linkLock, serverUrlCache, confirmation, dialogOpen,
         stopWork = {
             stopLiveRun(StopReason.Unlinked)
             withContext(Dispatchers.IO) {
@@ -130,7 +130,7 @@ class AgentGraph private constructor(private val context: Context, private val v
         if (urls.isEmpty()) return null
         // The credential writes them with a trailing slash and the configuration without it.
         val key = urls.map { ServerUrl.parse(it, allowLoopbackHttp)?.origin ?: it }
-        return synchronized(linking) {
+        return synchronized(dialogOpen) {
             deviceSession?.takeIf { it.first == key }?.second ?: run {
                 val servers = try {
                     ServerAddresses(urls.first(), urls.getOrNull(1), allowLoopbackHttp)

@@ -35,6 +35,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -97,6 +98,8 @@ class AgentLinkTest {
 
     @After
     fun stop() {
+        // A query left in flight would retry against the closed server for minutes, holding up the next test.
+        runBlocking { graph.processScope.coroutineContext.job.children.toList().joinAll() }
         WorkManager.getInstance(context).cancelAllWork().result.get()
         AgentGraph.replaceForTest(null, null)
         server.shutdown()

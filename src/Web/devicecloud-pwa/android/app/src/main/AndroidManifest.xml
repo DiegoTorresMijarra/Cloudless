@@ -23,5 +23,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The sign-in (ADR-0034): its own process and WebView store, without Capacitor. -->
+        <activity
+            android:name=".AuthActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:exported="false"
+            android:process=":auth"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

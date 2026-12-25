@@ -656,6 +656,8 @@ abstract class SourceReaderContract {
         need(SourceCapability.RevokeAccess)
         write("a")
         write("b")
+        // A folder left empty is no evidence for some sources (§4.5).
+        write("c")
         val cache = baselineCache()
         deleteFile("a")
         deleteFile("b")

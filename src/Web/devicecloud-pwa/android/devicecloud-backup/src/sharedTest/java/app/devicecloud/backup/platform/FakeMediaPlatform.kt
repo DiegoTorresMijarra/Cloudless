@@ -46,6 +46,12 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
     var queriedRows = 0
         private set
 
+    /** Queries that search a name in a folder, which MediaStore has no index for. */
+    var nameSearches = 0
+        private set
+    var idLookups = 0
+        private set
+
     override fun access(): MediaAccess = access
 
     override fun volumes(): Set<String> {
@@ -68,6 +74,7 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
     }
 
     override fun folderRows(volume: String, folder: String, name: String?): MediaRows? {
+        if (name != null) nameSearches++
         when (failureOf(volume, folder)) {
             ListingFailure.NullCursor -> return null
             ListingFailure.Exception -> throw IllegalStateException("Injected query failure")
@@ -98,6 +105,12 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
     override fun exists(volume: String, path: String): Boolean? {
         if (volume to path in unreadableStatus) return null
         return files.find(volume, path) != null
+    }
+
+    override fun row(volume: String, id: Long): MediaRows? {
+        idLookups++
+        val root = files.find(volume, "") ?: return null
+        return cursor(walk(root, "").filter { it.id == id }.toList())
     }
 
     override fun open(volume: String, id: Long): OpenedMedia {

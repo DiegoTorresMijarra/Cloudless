@@ -313,6 +313,63 @@ class MediaStoreSourceReaderTest {
         assertEquals("from the card", String(content))
     }
 
+    private fun content(path: String, of: MediaStoreSourceReader = reader) =
+        String(runBlocking { of.openRead(source, path) }.use { it.stream.readBytes() })
+
+    @Test
+    fun theFilesOfAScanAreNotSearchedByNameToBeOpened() {
+        val names = listOf("DCIM/a.jpg", "DCIM/b.jpg", "root.jpg")
+        names.forEach { write(it) }
+        val found = paths()
+
+        // The scan opens every file twice.
+        val read = found.flatMap { listOf(content(it), content(it)) }
+
+        assertEquals(names.flatMap { listOf(it, it) }.sorted(), read.sorted())
+        assertEquals(0 to 6, platform.nameSearches to platform.idLookups)
+    }
+
+    @Test
+    fun aFileFoundByNameIsNotSearchedAgain() {
+        write("DCIM/a.jpg")
+
+        repeat(3) { content("interno/DCIM/a.jpg") }
+
+        assertEquals(1, platform.nameSearches)
+    }
+
+    @Test
+    fun aRememberedRowThatIsNowAnotherPathIsNotTheFile() {
+        write("DCIM/a.jpg")
+        val moved = object : MediaPlatform by platform {
+            override fun row(volume: String, id: Long): MediaRows = object : MediaRows {
+                private val next = listOf(MediaRow(id, "DCIM", "renamed.jpg", 1, 1, 1, false)).iterator()
+                override val count = 1
+
+                override fun next() = if (next.hasNext()) next.next() else null
+
+                override fun close() = Unit
+            }
+        }
+        val reader = MediaStoreSourceReader(moved)
+        runBlocking { reader.enumerate(source).toList() }
+
+        assertEquals("DCIM/a.jpg", content("interno/DCIM/a.jpg", reader))
+        assertEquals(1, platform.nameSearches)
+    }
+
+    @Test
+    fun onlySoManyItemsOfAScanAreRemembered() {
+        val bounded = MediaStoreSourceReader(platform, rememberedItems = 2)
+        listOf("a.jpg", "b.jpg", "c.jpg").forEach { write(it) }
+        runBlocking { bounded.enumerate(source).toList() }
+
+        // Newest first: opening the forgotten one would push another out.
+        listOf("interno/c.jpg", "interno/b.jpg", "interno/a.jpg").forEach { content(it, bounded) }
+
+        assertEquals(1, platform.nameSearches)
+    }
+
     @Test
     fun theVolumeOfAPathIsTheOneTheScanGivesItsEntries() {
         files.mount(CARD)

@@ -25,6 +25,9 @@ import kotlinx.coroutines.withContext
  * Folders and single files by absolute path, with all files access (app-android.md §4). The root is
  * canonicalized every time; inside it no link is followed. A folder that gives no list is never an empty
  * folder: the permission, the volume and the folder itself are checked again after every listing.
+ *
+ * An inode only identifies something in the internal storage: FAT and exFAT, the usual formats of a card or a
+ * USB drive, may give another one in every mount (agente-pc.md §4.4).
  */
 class PathSourceReader internal constructor(
     private val access: PathAccess,
@@ -43,7 +46,8 @@ class PathSourceReader internal constructor(
 
     private class Examination(val probe: SourceProbe, val root: Root? = null)
 
-    private class Pending(val path: String, val inode: Long, val hidden: Boolean)
+    /** [found] is what the folder was when its name was listed. */
+    private class Pending(val path: String, val found: PathStat, val hidden: Boolean)
 
     override fun accepts(clientPath: String): Boolean = clientPath.startsWith("/")
 
@@ -61,7 +65,8 @@ class PathSourceReader internal constructor(
         val root = Root(path, stat, volume)
         // The type is part of the identity: a file in the place of a folder is another root in any case.
         val type = if (root.isFile) "file" else "folder"
-        val identity = RootIdentity(listOfNotNull(volume, type, stat.inode.takeIf { useRootInodeIdentity }).joinToString("|"))
+        val inode = stat.inode.takeIf { useRootInodeIdentity && hasStableInodes(volume) }
+        val identity = RootIdentity(listOfNotNull(volume, type, inode).joinToString("|"))
         val probe = if (baseline != null && baseline != identity) {
             SourceProbe.Changed(identity)
         } else {
@@ -69,6 +74,8 @@ class PathSourceReader internal constructor(
         }
         return Examination(probe, root)
     }
+
+    private fun hasStableInodes(volume: String) = volume == PRIMARY
 
     /** The shared storage of another Android user, or the folder that holds all of them. */
     private fun ofAnotherUser(path: String): Boolean {
@@ -91,11 +98,11 @@ class PathSourceReader internal constructor(
             if (!isOwnFolder(root.path)) emit(file(root.name, root.stat, hidden = root.name.startsWith(".")))
         } else if (!isOwnFolder(root.path)) {
             // An explicit stack of folders still to list: no recursion and no tree in memory.
-            val pending = ArrayDeque(listOf(Pending("", root.stat.inode, hidden = false)))
+            val pending = ArrayDeque(listOf(Pending("", root.stat, hidden = false)))
             while (pending.isNotEmpty()) {
                 currentCoroutineContext().ensureActive()
                 val folder = pending.removeLast()
-                val names = io { list(root.child(folder.path), folder.inode) }
+                val names = io { list(root.child(folder.path), folder.found, root.volume) }
                 // What was listed after the access was lost, or the volume went away, is not the folder.
                 if (io { !access.canRead() || access.volume(root.path) != root.volume }) {
                     emit(unreadable(""))
@@ -120,7 +127,7 @@ class PathSourceReader internal constructor(
                             emit(SourceEntry(folder.path, null, null, type = EntryType.UndecodableName))
                         }
                         stat.kind == PathKind.Folder ->
-                            if (descend(path)) pending.addLast(Pending(path, stat.inode, hidden))
+                            if (descend(path)) pending.addLast(Pending(path, stat, hidden))
                         stat.kind == PathKind.File -> emit(file(path, stat, hidden))
                         stat.kind == PathKind.Link ->
                             emit(SourceEntry(path, null, null, hidden = hidden, type = EntryType.Symlink))
@@ -133,20 +140,30 @@ class PathSourceReader internal constructor(
     }
 
     /**
-     * The names in [folder], or null when it cannot be listed or it is not, before and after, the
-     * folder [inode] reached without any link.
+     * The names in [folder], or null when it cannot be listed or it is not, before and after, the folder
+     * [found] reached without any link.
      */
-    private fun list(folder: String, inode: Long): Array<String>? = try {
-        if (!isFolder(folder, inode)) null else access.list(folder)?.takeIf { isFolder(folder, inode) }
+    private fun list(folder: String, found: PathStat, volume: String): Array<String>? = try {
+        if (!isFolder(folder, found, volume)) {
+            null
+        } else {
+            access.list(folder)?.takeIf { isFolder(folder, found, volume) }
+        }
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
         null
     }
 
-    private fun isFolder(path: String, inode: Long): Boolean {
+    /**
+     * The device tells apart what another mount puts in the same path. It is compared with what the same
+     * operation found, never kept.
+     */
+    private fun isFolder(path: String, found: PathStat, volume: String): Boolean {
         val stat = access.stat(path) ?: return false
-        return stat.kind == PathKind.Folder && stat.inode == inode && access.canonical(path) == path
+        if (stat.kind != PathKind.Folder || stat.device != found.device) return false
+        if (hasStableInodes(volume) && stat.inode != found.inode) return false
+        return access.canonical(path) == path
     }
 
     private suspend fun examineOrNull(source: SourceRef): Examination? = try {
@@ -195,30 +212,37 @@ class PathSourceReader internal constructor(
         // The folder of a single file is the one that holds it, and it has nothing below.
         if (root.isFile && segments.isNotEmpty()) return null
         var path = if (root.isFile) root.path.substringBeforeLast('/') else root.path
-        var inode = access.stat(path)?.inode ?: return null
-        var listing = list(path, inode) ?: return null
-        var folderIsGone = false
+        var found = access.stat(path) ?: return null
+        var listing = list(path, found, root.volume) ?: return null
+        var gone: String? = null
         for (segment in segments) {
             val matches = listing.filter { sameName(it, segment) }
             if (matches.isEmpty()) {
-                folderIsGone = true
+                gone = segment
                 break
             }
             path = "$path/${matches.singleOrNull() ?: return null}"
-            inode = access.stat(path)?.takeIf { it.kind == PathKind.Folder }?.inode ?: return null
-            listing = list(path, inode) ?: return null
+            found = access.stat(path)?.takeIf { it.kind == PathKind.Folder } ?: return null
+            listing = list(path, found, root.volume) ?: return null
         }
         val result = names.associateWith { name ->
-            val matches = if (folderIsGone) emptyList() else listing.filter { sameName(it, name) }
+            val matches = if (gone != null) emptyList() else listing.filter { sameName(it, name) }
             when {
                 matches.isEmpty() -> MissingCheck.Missing
                 matches.any { access.stat("$path/$it")?.kind == PathKind.File } -> MissingCheck.Present
                 else -> MissingCheck.Unknown
             }
         }
-        // The listing only counts if the root, and the folder that was listed, are still what they were.
-        if (examine(source, baseline).probe !is SourceProbe.Ok || !isFolder(path, inode)) return null
-        return result
+        // Without an inode, a folder replaced while it was listed looks the same: only a name that a second
+        // listing does not have either is missing.
+        val again = list(path, found, root.volume) ?: return null
+        if (gone != null && again.any { sameName(it, gone) }) return null
+        // The listings only count if the root, and the folder that was listed, are still what they were.
+        if (examine(source, baseline).probe !is SourceProbe.Ok || !isFolder(path, found, root.volume)) return null
+        return result.mapValues { (name, check) ->
+            val back = check == MissingCheck.Missing && again.any { sameName(it, name) }
+            if (back) MissingCheck.Unknown else check
+        }
     }
 
     override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle = io {
@@ -262,6 +286,9 @@ class PathSourceReader internal constructor(
 
     private companion object {
         const val EMULATED = "/storage/emulated"
+
+        /** How [PathAccess.volume] names the internal storage. */
+        const val PRIMARY = "primary"
 
         /** What a byte that is not valid UTF-8 becomes when a name is decoded. */
         const val REPLACEMENT = '\uFFFD'

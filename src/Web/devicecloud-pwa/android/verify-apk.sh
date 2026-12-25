@@ -26,6 +26,7 @@ fail() { echo "verify-apk: $1" >&2; exit 1; }
 grep -qx "package: name='app.devicecloud.android' .*" "$work/badging" || fail "unexpected applicationId"
 grep -qx "\(sdkVersion\|minSdkVersion\):'29'" "$work/badging" || fail "minSdk is not 29"
 grep -qx "targetSdkVersion:'36'" "$work/badging" || fail "targetSdk is not 36"
+grep -qx "uses-permission: name='android.permission.ACCESS_MEDIA_LOCATION'" "$work/badging" || fail "ACCESS_MEDIA_LOCATION is not declared"
 grep -q "Class descriptor  : 'Lapp/devicecloud/android/MainActivity;'" "$work/dex" || fail "dex dump has no MainActivity"
 if grep -q "Class descriptor  : 'Lorg/json/" "$work/dex"; then fail "the APK packages org.json classes"; fi
 if [ -n "$version_name" ]; then

@@ -22,6 +22,8 @@ internal class FakeStorageProvider : ContentProvider() {
     /** Folder of each mounted volume. */
     val volumes = mutableMapOf<String, File>()
     val listingFailures = mutableMapOf<String, ListingFailure>()
+    /** Folders whose listing fails as the real provider does: an empty cursor without `EXTRA_ERROR`. */
+    val silentlyEmpty = mutableSetOf<String>()
     val virtual = mutableSetOf<String>()
     val withoutMtime = mutableSetOf<String>()
     val withoutSize = mutableSetOf<String>()
@@ -87,7 +89,7 @@ internal class FakeStorageProvider : ContentProvider() {
         val result = cursor(columns)
         val children = folder.listFiles().orEmpty().sortedBy { it.name }
         // A partial answer: an error or a listing still loading does not have every child.
-        val given = if (failure == null) children else children.take(0)
+        val given = if (failure == null && id !in silentlyEmpty) children else children.take(0)
         for (child in given) {
             add(result, if (id.endsWith(':')) id + child.name else "$id/${child.name}", child)
         }

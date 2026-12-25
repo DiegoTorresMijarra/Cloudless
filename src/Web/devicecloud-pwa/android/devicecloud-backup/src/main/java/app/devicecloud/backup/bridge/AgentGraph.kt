@@ -1,6 +1,7 @@
 package app.devicecloud.backup.bridge
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.work.WorkManager
@@ -12,19 +13,29 @@ import app.devicecloud.backup.platform.KeystoreCredentialStore
 import app.devicecloud.backup.platform.SqliteEngineStateStore
 import app.devicecloud.backup.platform.WorkManagerScheduler
 import app.devicecloud.engine.gate.RunGate
+import app.devicecloud.engine.http.AgentIdentity
+import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.CredentialStore
 import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.engine.platform.StopReason
+import app.devicecloud.engine.session.DeviceSession
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 
 /**
  * The one composition root of the process: there is a single `EngineStateStore` in it, and none in the
  * isolated process of the sign-in (ADR-0034).
  */
-class AgentGraph private constructor(context: Context, private val vault: CredentialStore) {
+class AgentGraph private constructor(private val context: Context, private val vault: CredentialStore) {
     val store: EngineStateStore = SqliteEngineStateStore(context, vault)
     val allowLoopbackHttp: Boolean = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
@@ -35,7 +46,7 @@ class AgentGraph private constructor(context: Context, private val vault: Creden
     /** Creates the notification channels on first use. */
     val notifier: AndroidNotifier by lazy { AndroidNotifier(context) }
 
-    /** `link` (0247) holds it while it saves the Device, and then invalidates [serverUrlCache]. */
+    /** `link` (0246) holds it while it saves the Device, and then invalidates [serverUrlCache]. */
     val linkLock = Mutex()
     val serverUrlCache = ServerUrlCache()
 
@@ -55,6 +66,59 @@ class AgentGraph private constructor(context: Context, private val vault: Creden
     )
 
     suspend fun serverUrls(): List<String> = configurator { false }.serverUrls()
+
+    /** For what has to end even when the activity that asked for it goes away. */
+    val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** One dialog of `link` or `unlink` in the process, whatever instance of the plugin asks. */
+    private val linking = AtomicBoolean()
+
+    /** Stops the live Run at a safe point; the Runs (0242) put theirs here. */
+    var stopLiveRun: suspend (StopReason) -> Unit = {}
+
+    private var bridgeSession: Pair<List<String>, ServerSession>? = null
+
+    fun linker(confirmation: LinkConfirmation, fallbackName: String) = DeviceLinker(
+        ::serverSession, store, linkLock, serverUrlCache, confirmation, linking,
+        stopWork = {
+            stopLiveRun(StopReason.Unlinked)
+            withContext(Dispatchers.IO) {
+                val works = WorkManager.getInstance(context)
+                works.cancelUniqueWork(WorkManagerScheduler.TICK).result.get()
+                works.cancelUniqueWork(WorkManagerScheduler.RUN).result.get()
+            }
+        },
+        startWork = {
+            ensurePeriodicTick()
+            // Not waited for: it may take as long as the network does, and fails to the periodic tick.
+            processScope.launch { runCatching { jobs.refresh() } }
+        },
+        fallbackName = fallbackName,
+    )
+
+    fun statusReport() = DeviceStatusReport(
+        ::serverSession, store, AndroidSourceAccess(context), conditions,
+        { context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() }, clock,
+    )
+
+    /** One session for as long as the addresses stay: it remembers a link whose credential could not be saved. */
+    private suspend fun serverSession(): ServerSession? {
+        val urls = serverUrls()
+        if (urls.isEmpty()) return null
+        return synchronized(linking) {
+            bridgeSession?.takeIf { it.first == urls }?.second ?: run {
+                val servers = try {
+                    ServerAddresses(urls.first(), urls.getOrNull(1), allowLoopbackHttp)
+                } catch (_: IllegalArgumentException) {
+                    return@synchronized null
+                }
+                val host = ServerUrl.parse(urls.first(), allowLoopbackHttp)?.authority ?: return@synchronized null
+                val agent = AgentIdentity(environment.appVersion, environment.abi)
+                ServerSession(DeviceSession(servers, agent, vault, store, clock), host)
+                    .also { bridgeSession = urls to it }
+            }
+        }
+    }
 
     private suspend fun linkedServers(): List<String>? = try {
         vault.load()?.serverUrls

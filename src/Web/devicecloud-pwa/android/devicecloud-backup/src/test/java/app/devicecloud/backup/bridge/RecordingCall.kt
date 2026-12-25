@@ -16,32 +16,32 @@ class RecordingCall(data: JSObject = JSObject()) : PluginCall(null, "DeviceCloud
 
     override fun resolve(data: JSObject) {
         ended++
-        done.countDown()
         resolved = data
+        done.countDown()
     }
 
     override fun resolve() {
         ended++
-        done.countDown()
         resolved = JSObject()
+        done.countDown()
     }
 
     override fun reject(msg: String, code: String) {
         ended++
-        done.countDown()
         this.code = code
+        done.countDown()
     }
 
     override fun reject(msg: String, code: String?, data: JSObject) {
         ended++
-        done.countDown()
         this.code = code
         errorData = data
+        done.countDown()
     }
 
     override fun unimplemented() {
         ended++
-        done.countDown()
         notImplemented = true
+        done.countDown()
     }
 }

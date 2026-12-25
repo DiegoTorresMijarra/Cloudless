@@ -2,7 +2,9 @@ package app.devicecloud.backup.bridge
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import androidx.webkit.WebViewFeature
+import app.devicecloud.engine.session.UnlinkMode
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -52,6 +54,8 @@ class DeviceCloudBackupPlugin : Plugin() {
 
     override fun load() {
         (shell ?: createHost().also { shell = it }).ensureTick()
+        // The activity may have been opened by a notification.
+        onNavigationIntent((bridge?.context as? Activity)?.intent)
     }
 
     @PluginMethod
@@ -68,6 +72,7 @@ class DeviceCloudBackupPlugin : Plugin() {
     @PluginMethod
     fun refreshJobs(call: PluginCall) = answer(call) { host ->
         host.askForJobs()
+        statusChanged()
         JSObject()
     }
 
@@ -77,20 +82,35 @@ class DeviceCloudBackupPlugin : Plugin() {
         JSObject()
     }
 
+    /** Reads local state only, so it also answers where the rest of the bridge is off (§3.5). */
     @PluginMethod
-    fun getDeviceStatus(call: PluginCall) = answer(call) { JSObject() }
+    fun getDeviceStatus(call: PluginCall) =
+        guarded(call, requireBridge = false) { host -> call.resolve(host.status()) }
+
+    /** The page only brings the code and a name; the account that is confirmed is the one the server answers. */
+    @PluginMethod
+    fun link(call: PluginCall) = changingTheLink(call) { linker ->
+        val deviceId = linker.link(call.getString("code").orEmpty(), call.getString("deviceName").orEmpty())
+        JSObject().put("deviceId", deviceId)
+    }
 
     @PluginMethod
-    fun link(call: PluginCall) = answer(call) { JSObject() }
+    fun unlink(call: PluginCall) = changingTheLink(call) { linker ->
+        val mode = when (call.data.opt("mode")) {
+            null, "relink" -> UnlinkMode.Relink
+            "revoke" -> UnlinkMode.Revoke
+            "local" -> UnlinkMode.Local
+            else -> throw BridgeError(null)
+        }
+        linker.unlink(mode)
+        JSObject()
+    }
 
     @PluginMethod
-    fun unlink(call: PluginCall) = answer(call) { JSObject() }
+    fun runNow(call: PluginCall) = controllingRuns(call) { runs -> runs.runNow(call.getString("jobId")) }
 
     @PluginMethod
-    fun runNow(call: PluginCall) = answer(call) { JSObject() }
-
-    @PluginMethod
-    fun stopRun(call: PluginCall) = answer(call) { JSObject() }
+    fun stopRun(call: PluginCall) = controllingRuns(call) { runs -> runs.stop() }
 
     /** Resolves once the sign-in screen closes with an answer, which `authCallback` carries. */
     @PluginMethod
@@ -130,7 +150,32 @@ class DeviceCloudBackupPlugin : Plugin() {
         call?.resolve()
     }
 
-    internal fun onNavigationIntent(intent: Intent?) = Unit
+    override fun handleOnNewIntent(intent: Intent?) = onNavigationIntent(intent)
+
+    /** Retained: the page may not be listening yet when the app is opened from a notification. */
+    internal fun onNavigationIntent(intent: Intent?) {
+        navigateEvent(intent)?.let { notifyListeners("navigate", it, true) }
+    }
+
+    private fun statusChanged() = notifyListeners("statusChanged", JSObject())
+
+    /** In a scope that outlives the activity, so that a link never stays half way. */
+    private fun changingTheLink(call: PluginCall, action: suspend (DeviceLinker) -> JSObject) =
+        guarded(call, scope = { it.linkScope }) { host ->
+            val linker = host.linker ?: return@guarded call.unimplemented()
+            val result = try {
+                action(linker)
+            } finally {
+                statusChanged()
+            }
+            call.resolve(result)
+        }
+
+    private fun controllingRuns(call: PluginCall, action: suspend (RunControl) -> Unit) = guarded(call) { host ->
+        val runs = host.runControl ?: return@guarded call.unimplemented()
+        action(runs)
+        call.resolve()
+    }
 
     override fun handleOnDestroy() {
         shell?.scope?.cancel()
@@ -141,17 +186,27 @@ class DeviceCloudBackupPlugin : Plugin() {
         guarded(call) { host -> call.resolve(action(host)) }
 
     /** Without `WEB_MESSAGE_LISTENER` the bridge would fall back to an interface open to any frame (§3.5). */
-    private fun guarded(call: PluginCall, action: suspend (ShellHost) -> Unit) {
+    private fun guarded(
+        call: PluginCall,
+        requireBridge: Boolean = true,
+        scope: (ShellHost) -> CoroutineScope = { it.scope },
+        action: suspend (ShellHost) -> Unit,
+    ) {
         val host = shell ?: createHost().also { shell = it }
-        if (!host.bridgeSupported()) {
+        if (requireBridge && !host.bridgeSupported()) {
             call.reject("bridge_unsupported", "bridge_unsupported")
             return
         }
-        host.scope.launch {
+        scope(host).launch {
             try {
                 action(host)
             } catch (error: BridgeError) {
-                call.reject(error.code, error.code)
+                val code = error.code
+                if (code != null && error.data == null) {
+                    call.reject(code, code)
+                } else {
+                    call.reject(code ?: "Not possible in this state", code, error.data ?: JSObject())
+                }
             } catch (error: Exception) {
                 call.reject("Unexpected error: ${error.javaClass.simpleName}")
             }
@@ -176,6 +231,9 @@ class DeviceCloudBackupPlugin : Plugin() {
             graph::ensurePeriodicTick,
             // A failure of the network is left to the periodic tick.
             { graph.jobs.refresh() },
+            linker = graph.linker(NativeLinkConfirmation { context as? Activity }, Build.MODEL.orEmpty()),
+            status = graph.statusReport()::read,
+            linkScope = graph.processScope,
         )
     }
 }

@@ -8,6 +8,16 @@
     <string name="server_alternative_unchecked">Alternativa (sin comprobar): %1$s</string>
     <string name="server_confirmation_accept">Conectar</string>
     <string name="server_confirmation_cancel">Cancelar</string>
+    <string name="link_confirmation_title">Confirma la cuenta</string>
+    <string name="link_confirmation_message">Este móvil se ha vinculado como «%1$s» a la cuenta «%2$s» en %3$s. ¿Hacer copias para esta cuenta?</string>
+    <string name="link_unknown_account">desconocida</string>
+    <string name="link_confirmation_accept">Hacer copias</string>
+    <string name="link_confirmation_reject">No es mi cuenta</string>
+    <string name="unlink_confirmation_title">Desvincular este móvil</string>
+    <string name="unlink_relink_message">Se desvinculará este móvil de %1$s y dejará de hacer copias. El dispositivo y sus copias se conservan en el servidor.</string>
+    <string name="unlink_revoke_message">Se desvinculará este móvil y se revocará el dispositivo en %1$s. Las copias ya subidas se conservan.</string>
+    <string name="unlink_local_message">Se desvinculará solo en este móvil, sin avisar a %1$s. El dispositivo seguirá activo en el servidor hasta que lo revoques en la web.</string>
+    <string name="unlink_confirmation_accept">Desvincular</string>
     <string name="channel_progress">Copia en curso</string>
     <string name="channel_alerts">Avisos de copia</string>
     <string name="channel_updates">Actualizaciones</string>

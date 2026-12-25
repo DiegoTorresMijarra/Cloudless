@@ -172,7 +172,7 @@ class DeviceBridgeTest {
         link(data("code" to CODE, "deviceName" to "Galaxy\n\u202Eoculto"))
 
         assertEquals("Galaxy oculto", (questions.peek() as LinkQuestion.Link).deviceName)
-        assertTrue("device_name=Galaxy%20oculto" in requests.first().second)
+        assertTrue("device_name=Galaxy+oculto" in requests.first().second)
     }
 
     @Test
@@ -189,7 +189,7 @@ class DeviceBridgeTest {
     @Test
     fun saysThatTheDeviceStaysInTheServerWhenItCouldNotBeTold() {
         answer = { false }
-        unlinkAnswer = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+        unlinkAnswer = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
 
         val call = link()
 
@@ -338,7 +338,7 @@ class DeviceBridgeTest {
     fun keepsTheLinkAndItsWorkWhenTheServerCannotBeTold() {
         link()
         events.clear()
-        unlinkAnswer = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+        unlinkAnswer = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
 
         val call = unlink("revoke")
 
@@ -407,7 +407,7 @@ class DeviceBridgeTest {
         missing = mapOf("content://media/external/file" to listOf("media_location"))
         val job = JSONObject(
             """{"id":"job-1","name":"Cámara","revision":1,"enabled":true,"deviceRootNodeId":"n","deleteMode":"keep",
-            "schedule":{"kind":"interval","intervalMinutes":60,"cron":null,"timeZone":"UTC"},
+            "schedule":{"kind":"interval","intervalMinutes":60,"cron":null,"timeZone":"UTC","wifiOnly":true,"chargingOnly":false},
             "sources":[{"name":"Galería","clientPath":"content://media/external/file"}],"filters":null,"runRequested":false}""",
         )
         val started = clock.wallNow()

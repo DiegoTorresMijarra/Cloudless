@@ -7,6 +7,7 @@ import kotlin.time.toJavaDuration
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -132,5 +133,29 @@ class DeviceSessionUnlinkTest {
         assertNull(unlink(session, UnlinkMode.Local))
 
         assertEquals(emptyList<String>(), runBlocking { h.db.transaction { keys.filter { config(it) != null } } })
+    }
+
+    @Test
+    fun `a revoke with a credential nobody knew was dead fails instead of passing for done`() {
+        val session = linked()
+        h.unlinkAnswers += { h.status(401) }
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+
+        assertTrue(unlink(session, UnlinkMode.Revoke) is RelinkRequired)
+
+        assertEquals(SessionState.RelinkRequired, h.state(session))
+        assertEquals(1, h.indexed())
+    }
+
+    @Test
+    fun `a rejected link whose credential is already dead is not said to be revoked`() {
+        val session = h.session()
+        runBlocking { session.link("CODE-1234", "Pixel") }
+        h.unlinkAnswers += { h.status(401) }
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+
+        assertFalse(runBlocking { session.rejectLink() })
+
+        assertNull(h.store.refreshToken())
     }
 }

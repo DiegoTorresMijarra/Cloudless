@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.CopyNowStarter
@@ -20,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+private const val WAKE_TAG = "devicecloud:copy-now"
 
 /** The runs of «copy now» outlive the component that started them until they reach a safe point. */
 private val copies = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -52,8 +55,14 @@ class CopyNowService : Service() {
         }
         val stop = graph.runControl.open()
         running += stop
+        // A foreground service does not keep the CPU awake by itself.
+        val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_TAG)
+        awake.setReferenceCounted(false)
+        awake.acquire(SliceLimits.CopyNowWakeLockLimit.inWholeMilliseconds)
         copies.launch {
             val copy = launch { graph.copyNow(jobId, applicationContext, stop) }
+            // Every way out of the copy, which may go on after the service has stopped.
+            copy.invokeOnCompletion { if (awake.isHeld) awake.release() }
             copy.joinOrLetGo(stop, graph.stopBudget)
             main.post {
                 running -= stop

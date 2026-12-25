@@ -15,6 +15,7 @@ import app.devicecloud.engine.platform.StopController
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.schedule.RunConditions
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
@@ -47,6 +48,9 @@ internal sealed interface SliceOutcome {
 
 /** The figures of app-android.md §15 that the platform applies. */
 internal object SliceLimits {
+    /** The wake lock of «copy now» never outlasts the daily quota of a `dataSync` service. */
+    val CopyNowWakeLockLimit = 6.hours
+
     val SliceMaxDuration = 8.minutes
     val OnTimeoutStopBudget = 5.seconds
     val ConditionRecheckInterval = 60.seconds

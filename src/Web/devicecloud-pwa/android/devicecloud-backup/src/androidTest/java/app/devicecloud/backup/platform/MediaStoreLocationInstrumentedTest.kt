@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.ExifInterface
-import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
@@ -13,8 +12,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.devicecloud.engine.platform.SourceRef
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -56,9 +53,7 @@ class MediaStoreLocationInstrumentedTest {
         val photo = File(directory, "located.jpg")
         shell("mkdir -p ${directory.path}")
         shell("cp ${draft.path} ${photo.path}")
-        val done = CountDownLatch(1)
-        MediaScannerConnection.scanFile(context, arrayOf(photo.path), null) { _, _ -> done.countDown() }
-        check(done.await(30, TimeUnit.SECONDS)) { "The media scanner did not answer" }
+        scanVisibleMedia(context, photo)
         draft.delete()
         return bytes
     }

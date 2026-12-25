@@ -60,7 +60,7 @@ class AllFilesAccessAbsentMediaStoreInstrumentedTest {
         shell("mkdir -p ${folder.path}")
         shell("screencap -p ${folder.path}/a.png")
         try {
-            scan(File(folder, "a.png"))
+            scanVisibleMedia(context, File(folder, "a.png"))
             val platform = AndroidMediaPlatform(context)
             val reader = MediaStoreSourceReader(platform)
             val source = SourceRef(MediaStoreSourceReader.CLIENT_PATH)

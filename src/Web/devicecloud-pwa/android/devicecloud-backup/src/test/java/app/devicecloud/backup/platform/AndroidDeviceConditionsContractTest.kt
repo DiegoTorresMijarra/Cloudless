@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.NetworkInfo
 import android.os.BatteryManager
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
@@ -16,21 +15,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowNetworkCapabilities
-import org.robolectric.shadows.ShadowNetworkInfo
 
 internal fun app(): Context = ApplicationProvider.getApplicationContext()
 
 /** The default network of the shadow; null [capabilities] is a network the system says nothing about. */
 internal fun defaultNetwork(vararg capabilities: Int, transport: Int = NetworkCapabilities.TRANSPORT_WIFI, known: Boolean = true) {
     val manager = app().getSystemService(ConnectivityManager::class.java)
-    val shadow = shadowOf(manager)
-    shadow.setActiveNetworkInfo(
-        ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED),
-    )
     val value = ShadowNetworkCapabilities.newInstance()
     shadowOf(value).addTransportType(transport)
     capabilities.forEach { shadowOf(value).addCapability(it) }
-    shadow.setNetworkCapabilities(manager.activeNetwork, if (known) value else null)
+    // Robolectric already has an active network; what describes it here are its capabilities.
+    shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, if (known) value else null)
 }
 
 @Suppress("DEPRECATION")

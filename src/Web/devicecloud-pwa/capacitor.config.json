@@ -7,14 +7,15 @@
     "hostname": "localhost"
   },
   "android": {
-    "useLegacyBridge": false
+    "useLegacyBridge": false,
+    "resolveServiceWorkerRequests": false
   },
   "plugins": {
     "CapacitorHttp": {
-      "enabled": false
+      "disabled": true
     },
     "CapacitorCookies": {
-      "enabled": false
+      "disabled": true
     }
   }
 }

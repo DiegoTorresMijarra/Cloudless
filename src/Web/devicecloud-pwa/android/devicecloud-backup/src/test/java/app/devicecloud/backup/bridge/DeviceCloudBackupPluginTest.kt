@@ -1,6 +1,13 @@
 package app.devicecloud.backup.bridge
 
+import android.app.Activity
+import android.content.Intent
+import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
+import com.getcapacitor.JSObject
+import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -8,10 +15,155 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class DeviceCloudBackupPluginTest {
+    private var supported = true
+    private var asked = 0
+    private val launched = mutableListOf<Intent>()
+    private val plugin = DeviceCloudBackupPlugin().apply {
+        shell = ShellHost(
+            { supported },
+            ShellConfigurator(InMemoryEngineStateStore(), { null }, { true }, { asked++; true }, false),
+            "0.1.0",
+            1L,
+            CoroutineScope(Dispatchers.Unconfined),
+            launchSignIn = { _, intent -> launched.add(intent) },
+        )
+    }
+
+    private fun configure(url: String) = RecordingCall(JSObject().put("url", url)).also(plugin::configureServer)
+
+    private fun shellConfig() = RecordingCall().also(plugin::getShellConfig)
+
     @Test
     fun isRegisteredAsDeviceCloudBackup() {
         val annotation = DeviceCloudBackupPlugin::class.java.getAnnotation(CapacitorPlugin::class.java)
 
         assertEquals("DeviceCloudBackup", annotation?.name)
     }
+
+    @Test
+    fun reportsAnAppThatIsNotConfigured() {
+        val result = shellConfig().resolved
+
+        assertEquals(
+            listOf(false, "[]", "0.1.0", 1),
+            listOf(
+                result?.opt("configured"),
+                result?.opt("serverUrls")?.toString(),
+                result?.opt("appVersion"),
+                result?.opt("versionCode"),
+            ),
+        )
+    }
+
+    @Test
+    fun reportsTheConfiguredServerAfterConfiguringIt() {
+        val call = configure("https://nas.local:8443")
+
+        assertEquals(1 to null, call.ended to call.code)
+        val result = shellConfig().resolved
+        assertEquals(true, result?.opt("configured"))
+        assertEquals("""["https:\/\/nas.local:8443"]""", result?.opt("serverUrls")?.toString())
+    }
+
+    @Test
+    fun rejectsWithTheCodeOfTheFailure() = assertEquals("invalid_server_url", configure("http://nas.local").code)
+
+    @Test
+    fun refusesEverythingWithoutWebMessageListener() {
+        supported = false
+
+        assertEquals("bridge_unsupported", configure("https://nas.local:8443").code)
+        assertEquals("bridge_unsupported", shellConfig().code)
+        assertEquals(0, asked)
+    }
+
+    private val authorization = "https://nas.local:8443/connect/authorize?client_id=devicecloud-android" +
+        "&redirect_uri=https%3A%2F%2Fapp.devicecloud.invalid%2Foauth%2Fcallback"
+
+    private fun open(url: String) =
+        RecordingCall(JSObject().put("url", url)).also(plugin::openAuthorization)
+
+    private fun listen() = RecordingCall(JSObject().put("eventName", "authCallback")).also(plugin::addListener)
+
+    private fun signedIn(url: String) =
+        plugin.onSignInResult(Activity.RESULT_OK, Intent().putExtra(AuthorizationContract.EXTRA_CALLBACK, url))
+
+    @Test
+    fun opensTheSignInActivityForTheConfiguredServer() {
+        configure("https://nas.local:8443")
+
+        val call = open(authorization)
+
+        val intent = launched.singleOrNull()
+        assertEquals(
+            listOf("app.devicecloud.android.AuthActivity", authorization, listOf("https://nas.local:8443")),
+            listOf(
+                intent?.component?.className,
+                intent?.getStringExtra(AuthorizationContract.EXTRA_URL),
+                intent?.getStringArrayListExtra(AuthorizationContract.EXTRA_SERVERS),
+            ),
+        )
+        // It stays open until the Activity closes.
+        assertEquals(0, call.ended)
+    }
+
+    @Test
+    fun emitsTheCallbackAndResolves() {
+        configure("https://nas.local:8443")
+        val listener = listen()
+        val call = open(authorization)
+
+        signedIn("https://app.devicecloud.invalid/oauth/callback?code=a&state=s")
+
+        assertEquals("https://app.devicecloud.invalid/oauth/callback?code=a&state=s", listener.resolved?.opt("url"))
+        assertEquals(1 to null, call.ended to call.code)
+    }
+
+    @Test
+    fun closingWithoutResultIsACancellationThatCanBeRetried() {
+        configure("https://nas.local:8443")
+        val listener = listen()
+        val call = open(authorization)
+
+        plugin.onSignInResult(Activity.RESULT_CANCELED, null)
+        open(authorization)
+
+        assertEquals("cancelled_by_user", call.code)
+        assertEquals(0 to 2, listener.ended to launched.size)
+    }
+
+    @Test
+    fun aSecondSignInDoesNotStackAnotherActivity() {
+        configure("https://nas.local:8443")
+        open(authorization)
+
+        val second = open(authorization)
+
+        assertEquals("cancelled_by_user" to 1, second.code to launched.size)
+    }
+
+    @Test
+    fun opensNothingForAUrlOfAnotherServer() {
+        configure("https://nas.local:8443")
+
+        val call = open(authorization.replace("nas.local:8443", "evil.example"))
+
+        assertEquals("invalid_server_url" to 0, call.code to launched.size)
+    }
+
+    @Test
+    fun cannotSignInWithoutAServer() {
+        val call = open(authorization)
+
+        assertEquals("not_configured" to 0, call.code to launched.size)
+    }
+
+    @Test
+    fun exposesItsMethodsToCapacitor() = assertEquals(
+        setOf("getShellConfig", "configureServer", "openAuthorization"),
+        DeviceCloudBackupPlugin::class.java.declaredMethods
+            .filter { it.isAnnotationPresent(PluginMethod::class.java) }
+            .map { it.name }
+            .toSet(),
+    )
 }

@@ -18,6 +18,10 @@ on:
         description: "Solo las pruebas del agente en Windows (job windows-agent)"
         type: boolean
         default: false
+      only_android:
+        description: "Solo los jobs de Android (android y android-instrumented)"
+        type: boolean
+        default: false
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
     inputs:
@@ -40,7 +44,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +74,7 @@ jobs:
 
   # Compose files render for every profile (issue 0012). Uses a generated test .env; starts no containers.
   compose-config:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +83,7 @@ jobs:
 
   # Workflow lint (issue 0013). Pinned image version.
   actionlint:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -88,7 +92,7 @@ jobs:
 
   # Fast unit tests of the E2E support code (issue 0014): no stack, no browser.
   e2e-unit:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -105,7 +109,7 @@ jobs:
 
   # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
   release-checks:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,7 +155,7 @@ jobs:
   # The release without publishing (issue 0209): signs the test builds with a disposable key (never stored nor printed),
   # puts them in the server image and checks that its catalogue is the manifest.
   agent-release-rehearsal:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     needs: [release-checks, windows-msi]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -235,7 +239,7 @@ jobs:
   # The published Linux agent against the server image, as two real processes (issue 0212).
   agent-e2e:
     needs: integration
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -396,7 +400,7 @@ jobs:
           path: "**/TestResults/*.trx"
 
   frontend:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -429,6 +433,14 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - name: Gradle caches (dependencies, the Robolectric Android jar and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-${{ runner.os }}-
       - name: JDK 21 of the runner
         run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: Android SDK packages (pinned; 35.0.0 is the build-tools default of the Android Gradle plugin)
@@ -452,6 +464,61 @@ jobs:
         with:
           name: android-reports
           path: src/Web/devicecloud-pwa/android/*/build/reports
+          if-no-files-found: ignore
+
+  # Instrumented tests of the plugin and the app in an emulator (part of issue 0254): the SDK and an own script, no third-party
+  # actions (Q105). Not on pull requests, for the cost in minutes; API 29 as well on manual runs.
+  android-instrumented:
+    name: android-instrumented (API ${{ matrix.api }})
+    if: ${{ !inputs.only_msi && !inputs.only_windows && ((github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[36, 29]' || '[36]') }}
+    defaults:
+      run:
+        working-directory: src/Web/devicecloud-pwa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - name: Gradle caches (dependencies, the Robolectric Android jar and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-instrumented-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-instrumented-${{ runner.os }}-
+      - name: JDK 21 of the runner
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Let the runner user use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+      - run: npm ci
+      # The app tests load the PWA from the APK; Capacitor's Android library comes from node_modules.
+      - run: npx ng build --configuration android
+      - run: npx cap sync android
+      - name: Instrumented tests in an emulator
+        run: android/emulator-tests.sh --api ${{ matrix.api }} -- :app:connectedDebugAndroidTest --continue
+      - uses: actions/upload-artifact@v4
+        if: ${{ !success() }}
+        with:
+          name: android-instrumented-api${{ matrix.api }}
+          path: |
+            src/Web/devicecloud-pwa/android/build/emulator
+            src/Web/devicecloud-pwa/android/devicecloud-backup/build/reports
+            src/Web/devicecloud-pwa/android/devicecloud-backup/build/outputs/androidTest-results
+            src/Web/devicecloud-pwa/android/app/build/reports
+            src/Web/devicecloud-pwa/android/app/build/outputs/androidTest-results
           if-no-files-found: ignore
 
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS
@@ -505,7 +572,7 @@ jobs:
         run: npm run stack:down
 
   windows-msi:
-    if: ${{ !inputs.only_windows }}
+    if: ${{ !inputs.only_windows && !inputs.only_android }}
     # The MSI is installed, upgraded and uninstalled by a standard user (issues 0207 and 0213).
     runs-on: windows-latest
     timeout-minutes: 30

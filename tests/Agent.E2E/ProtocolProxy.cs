@@ -51,9 +51,11 @@ public sealed class ProtocolProxy : IDisposable
             {
                 await ForwardAsync(await _listener.GetContextAsync());
             }
-            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException)
+            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or IOException)
             {
-                return;
+                // A client that goes away in the middle of an answer (an agent that ends) must not end the proxy too: every
+                // later request would wait until it times out. Once closed, the loop condition ends it.
+                Console.Error.WriteLine($"ProtocolProxy: {e.GetType().Name}: {e.Message}");
             }
         }
     }

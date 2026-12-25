@@ -138,6 +138,41 @@ class BackupSliceTest {
     }
 
     @Test
+    fun aJobThatAlwaysFailsDoesNotHoldTheOthersAndEndsUpAlerting() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS), server.job("second", PHOTOS))
+        server.override = { request ->
+            val opensTheFirst = request.requestUrl!!.encodedPath == "/api/backup/runs" &&
+                request.method == "POST" && request.body.clone().readUtf8().contains("\"$JOB\"")
+            if (opensTheFirst) server.problem(500, "internal_error") else null
+        }
+        makeDue(JOB, "second")
+        startTheTick()
+
+        attempt(1)
+        assertEquals(listOf("second"), server.completed)
+
+        // The continuation: what falls due later is still copied, though the failing one goes on failing.
+        server.jobs = server.jobs + server.job("third", PHOTOS)
+        makeDue("third")
+        attempt(2)
+        assertEquals(listOf("second", "third"), server.completed)
+        assertEquals(null, graph.store.transaction { alertState(AlertKind.RunFailed, JOB) })
+
+        attempt(3)
+        assertTrue(graph.store.transaction { alertState(AlertKind.RunFailed, JOB) } != null)
+    }
+
+    /** Lets the run that waits start, and waits for it to ask for the retry number [number]. */
+    private fun attempt(number: Int) {
+        val work = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        driver.setInitialDelayMet(work.id)
+        driver.setAllConstraintsMet(work.id)
+        await(WorkManagerScheduler.RUN) {
+            it.id == work.id && it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == number
+        }
+    }
+
+    @Test
     fun filesThatDisappearAfterThePlanDoNotHoldTheOpenUploadsOfTheDevice() {
         server.jobs = listOf(server.job(JOB, PHOTOS))
         val gone = (0..9).map { "0-gone-$it.jpg" }

@@ -73,6 +73,9 @@ internal sealed interface JobStep {
     /** The copy of the Job is out of date: the Jobs are asked for before trying again. */
     data object Retry : JobStep
 
+    /** This Job cannot go on for now: the others go on, and the slice waits at the end. */
+    data object Failing : JobStep
+
     /** Nothing else is copied in this slice. */
     data class Halt(val outcome: SliceOutcome) : JobStep
 }
@@ -169,6 +172,7 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
                     JobStep.Ended -> if (pending.job.id == user) orderDone()
                     JobStep.Unmet -> unmet += pending.conditions
                     JobStep.Retry -> waiting = true
+                    JobStep.Failing -> waiting = true
                     is JobStep.Halt -> return step.outcome
                 }
             }

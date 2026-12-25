@@ -200,6 +200,10 @@ class InMemoryEngineStateStore : EngineStateStore {
             userRuns.remove(jobId)
         }
 
+        override fun deleteBackupData() {
+            listOf(jobs, sources, index, runs, batches, entries, issues, plan, userRuns, alerts, notes).forEach { it.clear() }
+        }
+
         override fun deleteAll() {
             listOf(config, jobs, sources, index, runs, batches, entries, issues, plan, userRuns, alerts, updates, notes)
                 .forEach { it.clear() }

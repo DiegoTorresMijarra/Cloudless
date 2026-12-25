@@ -385,6 +385,13 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
         }
     }
 
+    override fun deleteBackupData() {
+        listOf(
+            "JobCopy", "SourceState", "IndexEntry", "LocalRun", "LocalRunBatch", "LocalRunEntry", "LocalRunIssue",
+            "LocalPendingPlan", "PendingUserRun", "AlertState", "StatusNote",
+        ).forEach { write("DELETE FROM $it") }
+    }
+
     override fun deleteAll() {
         listOf(
             "AgentConfig", "JobCopy", "SourceState", "IndexEntry", "LocalRun", "LocalRunBatch", "LocalRunEntry",

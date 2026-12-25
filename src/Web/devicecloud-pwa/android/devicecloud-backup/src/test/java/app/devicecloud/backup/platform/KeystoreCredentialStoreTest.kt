@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.test.core.app.ApplicationProvider
+import app.devicecloud.engine.platform.CredentialKeyUnusable
 import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.StoredCredential
 import java.io.File
@@ -217,6 +218,19 @@ class KeystoreCredentialStoreTest {
 
         assertEquals(2, keys.created)
         assertEquals(second, load())
+    }
+
+    @Test
+    fun savingWithAKeyThatCannotBeRecoveredSaysThatTheKeyIsUnusableAndKeepsTheFile() {
+        save(first)
+        val unrecoverable = object : CredentialKeys by keys {
+            override fun existing(): SecretKey = throw UnrecoverableKeyException("Broken key")
+        }
+
+        val failure = runCatching { runBlocking { KeystoreCredentialStore(directory, unrecoverable, {}).save(second) } }
+
+        assertTrue("$failure", failure.exceptionOrNull() is CredentialKeyUnusable)
+        assertEquals(first, load())
     }
 
     @Test

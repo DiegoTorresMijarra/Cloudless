@@ -18,6 +18,9 @@ data class StoredCredential(
 /**
  * The stored credential cannot be decrypted or parsed. Its message and cause never carry the content.
  */
+/** The key that protects the credential can no longer be used to save: the stored one has to go first. */
+class CredentialKeyUnusable(cause: Throwable? = null) : Exception("The key of the credential cannot be used", cause)
+
 class CredentialUnreadable(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 interface CredentialStore {

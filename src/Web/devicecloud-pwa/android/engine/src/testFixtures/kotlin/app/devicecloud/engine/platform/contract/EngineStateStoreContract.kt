@@ -385,6 +385,25 @@ abstract class EngineStateStoreContract {
     }
 
     @Test
+    fun deleteBackupDataKeepsTheSettingsTheUpdateStateAndTheLease() {
+        val lease = RunLease("o1", "b", LeaseKind.Foreground, at, at, Duration.ZERO)
+        tx {
+            putConfig("indexGeneration", "g-1")
+            replaceJobs(listOf(job("j1")))
+            putIndexEntry(anEntry("j1", "a", "x"))
+            putStatusNote(StatusNote("note", Severity.Error, "{}", at))
+            putRunLease(lease)
+        }
+        tx { deleteBackupData() }
+
+        assertEquals("g-1", tx { config("indexGeneration") })
+        assertEquals(emptyList<JobCopy>(), tx { jobs() })
+        assertNull(tx { indexEntry("j1", "a", "x") })
+        assertEquals(emptyList<StatusNote>(), tx { statusNotes() })
+        assertEquals(lease, tx { runLease() })
+    }
+
+    @Test
     fun deleteAllEmptiesTheStore() {
         tx {
             putConfig("deviceId", "d-1")

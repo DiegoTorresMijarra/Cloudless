@@ -21,6 +21,7 @@ import org.junit.rules.ExternalResource
 class VirtualClock : ChannelClock {
     var time = Duration.ZERO
     val sleeps = mutableListOf<Duration>()
+    var onSleep: (Duration) -> Unit = {}
 
     override fun elapsed() = time
 
@@ -29,6 +30,7 @@ class VirtualClock : ChannelClock {
     override fun sleep(duration: Duration, isCancelled: () -> Boolean) {
         sleeps += duration
         time += duration
+        onSleep(duration)
     }
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test of the Android app against the real server (issue 0254).
 #   run.sh up              starts the stack (server, PostgreSQL, RustFS) with TLS on https://localhost:8443
-#   run.sh test [group]    in a booted emulator (emulator-tests.sh): installs the app and runs a group, or all
+#   run.sh test [group...] in a booted emulator (emulator-tests.sh): installs the app and runs a group, or all
 #   run.sh down            removes the stack
 # `up` and `test` need the debug build (./gradlew assembleDebug): the app and the certificates of its test authority.
 # What a failure leaves, without tokens or passwords, is in tests/E2E/.android/artifacts.
@@ -78,6 +78,8 @@ case "${1:-}" in
     mkdir -p "$work"
     # The server runs as another user: the key of this throwaway test authority has to be readable.
     install -m 0644 "$generated/assets/generateTestAuthority/devicecloud_test_leaf.p12" "$work/server.p12"
+    # The same key for the proxy of the group `protocol`: Node does not read the old encryption Android 10 needs.
+    (umask 077 && openssl pkcs12 -legacy -in "$work/server.p12" -passin pass:changeit -nodes -out "$work/proxy.pem")
     update_apks
     rm -rf "$work/packages"
     cp -r "$e2e/agent-packages" "$work/packages"
@@ -85,14 +87,14 @@ case "${1:-}" in
     ;;
   test)
     need_build
-    group="${2:-all}"
     spec=()
-    if [[ "$group" != all ]]; then
+    for group in "${@:2}"; do
+      [[ "$group" == all ]] && continue
       [[ "$group" =~ ^[a-z0-9-]+$ && -f "$here/$group.spec.ts" ]] || { echo "unknown group: $group" >&2; exit 2; }
-      spec=("$group.spec.ts")
-    fi
+      spec+=("$group.spec.ts")
+    done
     : "${ANDROID_SERIAL:?run it inside emulator-tests.sh, or set the serial of an emulator}"
-    adb install -r -t "$apk"
+    adb install -r -t -d "$apk"
     # The welcome screen of the tips app of the image shows up on its own, over whatever is there.
     adb shell pm disable-user --user 0 com.google.android.apps.tips > /dev/null 2>&1 || true
     # With a WebView older than the app asks for, it shows a notice instead of its web: nothing else can run.
@@ -118,7 +120,7 @@ case "${1:-}" in
     ;;
   down)
     bash "$e2e/stack.sh" down
-    rm -rf "$work/server.p12" "$work/packages" "$work/update"
+    rm -rf "$work/server.p12" "$work/proxy.pem" "$work/packages" "$work/update"
     ;;
-  *) echo "usage: $0 up|test [group]|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|test [group...]|down" >&2; exit 2 ;;
 esac

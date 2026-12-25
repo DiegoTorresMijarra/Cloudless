@@ -2,6 +2,7 @@ package app.devicecloud.backup.platform
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
@@ -28,7 +29,7 @@ class SafSourceReaderInstrumentedContractTest : SourceReaderContract() {
     }
 
     override fun newHarness(): SourceReaderHarness = object : SourceReaderHarness() {
-        private val root = "primary:${SafDevice.FOLDER}"
+        private val root: String
         private val access: FaultyDocumentsAccess
         private var documentFile: File? = null
 
@@ -37,6 +38,7 @@ class SafSourceReaderInstrumentedContractTest : SourceReaderContract() {
         init {
             SafDevice.emptyRoot()
             source = SafDevice.tree()
+            root = DocumentsContract.getTreeDocumentId(Uri.parse(source.clientPath))
             access = FaultyDocumentsAccess(SafDevice.context)
         }
 

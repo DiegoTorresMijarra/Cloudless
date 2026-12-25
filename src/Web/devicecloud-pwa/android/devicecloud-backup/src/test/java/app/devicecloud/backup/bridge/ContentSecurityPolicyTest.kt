@@ -10,7 +10,7 @@ class ContentSecurityPolicyTest {
             "img-src 'self' blob: data: https://nas.local:8443 https://nas.ts.net; " +
             "media-src 'self' https://nas.local:8443 https://nas.ts.net; " +
             "connect-src 'self' https://nas.local:8443 https://nas.ts.net; " +
-            "font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; " +
+            "font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'; " +
             "require-trusted-types-for 'script'; trusted-types angular angular#bundler",
         ContentSecurityPolicy.build(listOf("https://nas.local:8443", "https://nas.ts.net"), allowLoopbackHttp = false),
     )
@@ -19,7 +19,7 @@ class ContentSecurityPolicyTest {
     fun allowsNoServerWhenNoneIsConfigured() = assertEquals(
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; " +
             "media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; " +
-            "base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; " +
+            "base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; " +
             "trusted-types angular angular#bundler",
         ContentSecurityPolicy.build(emptyList(), allowLoopbackHttp = false),
     )

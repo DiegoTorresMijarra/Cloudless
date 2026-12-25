@@ -24,6 +24,7 @@ import app.devicecloud.backup.platform.PathSourceReader
 import app.devicecloud.backup.platform.SafSourceReader
 import app.devicecloud.backup.platform.SqliteEngineStateStore
 import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.alert.AlertRules
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.ServerAddresses
@@ -61,6 +62,11 @@ class AgentGraph private constructor(private val context: Context, private val v
 
     /** Creates the notification channels on first use. */
     val notifier: AndroidNotifier by lazy { AndroidNotifier(context) }
+
+    /** The local alerts (§10): what is new is shown and what is resolved taken back. */
+    internal val alerts by lazy {
+        AlertRules(store, clock, notifier, environment.appVersion) { serverSession()?.session?.status()?.state }
+    }
 
     /** `link` (0246) holds it while it saves the Device, and then invalidates [serverUrlCache]. */
     val linkLock = Mutex()

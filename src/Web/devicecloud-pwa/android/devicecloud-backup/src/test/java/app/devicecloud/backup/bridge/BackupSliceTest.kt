@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.app.NotificationManager
 import android.content.Context
 import android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
 import android.os.Looper
@@ -10,7 +11,9 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestDriver
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.platform.AlertKind
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.LeaseKind
@@ -37,6 +40,8 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -305,6 +310,69 @@ class BackupSliceTest {
         val reported = calls.filter { it.first == "report" }.map { it.second }
         assertTrue("Bytes are reported: $reported", reported.any { it.phase == RunPhase.Uploading && it.bytesDone > 0 })
         assertEquals("Only changes are reported", reported.size, reported.zipWithNext().count { it.first != it.second } + 1)
+    }
+
+    @Test
+    fun aCopyThatLeavesAFileOutForTheQuotaIsAlertedWhenItEnds() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        server.override = { request ->
+            if (!request.path!!.endsWith("/complete")) {
+                null
+            } else {
+                val report = JSONObject().put("runId", server.runs.single().id)
+                    .put("state", "completed_with_errors").put("stats", emptyStats())
+                    .put(
+                        "issues",
+                        JSONArray().put(
+                            JSONObject().put("path", "source0/a.jpg").put("code", "quota_exceeded").put("severity", "error"),
+                        ),
+                    )
+                MockResponse().setBody(report.toString())
+            }
+        }
+
+        copyNow(JOB)
+
+        assertTrue("No alert: ${server.requests}", alert(AlertKind.RunFailed, JOB) != null)
+    }
+
+    @Test
+    fun theDeletionsWaitingAreAlertedWhileTheCopyStillUploads() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        server.pendingConfirmation = 3
+        refresh()
+        graph.progressWait = { delay(20) }
+        val alerted = CompletableDeferred<Boolean>()
+        server.override = { request ->
+            if (request.method == "PATCH" && !alerted.isCompleted) {
+                // The upload goes on only once the alert is there, or nobody is going to show it.
+                val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                while (deletionAlerts() == 0 && System.nanoTime() < end) Thread.yield()
+                alerted.complete(deletionAlerts() == 1)
+            }
+            null
+        }
+
+        copyNow(JOB)
+
+        assertEquals(true, runBlocking { alerted.await() })
+        assertEquals("Once", 1, deletionAlerts())
+    }
+
+    private fun alert(kind: AlertKind, key: String) =
+        shadowOf(notifications()).getNotification(AndroidNotifier.tagOf(kind, key), AndroidNotifier.ALERT_NOTIFICATION_ID)
+
+    private fun notifications() = context.getSystemService(NotificationManager::class.java)
+
+    private fun deletionAlerts() =
+        notifications().activeNotifications.count { it.tag.orEmpty().startsWith(AlertKind.MassDeletionPending.name) }
+
+    private fun emptyStats() = JSONObject().put("errorsByCode", JSONObject()).put("warningsByCode", JSONObject()).apply {
+        listOf(
+            "seen", "unchanged", "linked", "uploaded", "uploadedBytes", "linkedBytes", "deleted", "deletionPending",
+            "deletionNotFound", "skippedChanging", "notUploaded", "lateCommits",
+        ).forEach { put(it, 0) }
     }
 
     private fun refresh() = runBlocking { graph.jobs.refresh() }

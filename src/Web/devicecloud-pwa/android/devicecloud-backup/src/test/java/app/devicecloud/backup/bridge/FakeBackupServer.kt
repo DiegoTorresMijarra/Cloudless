@@ -29,6 +29,9 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
     /** As the server: the open uploads a Device may have. */
     var maxOpenUploads = 8
 
+    /** The deletions a closed plan leaves for the user to confirm. */
+    var pendingConfirmation = 0
+
     /** The path of an upload whose resource has just been created. */
     var created: (String) -> Unit = {}
 
@@ -170,7 +173,7 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         run.state = "uploading"
         return json(
             JSONObject().put("phase", "uploading").put("pendingUploads", run.pending.size).put("convertedToUpload", 0)
-                .put("deletions", JSONObject().put("trashed", 0).put("pendingConfirmation", 0).put("notFound", 0)),
+                .put("deletions", JSONObject().put("trashed", 0).put("pendingConfirmation", pendingConfirmation).put("notFound", 0)),
         )
     }
 

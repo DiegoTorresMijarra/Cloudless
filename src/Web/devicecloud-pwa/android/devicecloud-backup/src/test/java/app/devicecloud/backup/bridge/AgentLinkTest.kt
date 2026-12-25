@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -8,6 +9,10 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.platform.RunPhase
+import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.LocalRun
+import app.devicecloud.engine.platform.JobCopy
 import app.devicecloud.engine.platform.CredentialStore
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.RunRequest
@@ -85,6 +90,7 @@ class AgentLinkTest {
     @Volatile private var served = JSONArray()
     @Volatile private var holdUnlink: CountDownLatch? = null
     private val unlinkArrived = CountDownLatch(1)
+    @Volatile private var revoked = false
     private lateinit var graph: AgentGraph
 
     @Before
@@ -119,7 +125,11 @@ class AgentLinkTest {
         "/.well-known/openid-configuration" ->
             MockResponse().setBody(JSONObject().put("issuer", server.url("/").toString()).toString())
         // The code and the refresh token say whose they are.
-        "/connect/token" -> tokens(if (request.body.readUtf8().contains(Regex("(link_code|refresh_token)=[^&]*B"))) "B" else "A")
+        "/connect/token" -> if (revoked) {
+            MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant"}""")
+        } else {
+            tokens(if (request.body.readUtf8().contains(Regex("(link_code|refresh_token)=[^&]*B"))) "B" else "A")
+        }
         "/api/backup/device/jobs" -> {
             val account = request.getHeader("Authorization").orEmpty().substringAfterLast('-')
             jobRequests += account
@@ -225,6 +235,37 @@ class AgentLinkTest {
     private fun linker() = graph.linker({ true }, "Phone")
 
     private suspend fun stored() = vault.load()?.let { it.deviceId to it.confirmed }
+
+    @Test
+    fun aTickThatFindsTheLinkRevokedAlerts() = runBlocking {
+        revoked = true
+
+        runCatching { graph.jobs.tick() }
+
+        assertEquals(listOf("RelinkRequired:device"), shownAlerts())
+    }
+
+    @Test
+    fun unlinkingTakesTheAlertsOfTheAccountBack() = runBlocking {
+        graph.store.transaction {
+            replaceJobs(listOf(JobCopy("job", 1, true, """{"name":"Fotos"}""", Instant.now())))
+            putRun(
+                LocalRun(
+                    "run", "job", 1, null, "scheduled", RunKind.Normal, RunPhase.Failed, "scan", Instant.now(),
+                    Instant.now(), "quota_exceeded", null,
+                ),
+            )
+        }
+        graph.alerts.evaluate()
+        assertEquals(listOf("RunFailed:job"), shownAlerts())
+
+        linker().unlink(UnlinkMode.Local)
+
+        assertEquals(emptyList<String>(), shownAlerts())
+    }
+
+    private fun shownAlerts() =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.map { it.tag }
 
     @Test
     fun theBridgeKnowsThatATickCouldNotSaveTheCredential() = runBlocking {

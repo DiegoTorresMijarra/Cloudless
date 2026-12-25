@@ -7,6 +7,7 @@ import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.RunLease
 import app.devicecloud.engine.platform.StateTransaction
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -42,7 +43,7 @@ class RunGate(
      * that dies or is rejected leaves it to the next owner. Null when another run holds the gate;
      * a caller cancelled meanwhile does not keep it either.
      */
-    suspend fun tryAcquire(kind: LeaseKind, userJobId: String? = null): RunPermit? {
+    suspend fun tryAcquire(kind: LeaseKind, userJobId: String? = null, orderedAt: Instant? = null): RunPermit? {
         val permit = transaction {
             if (shut) return@transaction null
             val now = clock.wallNow()

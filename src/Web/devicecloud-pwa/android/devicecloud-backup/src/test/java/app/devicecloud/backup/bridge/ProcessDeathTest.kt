@@ -1,6 +1,13 @@
 package app.devicecloud.backup.bridge
 
+import android.app.job.JobParameters
 import android.content.Context
+import android.os.Looper
+import android.os.PersistableBundle
+import app.devicecloud.backup.platform.CopyNowStarter
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
@@ -162,6 +169,48 @@ class ProcessDeathTest {
         assertEquals("no other run is opened", 2, server.runs.size)
         assertEquals(emptyList<LocalRun>(), unfinished())
         assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theJobTheSystemStartsAgainDoesNotCopyARunCancelledFromTheWeb() {
+        val ordered = graph.clock.wallNow()
+        val reached = armLost { it.method == "PATCH" }
+        dead.launch { graph.copyNow(JOB, context, StopController()) }
+        runBlocking { withTimeout(TIMEOUT) { reached.await() } }
+        server.runs.last().state = "cancelled"
+        server.lost = { false }
+        boot("after")
+
+        startAgain(ordered)
+
+        assertEquals("no other run is opened", 2, server.runs.size)
+        assertEquals(RunPhase.Cancelled, lastRun().phase)
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    /** The user-initiated job of before, with the extras it was scheduled with. JobParameters has no public constructor. */
+    private fun startAgain(ordered: Instant) {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val params = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+            .invoke(unsafe, JobParameters::class.java) as JobParameters
+        ReflectionHelpers.setField(params, "jobId", 7)
+        ReflectionHelpers.setField(
+            params,
+            "extras",
+            PersistableBundle().apply {
+                putString(CopyNowStarter.EXTRA_JOB_ID, JOB)
+                putLong(CopyNowStarter.EXTRA_ORDERED_AT, ordered.toEpochMilli())
+            },
+        )
+        val service = Robolectric.buildService(CopyNowJobService::class.java).create().get()
+        service.onStartJob(params)
+        val end = System.nanoTime() + TIMEOUT * 1_000_000
+        while (!shadowOf(service).isJobFinished) {
+            check(System.nanoTime() < end) { "The job did not finish" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.yield()
+        }
     }
 
     @Test

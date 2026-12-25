@@ -62,6 +62,8 @@ class CopyNowStarter(
 
     companion object {
         const val EXTRA_JOB_ID = "jobId"
+        /** When the user asked for the copy, in milliseconds since the epoch: a job the system starts again keeps it. */
+        const val EXTRA_ORDERED_AT = "orderedAt"
         private const val FIRST_JOB_ID = 0x0DC00000
     }
 }

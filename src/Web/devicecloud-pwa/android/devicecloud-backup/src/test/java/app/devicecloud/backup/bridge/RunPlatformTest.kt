@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.fail
@@ -279,6 +280,17 @@ class RunPlatformTest {
             ).map(network::hasCapability),
         )
         assertEquals(0, works().size)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theUserInitiatedJobCarriesWhenTheUserAskedForTheCopy() {
+        val before = System.currentTimeMillis()
+
+        val job = userInitiated("job").single()
+
+        val ordered = job.extras.getLong(CopyNowStarter.EXTRA_ORDERED_AT)
+        assertTrue("$ordered", ordered in before..System.currentTimeMillis())
     }
 
     private fun userInitiated(vararg jobIds: String) = jobIds.map { jobId ->

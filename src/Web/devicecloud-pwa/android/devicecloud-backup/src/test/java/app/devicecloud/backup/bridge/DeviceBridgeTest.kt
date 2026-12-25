@@ -264,6 +264,34 @@ class DeviceBridgeTest {
         assertEquals("relink_required", status().opt("credentialState"))
     }
 
+    private fun relinkOf(deviceId: String) =
+        data("code" to CODE, "deviceName" to "Galaxy de Lucía", "relinkDeviceId" to deviceId)
+
+    @Test
+    fun aReinstalledAppThatRelinksKeepsTheDeviceWhenTheAccountIsRejected() {
+        answer = { false }
+
+        val call = link(relinkOf("device-1"))
+
+        assertEquals(true to false, call.errorData?.opt("existingDevice") to call.errorData?.opt("revoked"))
+        assertTrue("\"revoke\":false" in requests.first { it.first.endsWith("unlink") }.second)
+        assertEquals("relink_required", status().opt("credentialState"))
+        // The page asks again, and this time the account is the right one.
+        answer = { true }
+        assertEquals("device-1", link(relinkOf("device-1")).resolved?.opt("deviceId"))
+        assertEquals("active", status().opt("credentialState"))
+    }
+
+    @Test
+    fun aCodeOfAnotherDeviceThanTheOneToRelinkIsRevokedWhenRejected() {
+        answer = { false }
+
+        val call = link(relinkOf("device-2"))
+
+        assertEquals(false to true, call.errorData?.opt("existingDevice") to call.errorData?.opt("revoked"))
+        assertEquals("none", status().opt("credentialState"))
+    }
+
     @Test
     fun saysThatTheDeviceStaysInTheServerWhenItCouldNotBeTold() {
         answer = { false }

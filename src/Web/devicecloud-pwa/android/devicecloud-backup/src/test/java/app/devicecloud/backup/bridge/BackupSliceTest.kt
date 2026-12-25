@@ -621,6 +621,8 @@ class BackupSliceTest {
         server.jobs = listOf(server.job(JOB, PHOTOS))
         refresh()
         val stop = graph.runControl.open()
+        // Every tick at once, so that the progress is published before the unlink however fast the machine is.
+        graph.progressWait = { delay(10) }
         val uploading = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         server.override = { request ->
@@ -634,6 +636,7 @@ class BackupSliceTest {
         runBlocking {
             val copy = launch(Dispatchers.IO) { graph.copyNow(JOB, context, stop) }
             uploading.await()
+            withTimeout(10_000) { while (notifications().activeNotifications.none { it.tag == null }) delay(10) }
             val unlink = launch(Dispatchers.IO) { graph.linker({ true }, "Phone").unlink(UnlinkMode.Relink) }
             withTimeout(10_000) { stop.requested().first { it != null } }
             release.countDown()
@@ -642,7 +645,8 @@ class BackupSliceTest {
         }
 
         assertEquals("cancelled", server.runs.single().state)
-        assertEquals(emptyList<String?>(), notifications().activeNotifications.map { it.tag })
+        // The one of the progress has no tag, and is taken back by the service or the job that hosts the copy.
+        assertEquals(emptyList<String>(), notifications().activeNotifications.mapNotNull { it.tag })
     }
 
     @Test

@@ -56,16 +56,17 @@ class DeviceLinker(
     /**
      * Exchanges [code], asks the user about the account the server answered with and confirms or revokes the link. A link
      * that stayed without confirmation (the process died with the question open) is asked about again, with no exchange.
+     * [relinkDeviceId] is the Device the page asked the code for: if the exchange answers with it, rejecting does not revoke it.
      * Returns the `deviceId` of the confirmed link.
      */
-    suspend fun link(code: String, deviceName: String): String = exclusively { server ->
+    suspend fun link(code: String, deviceName: String, relinkDeviceId: String? = null): String = exclusively { server ->
         val status = server.session.status()
         // Linking over a link that was there can forget what a live Run works with: it leaves first, before the code is spent.
         val overALink = status.state == SessionState.RelinkRequired || status.state == SessionState.LinkPendingConfirmation
         var deviceId = ""
         val make: suspend () -> Unit = {
             val pending = status.account?.takeIf { status.state == SessionState.LinkPendingConfirmation }
-            deviceId = makeLink(server, pending, code, deviceName)
+            deviceId = makeLink(server, pending, code, deviceName, relinkDeviceId)
         }
         if (overALink) withoutRuns(make) else make()
         // The link is made: what is left to schedule comes back with the next start of the app.
@@ -74,7 +75,13 @@ class DeviceLinker(
         deviceId
     }
 
-    private suspend fun makeLink(server: ServerSession, pending: LinkedAccount?, code: String, deviceName: String): String {
+    private suspend fun makeLink(
+        server: ServerSession,
+        pending: LinkedAccount?,
+        code: String,
+        deviceName: String,
+        relinkDeviceId: String?,
+    ): String {
         val session = server.session
         val account: LinkedAccount
         val name: String
@@ -84,7 +91,7 @@ class DeviceLinker(
         } else {
             if (code.isBlank()) throw BridgeError("invalid_grant")
             name = nameOr(deviceName)
-            account = exchange(session, code, name)
+            account = exchange(session, code, name, relinkDeviceId)
             // Kept for a question that has to be asked again; without it, that one uses the name the page gives then.
             optional { store.transaction { putConfig(DEVICE_NAME, name) } }
         }
@@ -151,8 +158,8 @@ class DeviceLinker(
         }
     }
 
-    private suspend fun exchange(session: DeviceSession, code: String, name: String): LinkedAccount = try {
-        session.link(code, name)
+    private suspend fun exchange(session: DeviceSession, code: String, name: String, relinkDeviceId: String?): LinkedAccount = try {
+        session.link(code, name, relinkDeviceId)
     } catch (_: CredentialNotPersisted) {
         throw BridgeError("credential_not_persisted")
     } catch (_: LinkOutcomeUnknown) {

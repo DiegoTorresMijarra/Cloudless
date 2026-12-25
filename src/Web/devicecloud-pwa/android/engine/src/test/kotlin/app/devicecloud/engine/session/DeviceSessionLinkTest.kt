@@ -140,6 +140,60 @@ class DeviceSessionLinkTest {
     }
 
     @Test
+    fun `rejecting the link of the Device the page asked to relink leaves it waiting, even after the death of the process`() {
+        // A reinstalled app: the phone knows nothing of the Device, the page does.
+        val account = runBlocking { h.session().link("CODE-1", "phone", "device-1") }
+
+        val restarted = h.session()
+        assertTrue("known", runBlocking { restarted.linkIsOfKnownDevice() })
+        assertFalse("not revoked", runBlocking { restarted.rejectLink() })
+
+        assertTrue(h.arrivals("/api/devices/me/unlink").single().body.replace(" ", "").contains("\"revoke\":false"))
+        assertNull(h.store.refreshToken())
+        assertEquals(SessionStatus(SessionState.RelinkRequired, account), runBlocking { h.session().status() })
+        runBlocking {
+            restarted.link("CODE-2", "phone", "device-1")
+            restarted.confirmLink()
+        }
+        assertEquals(SessionState.Active, h.state(h.session()))
+    }
+
+    @Test
+    fun `the Device the page asked to relink is known even when the state of the new link could not be written`() {
+        h.store.afterSave = { h.diskFull = true }
+        runBlocking { h.session().link("CODE-1", "phone", "device-1") }
+        h.store.afterSave = {}
+        h.diskFull = false
+
+        val restarted = h.session()
+        assertFalse("not revoked", runBlocking { restarted.rejectLink() })
+
+        assertEquals(SessionState.RelinkRequired, h.state(h.session()))
+        assertEquals("device-1", runBlocking { h.session().status() }.account?.deviceId)
+    }
+
+    @Test
+    fun `another Device than the one the page asked to relink is new and is revoked`() {
+        val session = h.session()
+        runBlocking { session.link("CODE-1", "phone", "device-2") }
+
+        assertFalse(runBlocking { session.linkIsOfKnownDevice() })
+        assertTrue(runBlocking { session.rejectLink() })
+        assertEquals(SessionState.None, h.state(h.session()))
+    }
+
+    @Test
+    fun `the Device asked to relink is forgotten with the link it was asked for`() {
+        val session = h.session()
+        h.tokenAnswers += { h.oauthError("invalid_grant") }
+        failure { session.link("OLD-CODE", "phone", "device-1") }
+
+        runBlocking { session.link("CODE-2", "phone") }
+
+        assertFalse(runBlocking { session.linkIsOfKnownDevice() })
+    }
+
+    @Test
     fun `an expired code gives invalid_grant and saves nothing`() {
         val session = h.session()
         h.tokenAnswers += { h.oauthError("invalid_grant") }

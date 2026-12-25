@@ -148,13 +148,13 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
   invalid_server_url: $localize`La dirección no es válida: escribe una dirección que empiece por https://`,
   server_not_reachable: $localize`No se pudo conectar con el servidor. Revisa la dirección, la red y el certificado`,
   server_change_requires_unlink: $localize`Para cambiar de servidor, desvincula antes este dispositivo`,
-  cancelled_by_user: $localize`No se ha cambiado el servidor`,
+  cancelled_by_user: $localize`Cancelado: no se ha cambiado nada`,
   not_configured: $localize`Configura primero la dirección del servidor`,
   bridge_unsupported: $localize`Actualiza «Android System WebView» (o Chrome) en este dispositivo y vuelve a abrir la app.`,
   invalid_grant: $localize`El código de vinculación ha caducado o ya se usó: genera uno nuevo`,
   link_outcome_unknown: $localize`No se sabe si el dispositivo quedó vinculado: compruébalo en «Dispositivos» antes de repetir`,
   network: $localize`No se pudo conectar con el servidor. Comprueba la conexión y vuelve a intentarlo`,
-  link_rejected: $localize`El servidor rechazó la vinculación: la cuenta no está activa o el dispositivo está revocado`,
+  link_rejected: $localize`Has rechazado la cuenta: el dispositivo no se ha vinculado`,
   credential_not_persisted: $localize`No se pudo guardar la credencial en este dispositivo: repite la vinculación con un código nuevo`,
   permission_denied: $localize`No se concedió el permiso`,
   unsupported_provider: $localize`Esa carpeta no se puede copiar: elige una del almacenamiento del dispositivo`,
@@ -164,8 +164,12 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
   unknown_sources_not_allowed: $localize`Permite «instalar apps desconocidas» para esta app en los ajustes de Android y vuelve a intentarlo`,
 };
 
-export function describeBridgeError(code: string | null): string {
-  return (code !== null ? BRIDGE_MESSAGES[code] : undefined) ?? $localize`No se pudo guardar la dirección del servidor`;
+/** `data` is the one of the rejected call (`bridgeErrorData`). */
+export function describeBridgeError(code: string | null, data?: { readonly revoked?: boolean } | null): string {
+  if (code === 'link_rejected' && data?.revoked === false) {
+    return $localize`Has rechazado la cuenta, pero no se pudo avisar al servidor: revoca el dispositivo desde «Dispositivos» en la web`;
+  }
+  return (code !== null ? BRIDGE_MESSAGES[code] : undefined) ?? $localize`No se pudo completar la operación en el móvil`;
 }
 
 /** One line per `reasons` entry of `password_policy_violation`. */

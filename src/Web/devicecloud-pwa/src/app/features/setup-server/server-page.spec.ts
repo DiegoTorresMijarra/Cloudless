@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { DeviceCloudSecurityStorage } from '../../core/auth/security-storage';
 import { BROWSER_LOCATION } from '../../core/browser';
 import { DeviceCloudBackup } from '../../shared/native/bridge';
 import { BROWSER_SHELL, DEVICE_CLOUD_BACKUP, SHELL } from '../../shared/native/shell';
@@ -9,6 +11,7 @@ import { ShellError } from './shell-error';
 describe('«Conectar con tu servidor» (issue 0244)', () => {
   let bridge: { [K in keyof DeviceCloudBackup]: ReturnType<typeof vi.fn> };
   let location: { assign: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
+  let session: { clear: ReturnType<typeof vi.fn> };
 
   async function render(serverUrls: string[] = []) {
     bridge = {
@@ -35,8 +38,11 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
       openAllFilesAccessSettings: vi.fn(),
     };
     location = { assign: vi.fn(), reload: vi.fn() };
+    session = { clear: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
+        { provide: DeviceCloudSecurityStorage, useValue: session },
         { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true, configured: serverUrls.length > 0, serverUrls } },
         { provide: DEVICE_CLOUD_BACKUP, useValue: bridge },
         { provide: BROWSER_LOCATION, useValue: location },
@@ -79,6 +85,36 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
     submit(fixture);
     await settle(fixture);
     expect(bridge.configureServer).toHaveBeenCalledWith({ url: 'https://nas.local', altUrl: 'https://alt.example' });
+  });
+
+  async function connect(serverUrls: string[], url: string, altUrl = '') {
+    const fixture = await render(serverUrls);
+    type(fixture, '#server-url', url);
+    type(fixture, '#server-alt-url', altUrl);
+    submit(fixture);
+    await settle(fixture);
+  }
+
+  it('drops the Session when the server changes', async () => {
+    await connect(['https://nas.local'], 'https://other.example');
+    expect(session.clear).toHaveBeenCalled();
+  });
+
+  it('keeps the Session when the addresses are the ones it already had', async () => {
+    await connect(['https://nas.local', 'https://alt.example'], 'https://NAS.local/', '');
+    expect(location.assign).toHaveBeenCalled();
+    expect(session.clear).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Session when the change is refused, and offers to unlink first', async () => {
+    const fixture = await render(['https://nas.local']);
+    bridge.configureServer.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'server_change_requires_unlink' }));
+    type(fixture, '#server-url', 'https://other.example');
+    submit(fixture);
+    await settle(fixture);
+    expect(session.clear).not.toHaveBeenCalled();
+    expect(page(fixture).querySelector('a[href="/this-device/unlink"]')?.textContent).toContain('Desvincular este móvil');
+    expect(page(fixture).textContent).toContain('Este móvil está vinculado a tu servidor actual');
   });
 
   it('asks for the main URL before calling the app', async () => {

@@ -84,6 +84,11 @@ describe('LoginPage', () => {
     expect(text(harness.fixture, '[role="status"]')).toBe('La instalación está lista. Inicia sesión con tu cuenta.');
   });
 
+  it('offers no change of server in the browser', async () => {
+    const harness = await RouterTestingHarness.create('/login');
+    expect((harness.fixture.nativeElement as HTMLElement).querySelector('a[href="/setup/server"]')).toBeNull();
+  });
+
   it('labels every field', async () => {
     const harness = await RouterTestingHarness.create('/login');
     const root = harness.fixture.nativeElement as HTMLElement;
@@ -130,6 +135,11 @@ describe('LoginPage in the Android app (issue 0245)', () => {
     };
     return { fixture, element, button };
   }
+
+  it('offers to change the server (issue 0244)', async () => {
+    const { element } = await open();
+    expect(element.querySelector('a[href="/setup/server"]')?.textContent?.trim()).toBe('Cambiar de servidor');
+  });
 
   it('asks for no password: the isolated screen does', async () => {
     const { element, button } = await open('/login?request=' + encodeURIComponent('/connect/authorize?x=1'));

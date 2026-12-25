@@ -11,6 +11,12 @@ export interface MemoryAccessToken {
   readonly expiresAt: number;
 }
 
+/** The server of the Android app: the one in use and every address the app is configured with (both are the same server). */
+export interface ServerAddresses {
+  readonly current: string;
+  readonly configured: readonly string[];
+}
+
 /** What the refresh coordinator needs to know about the stored session. */
 export interface RefreshState {
   accessToken(): MemoryAccessToken | null;
@@ -67,6 +73,7 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     private readonly local: Storage,
     private readonly session: Storage,
     private readonly channel: AuthTabChannel,
+    private readonly server: ServerAddresses | null = null,
   ) {
     channel.subscribe((message) => this.onMessage(message));
   }

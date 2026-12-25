@@ -1,8 +1,13 @@
 package app.devicecloud.backup.bridge
 
 import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.engine.platform.StateTransaction
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 
 /** A rejection of the bridge, with a code of app-android.md §9. */
@@ -21,7 +26,28 @@ fun interface ServerConfirmation {
 }
 
 /** The configured server URLs, kept in memory because the CSP needs them on every request of the app. */
-class ServerUrlCache
+class ServerUrlCache {
+    private var urls: List<String>? = null
+    private var generation = 0
+
+    @Synchronized
+    fun get(): List<String>? = urls
+
+    @Synchronized
+    fun generation(): Int = generation
+
+    /** Ignored if the cache was invalidated since [readAt], or if there is nothing to keep. */
+    @Synchronized
+    fun put(value: List<String>, readAt: Int) {
+        if (readAt == generation && value.isNotEmpty()) urls = value
+    }
+
+    @Synchronized
+    fun invalidate() {
+        urls = null
+        generation++
+    }
+}
 
 /**
  * The server URLs of the app (app-android.md §3.4), kept in `AgentConfig`, the primary one first.
@@ -40,14 +66,15 @@ class ShellConfigurator(
     private val configuring = AtomicBoolean()
 
     suspend fun serverUrls(): List<String> {
-        val stored = store.transaction { config(SERVER_URLS) }
-            ?.let { JSONArray(it) }
-            ?.let { array -> List(array.length()) { array.getString(it) } }
+        cache.get()?.let { return it }
+        val readAt = cache.generation()
         // The state can be rebuilt empty; the credential keeps the servers of the linked Device.
-        return stored?.ifEmpty { null } ?: linkedServers().orEmpty()
+        val urls = store.transaction { storedServerUrls() } ?: linkedServers().orEmpty()
+        cache.put(urls, readAt)
+        return urls
     }
 
-    /** Throws [BridgeError]. Only one call runs at a time, so dialogs never stack. */
+    /** Throws [BridgeError]. A call made while another one runs is rejected, so dialogs never stack. */
     suspend fun configure(url: String?, alternativeUrl: String?) {
         if (!configuring.compareAndSet(false, true)) throw BridgeError("cancelled_by_user")
         try {
@@ -55,23 +82,43 @@ class ShellConfigurator(
                 .map { ServerUrl.parse(it, allowLoopbackHttp) ?: throw BridgeError("invalid_server_url") }
                 .distinct()
             val origins = servers.map { it.origin }
-            requireSameServersWhenLinked(origins)
+            // The origin of the app is served by the app itself, never by a server.
+            if (origins.any(NavigationPolicy::isAppUrl)) throw BridgeError("invalid_server_url")
+            whenTheLinkAllows(origins) {}
+            val responded = coroutineScope { origins.map { async { probe.responds(it) } }.awaitAll() }
             // The alternative may only be reachable from another network, and the other way round.
-            if (origins.none { probe.responds(it) }) throw BridgeError("server_not_reachable")
-            if (!confirmation.confirm(servers.map { ServerToConfirm(it.authority, true) })) throw BridgeError("cancelled_by_user")
-            requireSameServersWhenLinked(origins)
-            store.transaction { putConfig(SERVER_URLS, JSONArray(origins).toString()) }
+            if (responded.none { it }) throw BridgeError("server_not_reachable")
+            val asked = servers.zip(responded) { server, answered -> ServerToConfirm(server.authority, answered) }
+            if (!confirmation.confirm(asked)) throw BridgeError("cancelled_by_user")
+            linkLock.withLock {
+                whenTheLinkAllows(origins) { putConfig(SERVER_URLS, JSONArray(origins).toString()) }
+                cache.invalidate()
+            }
         } finally {
             configuring.set(false)
         }
     }
 
-    private suspend fun requireSameServersWhenLinked(origins: List<String>) {
-        val linked = linkedServers() != null || store.transaction { config(DEVICE_ID) } != null
-        if (!linked) return
-        val current = serverUrls().map { ServerUrl.parse(it, allowLoopbackHttp)?.origin ?: it }
-        if (current != origins) throw BridgeError("server_change_requires_unlink")
+    /**
+     * Runs [save] in the transaction that checks that no linked Device uses other servers. The credential
+     * is not part of the state: whoever links a Device holds [linkLock] until both are saved.
+     */
+    private suspend fun whenTheLinkAllows(origins: List<String>, save: StateTransaction.() -> Unit) {
+        val credentialServers = linkedServers()
+        store.transaction {
+            if (credentialServers != null || config(DEVICE_ID) != null) {
+                val current = (storedServerUrls() ?: credentialServers.orEmpty())
+                    .map { ServerUrl.parse(it, allowLoopbackHttp)?.origin ?: it }
+                if (current != origins) throw BridgeError("server_change_requires_unlink")
+            }
+            save()
+        }
     }
+
+    private fun StateTransaction.storedServerUrls(): List<String>? = config(SERVER_URLS)
+        ?.let { JSONArray(it) }
+        ?.let { array -> List(array.length()) { array.getString(it) } }
+        ?.ifEmpty { null }
 
     private companion object {
         const val SERVER_URLS = "serverUrls"

@@ -2,6 +2,10 @@
 <resources>
     <string name="server_confirmation_title">Conectar con este servidor</string>
     <string name="server_confirmation_message">La aplicación enviará tus archivos y tu inicio de sesión a:\n\n%1$s\n\nContinúa solo si reconoces la dirección.</string>
+    <string name="server_primary">Principal: %1$s</string>
+    <string name="server_primary_unchecked">Principal (sin comprobar): %1$s</string>
+    <string name="server_alternative">Alternativa: %1$s</string>
+    <string name="server_alternative_unchecked">Alternativa (sin comprobar): %1$s</string>
     <string name="server_confirmation_accept">Conectar</string>
     <string name="server_confirmation_cancel">Cancelar</string>
     <string name="channel_progress">Copia en curso</string>

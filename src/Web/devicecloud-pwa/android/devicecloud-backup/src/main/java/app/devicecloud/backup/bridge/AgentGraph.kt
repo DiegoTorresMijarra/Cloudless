@@ -15,6 +15,7 @@ import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * The one composition root of the process: there is a single `EngineStateStore` in it, and none in the
@@ -32,8 +33,13 @@ class AgentGraph private constructor(context: Context) {
     /** Creates the notification channels on first use. */
     val notifier: AndroidNotifier by lazy { AndroidNotifier(context) }
 
-    fun configurator(confirmation: ServerConfirmation) =
-        ShellConfigurator(store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp)
+    /** `link` (0247) holds it while it saves the Device, and then invalidates [serverUrlCache]. */
+    val linkLock = Mutex()
+    val serverUrlCache = ServerUrlCache()
+
+    fun configurator(confirmation: ServerConfirmation) = ShellConfigurator(
+        store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache,
+    )
 
     suspend fun serverUrls(): List<String> = configurator { false }.serverUrls()
 

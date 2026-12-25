@@ -30,7 +30,7 @@ class ShellWebTest {
     ) = ShellWeb.intercept(url, isMainFrame, { servers }, false, local)
 
     @Before
-    fun leaveTheBrowserLimitBehind() = ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+    fun forgetTheBrowserOpenings() = ShellWeb.forgetBrowserOpenings()
 
     private fun csp(response: WebResourceResponse?) = response?.responseHeaders?.get("Content-Security-Policy")
 
@@ -117,8 +117,6 @@ class ShellWebTest {
             ShellWeb.overrideNavigation(application, "https://example.com/$path", true)
             return shadowOf(application).nextStartedActivity?.dataString
         }
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
-
         val first = open("a")
         val second = open("b")
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2))

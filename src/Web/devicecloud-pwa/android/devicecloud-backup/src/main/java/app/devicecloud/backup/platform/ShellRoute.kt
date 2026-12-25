@@ -10,6 +10,8 @@ data class ShellRoute(val name: String, val jobId: String? = null, val runId: St
     /** Explicit; [identifier] keeps the pending intents of different notifications apart. */
     fun intent(packageName: String, identifier: String): Intent = Intent()
         .setClassName(packageName, SHELL_ACTIVITY)
+        // Back to the shell already in the task, closing what is on top of it: never a second one.
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .setIdentifier(identifier)
         .putExtra(EXTRA_ROUTE, name)
         .apply {

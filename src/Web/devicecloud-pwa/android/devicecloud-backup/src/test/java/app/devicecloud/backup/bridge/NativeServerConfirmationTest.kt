@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.Manifest.permission.HIDE_OVERLAY_WINDOWS
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.DialogInterface
@@ -8,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -19,6 +21,10 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 class NativeServerConfirmationTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+
+    /** A normal permission: a device grants it at install, Robolectric does not. */
+    @Before
+    fun grantThePermission() = shadowOf(activity.application).grantPermissions(HIDE_OVERLAY_WINDOWS)
 
     private fun answer(action: (AlertDialog) -> Unit): Pair<Boolean, String?> = runBlocking {
         ShadowDialog.reset()

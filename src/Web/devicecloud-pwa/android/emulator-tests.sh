@@ -13,7 +13,8 @@ usage() { sed -n '2,9p' "$0" >&2; exit 2; }
 fail() { echo "emulator-tests: $1" >&2; exit 1; }
 
 api=36
-task=":devicecloud-backup:connectedDebugAndroidTest"
+plugin_tests=":devicecloud-backup:connectedDebugAndroidTest"
+task="$plugin_tests"
 while [ $# -gt 0 ]; do
   case "$1" in
     --api) api="${2:-}"; shift 2 ;;
@@ -113,4 +114,21 @@ shell input keyevent KEYCODE_WAKEUP
 shell wm dismiss-keyguard
 
 cd "$here"
-ANDROID_SERIAL="$serial" ./gradlew "$task" "$@"
+export ANDROID_SERIAL="$serial"
+if [ "$task" != "$plugin_tests" ]; then
+  ./gradlew "$task" "$@"
+  exit
+fi
+
+# The tests that lock the device go last and apart: a PIN pad left on the screen would fail every later test.
+filter="-Pandroid.testInstrumentationRunnerArguments"
+locking=app.devicecloud.backup.platform.LocksTheDevice
+status=0
+./gradlew "$task" "$filter.notAnnotation=$locking" "$@" || status=$?
+# The second run replaces the results of the plugin: keep the ones of the first with the logs.
+mkdir -p "$logs/main-run"
+for results in reports/androidTests outputs/androidTest-results outputs/connected_android_test_additional_output; do
+  if [ -d "devicecloud-backup/build/$results" ]; then cp -r "devicecloud-backup/build/$results" "$logs/main-run/"; fi
+done
+./gradlew "$plugin_tests" "$filter.annotation=$locking" || status=$?
+exit "$status"

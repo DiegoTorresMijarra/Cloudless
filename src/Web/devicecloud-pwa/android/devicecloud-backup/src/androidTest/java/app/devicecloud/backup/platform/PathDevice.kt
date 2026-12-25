@@ -34,9 +34,10 @@ internal object PathDevice {
 
     fun emptyRoot() {
         allowAccess()
-        storage.resolve("Documents").listFiles { file -> file.name.startsWith(root.name) }
-            ?.forEach { it.deleteRecursively() }
-        check(root.mkdirs()) { "Cannot create $root" }
+        SafDevice.createEmpty(root) {
+            storage.resolve("Documents").listFiles { file -> file.name.startsWith(root.name) }
+                ?.forEach { it.deleteRecursively() }
+        }
     }
 
     /** The old folder stays, so that its inode cannot be given to the new one. */

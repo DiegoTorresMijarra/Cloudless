@@ -23,6 +23,8 @@ internal object SafDevice {
     const val AUTHORITY = "com.android.externalstorage.documents"
     const val FOLDER = "Documents/dc-saf"
     private const val TIMEOUT_MILLIS = 30_000L
+    private const val PICKER_TIMEOUT_MILLIS = 60_000L
+    private const val PICKER_ATTEMPT_MILLIS = 10_000L
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context: Context = instrumentation.targetContext
@@ -35,10 +37,17 @@ internal object SafDevice {
 
     fun emptyRoot() {
         allowFileAccess()
-        // The storage is unmounted for a moment after a test changes the disks of the device.
-        await("the shared storage to take $root") {
-            root.deleteRecursively()
-            true.takeIf { root.mkdirs() }
+        createEmpty(root) { root.deleteRecursively() }
+    }
+
+    /**
+     * Creates [folder] after [delete]. The storage is unmounted for a moment after a test changes the disks
+     * of the device, so it is asked again until it takes the folder.
+     */
+    fun createEmpty(folder: File, delete: () -> Unit) {
+        await("the shared storage to take $folder") {
+            delete()
+            true.takeIf { folder.mkdirs() }
         }
     }
 
@@ -95,11 +104,15 @@ internal object SafDevice {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .setData(DocumentsContract.buildDocumentUri(AUTHORITY, initialId))
             .putExtra(PickerActivity.EXTRA_PICKER_ACTION, action)
-        context.startActivity(intent)
-        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MILLIS
+        val deadline = SystemClock.elapsedRealtime() + PICKER_TIMEOUT_MILLIS
+        var nextAttempt = 0L
         while (PickerActivity.chosen.poll(100, TimeUnit.MILLISECONDS) == null) {
-            check(SystemClock.elapsedRealtime() < deadline) {
-                "The picker did not give $initialId. ${Screen.describe("picker")}"
+            val now = SystemClock.elapsedRealtime()
+            check(now < deadline) { "The picker did not give $initialId. ${Screen.describe("picker")}" }
+            if (now >= nextAttempt) {
+                // A picker opened while the storage is unmounted shows "Recent" for good: it is opened again.
+                context.startActivity(intent)
+                nextAttempt = now + PICKER_ATTEMPT_MILLIS
             }
             runCatching(tap) // The picker may redraw between finding and tapping.
         }

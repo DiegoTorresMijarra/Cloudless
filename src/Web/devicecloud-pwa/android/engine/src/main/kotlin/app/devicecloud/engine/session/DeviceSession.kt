@@ -248,7 +248,8 @@ class DeviceSession(
         else -> false
     }
 
-    suspend fun confirmLink() = locked {
+    /** [deviceId] is the Device whose account the user was shown. */
+    suspend fun confirmLink(deviceId: String) = locked {
         val credential = if (config(PHASE) == RELINK) null else load()
         checkNotNull(credential) { "There is no link to confirm." }
         if (credential.confirmed) return@locked

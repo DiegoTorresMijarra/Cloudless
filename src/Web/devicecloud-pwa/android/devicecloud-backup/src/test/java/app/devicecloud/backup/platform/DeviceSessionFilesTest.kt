@@ -5,6 +5,7 @@ import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.fakes.FakeEngineClock
 import app.devicecloud.engine.session.DeviceSession
+import app.devicecloud.engine.session.confirmLink
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.runBlocking

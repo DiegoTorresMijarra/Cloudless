@@ -173,6 +173,17 @@ class DeviceSessionLinkTest {
     }
 
     @Test
+    fun `only the Device whose account was shown is confirmed`() {
+        val session = h.session()
+        runBlocking { session.link("CODE-1234", "phone") }
+
+        val failed = runCatching { runBlocking { session.confirmLink("device-2") } }.exceptionOrNull()
+
+        assertTrue("confirming another Device went through", failed is IllegalStateException)
+        assertEquals(false, h.confirmed())
+    }
+
+    @Test
     fun `the confirmation is saved in the credential`() {
         val session = h.session()
         runBlocking { session.link("CODE-1234", "phone") }

@@ -61,7 +61,7 @@ class DeviceLinker(
             throw BridgeError("link_rejected", JSObject().put("revoked", revoked))
         }
         try {
-            session.confirmLink()
+            session.confirmLink(account.deviceId)
         } catch (_: CredentialNotPersisted) {
             throw BridgeError("credential_not_persisted")
         }

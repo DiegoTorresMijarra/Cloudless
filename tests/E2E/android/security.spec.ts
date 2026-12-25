@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { inflateSync } from 'node:zlib';
 import { api } from '../support/nodes';
 import { adb, appId, serial, shell, until } from './adb';
+import { mainWindow, settled } from './settle';
 import { App, keepEvidence, keepLogcat, launch, serverUrl, watchAppFailures } from './app';
 import { documentsFolder, seed, write } from './media';
 import { notified } from './notifications';
@@ -485,8 +486,20 @@ test('links another user of the phone as another Device, which sees none of the 
     // One WebView of the app at a time, so that Playwright takes the one of the new user.
     await shell(`am force-stop --user 0 ${appId}`);
     await switchTo(user!);
+    // The theme overlays of a new user relaunch the activity some seconds after it starts, and its WebView goes with it.
+    await launch();
+    await settled('the window of the new user', async () => mainWindow(await shell('dumpsys window windows'), user!, appId), 10_000);
     phone.app = await App.attach();
-    await phone.app.configureServer();
+    try {
+      await phone.app.configureServer();
+    } catch (error) {
+      // Once, and only here, before anything is checked.
+      if (!phone.app.page.isClosed()) throw error;
+      console.log(`the WebView of the new user went away before the server was configured, taking it again: ${String(error)}`);
+      await phone.app.close().catch(() => {});
+      phone.app = await App.attach();
+      await phone.app.configureServer();
+    }
     await phone.app.signIn(phone.user.userName, phone.user.password);
     await phone.app.linkPhone();
 

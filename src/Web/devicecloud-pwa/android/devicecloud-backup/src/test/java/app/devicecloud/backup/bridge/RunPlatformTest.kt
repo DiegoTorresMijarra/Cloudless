@@ -44,6 +44,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -210,6 +211,31 @@ class RunPlatformTest {
             ).map(network::hasCapability),
         )
         assertEquals(0, works().size)
+    }
+
+    private fun userInitiated(vararg jobIds: String) = jobIds.map { jobId ->
+        CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java).start(jobId)
+        context.getSystemService(JobScheduler::class.java).allPendingJobs
+            .single { it.extras.getString(CopyNowStarter.EXTRA_JOB_ID) == jobId }
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun copyNowPressedTwiceDoesNotRescheduleTheJobInProgress() {
+        val (first, second) = userInitiated("job", "job")
+
+        assertSame(first, second)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun twoJobsNeverShareTheIdOfTheirUserInitiatedJob() {
+        // "Aa" and "BB" have the same hash code.
+        userInitiated("Aa", "BB")
+
+        val pending = context.getSystemService(JobScheduler::class.java).allPendingJobs
+
+        assertEquals(2 to 2, pending.size to pending.map { it.id }.toSet().size)
     }
 
     @Test

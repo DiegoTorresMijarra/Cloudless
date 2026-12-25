@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import app.devicecloud.testing.Screen
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import org.json.JSONTokener
@@ -25,18 +26,18 @@ class Shell(private val scenario: ActivityScenario<MainActivity>) {
     /** Waits for the value of a promise. */
     fun await(promise: String): String {
         evaluate("window.__result = null; ($promise).then(v => window.__result = String(v), e => window.__result = 'error:' + e.code); 0")
-        waitUntil { evaluate("window.__result") is String }
+        waitUntil("an answer of $promise") { evaluate("window.__result") is String }
         return evaluate("window.__result") as String
     }
 
-    fun waitForApp() = waitUntil {
+    fun waitForApp() = waitUntil("the document of the app") {
         evaluate("location.origin === 'https://localhost' && document.readyState === 'complete' && !!window.Capacitor") == true
     }
 
-    fun waitUntil(condition: () -> Boolean) {
+    fun waitUntil(what: String = "the condition", condition: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + TIMEOUT_SECONDS * 1000
         while (!condition()) {
-            check(SystemClock.uptimeMillis() < deadline) { "The condition was never met" }
+            check(SystemClock.uptimeMillis() < deadline) { "Timed out waiting for $what. ${Screen.describe("shell")}" }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         }
     }

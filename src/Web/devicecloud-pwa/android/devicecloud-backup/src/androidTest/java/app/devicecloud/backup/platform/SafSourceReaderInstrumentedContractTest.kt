@@ -11,11 +11,22 @@ import app.devicecloud.engine.platform.contract.SourceReaderContract
 import app.devicecloud.engine.platform.contract.SourceReaderHarness
 import java.io.File
 import java.time.Instant
+import org.junit.BeforeClass
 import org.junit.runner.RunWith
 
 /** The contract against the real local storage provider, with a tree chosen in the real picker. */
 @RunWith(AndroidJUnit4::class)
 class SafSourceReaderInstrumentedContractTest : SourceReaderContract() {
+    companion object {
+        /** The folder is chosen once: every test finds its permission kept, and a picker that fails, fails once. */
+        @BeforeClass
+        @JvmStatic
+        fun chooseTheFolder() {
+            SafDevice.emptyRoot()
+            SafDevice.tree()
+        }
+    }
+
     override fun newHarness(): SourceReaderHarness = object : SourceReaderHarness() {
         private val root = "primary:${SafDevice.FOLDER}"
         private val access: FaultyDocumentsAccess

@@ -141,7 +141,7 @@ export class LinkDevicePage {
   protected readonly typed = signal<string | null>(null);
   protected readonly chosen = signal<string | null>(null);
   protected readonly asNew = signal(false);
-  /** Devices whose relink this page already forced: they are not forced again and stay in the list. */
+  /** Devices whose relink this page already forced, in case the list still says they are active. */
   private readonly forced = new Set<string>();
 
   private readonly status = computed(() => {
@@ -152,7 +152,7 @@ export class LinkDevicePage {
   protected readonly candidates = computed(() => {
     const s = this.phone.situation();
     if (s.kind !== 'outcome_unknown') return [];
-    return (s.devices ?? []).filter((d) => d.platform === 'android' && (d.status === 'active' || this.forced.has(d.id)));
+    return (s.devices ?? []).filter((d) => d.platform === 'android' && (d.status === 'active' || d.status === 'relink_required'));
   });
   protected readonly offersNew = computed(() => {
     const s = this.phone.situation();
@@ -210,7 +210,7 @@ export class LinkDevicePage {
     const device = this.candidates().find((d) => d.id === this.chosen());
     if (!device) return;
     this.start(async (alive) => {
-      if (!this.forced.has(device.id)) {
+      if (device.status !== 'relink_required' && !this.forced.has(device.id)) {
         try {
           await firstValueFrom(this.api.forceRelink(device.id));
         } catch (failure) {

@@ -13,6 +13,9 @@ import { actionError } from '../../shared/native/action-error';
 import { isTerminalPhase, noticeView, phaseText, sourceView } from './status-texts';
 import { ThisPhone } from './this-phone';
 
+/** After this long without progress a requested copy is no longer announced as about to start. */
+const REQUEST_PATIENCE_MS = 30_000;
+
 /** What the server says about the Jobs of this phone. */
 interface ServerData {
   readonly reachable: boolean;
@@ -91,7 +94,11 @@ interface Heard {
             <div role="status" class="mt-2">
               @if (view.progress; as progress) {
                 <p><ng-container i18n>Copia de «{{ view.job.name }}»:</ng-container> {{ phase(progress.phase) }}</p>
-              } @else if (view.requested) {
+              } @else if (view.requested === 'offline') {
+                <p i18n class="dc-hint">Se ha pedido la copia: empezará cuando vuelva la conexión.</p>
+              } @else if (view.requested === 'late') {
+                <p i18n class="dc-hint">La copia pedida todavía no ha empezado: Android decide el momento.</p>
+              } @else if (view.requested === 'soon') {
                 <p i18n class="dc-hint">Se ha pedido la copia: empezará en unos segundos.</p>
               }
             </div>
@@ -131,6 +138,9 @@ export class BackupStatus {
   private readonly server = signal<ServerData | null>(null);
   private readonly live = signal<ReadonlyMap<string, Heard>>(new Map());
   private readonly requested = signal<ReadonlyMap<string, Heard>>(new Map());
+  /** The requests that have waited too long. */
+  private readonly late = signal<ReadonlySet<Heard>>(new Set());
+  private readonly timers: ReturnType<typeof setTimeout>[] = [];
   /** Start of the Runs stopped here: the phone may go on reporting them as unfinished. */
   private readonly stopped = signal<ReadonlySet<string>>(new Set());
   private loads = 0;
@@ -144,10 +154,11 @@ export class BackupStatus {
       const run = job.lastRun;
       const unfinished = !!run && !run.finishedAt && !isTerminalPhase(run.phase) && !this.stopped().has(run.startedAt);
       const quota = status.notices.find((n) => n.key === `quota_exceeded:${job.jobId}`);
+      const request = current(this.requested().get(job.jobId), job);
       return {
         job,
         progress,
-        requested: !!current(this.requested().get(job.jobId), job),
+        requested: request && (!this.phone.online() ? 'offline' : this.late().has(request) ? 'late' : 'soon'),
         running: !!progress || unfinished,
         lastSuccess: server ? successText(server, job.jobId) : null,
         endReason: run?.endReason ? endReasonText(run.endReason) : null,
@@ -189,6 +200,7 @@ export class BackupStatus {
     const listener = this.bridge.addListener('runProgress', (event) => this.heard(event));
     inject(DestroyRef).onDestroy(() => {
       this.loads++;
+      this.timers.forEach(clearTimeout);
       void listener.then((handle) => handle.remove()).catch(() => undefined);
     });
   }
@@ -208,8 +220,14 @@ export class BackupStatus {
   protected runNow(jobId: string): Promise<void> {
     return this.act(async () => {
       await this.bridge.runNow({ jobId });
-      if (!this.live().has(jobId)) this.requested.update((all) => new Map(all).set(jobId, { since: this.finishedAt(jobId) }));
+      if (!this.live().has(jobId)) this.waitFor(jobId);
     });
+  }
+
+  private waitFor(jobId: string): void {
+    const request: Heard = { since: this.finishedAt(jobId) };
+    this.requested.update((all) => new Map(all).set(jobId, request));
+    this.timers.push(setTimeout(() => this.late.update((all) => new Set([...all, request])), REQUEST_PATIENCE_MS));
   }
 
   protected stop(): Promise<void> {

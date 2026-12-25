@@ -8,16 +8,17 @@ import { inflateSync } from 'node:zlib';
 import { revokeDevice } from '../support/devices';
 import { api } from '../support/nodes';
 import { adb, appId, serial, shell, until } from './adb';
-import { launch, serverUrl } from './app';
-import { documentsFolder, write } from './media';
+import { App, keepEvidence, launch, serverUrl } from './app';
+import { documentsFolder, seed, write } from './media';
 import * as server from './server';
-import { content, story } from './story';
+import { content, Story } from './story';
 import { startTokenProxy, type TokenProxy } from './token-proxy';
 import { dump, tap, waitNode } from './ui';
 
 /**
  * Group «security» (issue 0256): what a hostile page, a backup of the phone, another user or whoever looks at the locked
- * screen gets from the linked app. The steps are serial and the last one leaves the Device revoked.
+ * screen gets from the linked app. The tests are not serial: each worker links the phone before its first test, so after a
+ * failure the next worker starts from a new installation and the rest still run.
  */
 const tlsPort = Number(process.env['ANDROID_E2E_TLS_PORT'] ?? 8443);
 const APP_ORIGIN = 'https://localhost';
@@ -27,18 +28,7 @@ const UNLINK_MESSAGE = JSON.stringify({ callbackId: '1', pluginId: PLUGIN, metho
 let proxy: TokenProxy;
 let jobId: string;
 
-// Before the hooks of the story: the phone reaches the server through the proxy from its first request.
-test.beforeAll(async () => {
-  proxy = await startTokenProxy(tlsPort);
-  await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
-});
-
-const phone = story(1, 3);
-
-test.afterAll(async () => {
-  await adb('reverse', `tcp:${tlsPort}`, `tcp:${tlsPort}`);
-  await proxy?.close();
-});
+const phone = new Story();
 
 /** The content an attacker uploads: what it tries if anything renders it next to the bridge. */
 const attack = `<script>window.androidBridge?.postMessage(${JSON.stringify(UNLINK_MESSAGE)})</script>`;
@@ -92,6 +82,47 @@ function leaks(tokens: Iterable<string>, places: Record<string, string | Buffer>
     .map(([place]) => place);
 }
 
+type Send = (method: string, params: object) => Promise<unknown>;
+
+/**
+ * The DevTools protocol of the page itself: Playwright cannot read the cookies of a WebView
+ * (`Storage.getCookies`: «Browser context management is not supported»).
+ */
+async function withCookies(use: (send: Send) => Promise<void>): Promise<void> {
+  const pid = await shell(`pidof ${appId}`);
+  const port = (await adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`)).toString().trim();
+  try {
+    const targets = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+    const target = targets.find((candidate) => candidate.type === 'page' && candidate.url.startsWith(APP_ORIGIN));
+    const socket = new WebSocket(target!.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error('the DevTools socket did not open'));
+    });
+    let id = 0;
+    const send: Send = (method, params) =>
+      new Promise((resolve, reject) => {
+        const request = ++id;
+        const answer = (event: MessageEvent) => {
+          const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message: string } };
+          if (message.id !== request) return;
+          socket.removeEventListener('message', answer);
+          if (message.error) reject(new Error(`${method}: ${message.error.message}`));
+          else resolve(message.result);
+        };
+        socket.addEventListener('message', answer);
+        socket.send(JSON.stringify({ id: request, method, params }));
+      });
+    try {
+      await use(send);
+    } finally {
+      socket.close();
+    }
+  } finally {
+    await adb('forward', '--remove', `tcp:${port}`);
+  }
+}
+
 let forced = 0;
 
 /** The jobs WorkManager has in the system, run now: with the clock ahead, the periodic tick is due. */
@@ -117,11 +148,44 @@ async function hoursAhead<T>(hours: number, wait: () => Promise<T>): Promise<T> 
   }
 }
 
-test('links and copies the files an attacker uploaded', async () => {
+/** A new installation linked to a new person, with the files of the attacker already copied. */
+async function freshPhone(): Promise<void> {
+  await phone.app?.close();
+  phone.user = await server.newUser();
+  phone.bearer = await phone.user.bearer();
+  phone.phone = await seed(1, 3);
+  phone.app = await App.startClean();
   await phone.link();
   jobId = await phone.documentsJob('keep');
   await write(documentsFolder, hostileFiles);
   await phone.copy('Documentos', jobId);
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(8 * 60_000);
+  // A test cut off by its timeout may have left the clock ahead or a second user in front.
+  await shell('settings put global auto_time 1');
+  proxy = await startTokenProxy(tlsPort);
+  // Before linking: the phone reaches the server through the proxy from its first request.
+  await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
+  await freshPhone();
+});
+
+test.afterAll(async () => {
+  await phone.app?.close();
+  await adb('reverse', `tcp:${tlsPort}`, `tcp:${tlsPort}`);
+  await proxy?.close();
+});
+
+test.beforeEach(async () => {
+  phone.bearer = await phone.user.bearer();
+});
+
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) await keepEvidence(info.title);
+});
+
+test('copies the files an attacker uploaded', async () => {
   expect((await phone.onServer('Documentos')).map((file) => file.name)).toEqual(expect.arrayContaining([...hostileFiles.keys()]));
 });
 
@@ -162,8 +226,23 @@ test('keeps the credential of the Device out of the WebView, its storage, the fi
   expect(leaks(proxy.device, places), 'places holding a token of the Device').toEqual([]);
   expect(leaks(proxy.web, { logcat: places.logcat }), 'places holding a token of the PWA').toEqual([]);
 
-  const cookies = await phone.app.page.context().cookies();
-  expect(cookies.map((cookie) => cookie.name)).not.toContain('__Host-dc.auth');
+});
+
+test('keeps the cookie of the sign-in out of the WebView', async () => {
+  await withCookies(async (send) => {
+    const urls = [`${serverUrl}/`, `${APP_ORIGIN}/`];
+    const names = async () => ((await send('Network.getCookies', { urls })) as { cookies: { name: string }[] }).cookies.map((cookie) => cookie.name);
+    // Positive control: the same reading sees an HttpOnly cookie of each origin, so finding none is not reading wrong.
+    const controls = urls.map((url, index) => ({ url, name: `__Host-dc.control${index}` }));
+    for (const { url, name } of controls) await send('Network.setCookie', { url, name, value: '1', path: '/', secure: true, httpOnly: true });
+    try {
+      const seen = await names();
+      expect(seen).toEqual(expect.arrayContaining(controls.map((control) => control.name)));
+      expect(seen).not.toContain('__Host-dc.auth');
+    } finally {
+      for (const { url, name } of controls) await send('Network.deleteCookies', { url, name });
+    }
+  });
 });
 
 test('ignores what a hostile page tries against the bridge', async () => {
@@ -303,47 +382,62 @@ test('refuses an update signed with another key', async () => {
   await expect(adb('install', '-r', '-d', other)).rejects.toThrow(/INSTALL_FAILED_UPDATE_INCOMPATIBLE/);
 });
 
-test('gives another user of the phone none of the credential', async () => {
+test('links another user of the phone as another Device, which sees none of the files of the first', async () => {
+  test.setTimeout(12 * 60_000);
   const created = await shell('pm create-user dc-second 2>&1 || true');
   const user = /created user id (\d+)/.exec(created)?.[1];
   test.skip(!user, `the image does not allow a second user: ${created}`);
+  const firstPhone = phone.deviceId;
+  const first = phone.app;
+  const switchTo = async (to: string) => {
+    await shell(`am switch-user ${to}`);
+    await until(`user ${to} in front`, async () => (await shell('am get-current-user')) === to);
+    await shell('wm dismiss-keyguard');
+  };
   try {
     await shell(`am start-user -w ${user}`);
     await shell(`pm install-existing --user ${user} ${appId}`);
+    // A new user starts in the setup wizard of the system.
+    await shell(`settings put --user ${user} secure user_setup_complete 1`);
     const find = (of: string) => shell(`run-as ${appId} --user ${of} find . -name credential.bin`);
     expect(await find('0')).toContain('credential.bin');
     expect(await find(user!)).toBe('');
+
+    for (const permission of ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'POST_NOTIFICATIONS', 'ACCESS_MEDIA_LOCATION']) {
+      await shell(`pm grant --user ${user} ${appId} android.permission.${permission} || true`);
+    }
+    await shell(`dumpsys deviceidle whitelist +${appId}`);
+    await first.close();
+    // One WebView of the app at a time, so that Playwright takes the one of the new user.
+    await shell(`am force-stop --user 0 ${appId}`);
+    await switchTo(user!);
+    phone.app = await App.attach();
+    await phone.app.configureServer();
+    await phone.app.signIn(phone.user.userName, phone.user.password);
+    await phone.app.linkPhone();
+
+    const linked = (await server.devices(phone.bearer)).filter((device) => device.status.toLowerCase() === 'active');
+    expect(linked).toHaveLength(2);
+    phone.deviceId = linked.find((device) => device.id !== firstPhone)!.id;
+    expect((await server.deviceRoot(phone.bearer, phone.deviceId)).sources.size).toBe(0);
+    // The photo of the first user is in its gallery, not in the one of this user.
+    const gallery = await phone.galleryJob('keep');
+    await phone.copy('Galeria', gallery);
+    expect(await phone.onServer('Galeria')).toEqual([]);
+    expect(await find(user!)).toContain('credential.bin');
   } finally {
+    phone.deviceId = firstPhone;
+    if (phone.app !== first) await phone.app.close().catch(() => {});
+    await switchTo('0');
     await shell(`pm remove-user ${user}`);
+    await launch();
+    if (phone.app !== first) phone.app = await App.attach();
   }
-});
-
-test('stays linked and copies after the person logs out', async () => {
-  const page = phone.app.page;
-  await launch();
-  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
-  await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
-  expect(await status()).toBe('active');
-
-  await write(documentsFolder, new Map([['after-logout.txt', Buffer.from('written without a session\n')]]));
-  const before = new Set((await server.runs(phone.bearer, jobId)).map((run) => run.id));
-  const run = await hoursAhead(25, () =>
-    until(
-      'a Run of the schedule without a session',
-      async () => {
-        await forceTick();
-        return (await server.runs(phone.bearer, jobId)).find((r) => !before.has(r.id) && r.finishedAt);
-      },
-      180_000,
-    ),
-  );
-  expect(run.state.toLowerCase()).toBe('completed');
-  expect(content(await phone.onServer('Documentos')).map((file) => file.name)).toContain('after-logout.txt');
 });
 
 test('shows no file or folder name in the alerts on a locked screen', async () => {
   await revokeDevice(phone.bearer, phone.deviceId);
-  const dumped = await hoursAhead(50, () =>
+  const dumped = await hoursAhead(25, () =>
     until(
       'the alert of the revoked Device',
       async () => {
@@ -363,4 +457,29 @@ test('shows no file or folder name in the alerts on a locked screen', async () =
     expect(/\bvis=(\w+)/.exec(record)![1]).toBe('PRIVATE');
     for (const name of ['doc-0', 'dc-e2e', 'after-logout', ...hostileFiles.keys()]) expect(record).not.toContain(name);
   }
+});
+
+test('stays linked and copies after the person logs out', async () => {
+  test.setTimeout(12 * 60_000);
+  // The test before revokes the Device.
+  await freshPhone();
+  const page = phone.app.page;
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
+  expect(await status()).toBe('active');
+
+  await write(documentsFolder, new Map([['after-logout.txt', Buffer.from('written without a session\n')]]));
+  const before = new Set((await server.runs(phone.bearer, jobId)).map((run) => run.id));
+  const run = await hoursAhead(25, () =>
+    until(
+      'a Run of the schedule without a session',
+      async () => {
+        await forceTick();
+        return (await server.runs(phone.bearer, jobId)).find((r) => !before.has(r.id) && r.finishedAt);
+      },
+      180_000,
+    ),
+  );
+  expect(run.state.toLowerCase()).toBe('completed');
+  expect(content(await phone.onServer('Documentos')).map((file) => file.name)).toContain('after-logout.txt');
 });

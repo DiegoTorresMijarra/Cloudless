@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { describeBridgeError } from '../../core/http/error-messages';
 import { Button } from '../../shared/ui/button';
@@ -7,7 +8,7 @@ import { Situation, ThisPhone } from './this-phone';
 @Component({
   selector: 'app-phone-unavailable',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Button],
+  imports: [Button, RouterLink],
   template: `
     @let s = situation();
     @switch (s.kind) {
@@ -16,8 +17,9 @@ import { Situation, ThisPhone } from './this-phone';
       }
       @case ('other_account') {
         <p i18n class="dc-warning mt-4">
-          Este móvil hace copias para otra cuenta. Solo esa persona puede revincularlo o desvincularlo desde la app.
+          Este móvil hace copias para otra cuenta. Solo esa persona puede revincularlo, o desvincularlo también en la web.
         </p>
+        <a i18n class="dc-touch mt-2 underline" routerLink="/setup/server/unlink">Desvincular solo en este móvil</a>
       }
       @default {
         <p class="dc-warning mt-4">

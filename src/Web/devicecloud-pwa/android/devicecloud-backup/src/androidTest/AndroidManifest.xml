@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only the test APK: the fixtures of the SAF tests write real files in the shared storage. -->
+    <!-- Only the test APK: the tests create, rename and delete real files in the shared storage. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />

@@ -19,6 +19,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
+    // Simulated devices shared by the JVM and the instrumented tests.
+    sourceSets {
+        getByName("test").java.srcDir("src/sharedTest/java")
+        getByName("androidTest").java.srcDir("src/sharedTest/java")
+    }
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }

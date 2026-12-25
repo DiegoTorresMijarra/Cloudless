@@ -116,8 +116,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** Runs [block] once the live Run has stopped, keeping any other from starting (§8.5). */
     private suspend fun withoutRuns(block: suspend () -> Unit) {
         val ran = runGate.whileShut(unlinkWait, { runControl.stop(StopReason.Unlinked) }, block)
-        // None of the codes of §9 says that a Run did not stop in time.
-        if (!ran) throw BridgeError(null)
+        if (!ran) throw BridgeError("run_in_progress")
     }
 
     fun linker(confirmation: LinkConfirmation, fallbackName: String) = DeviceLinker(

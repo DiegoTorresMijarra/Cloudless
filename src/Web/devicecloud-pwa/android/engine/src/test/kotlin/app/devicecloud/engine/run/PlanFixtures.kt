@@ -35,6 +35,10 @@ import app.devicecloud.engine.session.SessionState
 import java.io.IOException
 import app.devicecloud.engine.protocol.v1.CompleteRunRequest
 import app.devicecloud.engine.protocol.v1.ReplanRequest
+import app.devicecloud.engine.protocol.v1.ReplanResponse
+import app.devicecloud.engine.protocol.v1.RunIssue
+import app.devicecloud.engine.protocol.v1.RunReport
+import app.devicecloud.engine.protocol.v1.RunStats
 import kotlin.time.Duration
 import kotlinx.coroutines.runBlocking
 
@@ -56,14 +60,21 @@ internal class FakeBackup(private val world: ScanWorld) {
     var closeAnswers = ArrayDeque<ClosePlanOutcome>()
     var beforeBatch: () -> Unit = {}
     private var sent = 0
+    var pendingUploads = mutableListOf<PendingUpload>()
+    val replans = mutableListOf<ReplanRequest>()
+    var replanAnswer: (ReplanRequest) -> ReplanResponse = { ReplanResponse("upload", "again-${it.entryId}", null) }
+    val completes = mutableListOf<CompleteRunRequest>()
+    var completeError: (Int) -> IOException? = { null }
+    var report: (String) -> RunReport = { aReport(it) }
+    var getRunAnswer: ((String) -> RunDto)? = null
 
     /** Not a proxy: it would wrap the `IOException`s, which Kotlin does not declare. */
     val client: BackupProtocolClient = object : BackupProtocolClient {
         override fun openRun(request: OpenRunRequest) = open(request)
-        override fun getRun(runId: String) = run!!
+        override fun getRun(runId: String) = getRunAnswer?.invoke(runId) ?: run!!
         override fun submitBatch(runId: String, batch: ManifestBatchRequest) = submit(batch)
         override fun closePlan(runId: String, request: ClosePlanRequest) = close(request)
-        override fun listPendingUploads(runId: String) = emptySequence<PendingUpload>()
+        override fun listPendingUploads(runId: String) = pendingUploads.toList().asSequence()
         override fun cancel(runId: String, request: CancelRunRequest) {
             cancels += request
             run = null
@@ -71,10 +82,26 @@ internal class FakeBackup(private val world: ScanWorld) {
 
         override fun getProtocol() = unexpected()
         override fun getJobs(etag: String?) = unexpected()
-        override fun replan(runId: String, request: ReplanRequest) = unexpected()
-        override fun complete(runId: String, request: CompleteRunRequest) = unexpected()
+        override fun replan(runId: String, request: ReplanRequest): ReplanResponse {
+            replans += request
+            return replanAnswer(request)
+        }
+
+        override fun complete(runId: String, request: CompleteRunRequest) = completed(runId, request)
         override fun getUpload(uploadId: String) = unexpected()
         override fun finalizeUpload(uploadId: String) = unexpected()
+    }
+
+    private fun completed(runId: String, request: CompleteRunRequest): RunReport {
+        calls += "complete"
+        completes += request
+        completeError(completes.size)?.let {
+            // The server did complete it: only the answer was lost.
+            run = null
+            throw it
+        }
+        run = null
+        return report(runId)
     }
 
     private fun unexpected(): Nothing = error("Not expected")
@@ -172,3 +199,6 @@ internal class PlanWorld {
         server.finish()
     }
 }
+
+internal fun aReport(runId: String, state: RunState = RunState.COMPLETED, issues: List<RunIssue> = emptyList()) =
+    RunReport(runId, state, RunStats(0, 0, 0, 0, 0L, 0L, 0, 0, 0, emptyMap(), emptyMap(), 0, 0, 0), issues)

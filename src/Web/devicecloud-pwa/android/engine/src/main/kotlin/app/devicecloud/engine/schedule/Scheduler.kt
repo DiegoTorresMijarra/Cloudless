@@ -79,6 +79,9 @@ class Scheduler(
     /** No run is opened until [retryAfter] has passed (`run_limit_exceeded`, `429`). */
     suspend fun defer(retryAfter: kotlin.time.Duration?) = store.transaction { hold(RUN_HOLD, retryAfter?.toJavaDuration()) }
 
+    /** The upload limit of the Device as of the last answer of Jobs, in bytes per second; null without one. */
+    suspend fun uploadBandwidthLimit(): Long? = null
+
     /** The server accepted the run of the Job: its request to run is spent. */
     suspend fun runOpened(jobId: String) = store.transaction {
         val copies = jobs()

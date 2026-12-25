@@ -10,7 +10,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** Native dialog that shows the hosts the app will talk to (app-android.md §3.5). */
 class NativeServerConfirmation(private val activity: () -> Activity?) : ServerConfirmation {
-    override suspend fun confirm(hosts: List<String>): Boolean {
+    override suspend fun confirm(servers: List<ServerToConfirm>): Boolean {
         val activity = activity() ?: return false
         return suspendCancellableCoroutine { continuation ->
             activity.runOnUiThread {
@@ -21,7 +21,7 @@ class NativeServerConfirmation(private val activity: () -> Activity?) : ServerCo
                 var accepted = false
                 val dialog = AlertDialog.Builder(activity)
                     .setTitle(R.string.server_confirmation_title)
-                    .setMessage(activity.getString(R.string.server_confirmation_message, hosts.joinToString("\n")))
+                    .setMessage(activity.getString(R.string.server_confirmation_message, servers.joinToString("\n") { it.authority }))
                     .setPositiveButton(R.string.server_confirmation_accept) { _, _ -> accepted = true }
                     .setNegativeButton(R.string.server_confirmation_cancel, null)
                     .create()

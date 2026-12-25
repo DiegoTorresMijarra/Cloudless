@@ -1,5 +1,6 @@
 package app.devicecloud.android
 
+import android.content.Intent
 import android.webkit.CookieManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -9,6 +10,7 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import androidx.webkit.WebViewFeature
 import app.devicecloud.backup.bridge.AuthorizationPolicy
 import java.util.Collections
 import okhttp3.mockwebserver.Dispatcher
@@ -18,6 +20,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,12 +46,18 @@ class AuthorizationTest {
         }
         server.start()
         origin = "http://localhost:${server.port}"
-        scenario = ActivityScenario.launch(MainActivity::class.java)
+        // Not the launcher Intent: the instrumentation may start the Activity on top of one of its own.
+        scenario = ActivityScenario.launch(Intent(instrumentation.targetContext, MainActivity::class.java))
         shell = Shell(scenario)
         shell.waitForApp()
+        // After the launch so that @After finds everything it closes.
+        assumeTrue(
+            "The bridge needs WEB_MESSAGE_LISTENER, which this WebView does not have",
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
+        )
 
         shell.evaluate("Capacitor.Plugins.DeviceCloudBackup.configureServer({ url: '$origin' }); 0")
-        find(By.res("android:id/button1")).click()
+        find(By.res("android:id/button1").enabled(true)).click()
         shell.waitUntil { shell.await(CONFIGURED_URL) == origin }
         shell.evaluate(
             "window.__callback = null; Capacitor.Plugins.DeviceCloudBackup" +
@@ -106,6 +115,24 @@ class AuthorizationTest {
         assertEquals("resolved", outcome())
         shell.waitUntil { shell.evaluate("window.__callback") is String }
         assertEquals("${AuthorizationPolicy.REDIRECT_URI}?code=abc&state=xyz", shell.evaluate("window.__callback"))
+    }
+
+    @Test
+    fun comingBackThroughTheIconKeepsTheSignInOpen() {
+        openSignIn()
+        find(By.text("Entrar"))
+        val launcher = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClass(instrumentation.targetContext, MainActivity::class.java)
+
+        device.pressHome()
+        instrumentation.targetContext.startActivity(Intent(launcher).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        find(By.text("Entrar"))
+        // A second shell on top of the task closes itself: the identifier keeps the scenario from following it.
+        scenario.onActivity { it.startActivity(Intent(launcher).setIdentifier("again")) }
+        find(By.text("Entrar")).click()
+
+        assertEquals("resolved", outcome())
     }
 
     @Test

@@ -9,10 +9,12 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.webkit.WebViewFeature
 import androidx.test.platform.app.InstrumentationRegistry
 import app.devicecloud.backup.bridge.OpenIdProbe
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.util.Collections
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import kotlinx.coroutines.runBlocking
@@ -22,7 +24,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -35,7 +40,8 @@ class ShellTest {
 
     @Before
     fun start() {
-        scenario = ActivityScenario.launch(MainActivity::class.java)
+        // Not the launcher Intent: the instrumentation may start the Activity on top of one of its own.
+        scenario = ActivityScenario.launch(Intent(instrumentation.targetContext, MainActivity::class.java))
         shell = Shell(scenario)
         shell.waitForApp()
     }
@@ -54,7 +60,37 @@ class ShellTest {
                 "s.setAttribute('onclick', 'window.__inline = true'); s.click(); 0",
         )
         assertEquals(false, shell.evaluate("window.__inline === true"))
-        assertEquals("0.1.0", shell.await("Capacitor.Plugins.DeviceCloudBackup.getShellConfig().then(c => c.appVersion)"))
+    }
+
+    @Test
+    fun theBridgeAnswersTheApp() {
+        assumeTrue(NEEDS_LISTENER, WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+
+        assertEquals("0.1.0", shell.await(APP_VERSION))
+    }
+
+    /** The WebView of the API 29 image (74) has no `WEB_MESSAGE_LISTENER`. */
+    @Test
+    fun anOldWebViewGetsBridgeUnsupported() {
+        assumeFalse(
+            "This WebView has WEB_MESSAGE_LISTENER",
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
+        )
+
+        assertEquals("error:bridge_unsupported", shell.await(APP_VERSION))
+    }
+
+    @Ignore("base-uri 'none' (app-android.md §3.2) rompe la recarga en rutas anidadas: pendiente del usuario")
+    @Test
+    fun aReloadOfANestedRoutePaintsTheApp() {
+        shell.evaluate("window.__before = true; history.pushState(null, '', '/setup/server'); location.reload(); 0")
+
+        shell.waitUntil {
+            shell.evaluate(
+                "!window.__before && document.readyState === 'complete' && " +
+                    "!!document.querySelector('app-root')?.firstElementChild",
+            ) == true
+        }
     }
 
     @Test
@@ -77,14 +113,30 @@ class ShellTest {
 
     @Test
     fun otherSchemesNeverReplaceTheApp() {
-        val urls = listOf("data:text/html,x", "blob:https://localhost/1", "intent://x#Intent;end")
+        val started = Collections.synchronizedList(mutableListOf<Intent>())
+        // Sees every Activity the app tries to start and lets none of them through.
+        val everything = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                started += intent
+                return Instrumentation.ActivityResult(0, null)
+            }
+        }
+        instrumentation.addMonitor(everything)
 
-        urls.forEach { url -> shell.evaluate("location.href = '$url'; 0") }
-        // A later navigation of the app proves that the earlier ones have been decided.
-        shell.evaluate("location.href = '/after'; 0")
-        shell.waitUntil { shell.evaluate("location.pathname") == "/after" }
+        try {
+            listOf("data:text/html,x", "blob:https://localhost/1", "intent://x#Intent;end").forEachIndexed { i, url ->
+                shell.evaluate("location.href = '$url'; 0")
+                // A later navigation of the app proves that this one has been decided.
+                shell.evaluate("location.href = '/after-$i'; 0")
+                shell.waitUntil { shell.evaluate("location.pathname") == "/after-$i" }
+                shell.waitForApp()
 
-        assertEquals("https://localhost", shell.evaluate("location.origin"))
+                assertEquals(url, "https://localhost", shell.evaluate("location.origin"))
+                assertEquals(url, emptyList<Intent>(), started.toList())
+            }
+        } finally {
+            instrumentation.removeMonitor(everything)
+        }
     }
 
     @Test
@@ -125,19 +177,40 @@ class ShellTest {
     }
 
     @Test
-    fun aServerWithACertificateOfAnUnknownAuthorityFails() {
+    fun aServerWithACertificateOfAnUnknownAuthorityFails() =
+        probe(selfSignedContext()) { responds, requests -> assertEquals(false to 0, responds to requests) }
+
+    /** The same server with a certificate of an authority the build trusts is accepted. */
+    @Test
+    fun aServerWithACertificateOfATrustedAuthorityAnswers() =
+        probe(trustedContext()) { responds, requests -> assertEquals(true to 1, responds to requests) }
+
+    private fun probe(context: SSLContext, verify: (responds: Boolean, requests: Int) -> Unit) {
         val server = MockWebServer()
-        server.useHttps(selfSignedContext().socketFactory, false)
+        server.useHttps(context.socketFactory, false)
         server.enqueue(MockResponse().setBody("""{"issuer":"x"}"""))
         server.start()
 
         try {
-            val origin = "https://localhost:${server.port}"
-            assertFalse(runBlocking { OpenIdProbe(5_000).responds(origin) })
-            assertEquals(0, server.requestCount)
+            val responds = runBlocking { OpenIdProbe(5_000).responds("https://localhost:${server.port}") }
+            verify(responds, server.requestCount)
         } finally {
             server.shutdown()
         }
+    }
+
+    /** The certificate of `localhost` that the build signs with the test authority of `debug-overrides`. */
+    private fun trustedContext(): SSLContext {
+        val password = "changeit".toCharArray()
+        val store = KeyStore.getInstance("PKCS12")
+        instrumentation.context.assets.open("devicecloud_test_leaf.p12").use { store.load(it, password) }
+        return serverContext(store, password)
+    }
+
+    private fun serverContext(store: KeyStore, password: CharArray?): SSLContext {
+        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+            .apply { init(store, password) }
+        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }
     }
 
     private fun shellCommand(command: String): String =
@@ -159,12 +232,12 @@ class ShellTest {
             )
             generateKeyPair()
         }
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, null) }
-        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }
+        return serverContext(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }, null)
     }
 
     private companion object {
         const val ALIAS = "shell-test-untrusted"
+        const val APP_VERSION = "Capacitor.Plugins.DeviceCloudBackup.getShellConfig().then(c => c.appVersion)"
+        const val NEEDS_LISTENER = "The bridge needs WEB_MESSAGE_LISTENER, which this WebView does not have"
     }
 }

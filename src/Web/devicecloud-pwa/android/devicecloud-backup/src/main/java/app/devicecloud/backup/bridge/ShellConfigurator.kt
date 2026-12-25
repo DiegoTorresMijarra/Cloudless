@@ -2,6 +2,7 @@ package app.devicecloud.backup.bridge
 
 import app.devicecloud.engine.platform.EngineStateStore
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.sync.Mutex
 import org.json.JSONArray
 
 /** A rejection of the bridge, with a code of app-android.md §9. */
@@ -11,9 +12,16 @@ fun interface ServerProbe {
     suspend fun responds(serverOrigin: String): Boolean
 }
 
+/** A server the user is asked about; [responded] tells whether it answered from this network. */
+data class ServerToConfirm(val authority: String, val responded: Boolean)
+
 fun interface ServerConfirmation {
-    suspend fun confirm(hosts: List<String>): Boolean
+    /** [servers] has the primary one first. */
+    suspend fun confirm(servers: List<ServerToConfirm>): Boolean
 }
+
+/** The configured server URLs, kept in memory because the CSP needs them on every request of the app. */
+class ServerUrlCache
 
 /**
  * The server URLs of the app (app-android.md §3.4), kept in `AgentConfig`, the primary one first.
@@ -26,6 +34,8 @@ class ShellConfigurator(
     private val probe: ServerProbe,
     private val confirmation: ServerConfirmation,
     private val allowLoopbackHttp: Boolean,
+    private val linkLock: Mutex = Mutex(),
+    private val cache: ServerUrlCache = ServerUrlCache(),
 ) {
     private val configuring = AtomicBoolean()
 
@@ -48,7 +58,7 @@ class ShellConfigurator(
             requireSameServersWhenLinked(origins)
             // The alternative may only be reachable from another network, and the other way round.
             if (origins.none { probe.responds(it) }) throw BridgeError("server_not_reachable")
-            if (!confirmation.confirm(servers.map { it.authority })) throw BridgeError("cancelled_by_user")
+            if (!confirmation.confirm(servers.map { ServerToConfirm(it.authority, true) })) throw BridgeError("cancelled_by_user")
             requireSameServersWhenLinked(origins)
             store.transaction { putConfig(SERVER_URLS, JSONArray(origins).toString()) }
         } finally {

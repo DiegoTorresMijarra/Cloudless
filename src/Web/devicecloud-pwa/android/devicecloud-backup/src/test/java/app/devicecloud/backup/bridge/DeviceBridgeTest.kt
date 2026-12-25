@@ -73,7 +73,7 @@ class DeviceBridgeTest {
     private var configured = true
     private var supported = true
     private var missing = emptyMap<String, List<String>>()
-    private var runControl: RunControl? = null
+    private var runControl: RunCommands? = null
     private val plugin by lazy { plugin() }
 
     private fun plugin(): DeviceCloudBackupPlugin {
@@ -446,7 +446,7 @@ class DeviceBridgeTest {
     @Test
     fun passesRunNowAndStopToTheirControl() {
         val asked = mutableListOf<String?>()
-        runControl = object : RunControl {
+        runControl = object : RunCommands {
             override suspend fun runNow(jobId: String?) {
                 asked.add(jobId)
             }

@@ -34,11 +34,11 @@ class ShellHost(
     val status: suspend () -> JSObject = { JSObject() },
     /** Outlives the activity: a link that waits for its answer has to end confirmed or rejected. */
     val linkScope: CoroutineScope = scope,
-    val runControl: RunControl? = null,
+    val runControl: RunCommands? = null,
 )
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
-interface RunControl {
+interface RunCommands {
     suspend fun runNow(jobId: String?)
 
     suspend fun stop()
@@ -171,7 +171,7 @@ class DeviceCloudBackupPlugin : Plugin() {
             call.resolve(result)
         }
 
-    private fun controllingRuns(call: PluginCall, action: suspend (RunControl) -> Unit) = guarded(call) { host ->
+    private fun controllingRuns(call: PluginCall, action: suspend (RunCommands) -> Unit) = guarded(call) { host ->
         val runs = host.runControl ?: return@guarded call.unimplemented()
         action(runs)
         call.resolve()

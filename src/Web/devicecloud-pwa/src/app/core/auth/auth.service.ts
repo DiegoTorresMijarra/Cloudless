@@ -3,10 +3,10 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { OidcSecurityService } from 'angular-auth-oidc-client';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { IdentityApi, Me } from '../../shared/api/identity-api';
 import { LockManagerLike, RefreshCoordinator, browserLocks } from './refresh-coordinator';
-import { PWA_CLIENT_ID } from './auth-config';
+import { oidcClientId } from './auth-config';
 import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage, TokenResponse } from './security-storage';
 
 /** Web Locks of the browser, or an in-tab mutex where they do not exist. */
@@ -30,6 +30,8 @@ export const AUTH_TIMINGS = new InjectionToken<AuthTimings>('AUTH_TIMINGS', {
 
 /** Seconds before expiry at which an access token is renewed before use. */
 const EXPIRY_SKEW_MS = 30_000;
+/** The library retries the code exchange for ever while there is no network. */
+const EXCHANGE_TIMEOUT_MS = 30_000;
 /** Route to come back to after the login; per tab. */
 const RETURN_URL_KEY = 'dc.auth.returnUrl';
 
@@ -102,10 +104,14 @@ export class AuthService {
     this.oidc.authorize(AUTH_CONFIG_ID);
   }
 
-  /** Redeems the code of `/auth/callback`. Returns the route to go to, or null if the sign in failed. */
-  async completeCallback(): Promise<string | null> {
+  /**
+   * Redeems the code of `/auth/callback` or, in the Android app, of the callback `url` of the sign-in screen.
+   * Returns the route to go to, or null if the sign in failed.
+   */
+  async completeCallback(url?: string): Promise<string | null> {
     try {
-      const result = await firstValueFrom(this.oidc.checkAuth(undefined, AUTH_CONFIG_ID));
+      const exchange = this.oidc.checkAuth(url, AUTH_CONFIG_ID);
+      const result = await firstValueFrom(url ? exchange.pipe(timeout(EXCHANGE_TIMEOUT_MS)) : exchange);
       if (!result.isAuthenticated || !(await this.loadUser())) return null;
     } catch {
       return null;
@@ -164,7 +170,7 @@ export class AuthService {
   private async performRefresh(): Promise<boolean> {
     const refreshToken = this.storage.refreshToken();
     if (!refreshToken) return false;
-    const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: PWA_CLIENT_ID, refresh_token: refreshToken });
+    const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: oidcClientId(this.shell), refresh_token: refreshToken });
     let headers = new HttpHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' });
     // Past the service worker. The Android app has none, and the CORS of the server does not allow the header.
     if (!this.shell.native) headers = headers.set('ngsw-bypass', 'true');

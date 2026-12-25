@@ -39,6 +39,7 @@ describe('error catalog (pwa.md section 6)', () => {
     'server_change_requires_unlink',
     'cancelled_by_user',
     'bridge_unsupported',
+    'not_configured',
   ])('has an own Spanish text for the bridge code %s', (code) => {
     expect(describeBridgeError(code)).not.toBe(describeBridgeError('algo_nuevo'));
   });

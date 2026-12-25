@@ -11,12 +11,20 @@ const config = (over: Partial<ShellConfig> = {}): ShellConfig => ({
 });
 
 function android(getShellConfig: DeviceCloudBackup['getShellConfig']): NativePlatform {
-  return { native: true, bridge: { getShellConfig, configureServer: () => Promise.resolve() } };
+  return {
+    native: true,
+    bridge: {
+      getShellConfig,
+      configureServer: () => Promise.resolve(),
+      openAuthorization: () => Promise.resolve(),
+      addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
+    },
+  };
 }
 
 describe('shell configuration read before the start (issue 0244)', () => {
   it('in the browser changes nothing and does not call the bridge', async () => {
-    const bridge = { getShellConfig: vi.fn(), configureServer: vi.fn() };
+    const bridge = { getShellConfig: vi.fn(), configureServer: vi.fn(), openAuthorization: vi.fn(), addListener: vi.fn() };
     expect(await readShell({ native: false, bridge })).toEqual(BROWSER_SHELL);
     expect(bridge.getShellConfig).not.toHaveBeenCalled();
   });

@@ -8,5 +8,10 @@ const notAvailable = (): Promise<never> => Promise.reject(Object.assign(new Erro
  */
 export const NATIVE_PLATFORM: NativePlatform = {
   native: false,
-  bridge: { getShellConfig: notAvailable, configureServer: notAvailable },
+  bridge: {
+    getShellConfig: notAvailable,
+    configureServer: notAvailable,
+    openAuthorization: notAvailable,
+    addListener: notAvailable,
+  },
 };

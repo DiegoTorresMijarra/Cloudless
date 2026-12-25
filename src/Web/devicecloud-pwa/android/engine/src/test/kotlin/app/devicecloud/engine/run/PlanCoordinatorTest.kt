@@ -1,6 +1,14 @@
 package app.devicecloud.engine.run
 
 import app.devicecloud.engine.protocol.v1.DeletionSummary
+import app.devicecloud.engine.alert.AlertRules
+import app.devicecloud.engine.platform.AlertKind
+import app.devicecloud.engine.platform.EngineAlert
+import app.devicecloud.engine.platform.JobCopy
+import app.devicecloud.engine.platform.Notifier
+import app.devicecloud.engine.session.SessionState
+import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.BatchState
 import app.devicecloud.engine.platform.IndexState
@@ -225,7 +233,83 @@ class PlanCoordinatorTest {
 
         assertEquals(PlanOutcome.Rejected("job_not_authorized"), outcome)
         assertEquals(listOf("open"), server.calls)
-        assertTrue(world.runs().isEmpty())
+        assertEquals(1, world.runs().size)
+        val run = world.lastRun()
+        assertEquals(RunPhase.Failed, run.phase)
+        assertEquals("job_not_authorized", run.endReason)
+        assertNull(run.serverRunId)
+    }
+
+    // The refused attempt counts as the one of the pauta, and alerts as a failed run, once in 24 h.
+    @Test
+    fun aRefusedOpenAlertsOnceADayAndWaitsForTheNextPauta() {
+        world.write("a")
+        inTheCatalog(receivedAt = world.scan.clock.wallNow().minus(Duration.ofDays(1)))
+        server.openError = ProtocolException(409, "job_target_unavailable")
+        val alerts = mutableListOf<EngineAlert>()
+        val rules = AlertRules(world.scan.store, world.scan.clock, recording(alerts), "1.0.0") { SessionState.Active }
+        assertEquals(listOf(world.job.id), due())
+
+        world.plan()
+        runBlocking { rules.evaluate() }
+
+        assertEquals(listOf(AlertKind.RunFailed), alerts.map { it.kind })
+        assertEquals(emptyList<String>(), due())
+
+        // The next pauta: refused again, and nothing more is said that day.
+        world.scan.clock.advance(Duration.ofHours(2))
+        assertEquals(listOf(world.job.id), due())
+        world.plan()
+        runBlocking { rules.evaluate() }
+        assertEquals(1, alerts.size)
+        assertEquals(2, world.runs().size)
+
+        world.scan.clock.advance(Duration.ofHours(23))
+        world.plan()
+        runBlocking { rules.evaluate() }
+        assertEquals(2, alerts.size)
+    }
+
+    @Test
+    fun aRunLeftUnfinishedEndsWhenItsOpenIsRefused() {
+        world.write("a", "b")
+        server.batchError = { IOException("cut") }
+        assertTrue(world.plan() is PlanOutcome.Interrupted)
+        server.openError = ProtocolException(409, "job_target_unavailable")
+
+        world.plan()
+
+        val run = world.runs().single()
+        assertEquals(RunPhase.Failed, run.phase)
+        assertEquals("job_target_unavailable", run.endReason)
+        assertEquals(emptyList<Any>(), world.pending())
+    }
+
+    // Not failures: the catalog says so at its next query.
+    @Test
+    fun aDisabledOrDeletedJobLeavesNoRun() {
+        world.write("a")
+        for (code in listOf("job_disabled", "job_not_found")) {
+            server.openError = ProtocolException(409, code)
+
+            assertEquals(PlanOutcome.Rejected(code), world.plan())
+
+            assertEquals(emptyList<Any>(), world.runs())
+        }
+    }
+
+    private fun inTheCatalog(receivedAt: Instant) = world.read {
+        replaceJobs(listOf(JobCopy(world.job.id, 1, true, world.job.toJson().toString(), receivedAt)))
+    }
+
+    private fun due() = runBlocking { world.scheduler.due().map { it.job.id } }
+
+    private fun recording(alerts: MutableList<EngineAlert>) = object : Notifier {
+        override fun alert(alert: EngineAlert) {
+            alerts += alert
+        }
+
+        override fun clear(kind: AlertKind, key: String) = Unit
     }
 
     @Test

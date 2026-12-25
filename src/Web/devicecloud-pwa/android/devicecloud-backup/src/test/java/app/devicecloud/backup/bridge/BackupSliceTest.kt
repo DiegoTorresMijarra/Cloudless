@@ -167,6 +167,26 @@ class BackupSliceTest {
     }
 
     @Test
+    fun aCopyNowTheServerRefusesAlertsAndIsNotAskedForAgain() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        server.override = { request ->
+            val opens = request.method == "POST" && request.requestUrl!!.encodedPath == "/api/backup/runs"
+            if (opens) server.problem(409, "job_target_unavailable") else null
+        }
+
+        copyNow(JOB)
+
+        assertTrue("No alert: ${server.requests}", alert(AlertKind.RunFailed, JOB) != null)
+        assertEquals(emptyList<PendingUserRun>(), graph.store.transaction { pendingUserRuns() })
+        // The continuation: the order is spent and the pauta is not yet due.
+        val opened = server.requests.count { it == "POST /api/backup/runs" }
+        startTheTick()
+        runTheWork()
+        assertEquals(opened, server.requests.count { it == "POST /api/backup/runs" })
+    }
+
+    @Test
     fun aDueJobIsCopiedAndTheIndexIsConfirmed() {
         server.jobs = listOf(server.job(JOB, PHOTOS))
 

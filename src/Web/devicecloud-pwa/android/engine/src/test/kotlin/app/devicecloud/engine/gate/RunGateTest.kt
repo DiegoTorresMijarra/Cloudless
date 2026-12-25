@@ -1,16 +1,25 @@
 package app.devicecloud.engine.gate
 
+import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.PendingUserRun
+import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.fakes.FakeEngineClock
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -140,7 +149,7 @@ class RunGateTest {
         assertEquals(clock.elapsedRealtime(), lease()?.heartbeatElapsed)
         assertEquals(listOf("photos"), pending())
 
-        gate.userRunDone(next!!)
+        gate.userRunDone(permit, next!!)
         assertNull(gate.releaseOrNext(permit))
         assertNull(lease())
     }
@@ -154,19 +163,108 @@ class RunGateTest {
         seconds(1)
         gate.tryAcquire(LeaseKind.UserInitiated, "photos")
 
-        gate.userRunDone(first)
+        gate.userRunDone(permit, first)
 
         assertEquals(PendingUserRun("photos", clock.wallNow()), gate.releaseOrNext(permit))
     }
 
     @Test
-    fun takingTheGateForAJobServesItsPendingRequest() = runBlocking<Unit> {
+    fun theCopyNowOfTheRunThatTakesTheGateStaysUntilItIsDone() = runBlocking<Unit> {
         gate("dead").tryAcquire(LeaseKind.Worker)
         gate("dead").tryAcquire(LeaseKind.UserInitiated, "photos")
 
-        gate("new").tryAcquire(LeaseKind.UserInitiated, "photos")
+        val gate = gate("new")
+        val permit = gate.tryAcquire(LeaseKind.UserInitiated, "photos")!!
 
+        // A process that dies now leaves the request to the next owner.
+        assertEquals(listOf("photos"), pending())
+
+        gate.userRunDone(permit, permit.request!!)
         assertEquals(emptyList<String>(), pending())
+        assertNull(gate.releaseOrNext(permit))
+    }
+
+    @Test
+    fun aCopyNowThatTakesAFreeGateIsNotedUntilItIsDone() = runBlocking<Unit> {
+        gate().tryAcquire(LeaseKind.UserInitiated, "photos")
+
+        assertEquals(listOf("photos"), pending())
+    }
+
+    @Test
+    fun whoeverLostTheLeaseCannotWrite() = runBlocking<Unit> {
+        val gate = gate()
+        val old = gate.tryAcquire(LeaseKind.Worker)!!
+        seconds(90)
+        val new = gate.tryAcquire(LeaseKind.UserInitiated)!!
+
+        val failure = runCatching { gate.transaction(old) { putConfig("written", "old") } }.exceptionOrNull()
+
+        assertTrue("$failure", failure is LeaseLost)
+        assertNull(store.transaction { config("written") })
+        gate.transaction(new) { putConfig("written", "new") }
+        assertEquals("new", store.transaction { config("written") })
+    }
+
+    @Test
+    fun aStaleOwnerDoesNotForgetARequest() = runBlocking<Unit> {
+        val gate = gate()
+        val old = gate.tryAcquire(LeaseKind.Worker)!!
+        seconds(90)
+        gate.tryAcquire(LeaseKind.Worker)
+        gate.tryAcquire(LeaseKind.UserInitiated, "photos")
+
+        gate.userRunDone(old, store.transaction { pendingUserRuns() }.single())
+
+        assertEquals(listOf("photos"), pending())
+    }
+
+    /** Suspends and honours cancellation before and after the commit, as the real store does. */
+    private inner class SuspendingStore(var afterCommit: () -> Unit = {}) : EngineStateStore {
+        override suspend fun <T> transaction(block: StateTransaction.() -> T): T {
+            yield()
+            val result = store.transaction(block)
+            afterCommit()
+            yield()
+            return result
+        }
+    }
+
+    @Test
+    fun aRunCancelledWhileItTakesTheGateDoesNotKeepIt() = runBlocking<Unit> {
+        val suspending = SuspendingStore()
+        var got = false
+        val run = launch(start = CoroutineStart.LAZY) {
+            RunGate(suspending, clock, "boot-1").tryAcquire(LeaseKind.UserInitiated, "photos")
+            got = true
+        }
+        suspending.afterCommit = { run.cancel() }
+
+        run.join()
+
+        assertFalse(got)
+        assertNull(lease())
+        assertEquals(listOf("photos"), pending())
+    }
+
+    @Test
+    fun aCancelledRunStillFreesTheGate() = runBlocking<Unit> {
+        val gate = RunGate(SuspendingStore(), clock, "boot-1")
+        val held = CompletableDeferred<Unit>()
+        val run = launch {
+            val permit = gate.tryAcquire(LeaseKind.Worker)!!
+            try {
+                held.complete(Unit)
+                awaitCancellation()
+            } finally {
+                gate.release(permit)
+            }
+        }
+        held.await()
+
+        run.cancelAndJoin()
+
+        assertNull(lease())
     }
 
     @Test

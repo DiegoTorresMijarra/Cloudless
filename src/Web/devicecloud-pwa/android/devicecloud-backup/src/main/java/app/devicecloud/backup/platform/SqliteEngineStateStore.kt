@@ -40,6 +40,11 @@ private val SIDE_FILES = listOf("-wal", "-shm", "-journal")
 /** What `state.db.mark` remembers of the base, outside of it. */
 private data class Mark(val dbId: String, val commits: Long, val generation: Long)
 
+private fun writeAndSync(file: File, bytes: ByteArray) = FileOutputStream(file).use {
+    it.write(bytes)
+    it.fd.sync()
+}
+
 /**
  * The state on the framework SQLite (app-android.md §5). A base that cannot be trusted (corrupt,
  * not migratable, or behind or other than the one of the mark) is set aside as
@@ -50,6 +55,7 @@ class SqliteEngineStateStore internal constructor(
     private val directory: File,
     private val credentials: CredentialStore,
     private val migrations: List<Migration> = STATE_MIGRATIONS,
+    private val writeDurably: (File, ByteArray) -> Unit = ::writeAndSync,
     private val now: () -> Instant = Instant::now,
 ) : EngineStateStore, AutoCloseable {
     constructor(context: Context, credentials: CredentialStore) : this(directoryOf(context), credentials)
@@ -122,6 +128,8 @@ class SqliteEngineStateStore internal constructor(
         }
         // Left without their base, they would be replayed over the new one.
         if (!main.exists()) SIDE_FILES.forEach { delete(File(main.path + it)) }
+        // Of processes that died while writing the mark.
+        directory.listFiles().orEmpty().filter { it.name.startsWith("$FILE_NAME.mark-") }.forEach { it.delete() }
         val db = try {
             openFile()
         } catch (e: SQLiteDatabaseCorruptException) {
@@ -140,6 +148,8 @@ class SqliteEngineStateStore internal constructor(
             val credential = if (version == 0) loadCredential() else null
             try {
                 migrate(db, version, credential)
+            } catch (e: NewerStateSchema) {
+                throw e
             } catch (e: Exception) {
                 // A failure on a new base, or one that may pass, says nothing about the data.
                 if (version == 0 || isTransient(e)) throw e
@@ -206,8 +216,11 @@ class SqliteEngineStateStore internal constructor(
         var created: Mark? = null
         db.beginTransaction()
         try {
-            migrations.drop(from).forEach { it(db) }
-            if (from == 0) {
+            // Read again inside: another connection may have migrated the base meanwhile.
+            val current = db.version
+            if (current > migrations.size) throw NewerStateSchema(current, migrations.size)
+            migrations.drop(current).forEach { it(db) }
+            if (current == 0) {
                 db.execSQL(
                     "INSERT INTO StoreMeta(Id, DbId, Commits) VALUES (1, ?, 0)",
                     arrayOf<Any>(UUID.randomUUID().toString()),
@@ -220,7 +233,14 @@ class SqliteEngineStateStore internal constructor(
         } finally {
             db.endTransaction()
         }
-        created?.let(::writeMark)
+        created?.let {
+            // The mark of the base before this one would get the new one set aside.
+            markFile.delete()
+            try {
+                writeMark(it)
+            } catch (_: IOException) {
+            }
+        }
     }
 
     /** `AgentConfig` of a new base. Whether the link was confirmed cannot be told from the credential. */
@@ -254,10 +274,7 @@ class SqliteEngineStateStore internal constructor(
     }
 
     private fun writeMark(mark: Mark) {
-        FileOutputStream(markTemp).use {
-            it.write("${mark.dbId} ${mark.commits} ${mark.generation}".toByteArray())
-            it.fd.sync()
-        }
+        writeDurably(markTemp, "${mark.dbId} ${mark.commits} ${mark.generation}".toByteArray())
         if (!markTemp.renameTo(markFile)) throw IOException("Cannot write the mark of the state")
     }
 

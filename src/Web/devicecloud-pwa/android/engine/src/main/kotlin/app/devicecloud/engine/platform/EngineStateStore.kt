@@ -85,5 +85,6 @@ interface StateTransaction {
     /** Removes what was backed up and how: Jobs, sources, index, runs, plan, requests and notices. Keeps the rest. */
     fun deleteBackupData()
 
+    /** Empties every table but the lease: its run may be alive, and it frees itself otherwise. */
     fun deleteAll()
 }

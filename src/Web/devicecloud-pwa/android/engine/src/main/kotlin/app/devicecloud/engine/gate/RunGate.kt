@@ -8,12 +8,20 @@ import app.devicecloud.engine.platform.RunLease
 import app.devicecloud.engine.platform.StateTransaction
 import java.time.Duration
 import java.util.UUID
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Proof of holding the lease. */
-data class RunPermit(val ownerId: String, val kind: LeaseKind)
+data class RunPermit(val ownerId: String, val kind: LeaseKind, val request: PendingUserRun? = null)
+
+/** The lease is someone else's now: nothing was written and the run must stop. */
+class LeaseLost : Exception("The run lease belongs to another owner")
 
 /**
  * A single Execution at a time (app-android.md §7.6): the process mutex serializes the operations
@@ -24,24 +32,28 @@ class RunGate(
     private val clock: EngineClock,
     private val bootId: String,
     private val newOwnerId: () -> String = { UUID.randomUUID().toString() },
+    private val mutex: Mutex = processMutex,
 ) {
     /**
-     * Null when another run holds the gate; a "copy now" ([userJobId]) is then noted for the owner.
-     * Taking the gate for a Job serves its noted request.
+     * A "copy now" ([userJobId]) is noted before anything else and stays until [userRunDone]: a run
+     * that dies or is rejected leaves it to the next owner. Null when another run holds the gate;
+     * a caller cancelled meanwhile does not keep it either.
      */
-    suspend fun tryAcquire(kind: LeaseKind, userJobId: String? = null): RunPermit? = transaction {
-        val lease = runLease()
-        val free = lease == null || lease.ownerBootId != bootId ||
-            clock.elapsedRealtime() - lease.heartbeatElapsed >= EXPIRY
-        if (!free) {
-            if (userJobId != null) putPendingUserRun(PendingUserRun(userJobId, clock.wallNow()))
-            return@transaction null
+    suspend fun tryAcquire(kind: LeaseKind, userJobId: String? = null): RunPermit? {
+        val permit = transaction {
+            val now = clock.wallNow()
+            val request = userJobId?.let { PendingUserRun(it, now) }?.also { putPendingUserRun(it) }
+            val lease = runLease()
+            val free = lease == null || lease.ownerBootId != bootId ||
+                clock.elapsedRealtime() - lease.heartbeatElapsed >= EXPIRY
+            if (!free) return@transaction null
+            val permit = RunPermit(newOwnerId(), kind, request)
+            putRunLease(RunLease(permit.ownerId, bootId, kind, now, now, clock.elapsedRealtime()))
+            permit
         }
-        val permit = RunPermit(newOwnerId(), kind)
-        val now = clock.wallNow()
-        putRunLease(RunLease(permit.ownerId, bootId, kind, now, now, clock.elapsedRealtime()))
-        if (userJobId != null) deletePendingUserRun(userJobId)
-        permit
+        if (permit != null && !currentCoroutineContext().isActive) release(permit)
+        currentCoroutineContext().ensureActive()
+        return permit
     }
 
     /** False when the lease is no longer the caller's: the run must stop. */
@@ -56,9 +68,15 @@ class RunGate(
         pendingUserRuns().firstOrNull().also { if (it == null) putRunLease(null) }
     }
 
-    /** Forgets the request unless it was repeated while its Job ran. */
-    suspend fun userRunDone(request: PendingUserRun): Unit = transaction {
-        if (request in pendingUserRuns()) deletePendingUserRun(request.jobId)
+    /** Everything the engine writes during a run goes through here, checked in the same transaction. */
+    suspend fun <T> transaction(permit: RunPermit, block: StateTransaction.() -> T): T = transaction {
+        if (runLease()?.ownerId != permit.ownerId) throw LeaseLost()
+        block()
+    }
+
+    /** Forgets the request unless it was repeated while its Job ran, or the lease is no longer the caller's. */
+    suspend fun userRunDone(permit: RunPermit, request: PendingUserRun): Unit = transaction {
+        if (runLease()?.ownerId == permit.ownerId && request in pendingUserRuns()) deletePendingUserRun(request.jobId)
     }
 
     /** Frees the gate and keeps the noted requests. */
@@ -78,8 +96,9 @@ class RunGate(
         return true
     }
 
+    /** Not cancellable: a cancelled run must still be able to free the gate. */
     private suspend fun <T> transaction(block: StateTransaction.() -> T): T =
-        processMutex.withLock { store.transaction(block) }
+        withContext(NonCancellable) { mutex.withLock { store.transaction(block) } }
 
     companion object {
         val HEARTBEAT_INTERVAL: Duration = Duration.ofSeconds(30)

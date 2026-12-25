@@ -36,6 +36,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -322,13 +323,13 @@ abstract class EngineStateStoreContract {
         val permits = runBlocking {
             (0 until 20).map { i ->
                 async(Dispatchers.Default) {
-                    RunGate(stores[i % 2], clock, "boot").tryAcquire(LeaseKind.Worker, "job$i")
+                    RunGate(stores[i % 2], clock, "boot", mutex = Mutex()).tryAcquire(LeaseKind.Worker, "job$i")
                 }
             }.awaitAll()
         }
 
         assertEquals(1, permits.count { it != null })
-        assertEquals(19, runBlocking { stores[1].transaction { pendingUserRuns() } }.size)
+        assertEquals(20, runBlocking { stores[1].transaction { pendingUserRuns() } }.size)
         assertEquals(permits.firstNotNullOf { it }.ownerId, tx { runLease() }?.ownerId)
     }
 
@@ -404,7 +405,7 @@ abstract class EngineStateStoreContract {
     }
 
     @Test
-    fun deleteAllEmptiesTheStore() {
+    fun deleteAllEmptiesTheStoreButTheLeaseOfARunThatMayBeAlive() {
         tx {
             putConfig("deviceId", "d-1")
             replaceJobs(listOf(job("j1")))
@@ -416,6 +417,6 @@ abstract class EngineStateStoreContract {
         assertNull(tx { config("deviceId") })
         assertEquals(emptyList<JobCopy>(), tx { jobs() })
         assertNull(tx { indexEntry("j1", "a", "x") })
-        assertNull(tx { runLease() })
+        assertEquals("o1", tx { runLease() }?.ownerId)
     }
 }

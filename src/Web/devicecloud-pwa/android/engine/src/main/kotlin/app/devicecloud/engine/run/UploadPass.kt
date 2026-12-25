@@ -102,7 +102,7 @@ internal class UploadPass(
     }
 
     /** The uploads the server holds as pending: it may have some that were never saved here. */
-    private suspend fun adopt() {
+    suspend fun adopt() {
         val known = HashMap<String, Long>()
         var last = -1L
         gate.transaction(permit) {

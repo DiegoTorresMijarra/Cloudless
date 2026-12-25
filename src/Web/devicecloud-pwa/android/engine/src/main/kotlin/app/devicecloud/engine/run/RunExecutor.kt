@@ -178,7 +178,13 @@ class RunExecutor(
         // Setting it again would forget what was just sent.
         if (limiter.bytesPerSecond != rate) limiter.setRate(rate)
         val manual = trigger == RunTrigger.MANUAL || run.trigger == RunTrigger.MANUAL.wire
-        if (!manual && !conditionsHold(job) && pending(run, permit)) return RunOutcome.Paused
+        fun pass(halt: StopSignal) =
+            UploadPass(protocol, gate, clock, readers, files, settings, pause, run, job, limits, permit, halt)
+        if (!manual && !conditionsHold(job)) {
+            // The server may hold uploads that were never saved here: they are pending too.
+            pass(stop).adopt()
+            if (pending(run, permit)) return RunOutcome.Paused
+        }
 
         var paused = false
         val halt = MutableStateFlow<StopReason?>(null)
@@ -197,11 +203,8 @@ class RunExecutor(
                     }
                 },
             )
-            val pass = UploadPass(
-                protocol, gate, clock, readers, files, settings, pause, run, job, limits, permit,
-                // The stop of the caller is seen at once, not when the watcher gets to run.
-                StopSignal { stop.requested().takeIf { it.value != null } ?: halt },
-            )
+            // The stop of the caller is seen at once, not when the watcher gets to run.
+            val pass = pass(StopSignal { stop.requested().takeIf { it.value != null } ?: halt })
             try {
                 pass.upload()
             } catch (e: IOException) {

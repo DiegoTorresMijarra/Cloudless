@@ -2,6 +2,7 @@ package app.devicecloud.backup.bridge
 
 import app.devicecloud.engine.schedule.TickResult
 import app.devicecloud.backup.platform.SafPermissions
+import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.RunProgress
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -12,6 +13,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.util.Log
 import androidx.work.WorkManager
 import app.devicecloud.backup.platform.AndroidAppEnvironment
 import app.devicecloud.backup.platform.AndroidDeviceConditions
@@ -37,9 +39,12 @@ import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.session.DeviceSession
+import app.devicecloud.engine.session.SessionState
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,7 +70,21 @@ class AgentGraph private constructor(private val context: Context, private val v
 
     /** The local alerts (§10): what is new is shown and what is resolved taken back. */
     internal val alerts by lazy {
-        AlertRules(store, clock, notifier, environment.appVersion) { serverSession()?.session?.status()?.state }
+        AlertRules(store, clock, notifier, environment.appVersion) {
+            // Without a server there is nothing linked.
+            serverSession()?.session?.status()?.state ?: SessionState.None
+        }
+    }
+
+    /** Looks at what there is to alert of. A failure never reaches the caller: the next look finds the same. */
+    internal suspend fun showAlerts() {
+        try {
+            alerts.evaluate()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("DeviceCloud", "The alerts could not be looked at: ${e.javaClass.simpleName}")
+        }
     }
 
     /** `link` (0246) holds it while it saves the Device, and then invalidates [serverUrlCache]. */
@@ -104,23 +123,34 @@ class AgentGraph private constructor(private val context: Context, private val v
 
     internal var runSlice: RunSlice = RunSlice { permit, context -> BackupSlice(this).run(permit, context) }
     internal val jobs by lazy {
-        JobTicks(vault, store, clock, environment, { serverSession()?.session }, { background }, conditions)
+        JobTicks(
+            vault, store, clock, environment, { serverSession()?.session }, { background }, conditions,
+            onPass = ::showAlerts,
+        )
     }
 
     internal val updates by lazy {
         agentUpdates(context, environment, store, notifier, clock, jobs::channel)
     }
 
-    internal fun sliceRunner() = SliceRunner(
-        runGate,
-        runSlice,
-        conditions,
-        clock,
-        jobs::jobInfo,
-        userStopped = { store.holdStoppedRuns(clock) },
-        foregroundTimedOut = { store.foregroundTimedOut(clock) },
-        onProgress = { runProgress.tryEmit(it) },
-    )
+    internal fun sliceRunner(): SliceRunner {
+        // The deletions a plan leaves waiting are told when its uploads start, which may take long.
+        val uploading = ConcurrentHashMap.newKeySet<String>()
+        return SliceRunner(
+            runGate,
+            runSlice,
+            conditions,
+            clock,
+            jobs::jobInfo,
+            userStopped = { store.holdStoppedRuns(clock) },
+            foregroundTimedOut = { store.foregroundTimedOut(clock) },
+            onProgress = {
+                runProgress.tryEmit(it)
+                if (it.phase == RunPhase.Uploading && uploading.add(it.jobId)) processScope.launch { showAlerts() }
+            },
+            onClosed = ::showAlerts,
+        )
+    }
 
     /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
     internal fun stopByUser(): Job {
@@ -181,6 +211,7 @@ class AgentGraph private constructor(private val context: Context, private val v
         },
         fallbackName = fallbackName,
         withoutRuns = ::withoutRuns,
+        linkChanged = ::showAlerts,
     )
 
     fun statusReport() = DeviceStatusReport(

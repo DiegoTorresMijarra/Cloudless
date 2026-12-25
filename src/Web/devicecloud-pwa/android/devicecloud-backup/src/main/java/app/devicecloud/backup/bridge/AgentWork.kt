@@ -55,15 +55,23 @@ internal class JobTicks(
     private val sessions: suspend () -> DeviceSession?,
     private val background: () -> BackgroundScheduler,
     private val device: DeviceConditions? = null,
+    /** After a pass of the scheduler, however it went. */
+    private val onPass: suspend () -> Unit = {},
 ) {
-    suspend fun tick(): TickResult = scheduler()?.tick() ?: TickResult.Done
+    suspend fun tick(): TickResult = pass { it.tick() }
 
-    suspend fun refresh(): TickResult = scheduler()?.refresh() ?: TickResult.Done
+    suspend fun refresh(): TickResult = pass { it.refresh() }
 
     /** [refresh] for the app: what the answer makes useless is let go. */
-    suspend fun refreshAndTidy(permissions: SafPermissions): TickResult = scheduler()?.refresh { inUse ->
-        permissions.releaseUnused(inUse, clock.wallNow() - UNSAVED_CHOICE)
-    } ?: TickResult.Done
+    suspend fun refreshAndTidy(permissions: SafPermissions): TickResult = pass {
+        it.refresh { inUse -> permissions.releaseUnused(inUse, clock.wallNow() - UNSAVED_CHOICE) }
+    }
+
+    private suspend fun pass(run: suspend (Scheduler) -> TickResult): TickResult = try {
+        scheduler()?.let { run(it) } ?: TickResult.Done
+    } finally {
+        onPass()
+    }
 
     /** The one of the linked Device, with its session. */
     suspend fun channel(): HttpChannel? = session()?.channel

@@ -595,6 +595,9 @@ Decisión del usuario: la notificación obligatoria del servicio en primer plano
 - `POST_NOTIFICATIONS` (API 33+) se pide desde el estado del móvil al activar las copias; si se deniega, el backup sigue y el estado lo dice.
 - **Pantalla bloqueada**: `VISIBILITY_PRIVATE` con una versión pública sin nombres de Job, rutas ni ficheros («Device Cloud: hay un aviso de copia»).
 - Al tocar un aviso, la concha abre la PWA en la ruta de §3.5 (lista cerrada, nunca una URL).
+- **Cuándo se mira** (0250, decisión local): las reglas (`AlertRules`, en `engine`) se evalúan al cerrarse una Ejecución (al soltar el permiso de ejecución), al empezar sus subidas, tras cada pasada del planificador y al vincular o desvincular. Lo ya avisado se guarda con el estado del motor (`AlertState` y `Config`), así que no se repite tras la muerte del proceso ni aparece de golpe al conceder el permiso.
+- **Qué no es un fallo**: una Ejecución detenida por el usuario o por el sistema, o abandonada porque el Job o el plan han cambiado. Una Ejecución completada con `quota_exceeded` en algún fichero sí avisa.
+- **Cuándo se retira**: el fallo, con la siguiente copia correcta del Job; los borrados pendientes, cuando un cierre posterior ya no los trae (confirmarlos en la web no lo retira); la revinculación, al vincular; todos los de un Job que ya no está en el móvil.
 - E9 añadirá los avisos del servidor (aprobaciones, consulta periódica) sobre estos mismos canales o los suyos.
 
 ## 11. Actualización del APK

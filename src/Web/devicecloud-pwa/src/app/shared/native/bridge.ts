@@ -33,6 +33,34 @@ export type CredentialState =
 /** What Android still has to grant so that a source can be read (app-android.md section 9). */
 export type MissingPermission = 'media' | 'media_partial' | 'media_location' | 'all_files' | 'folder_access';
 
+/** A folder or file chosen as a source: its `clientPath`, kept byte by byte, and a name to propose (section 4.2). */
+export interface PickedDocument {
+  readonly clientPath: string;
+  readonly displayName: string;
+}
+
+export interface PickedFolder extends PickedDocument {
+  readonly local: boolean;
+}
+
+export interface PickOptions {
+  /** The `clientPath` of the source whose permission is asked again: only the same choice is accepted. */
+  readonly regrantFor?: string;
+}
+
+export interface MediaAccessResult {
+  /** Empty when the whole library can be copied. */
+  readonly missingPermissions: readonly MissingPermission[];
+  /** Android no longer shows its dialog: the permission is only given from the settings of the app. */
+  readonly blocked: boolean;
+}
+
+export interface AllFilesAccess {
+  readonly granted: boolean;
+  /** Whether it can be offered at all: not on Android 10 without legacy storage. */
+  readonly available: boolean;
+}
+
 export interface SourceStatus {
   readonly name: string;
   readonly kind?: string;
@@ -62,6 +90,8 @@ export interface StatusNotice {
   readonly key: string;
   readonly severity: 'info' | 'warning' | 'error';
   readonly at: string;
+  /** Only on a `quota_exceeded:{jobId}` notice, when the server said how much does not fit. */
+  readonly missingBytes?: number;
 }
 
 /** `getDeviceStatus()`: never a token, a credential or a path of the device. */
@@ -154,6 +184,16 @@ export interface DeviceCloudBackup {
   refreshJobs(): Promise<void>;
   runNow(options?: { readonly jobId?: string }): Promise<void>;
   stopRun(): Promise<void>;
+  /** The system picker of folders. Rejects with `cancelled_by_user`, `unsupported_provider` or `regrant_mismatch`. */
+  pickFolder(options?: PickOptions): Promise<PickedFolder>;
+  pickDocument(options?: PickOptions): Promise<PickedDocument>;
+  requestMediaAccess(): Promise<MediaAccessResult>;
+  getAllFilesAccess(): Promise<AllFilesAccess>;
+  openAllFilesAccessSettings(): Promise<void>;
+  /** Shows the system dialog, only from a button; resolves when it closes, whatever the answer (section 7.4). */
+  requestBatteryExemption(): Promise<void>;
+  requestNotificationPermission(): Promise<void>;
+  openNotificationSettings(): Promise<void>;
   /** The event is retained until a listener takes it. */
   addListener(event: 'authCallback', listener: (event: AuthCallbackEvent) => void): Promise<ListenerHandle>;
   addListener(event: 'statusChanged', listener: () => void): Promise<ListenerHandle>;
@@ -172,8 +212,10 @@ export function bridgeErrorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-/** The `data` of a rejected bridge call (only `link` and `unlink` send it). */
-export function bridgeErrorData(error: unknown): { readonly revoked?: boolean; readonly credentialState?: CredentialState } | null {
+/** The `data` of a rejected bridge call: `link` and `unlink` send it, and the update methods their `failure`. */
+export function bridgeErrorData(
+  error: unknown,
+): { readonly revoked?: boolean; readonly credentialState?: CredentialState; readonly failure?: UpdateFailure } | null {
   const data = (error as { data?: unknown } | null)?.data;
   return typeof data === 'object' && data !== null ? data : null;
 }

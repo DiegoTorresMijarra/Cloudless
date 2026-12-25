@@ -38,7 +38,7 @@ class AndroidNotifier(private val context: Context) : Notifier {
         val channel = channelOf(alert.kind)
         val notification = Notification.Builder(context, channel)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle(context.getString(titleOf(alert.kind)))
+            .setContentTitle(titleOf(alert))
             .setContentText(alert.jobName)
             .setContentIntent(open(routeOf(alert), tag))
             .setAutoCancel(true)
@@ -99,7 +99,7 @@ class AndroidNotifier(private val context: Context) : Notifier {
 
     /** A route that needs an id and does not get a valid one falls back to the status of the Device. */
     private fun routeOf(alert: EngineAlert): ShellRoute = when (alert.kind) {
-        AlertKind.RunFailed -> jobRoute(ShellRoute.JOB_RUNS, alert.jobId)
+        AlertKind.RunFailed -> jobRoute(ShellRoute.JOB_RUNS, alert.jobId, alert.runId)
         AlertKind.MassDeletionPending -> jobRoute(ShellRoute.PENDING_DELETIONS, alert.jobId, alert.runId)
         AlertKind.RelinkRequired -> ShellRoute(ShellRoute.RELINK)
         AlertKind.ProtocolUnsupported, AlertKind.UpdateAvailable -> ShellRoute(ShellRoute.UPDATE)
@@ -110,12 +110,14 @@ class AndroidNotifier(private val context: Context) : Notifier {
 
     private fun channelOf(kind: AlertKind) = if (kind == AlertKind.UpdateAvailable) CHANNEL_UPDATES else CHANNEL_ALERTS
 
-    private fun titleOf(kind: AlertKind) = when (kind) {
-        AlertKind.RunFailed -> R.string.alert_run_failed
-        AlertKind.MassDeletionPending -> R.string.alert_deletions_pending
-        AlertKind.RelinkRequired -> R.string.alert_relink
-        AlertKind.ProtocolUnsupported -> R.string.alert_protocol
-        AlertKind.UpdateAvailable -> R.string.alert_update
+    private fun titleOf(alert: EngineAlert): String = when (alert.kind) {
+        AlertKind.RunFailed -> context.getString(R.string.alert_run_failed)
+        AlertKind.MassDeletionPending -> (alert.count ?: 0).let {
+            context.resources.getQuantityString(R.plurals.alert_deletions_pending, it, it)
+        }
+        AlertKind.RelinkRequired -> context.getString(R.string.alert_relink)
+        AlertKind.ProtocolUnsupported -> context.getString(R.string.alert_protocol)
+        AlertKind.UpdateAvailable -> context.getString(R.string.alert_update)
     }
 
     private fun phaseOf(phase: RunPhase) = when (phase) {

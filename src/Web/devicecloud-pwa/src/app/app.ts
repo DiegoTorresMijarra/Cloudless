@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Router, RouterOutlet } from '@angular/router';
 import { ShellError } from './features/setup-server/shell-error';
-import { SHELL } from './shared/native/shell';
+import { DEVICE_CLOUD_BACKUP, SHELL } from './shared/native/shell';
+import { followShellNavigation } from './shared/native/shell-navigation';
 
 @Component({
   imports: [RouterOutlet, ShellError],
@@ -11,4 +12,9 @@ import { SHELL } from './shared/native/shell';
 })
 export class App {
   protected readonly shell = inject(SHELL);
+
+  constructor() {
+    if (this.shell.native && !this.shell.failure)
+      followShellNavigation(inject(DEVICE_CLOUD_BACKUP), inject(Router));
+  }
 }

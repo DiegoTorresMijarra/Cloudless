@@ -6,9 +6,10 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
+import { BackupApi } from '../../shared/api/backup-api';
 import { DeviceApi, DeviceSummary, IssuedLinkCode } from '../../shared/api/device-api';
 import { Me } from '../../shared/api/identity-api';
-import { DeviceStatus } from '../../shared/native/bridge';
+import { DeviceStatus, RunProgressEvent } from '../../shared/native/bridge';
 import { BROWSER_SHELL, DEVICE_CLOUD_BACKUP, SHELL } from '../../shared/native/shell';
 import { settle } from '../form-testing';
 
@@ -53,7 +54,16 @@ export interface Fakes {
     checkForUpdate: ReturnType<typeof vi.fn>;
     downloadUpdate: ReturnType<typeof vi.fn>;
     installUpdate: ReturnType<typeof vi.fn>;
+    runNow: ReturnType<typeof vi.fn>;
+    stopRun: ReturnType<typeof vi.fn>;
+    requestBatteryExemption: ReturnType<typeof vi.fn>;
+    requestNotificationPermission: ReturnType<typeof vi.fn>;
+    openNotificationSettings: ReturnType<typeof vi.fn>;
   };
+  /** Jobs and Runs of the server, as `BackupApi` reads them. */
+  readonly backup: { jobs: ReturnType<typeof vi.fn>; runs: ReturnType<typeof vi.fn> };
+  /** Fires `runProgress`. */
+  progress: (event: RunProgressEvent) => void;
   readonly api: { list: ReturnType<typeof vi.fn>; issueLinkCode: ReturnType<typeof vi.fn>; forceRelink: ReturnType<typeof vi.fn> };
   /** Fires `statusChanged`. */
   statusChanged: () => void;
@@ -64,7 +74,8 @@ export interface Fakes {
 }
 
 export function fakes(status: DeviceStatus = phone(), devices: DeviceSummary[] = []): Fakes {
-  const listeners: (() => void)[] = [];
+  const listeners: { readonly event: string; readonly listener: (event?: unknown) => void }[] = [];
+  const emit = (name: string, event?: unknown) => listeners.filter((l) => l.event === name).forEach((l) => l.listener(event));
   const gone = new Set<() => void>();
   let codes = 0;
   const user = signal<Me | null>(LUCIA);
@@ -76,17 +87,25 @@ export function fakes(status: DeviceStatus = phone(), devices: DeviceSummary[] =
       downloadUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
       installUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
       unlink: vi.fn(async () => undefined),
-      addListener: vi.fn(async (_event: string, listener: () => void) => {
-        listeners.push(listener);
-        return { remove: async () => void listeners.splice(listeners.indexOf(listener), 1) };
+      addListener: vi.fn(async (event: string, listener: (event?: unknown) => void) => {
+        const entry = { event, listener };
+        listeners.push(entry);
+        return { remove: async () => void listeners.splice(listeners.indexOf(entry), 1) };
       }),
+      runNow: vi.fn(async () => undefined),
+      stopRun: vi.fn(async () => undefined),
+      requestBatteryExemption: vi.fn(async () => undefined),
+      requestNotificationPermission: vi.fn(async () => undefined),
+      openNotificationSettings: vi.fn(async () => undefined),
     },
+    backup: { jobs: vi.fn(() => of([])), runs: vi.fn(() => of({ items: [], nextCursor: null })) },
+    progress: (event) => emit('runProgress', event),
     api: {
       list: vi.fn(() => of(devices)),
       issueLinkCode: vi.fn((deviceId?: string) => of(issued(`CODE-${++codes}`, deviceId ?? null))),
       forceRelink: vi.fn(() => of(undefined)),
     },
-    statusChanged: () => listeners.forEach((listener) => listener()),
+    statusChanged: () => emit('statusChanged'),
     user,
     online: signal(true),
     personGone: () => {
@@ -105,6 +124,7 @@ export async function render<T>(component: Type<T>, fake: Fakes): Promise<Compon
       { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } },
       { provide: DEVICE_CLOUD_BACKUP, useValue: fake.bridge },
       { provide: DeviceApi, useValue: fake.api },
+      { provide: BackupApi, useValue: fake.backup },
       {
         provide: AuthService,
         useValue: { user: fake.user, onPersonGone: (listener: () => void) => (gone.add(listener), () => gone.delete(listener)) },

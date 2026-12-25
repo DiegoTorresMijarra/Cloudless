@@ -162,7 +162,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
 
     for (const [download, text] of [
-      ['update_signature_mismatch', 'Este paquete no es una actualización válida de la app instalada'],
+      ['update_signature_mismatch', 'El APK descargado no está firmado con la misma clave que esta app: no se instala'],
       ['update_hash_mismatch', 'El APK descargado está dañado'],
     ] as const) {
       test(`APK rechazado (${download}): no se ofrece instalar`, async ({ page }) => {
@@ -190,6 +190,57 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByText(`${SERVER}/devices/install`)).toBeVisible();
       await expect(button(page, 'Buscar actualizaciones')).toHaveCount(0);
       await expectNoA11yViolations(page, 'actualizar desde el navegador');
+    });
+  });
+}
+
+const fotos = { jobId: 'j1', name: 'Fotos', enabled: true, sources: [{ name: 'Cámara', probe: 'ok', access: 'ok', missingPermissions: ['media_location'] }] };
+const restricted = { optimizationExempt: false, powerSaveOrIdle: false };
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`copias y batería, tema ${colorScheme} (issue 0249)`, () => {
+    test.use({ colorScheme });
+
+    test('estado, exención aceptada, «Copiar ahora» y «Detener»', async ({ page }) => {
+      const app = await launch(page, NAS);
+      app.server.devices.push(fakeDevice('d1', 'Pixel de Lucía'));
+      app.server.jobs.push({ id: 'j1', overdueSince: new Date(Date.now() - 3600_000).toISOString() });
+      const done = new Date(Date.now() - 4 * 3600_000).toISOString();
+      app.server.runs.push({ id: 'r1', state: 'completed', startedAt: done, finishedAt: done, endReason: null });
+      app.phone.status = { ...lucias, jobs: [fotos], battery: restricted, notificationsAllowed: false };
+      await open(page, app);
+
+      await expect(page.getByText('Optimización de batería activa: las copias pueden retrasarse')).toBeVisible();
+      await expect(page.getByText(/Última Ejecución correcta: \d/)).toBeVisible();
+      await expect(page.getByText('La copia «Fotos» va con retraso')).toBeVisible();
+      await expect(page.getByText('«Cámara y galería» no se copia')).toBeVisible();
+      await expectNoA11yViolations(page, 'copias con restricciones');
+
+      await button(page, 'Copiar ahora').click();
+      await expect(page.getByRole('progressbar', { name: 'Copia de «Fotos»' })).toBeVisible();
+      await expectNoA11yViolations(page, 'copiando');
+      await button(page, 'Detener').click();
+      await expect(page.getByRole('progressbar')).toHaveCount(0);
+      expect(app.calls.filter((c) => c.method === 'stopRun')).toHaveLength(1);
+
+      expect(app.calls.filter((c) => c.method === 'requestBatteryExemption')).toHaveLength(0);
+      await button(page, 'Quitar las restricciones de batería').click();
+      await expect(page.getByText('Sin restricciones de batería')).toBeVisible();
+      await expect(page.getByText('va con retraso')).toHaveCount(0);
+      await expectNoA11yViolations(page, 'sin restricciones');
+    });
+
+    test('exención rechazada: sigue activa y no se vuelve a pedir', async ({ page }) => {
+      const app = await launch(page, NAS);
+      app.server.devices.push(fakeDevice('d1', 'Pixel de Lucía'));
+      app.phone.status = { ...lucias, jobs: [fotos], battery: restricted };
+      app.phone.battery = 'reject';
+      await open(page, app);
+      await button(page, 'Quitar las restricciones de batería').click();
+      await expect.poll(() => app.calls.filter((c) => c.method === 'getDeviceStatus').length).toBeGreaterThan(1);
+      await expect(page.getByText('Optimización de batería activa: las copias pueden retrasarse')).toBeVisible();
+      await expect(button(page, 'Quitar las restricciones de batería')).toBeEnabled();
+      expect(app.calls.filter((c) => c.method === 'requestBatteryExemption')).toHaveLength(1);
     });
   });
 }

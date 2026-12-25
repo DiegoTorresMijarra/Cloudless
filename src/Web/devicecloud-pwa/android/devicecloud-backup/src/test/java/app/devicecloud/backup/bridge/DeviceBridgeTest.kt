@@ -531,6 +531,31 @@ class DeviceBridgeTest {
         listOf("access-secret", "refresh-secret", CODE).forEach { assertFalse(it in result.toString()) }
     }
 
+    /** «No cabe: faltan …» (issue 0249): the amount of the `507` goes with its notice. */
+    @Test
+    fun aQuotaNoticeSaysHowMuchIsMissing() {
+        link()
+        val now = clock.wallNow()
+        runBlocking {
+            store.transaction {
+                listOf(
+                    "quota_exceeded:a" to """{"code":"quota_exceeded","missingBytes":2147483648}""",
+                    "quota_exceeded:b" to """{"code":"quota_exceeded"}""",
+                    "quota_exceeded:c" to """{"code":"quota_exceeded","missingBytes":0}""",
+                ).forEach { (key, json) -> putStatusNote(StatusNote(key, app.devicecloud.engine.platform.Severity.Error, json, now)) }
+            }
+        }
+
+        val notices = status().getJSONArray("notices")
+        val missing = (0 until notices.length()).map { notices.getJSONObject(it) }
+            .associate { it.getString("key") to it.opt("missingBytes")?.toString() }
+
+        assertEquals(
+            mapOf("quota_exceeded:a" to "2147483648", "quota_exceeded:b" to null, "quota_exceeded:c" to null),
+            missing,
+        )
+    }
+
     @Test
     fun reportsJobsSourcesPermissionsAndNotices() {
         link()

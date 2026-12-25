@@ -48,6 +48,8 @@ class DeviceLinker(
     private val withoutRuns: suspend (suspend () -> Unit) -> Unit = { it() },
     /** Tells the server that the Runs it has open end here (§8.5). Never fails nor waits for long. */
     private val cancelOpenRuns: suspend () -> Unit = {},
+    /** Linked or unlinked: the alerts of before may be over. */
+    private val linkChanged: suspend () -> Unit = {},
 ) {
     /**
      * Exchanges [code], asks the user about the account the server answered with and confirms or revokes the link. A link
@@ -82,6 +84,7 @@ class DeviceLinker(
         }
         // The link is made: what is left to schedule comes back with the next start of the app.
         optional { startWork() }
+        optional { linkChanged() }
         account.deviceId
     }
 
@@ -112,7 +115,7 @@ class DeviceLinker(
                 }
             }
         } finally {
-            if (!unlinked) optional { startWork() }
+            optional { if (unlinked) linkChanged() else startWork() }
         }
     }
 

@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { describeBridgeError } from '../../core/http/error-messages';
-import { UpdateFailure, UpdateStatus, bridgeErrorCode } from '../../shared/native/bridge';
+import { UpdateFailure, UpdateStatus, bridgeErrorCode, bridgeErrorData } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP, SHELL } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { formatBytes } from '../../shared/ui/format';
@@ -133,7 +133,7 @@ export class AppUpdate {
   }
 
   private describeFailure({ failure, available }: UpdateStatus): string {
-    if (failure !== 'disk_full') return describeBridgeError(FAILURE_CODES[failure!]);
+    if (failure !== 'disk_full') return describeBridgeError(FAILURE_CODES[failure!], { failure: failure! });
     const full = $localize`No hay espacio suficiente para la actualización: libera espacio en el móvil y vuelve a intentarlo.`;
     return available ? `${full} ${$localize`La descarga ocupa ${formatBytes(available.sizeBytes)}:size:.`}` : full;
   }
@@ -156,6 +156,6 @@ export class AppUpdate {
         this.status.update((s) => s && { ...s, downloaded: false });
         break;
     }
-    this.error.set(describeBridgeError(code));
+    this.error.set(describeBridgeError(code, bridgeErrorData(error)));
   }
 }

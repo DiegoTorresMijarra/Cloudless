@@ -13,6 +13,14 @@ const plugin = vi.hoisted(() => ({
   refreshJobs: vi.fn(async () => undefined),
   runNow: vi.fn(async () => undefined),
   stopRun: vi.fn(async () => undefined),
+  pickFolder: vi.fn(async () => ({ clientPath: '/storage/emulated/0/DCIM', displayName: 'DCIM', local: true })),
+  pickDocument: vi.fn(async () => ({ clientPath: 'content://doc', displayName: 'informe.pdf' })),
+  requestMediaAccess: vi.fn(async () => ({ missingPermissions: ['media'], blocked: true })),
+  getAllFilesAccess: vi.fn(async () => ({ granted: false, available: true })),
+  openAllFilesAccessSettings: vi.fn(async () => undefined),
+  requestBatteryExemption: vi.fn(async () => undefined),
+  requestNotificationPermission: vi.fn(async () => undefined),
+  openNotificationSettings: vi.fn(async () => undefined),
   addListener: vi.fn(async () => ({ remove: async () => undefined })),
   checkForUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
   downloadUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: true })),
@@ -42,6 +50,15 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
     expect(plugin.openAuthorization).toHaveBeenCalledWith({ url: 'https://nas.local/connect/authorize?state=s' });
   });
 
+  it('forwards the requests for battery and notifications (issue 0249)', async () => {
+    await deviceCloudBackup.requestBatteryExemption();
+    await deviceCloudBackup.requestNotificationPermission();
+    await deviceCloudBackup.openNotificationSettings();
+    expect(plugin.requestBatteryExemption).toHaveBeenCalledTimes(1);
+    expect(plugin.requestNotificationPermission).toHaveBeenCalledTimes(1);
+    expect(plugin.openNotificationSettings).toHaveBeenCalledTimes(1);
+  });
+
   it('forwards the update of the app (issue 0251)', async () => {
     expect(await deviceCloudBackup.checkForUpdate()).toEqual({ installedVersion: '1.0.0', downloaded: false });
     expect((await deviceCloudBackup.downloadUpdate()).downloaded).toBe(true);
@@ -62,6 +79,17 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
     expect(plugin.stopRun).toHaveBeenCalled();
   });
 
+  it('forwards the choice of the sources (issue 0248)', async () => {
+    expect((await deviceCloudBackup.pickFolder({ regrantFor: 'content://tree' })).local).toBe(true);
+    expect((await deviceCloudBackup.pickDocument()).displayName).toBe('informe.pdf');
+    expect((await deviceCloudBackup.requestMediaAccess()).blocked).toBe(true);
+    expect((await deviceCloudBackup.getAllFilesAccess()).available).toBe(true);
+    await deviceCloudBackup.openAllFilesAccessSettings();
+    expect(plugin.pickFolder).toHaveBeenCalledWith({ regrantFor: 'content://tree' });
+    expect(plugin.pickDocument).toHaveBeenCalledWith(undefined);
+    expect(plugin.openAllFilesAccessSettings).toHaveBeenCalled();
+  });
+
   it('is a plain object: Angular must not find hooks or `then` on the plugin proxy', () => {
     expect(Object.getPrototypeOf(deviceCloudBackup)).toBe(Object.prototype);
     expect(Object.keys(deviceCloudBackup).sort()).toEqual([
@@ -69,12 +97,20 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
       'checkForUpdate',
       'configureServer',
       'downloadUpdate',
+      'getAllFilesAccess',
       'getDeviceStatus',
       'getShellConfig',
       'installUpdate',
       'link',
+      'openAllFilesAccessSettings',
       'openAuthorization',
+      'openNotificationSettings',
+      'pickDocument',
+      'pickFolder',
       'refreshJobs',
+      'requestBatteryExemption',
+      'requestMediaAccess',
+      'requestNotificationPermission',
       'runNow',
       'stopRun',
       'unlink',
@@ -83,7 +119,7 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
 });
 
 describe('the bridge in the browser (issue 0246)', () => {
-  it.each(['getDeviceStatus', 'link', 'unlink', 'refreshJobs', 'runNow', 'stopRun', 'checkForUpdate', 'downloadUpdate', 'installUpdate'] as const)('answers notAvailable to %s', async (method) => {
+  it.each(['getDeviceStatus', 'link', 'unlink', 'refreshJobs', 'runNow', 'stopRun', 'checkForUpdate', 'downloadUpdate', 'installUpdate', 'pickFolder', 'pickDocument', 'requestMediaAccess', 'getAllFilesAccess', 'openAllFilesAccessSettings'] as const)('answers notAvailable to %s', async (method) => {
     const call = NATIVE_PLATFORM.bridge[method] as (options: unknown) => Promise<unknown>;
     await expect(call({})).rejects.toMatchObject({ code: 'notAvailable' });
   });

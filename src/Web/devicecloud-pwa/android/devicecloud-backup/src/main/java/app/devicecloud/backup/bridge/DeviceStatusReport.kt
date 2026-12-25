@@ -57,7 +57,8 @@ class AndroidSourceAccess(private val context: Context) : SourceAccess {
         it.isReadPermission && (uri == tree || uri.startsWith("$tree/"))
     }
 
-    private companion object {
+    companion object {
+        /** The `clientPath` of the media library of the phone (§4.3). */
         const val MEDIA_LIBRARY = "content://media/external/file"
     }
 }
@@ -169,10 +170,16 @@ class DeviceStatusReport(
         return maxOf(next, now)
     }
 
-    private fun notice(note: StatusNote) = JSObject()
-        .put("key", note.key)
-        .put("severity", note.severity.name.lowercase())
-        .put("at", note.at.toString())
+    /** Of the detail of a note only what the page says is passed on: how much does not fit, if it is known. */
+    private fun notice(note: StatusNote): JSObject {
+        val notice = JSObject()
+            .put("key", note.key)
+            .put("severity", note.severity.name.lowercase())
+            .put("at", note.at.toString())
+        val missing = runCatching { JSONObject(note.json).optLong("missingBytes") }.getOrDefault(0)
+        if (missing > 0) notice.put("missingBytes", missing)
+        return notice
+    }
 
     private fun String.camel() = replaceFirstChar { it.lowercase() }
 

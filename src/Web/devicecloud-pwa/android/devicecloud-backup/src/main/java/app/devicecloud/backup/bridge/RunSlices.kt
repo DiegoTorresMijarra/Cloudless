@@ -128,8 +128,8 @@ internal class SliceRunner(
     private val foregroundTimedOut: suspend () -> Unit = {},
     /** What the shell shows of the slice, in the foreground or not. */
     private val onProgress: (RunProgress) -> Unit = {},
-    /** The run left the lease free: whatever it did is in the state by now. */
-    private val onClosed: () -> Unit = {},
+    /** The one point after the lease is freed, however the slices ended. */
+    private val onClosed: suspend () -> Unit = {},
 ) {
     /**
      * Runs slices while the lease of [permit] has work, and always frees it. [limit] is null for a run without a

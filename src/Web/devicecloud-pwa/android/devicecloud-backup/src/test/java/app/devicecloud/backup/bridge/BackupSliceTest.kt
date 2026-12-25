@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.app.NotificationManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -11,6 +12,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import android.content.Context
+import kotlinx.coroutines.flow.first
+import java.util.concurrent.CountDownLatch
+import app.devicecloud.engine.session.UnlinkMode
 import android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -20,7 +24,9 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestDriver
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.platform.AlertKind
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.LeaseKind
@@ -47,6 +53,8 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -382,6 +390,98 @@ class BackupSliceTest {
         assertEquals(listOf(JOB), server.completed)
         assertEquals(1, server.requests.count { it == "POST /connect/token" })
         assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    fun aCopyThatLeavesAFileOutForTheQuotaIsAlertedWhenItEnds() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        server.override = { request ->
+            if (!request.path!!.endsWith("/complete")) {
+                null
+            } else {
+                val report = JSONObject().put("runId", server.runs.single().id)
+                    .put("state", "completed_with_errors").put("stats", emptyStats())
+                    .put(
+                        "issues",
+                        JSONArray().put(
+                            JSONObject().put("path", "source0/a.jpg").put("code", "quota_exceeded").put("severity", "error"),
+                        ),
+                    )
+                MockResponse().setBody(report.toString())
+            }
+        }
+
+        copyNow(JOB)
+
+        assertTrue("No alert: ${server.requests}", alert(AlertKind.RunFailed, JOB) != null)
+    }
+
+    @Test
+    fun theDeletionsWaitingAreAlertedWhileTheCopyStillUploads() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        server.pendingConfirmation = 3
+        refresh()
+        graph.progressWait = { delay(20) }
+        val alerted = CompletableDeferred<Boolean>()
+        server.override = { request ->
+            if (request.method == "PATCH" && !alerted.isCompleted) {
+                // The upload goes on only once the alert is there, or nobody is going to show it.
+                val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                while (deletionAlerts() == 0 && System.nanoTime() < end) Thread.yield()
+                alerted.complete(deletionAlerts() == 1)
+            }
+            null
+        }
+
+        copyNow(JOB)
+
+        assertEquals(true, runBlocking { alerted.await() })
+        assertEquals("Once", 1, deletionAlerts())
+    }
+
+    @Test
+    fun anUnlinkInTheMiddleOfACopyLeavesNoAlertOfTheCancellation() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        val stop = graph.runControl.open()
+        val uploading = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        server.override = { request ->
+            if (request.method == "PATCH") {
+                uploading.complete(Unit)
+                release.await(10, TimeUnit.SECONDS)
+            }
+            null
+        }
+
+        runBlocking {
+            val copy = launch(Dispatchers.IO) { graph.copyNow(JOB, context, stop) }
+            uploading.await()
+            val unlink = launch(Dispatchers.IO) { graph.linker({ true }, "Phone").unlink(UnlinkMode.Relink) }
+            withTimeout(10_000) { stop.requested().first { it != null } }
+            release.countDown()
+            unlink.join()
+            copy.join()
+        }
+
+        assertEquals("cancelled", server.runs.single().state)
+        assertEquals(emptyList<String?>(), notifications().activeNotifications.map { it.tag })
+    }
+
+    private fun alert(kind: AlertKind, key: String) =
+        shadowOf(notifications()).getNotification(AndroidNotifier.tagOf(kind, key), AndroidNotifier.ALERT_NOTIFICATION_ID)
+
+    private fun notifications() = context.getSystemService(NotificationManager::class.java)
+
+    private fun deletionAlerts() =
+        notifications().activeNotifications.count { it.tag.orEmpty().startsWith(AlertKind.MassDeletionPending.name) }
+
+    private fun emptyStats() = JSONObject().put("errorsByCode", JSONObject()).put("warningsByCode", JSONObject()).apply {
+        listOf(
+            "seen", "unchanged", "linked", "uploaded", "uploadedBytes", "linkedBytes", "deleted", "deletionPending",
+            "deletionNotFound", "skippedChanging", "notUploaded", "lateCommits",
+        ).forEach { put(it, 0) }
     }
 
     private fun refresh() = runBlocking { graph.jobs.refresh() }

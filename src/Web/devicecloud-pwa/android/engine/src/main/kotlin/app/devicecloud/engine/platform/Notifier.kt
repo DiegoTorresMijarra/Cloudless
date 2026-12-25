@@ -9,6 +9,8 @@ data class EngineAlert(
     val jobId: String? = null,
     val runId: String? = null,
     val jobName: String? = null,
+    /** How many deletions wait for the confirmation of the user. */
+    val count: Int? = null,
 )
 
 interface Notifier {

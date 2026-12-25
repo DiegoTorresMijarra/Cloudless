@@ -1,6 +1,10 @@
 package app.devicecloud.backup.bridge
 
+import android.provider.DocumentsContract
 import androidx.work.ListenableWorker
+import app.devicecloud.backup.platform.LOCAL_AUTHORITY
+import app.devicecloud.backup.platform.SafPermissions
+import app.devicecloud.backup.platform.SafWorld
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.http.AgentIdentity
@@ -13,6 +17,7 @@ import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
 import app.devicecloud.engine.platform.fakes.RecordingBackgroundScheduler
 import app.devicecloud.engine.schedule.TickResult
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -79,6 +84,70 @@ class AgentWorkTest {
 
         assertEquals(TickResult.Retry, ticks.tick())
         assertTrue("the server was not asked", server.requestCount > 0)
+    }
+
+    private val world = SafWorld()
+
+    private fun tree(id: String) = DocumentsContract.buildTreeDocumentUri(LOCAL_AUTHORITY, id)
+
+    private fun persisted() =
+        world.context.contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
+
+    /** A linked Device with a Job on DCIM, and permissions for DCIM and for a folder that no Job uses. */
+    private fun linkedWithAnOrphan(): FakeBackupServer {
+        val fake = FakeBackupServer(server, "device")
+        fake.jobs = listOf(fake.job("job", tree("primary:DCIM").toString()))
+        server.dispatcher = fake
+        server.start()
+        val url = server.url("/").toString()
+        runBlocking { vault.save(StoredCredential("refresh", "device", listOf(url), Instant.EPOCH, confirmed = true)) }
+        SafPermissions(world.context).run {
+            take(tree("primary:DCIM"))
+            take(tree("primary:Old"))
+        }
+        return fake
+    }
+
+    private fun refreshAfter(age: Duration): TickResult = runBlocking {
+        clock.setWall(Instant.now().plus(age))
+        ticks.refreshAndTidy(SafPermissions(world.context))
+    }
+
+    @Test
+    fun aRefreshReleasesTheOldPermissionsThatNoSourceUses() {
+        linkedWithAnOrphan()
+
+        assertEquals(TickResult.Done, refreshAfter(Duration.ofHours(25)))
+        assertEquals(setOf(tree("primary:DCIM").toString()), persisted())
+    }
+
+    @Test
+    fun aPermissionOfTheLastDayMayBeAChoiceNotSavedYet() {
+        linkedWithAnOrphan()
+
+        refreshAfter(Duration.ofHours(23))
+
+        assertEquals(setOf(tree("primary:DCIM").toString(), tree("primary:Old").toString()), persisted())
+    }
+
+    @Test
+    fun aRefreshThatFailsReleasesNothing() {
+        linkedWithAnOrphan().override = { request ->
+            MockResponse().setResponseCode(503).takeIf { request.path!!.contains("/jobs") }
+        }
+
+        assertEquals(TickResult.Retry, refreshAfter(Duration.ofHours(25)))
+        assertEquals(setOf(tree("primary:DCIM").toString(), tree("primary:Old").toString()), persisted())
+    }
+
+    @Test
+    fun aDeviceThatIsNotLinkedReleasesNothing() {
+        server.start()
+        SafPermissions(world.context).take(tree("primary:Old"))
+
+        refreshAfter(Duration.ofHours(25))
+
+        assertEquals(setOf(tree("primary:Old").toString()), persisted())
     }
 
     @Test

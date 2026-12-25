@@ -93,10 +93,10 @@ class Scheduler(
     private val device: DeviceConditions? = null,
 ) {
     /** One pass of the periodic tick. */
-    suspend fun tick(): TickResult = pass(asked = false)
+    suspend fun tick(): TickResult = pass(asked = false) {}
 
     /** The pass the app asks for (`refreshJobs`): it also asks a server that said the app is too old. */
-    suspend fun refresh(onAnswered: suspend (sourcePaths: Set<String>) -> Unit = {}): TickResult = pass(asked = true)
+    suspend fun refresh(onAnswered: suspend (sourcePaths: Set<String>) -> Unit = {}): TickResult = pass(asked = true, onAnswered)
 
     /** The due Jobs of the copy at hand, the earliest first. */
     suspend fun due(): List<DueJob> = store.transaction {
@@ -125,7 +125,10 @@ class Scheduler(
         }
     }
 
-    private suspend fun pass(asked: Boolean): TickResult = turn.withLock {
+    private suspend fun pass(
+        asked: Boolean,
+        onAnswered: suspend (Set<String>) -> Unit,
+    ): TickResult = turn.withLock {
         val state = try {
             sessionState()
         } catch (_: CredentialNotLoaded) {
@@ -168,9 +171,21 @@ class Scheduler(
                     if (result is JobsResult.Modified) keep(result)
                 }
                 enqueue()
+                sourcePaths()?.let { onAnswered(it) }
             }
         }
         TickResult.Done
+    }
+
+    /** The `clientPath` of every source of the copy; null when some Job cannot be read, as they are then not all known. */
+    private suspend fun sourcePaths(): Set<String>? = store.transaction {
+        try {
+            jobs().flatMapTo(mutableSetOf()) { copy -> AgentJob.fromJson(JSONObject(copy.json)).sources.map { it.clientPath } }
+        } catch (_: JSONException) {
+            null
+        } catch (_: ProtocolException) {
+            null
+        }
     }
 
     /** Call it holding [writing]: only then does the answer stay true while it is written. */

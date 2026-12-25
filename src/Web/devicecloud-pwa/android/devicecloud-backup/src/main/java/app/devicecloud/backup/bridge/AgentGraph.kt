@@ -1,5 +1,7 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.schedule.TickResult
+import app.devicecloud.backup.platform.SafPermissions
 import app.devicecloud.engine.platform.RunProgress
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -130,6 +132,9 @@ class AgentGraph private constructor(private val context: Context, private val v
         // The shell is on screen, which gives the quota of the foreground back.
         processScope.launch { store.forgetForegroundTimeout() }
     }
+
+    /** `refreshJobs`: asks now and lets go of the folders that no Job reads any more. */
+    suspend fun refreshJobs(): TickResult = jobs.refreshAndTidy(SafPermissions(context))
 
     fun configurator(confirmation: ServerConfirmation) = ShellConfigurator(
         store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache, dialogOpen,

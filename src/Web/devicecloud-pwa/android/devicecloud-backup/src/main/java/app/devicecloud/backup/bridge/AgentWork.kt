@@ -34,6 +34,7 @@ import app.devicecloud.engine.schedule.RunConditions
 import app.devicecloud.engine.schedule.Scheduler
 import app.devicecloud.engine.schedule.TickResult
 import app.devicecloud.engine.session.DeviceSession
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONException
@@ -41,6 +42,9 @@ import org.json.JSONObject
 
 /** The linked server as the engine asks it. */
 internal class ServerLink(val channel: HttpChannel, val client: BackupProtocolClient, val scheduler: Scheduler)
+
+/** How long the permission of a choice of the picker is kept while no Job has it. */
+private val UNSAVED_CHOICE: Duration = Duration.ofHours(24)
 
 /** The scheduler of the linked Device; without a link there is nothing to ask. */
 internal class JobTicks(
@@ -57,7 +61,9 @@ internal class JobTicks(
     suspend fun refresh(): TickResult = scheduler()?.refresh() ?: TickResult.Done
 
     /** [refresh] for the app: what the answer makes useless is let go. */
-    suspend fun refreshAndTidy(permissions: SafPermissions): TickResult = refresh()
+    suspend fun refreshAndTidy(permissions: SafPermissions): TickResult = scheduler()?.refresh { inUse ->
+        permissions.releaseUnused(inUse, clock.wallNow() - UNSAVED_CHOICE)
+    } ?: TickResult.Done
 
     /** The one of the linked Device, with its session. */
     suspend fun channel(): HttpChannel? = session()?.channel

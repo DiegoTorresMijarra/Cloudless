@@ -330,7 +330,7 @@ class DeviceCloudBackupPlugin : Plugin() {
             { call, intent -> startActivityForResult(call, intent, SIGN_IN_REQUEST) },
             graph::ensurePeriodicTick,
             // A failure of the network is left to the periodic tick.
-            { graph.jobs.refresh() },
+            { graph.refreshJobs() },
             updates = { graph.updateBridge { context as? Activity } },
             linker = graph.linker(NativeLinkConfirmation { context as? Activity }, Build.MODEL.orEmpty()),
             status = graph.statusReport()::read,

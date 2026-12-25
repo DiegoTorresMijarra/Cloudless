@@ -1,5 +1,6 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.platform.IndexState
@@ -352,6 +353,39 @@ class PlanCorrectionsTest {
 
         assertEquals("superseded", world.runs().single { it.id == old }.endReason)
         assertEquals(RunPhase.Uploading, world.runs().single { it.id != old }.phase)
+    }
+
+    /** A plan cut short, whose run was cancelled from the web while the process was dead. */
+    private fun cancelledWhileDead() {
+        world.write("a")
+        server.batchError = { n -> if (n == 1) IOException("killed") else null }
+        world.plan()
+        val cancelled = server.run!!.copy(state = RunState.CANCELLED, endReason = "user_cancelled")
+        server.getRunAnswer = { cancelled }
+        server.run = null
+        server.calls.clear()
+        scan.clock.advance(Duration.ofHours(1))
+    }
+
+    @Test
+    fun aRunCancelledWhileTheProcessWasDeadWaitsForTheNextPauta() {
+        cancelledWhileDead()
+
+        val outcome = world.plan()
+
+        assertTrue("$outcome", outcome is PlanOutcome.Ended)
+        assertEquals(emptyList<String>(), server.calls)
+        assertEquals(RunPhase.Cancelled to "user_cancelled", world.lastRun().let { it.phase to it.endReason })
+    }
+
+    @Test
+    fun anOrderGivenAfterTheCancelledRunStartedCopiesAgain() {
+        cancelledWhileDead()
+        world.read { putPendingUserRun(PendingUserRun(world.job.id, scan.clock.wallNow())) }
+
+        ready()
+
+        assertEquals(RunPhase.Uploading, world.lastRun().phase)
     }
 
     // 6

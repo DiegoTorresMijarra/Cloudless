@@ -54,11 +54,19 @@ class SliceRunnerTest {
     private var promotes = true
     private val updates = mutableListOf<Long>()
 
+    private var withdrawals = 0
+    private var onUpdate: () -> Unit = {}
+
     private val host = object : SliceHost {
         override suspend fun promote(progress: RunProgress, jobName: String?) = promotes
 
         override fun update(progress: RunProgress, jobName: String?) {
             updates += progress.filesDone
+            onUpdate()
+        }
+
+        override fun withdraw() {
+            withdrawals++
         }
     }
 
@@ -395,6 +403,45 @@ class SliceRunnerTest {
         assertEquals(StopReason.ForegroundTimeout to false, seen)
         assertEquals(null to true, end to leaseIsFree())
         assertEquals(1, timeouts)
+    }
+
+    @Test
+    fun aStoppedRunPublishesNoNotificationAgain() {
+        run { _, context ->
+            context.promoteToForeground(progress())
+            context.reportProgress(progress(files = 1))
+            stop.stop(StopReason.ForegroundTimeout)
+            context.reportProgress(progress(files = 2))
+            SliceOutcome.Done
+        }
+
+        assertEquals(listOf(1L) to 0, updates to withdrawals)
+    }
+
+    @Test
+    fun aStoppedRunIsNotPromoted() {
+        var promoted = true
+
+        run { _, context ->
+            stop.stop(StopReason.SystemStopped)
+            promoted = context.promoteToForeground(progress())
+            SliceOutcome.Done
+        }
+
+        assertEquals(false, promoted)
+    }
+
+    @Test
+    fun aNotificationPublishedWhileTheStopArrivesIsWithdrawn() {
+        onUpdate = { stop.stop(StopReason.ForegroundTimeout) }
+
+        run { _, context ->
+            context.promoteToForeground(progress())
+            context.reportProgress(progress())
+            SliceOutcome.Done
+        }
+
+        assertEquals(1, withdrawals)
     }
 
     @Test

@@ -105,6 +105,9 @@ internal interface SliceHost {
 
     /** The progress of a slice that was promoted. */
     fun update(progress: RunProgress, jobName: String?)
+
+    /** Takes back a notification published as the stop arrived; that of a live service stays. */
+    fun withdraw() {}
 }
 
 /** What has to be enqueued after a slice; [retry] is the backoff of a network failure (§13). */

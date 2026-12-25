@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,6 +25,8 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         var batches = 0
         var entries = 0
         val pending = mutableMapOf<String, JSONObject>()
+        var trashed = 0
+        val answers = mutableMapOf<String, String>()
     }
 
     /** As the server: the open uploads a Device may have. */
@@ -44,6 +47,20 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
 
     /** Answers in place of the server; null leaves the normal answer. */
     var override: (RecordedRequest) -> MockResponse? = { null }
+
+    /** The server does what is asked, but the answer never arrives. */
+    var lost: (RecordedRequest) -> Boolean = { false }
+
+    /** Of a chunk, only the first 2/5 arrive, and no answer. */
+    var cut: (RecordedRequest) -> Boolean = { false }
+    private var cutting = false
+
+    /** What the manifests declared and deleted, as `run:path`. */
+    val declared = CopyOnWriteArrayList<String>()
+    val deleted = CopyOnWriteArrayList<String>()
+
+    /** The `Upload-Offset` of every chunk received. */
+    val offsets = CopyOnWriteArrayList<Long>()
 
     val violations = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<String>()
@@ -71,28 +88,34 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         requests += "${request.method} $path"
         override(request)?.let { return it }
         return try {
-            answer(request, path)
+            // Asked once for each request: a test may answer true only the first time.
+            cutting = cut(request)
+            answer(request, path).let {
+                if (lost(request) || cutting) MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) else it
+            }
         } catch (e: Exception) {
             violation("${request.method} $path: $e")
         }
     }
 
+    fun token() = json(
+        JSONObject().put("access_token", "access").put("refresh_token", "next").put("expires_in", 3600)
+            .put("token_type", "Bearer").put("device_id", deviceId)
+            .put("dc_owner_user_name", "lucia").put("dc_owner_display_name", "Lucia"),
+    )
+
     private fun answer(request: RecordedRequest, path: String): MockResponse {
         if (path == "/.well-known/openid-configuration") {
             return json(JSONObject().put("issuer", server.url("/").toString()))
         }
-        if (path == "/connect/token") {
-            return json(
-                JSONObject().put("access_token", "access").put("refresh_token", "next").put("expires_in", 3600)
-                    .put("token_type", "Bearer").put("device_id", deviceId)
-                    .put("dc_owner_user_name", "lucia").put("dc_owner_display_name", "Lucia"),
-            )
-        }
+        if (path == "/connect/token") return token()
         if (request.getHeader("Authorization") != "Bearer access") return violation("No token on $path")
         val run = RUN.matchEntire(path)?.let { match -> runs.first { it.id == match.groupValues[1] } }
         val action = RUN.matchEntire(path)?.groupValues?.get(2).orEmpty()
+        if (run != null && action != "" && run.state == "cancelled") return problem(409, "run_not_active")
         return when {
             path == "/api/backup/protocol" -> protocol()
+            path == "/api/devices/me/unlink" -> MockResponse().setResponseCode(204)
             path == "/api/backup/device/jobs" -> json(
                 JSONObject().put("deviceId", deviceId).put("serverTime", Instant.now().toString())
                     .put("jobs", JSONArray(jobs.map { it.toJson() })).put("device", JSONObject.NULL),
@@ -141,6 +164,9 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         .put("acceptedBatches", run.batches).put("acceptedEntries", run.entries)
 
     private fun manifest(run: Run, body: JSONObject): MockResponse {
+        val batchId = body.getString("batchId")
+        // A batch sent again is answered as the first time.
+        run.answers[batchId]?.let { return MockResponse().setBody(it) }
         if (run.state != "planning") return violation("Manifest of ${run.id} in ${run.state}")
         val entries = body.getJSONArray("entries")
         val results = JSONArray()
@@ -151,16 +177,24 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
                 .put("entryId", "e$number").put("uploadId", "u$number")
                 .put("source", entry.getString("source")).put("path", entry.getString("path"))
                 .put("size", entry.getLong("size")).put("sha256", entry.getString("sha256"))
+            declared += "${run.id}:${entry.getString("path")}"
             results.put(
                 JSONObject().put("index", index).put("entryId", "e$number").put("result", "upload")
                     .put("uploadId", "u$number"),
             )
         }
+        val removals = body.getJSONArray("deletions")
+        val removed = JSONArray()
+        for (index in 0 until removals.length()) {
+            deleted += "${run.id}:${removals.getJSONObject(index).getString("path")}"
+            removed.put(JSONObject().put("index", index).put("entryId", "d${run.id}-$index").put("result", "accepted"))
+        }
+        run.trashed += removals.length()
         run.batches++
         run.entries += entries.length()
-        return json(
-            JSONObject().put("batchId", body.getString("batchId")).put("entries", results).put("deletions", JSONArray()),
-        )
+        val answer = JSONObject().put("batchId", batchId).put("entries", results).put("deletions", removed).toString()
+        run.answers[batchId] = answer
+        return MockResponse().setBody(answer)
     }
 
     private fun close(run: Run, body: JSONObject): MockResponse {
@@ -170,7 +204,7 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         run.state = "uploading"
         return json(
             JSONObject().put("phase", "uploading").put("pendingUploads", run.pending.size).put("convertedToUpload", 0)
-                .put("deletions", JSONObject().put("trashed", 0).put("pendingConfirmation", 0).put("notFound", 0)),
+                .put("deletions", JSONObject().put("trashed", run.trashed).put("pendingConfirmation", 0).put("notFound", 0)),
         )
     }
 
@@ -197,10 +231,11 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         if (request.method == "HEAD") {
             return MockResponse().setHeader("Upload-Offset", resource.bytes.size).setHeader("Upload-Length", resource.length)
         }
-        if (request.getHeader("Upload-Offset")!!.toLong() != resource.bytes.size.toLong()) {
-            return violation("Wrong offset on $path")
-        }
-        resource.bytes += request.body.clone().readByteArray()
+        val offset = request.getHeader("Upload-Offset")!!.toLong()
+        offsets += offset
+        if (offset != resource.bytes.size.toLong()) return violation("Wrong offset on $path")
+        val chunk = request.body.clone().readByteArray()
+        resource.bytes += if (cutting) chunk.copyOf(chunk.size * 2 / 5) else chunk
         val answer = MockResponse().setResponseCode(204).setHeader("Upload-Offset", resource.bytes.size)
         if (resource.bytes.size.toLong() < resource.length) return answer
         val hash = MessageDigest.getInstance("SHA-256").digest(resource.bytes).joinToString("") { "%02x".format(it) }
@@ -225,6 +260,8 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
     }
 
     private fun complete(run: Run, body: JSONObject): MockResponse {
+        // Repeated after a lost answer: the same report, without completing again.
+        if (run.state == "completed") return report(run)
         if (run.state != "uploading" || run.pending.isNotEmpty()) {
             return violation("Complete of ${run.id} in ${run.state} with ${run.pending.size} pending")
         }
@@ -232,6 +269,10 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         for (index in 0 until reported.length()) issues += reported.getJSONObject(index).getString("code")
         run.state = "completed"
         completed += run.jobId
+        return report(run)
+    }
+
+    private fun report(run: Run): MockResponse {
         val stats = JSONObject().put("errorsByCode", JSONObject()).put("warningsByCode", JSONObject())
         listOf(
             "seen", "unchanged", "linked", "uploaded", "uploadedBytes", "linkedBytes", "deleted", "deletionPending",

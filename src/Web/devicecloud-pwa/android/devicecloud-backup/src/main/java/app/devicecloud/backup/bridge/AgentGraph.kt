@@ -75,7 +75,9 @@ class AgentGraph private constructor(private val context: Context, private val v
             copyNowStarter,
         )
     }
-    val runGate by lazy { RunGate(store, clock, environment.processBootId) }
+    /** What tells the leases of this process from those of one that died; replaced in the tests. */
+    internal var bootId: () -> String = { environment.processBootId }
+    val runGate by lazy { RunGate(store, clock, bootId()) }
     internal val runControl = RunControl()
 
     /** What the slices report, for the shell. Nobody listening, nothing is kept. */

@@ -3,6 +3,13 @@ package app.devicecloud.backup.bridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import app.devicecloud.engine.platform.SourceEntry
+import app.devicecloud.engine.platform.SourceReader
+import app.devicecloud.engine.platform.SourceRef
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
 import android.content.Context
 import android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
 import android.os.Looper
@@ -325,6 +332,58 @@ class BackupSliceTest {
         assertEquals("Only changes are reported", reported.size, reported.zipWithNext().count { it.first != it.second } + 1)
     }
 
+    @Test
+    fun aCopyNowWhileTheRunWorkIsRunningOpensNoOtherRunAndRunsWhenItEnds() {
+        files.write("v", "Docs/c.txt", "third".toByteArray(), Instant.parse("2026-01-01T10:00:00Z"))
+        server.jobs = listOf(server.job(JOB, PHOTOS), server.job(OTHER, "mem-tree://v/Docs"))
+        refresh()
+        makeDue(JOB)
+        val scanning = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val inner = InMemorySourceReader(files)
+        graph.sourceReaders = { listOf(PausedScan(inner, scanning, release)) }
+        startTheTick()
+        val work = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        driver.setInitialDelayMet(work.id)
+        driver.setAllConstraintsMet(work.id)
+        runBlocking { withTimeout(30_000) { scanning.await() } }
+
+        copyNow(OTHER)
+        val whileRunning = server.runs.map { it.jobId }
+        release.complete(Unit)
+        await(WorkManagerScheduler.RUN) { it.id == work.id && it.state.isFinished }
+
+        assertEquals("only the Run of the owner of the lease", listOf(JOB), whileRunning)
+        assertEquals(listOf(JOB, OTHER), server.completed)
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    fun aTickAndASliceThatNeedATokenAtOnceExchangeTheRefreshOnce() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        // A new process: the Job is known and there is no access token at hand, as when it has expired.
+        AgentGraph.replaceForTest(context, vault)
+        graph = AgentGraph.of(context)
+        graph.sourceReaders = { listOf(InMemorySourceReader(files)) }
+        graph.appVisible = { false }
+        server.requests.clear()
+        // Held, so that the second one asks while the first exchange is in flight.
+        server.override = { request ->
+            if (request.path == "/connect/token") server.token().setHeadersDelay(1, TimeUnit.SECONDS) else null
+        }
+
+        runBlocking {
+            val tick = launch(Dispatchers.IO) { graph.jobs.refresh() }
+            graph.copyNow(JOB, context, StopController())
+            tick.join()
+        }
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(1, server.requests.count { it == "POST /connect/token" })
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
     private fun refresh() = runBlocking { graph.jobs.refresh() }
 
     /** A Job just known is not due until its interval has passed: it is made known two hours ago. */
@@ -365,6 +424,21 @@ class BackupSliceTest {
             }
             Thread.yield()
         }
+    }
+
+    /** Waits in the middle of the scan until the test lets it go on. */
+    private class PausedScan(
+        private val inner: SourceReader,
+        private val reached: CompletableDeferred<Unit>,
+        private val release: CompletableDeferred<Unit>,
+    ) : SourceReader by inner {
+        override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
+            reached.complete(Unit)
+            release.await()
+            emitAll(inner.enumerate(source))
+        }
+
+        override fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean) = enumerate(source)
     }
 
     private companion object {

@@ -12,4 +12,7 @@ export const deviceCloudBackup: DeviceCloudBackup = {
   configureServer: (servers) => plugin.configureServer(servers),
   openAuthorization: (options) => plugin.openAuthorization(options),
   addListener: (event, listener) => plugin.addListener(event, listener),
+  checkForUpdate: () => plugin.checkForUpdate(),
+  downloadUpdate: () => plugin.downloadUpdate(),
+  installUpdate: () => plugin.installUpdate(),
 };

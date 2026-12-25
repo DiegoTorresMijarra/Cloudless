@@ -11,7 +11,8 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
   let location: { assign: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
 
   async function render(serverUrls: string[] = []) {
-    bridge = { getShellConfig: vi.fn(), configureServer: vi.fn(async () => undefined), openAuthorization: vi.fn(), addListener: vi.fn() };
+    bridge = { getShellConfig: vi.fn(), configureServer: vi.fn(async () => undefined), openAuthorization: vi.fn(), addListener: vi.fn(),
+      checkForUpdate: vi.fn(), downloadUpdate: vi.fn(), installUpdate: vi.fn() };
     location = { assign: vi.fn(), reload: vi.fn() };
     TestBed.configureTestingModule({
       providers: [

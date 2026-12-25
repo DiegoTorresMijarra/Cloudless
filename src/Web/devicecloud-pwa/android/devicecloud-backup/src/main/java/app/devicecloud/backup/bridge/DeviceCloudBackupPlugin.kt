@@ -28,6 +28,7 @@ class ShellHost(
     val launchSignIn: (PluginCall, Intent) -> Unit = { _, _ -> },
     val ensureTick: () -> Unit = {},
     val askForJobs: suspend () -> Unit = {},
+    val updates: () -> UpdateBridge? = { null },
 )
 
 private const val SIGN_IN_REQUEST = 0x0a17
@@ -39,7 +40,9 @@ class DeviceCloudBackupPlugin : Plugin() {
     private val signIn = AtomicReference<PluginCall?>()
 
     override fun load() {
-        (shell ?: createHost().also { shell = it }).ensureTick()
+        val host = shell ?: createHost().also { shell = it }
+        host.ensureTick()
+        host.scope.launch { host.updates()?.checkQuietly() }
     }
 
     @PluginMethod
@@ -58,6 +61,15 @@ class DeviceCloudBackupPlugin : Plugin() {
         host.askForJobs()
         JSObject()
     }
+
+    @PluginMethod
+    fun checkForUpdate(call: PluginCall) = answer(call) { host -> checkNotNull(host.updates()).check() }
+
+    @PluginMethod
+    fun downloadUpdate(call: PluginCall) = answer(call) { host -> checkNotNull(host.updates()).download() }
+
+    @PluginMethod
+    fun installUpdate(call: PluginCall) = answer(call) { host -> checkNotNull(host.updates()).install() }
 
     @PluginMethod
     fun configureServer(call: PluginCall) = answer(call) { host ->
@@ -147,6 +159,7 @@ class DeviceCloudBackupPlugin : Plugin() {
             graph::ensurePeriodicTick,
             // A failure of the network is left to the periodic tick.
             { graph.jobs.refresh() },
+            { graph.updateBridge { context as? Activity } },
         )
     }
 }

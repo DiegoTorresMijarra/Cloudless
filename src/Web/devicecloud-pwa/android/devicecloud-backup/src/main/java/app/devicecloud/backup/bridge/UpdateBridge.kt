@@ -6,7 +6,6 @@ import app.devicecloud.engine.update.UpdateManager
 import app.devicecloud.engine.update.UpdateOffer
 import app.devicecloud.engine.update.UpdateStatus
 import com.getcapacitor.JSObject
-import kotlinx.coroutines.CancellationException
 
 /** What the update asks the user natively. */
 interface UpdateDialogs {
@@ -38,15 +37,7 @@ class UpdateBridge(
     }
 
     /** At start and in the tick: nobody is waiting for the answer. */
-    suspend fun checkQuietly() {
-        try {
-            updates.check()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failed: Exception) {
-            log("The update check failed", failed)
-        }
-    }
+    suspend fun checkQuietly() = updates.checkInBackground(log)
 
     /** A failure without a bridge code is read from the status. */
     private suspend fun coded(action: suspend () -> UpdateStatus): JSObject = toJson(

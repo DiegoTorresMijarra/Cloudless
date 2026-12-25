@@ -13,5 +13,8 @@ export const NATIVE_PLATFORM: NativePlatform = {
     configureServer: notAvailable,
     openAuthorization: notAvailable,
     addListener: notAvailable,
+    checkForUpdate: notAvailable,
+    downloadUpdate: notAvailable,
+    installUpdate: notAvailable,
   },
 };

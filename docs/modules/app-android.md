@@ -67,7 +67,7 @@ Comprobadas en la CI (issue 0224):
 
 ### 2.3 Puertos de plataforma
 
-En `:engine` (`app.devicecloud.engine.platform`) **(firmas: decisión local)**. Las rutas relativas que cruzan un puerto son las del protocolo (con `/`), ya calculadas por el adaptador.
+En `:engine` (`app.devicecloud.engine.platform`) **(firmas: decisión local)**. Las rutas relativas que cruzan un puerto son las del protocolo (con `/`), ya calculadas por el adaptador. Un nombre cuyos bytes no se pueden decodificar llega como una entrada `UndecodableName` con la ruta de la carpeta que lo contiene: nunca se copia y es `client_invalid_name`.
 
 ```kotlin
 // Un adaptador por tipo de origen (§4): SAF, MediaStore y ruta directa.
@@ -131,7 +131,7 @@ interface EngineClock { fun wallNow(): Instant; fun elapsedRealtime(): Duration 
 | `SourceReader` (SAF) | `DocumentsContract` sobre el árbol (`buildChildDocumentsUriUsingTree`), sin `DocumentFile` (una consulta por carpeta con las columnas necesarias); permisos persistentes con `takePersistableUriPermission` y comprobación en `persistedUriPermissions` (§4.3) |
 | `SourceReader` (MediaStore) | `MediaStore.Files` del volumen de cada elemento, filtrado por `MEDIA_TYPE` imagen y vídeo; `MediaStore.getExternalVolumeNames` y `MediaStore.getVersion(context, volumen)` (API 30+; en la API 29, `getVersion(context)` global); lectura con `openFileDescriptor` y `Os.fstat` al abrir (§4.4) |
 | `SourceReader` (Documento SAF) | `DocumentsContract` sobre la URI del documento con permiso persistente (§4.1) |
-| `SourceReader` (ruta directa) | `java.io.File` y `android.system.Os.lstat` con `MANAGE_EXTERNAL_STORAGE` (API 30+) o en el modo heredado de la API 29 (§4.6); volumen con `StorageManager.getStorageVolume(File)` y su UUID |
+| `SourceReader` (ruta directa) | `java.nio.file.Files.newDirectoryStream`, `android.system.Os.lstat` y `open` con `O_NOFOLLOW`, con `MANAGE_EXTERNAL_STORAGE` (API 30+) o en el modo heredado de la API 29 (§4.6); volumen con `StorageManager.getStorageVolume(File)` y su UUID |
 | `CredentialStore` | `AndroidKeyStore` (AES-256-GCM) y fichero en `noBackupFilesDir` (§8.2) |
 | `EngineStateStore` | SQLite del *framework* (`SQLiteDatabase`, sin Room) en `noBackupFilesDir/engine/state.db` (§5) |
 | `DeviceConditions` | `ConnectivityManager` (`NET_CAPABILITY_NOT_METERED` de la red por defecto), `BatteryManager`/`ACTION_BATTERY_CHANGED` (`EXTRA_PLUGGED`), `PowerManager.isIgnoringBatteryOptimizations`, `isDeviceIdleMode` y `isPowerSaveMode` |

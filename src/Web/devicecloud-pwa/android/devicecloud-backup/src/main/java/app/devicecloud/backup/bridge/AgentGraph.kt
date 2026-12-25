@@ -274,6 +274,7 @@ class AgentGraph private constructor(private val context: Context, private val v
             showAlerts()
             statusChanges.tryEmit(Unit)
         },
+        cancelWaitingCopies = { copyNowStarter.cancelWaiting(systemCopies.keys) },
     )
 
     fun statusReport() = DeviceStatusReport(

@@ -29,4 +29,10 @@
     <string name="phase_done">Terminada</string>
     <string name="phase_failed">Fallida</string>
     <string name="phase_cancelled">Cancelada</string>
+    <string name="webview_outdated_title">Actualiza el WebView</string>
+    <string name="webview_outdated">Device Cloud no puede mostrarse con la versión instalada de %1$s. Actualízalo y vuelve a abrir la app.</string>
+    <string name="webview_store_link">Abrir su ficha en la tienda</string>
+    <string name="webview_update_from_store">Actualízalo desde la tienda de aplicaciones del dispositivo.</string>
+    <string name="webview_missing">Device Cloud necesita Android System WebView. Instálalo o actívalo en los ajustes de aplicaciones y vuelve a abrir la app.</string>
+    <string name="webview_backups_go_on">Las copias ya configuradas siguen funcionando.</string>
 </resources>

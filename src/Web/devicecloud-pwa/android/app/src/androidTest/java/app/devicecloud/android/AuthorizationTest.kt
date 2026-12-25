@@ -14,6 +14,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewFeature
 import app.devicecloud.backup.bridge.AuthorizationPolicy
+import app.devicecloud.backup.bridge.WebViewNotice
 import app.devicecloud.testing.Screen
 import java.io.File
 import java.util.Collections
@@ -45,6 +46,8 @@ class AuthorizationTest {
 
     @Before
     fun start() {
+        // With an older WebView there is no app to drive: WebViewNoticeTest.
+        assumeTrue("This WebView cannot run the app", WebViewNotice.current() == null)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = respond(request)
         }

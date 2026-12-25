@@ -115,6 +115,12 @@ interface SourceReader {
 
     fun accepts(clientPath: String): Boolean
 
+    /** Storage volume that holds [relativePath]; null when the source is not split by volume. */
+    fun volumeOf(relativePath: String): String? = null
+
+    /** A single document cannot list its parent: its absence never proves a deletion (§4.5). */
+    fun isSingleDocument(source: SourceRef): Boolean = false
+
     /** Throws [IOException] when the root cannot be examined: that is never [SourceProbe.Ok]. */
     suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe
 

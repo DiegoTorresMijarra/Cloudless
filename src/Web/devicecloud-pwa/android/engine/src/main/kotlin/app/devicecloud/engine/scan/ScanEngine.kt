@@ -74,6 +74,8 @@ data class ScanResult(
     val complete: Boolean,
     val stopped: Boolean,
     val entriesFound: Long,
+    /** Volumes that listed at least one of the files of [entriesFound]. */
+    val volumesFound: Set<String> = emptySet(),
 )
 
 data class ScanSettings(

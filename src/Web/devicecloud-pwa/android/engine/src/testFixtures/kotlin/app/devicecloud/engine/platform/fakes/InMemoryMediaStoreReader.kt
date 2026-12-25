@@ -24,6 +24,8 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
 
     override fun accepts(clientPath: String): Boolean = clientPath == CLIENT_PATH
 
+    override fun volumeOf(relativePath: String): String = volumeOfPrefix(relativePath.substringBefore('/'))
+
     override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe {
         if (failProbe) throw IOException("Injected probe failure")
         if (!accepts(source.clientPath)) return SourceProbe.Unsupported
@@ -74,7 +76,7 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
         // Without reading by path the disk cannot confirm what the index says (API 29 without legacy).
         if (!directFileAccess || folder.isEmpty()) return unknown
         val segments = folder.split('/')
-        val volume = volumeOf(segments.first())
+        val volume = volumeOfPrefix(segments.first())
         val version = baseline.volumes[volume] ?: return unknown
         if (volume in fresh.absentVolumes || volume in fresh.changedVolumes) return unknown
         if (files.mediaStoreVersion(volume) != version) return unknown
@@ -88,14 +90,14 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
 
     override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle {
         if (!accessGranted) throw IOException("Access lost")
-        val volume = volumeOf(relativePath.substringBefore('/'))
+        val volume = volumeOf(relativePath)
         val node = files.find(volume, relativePath.substringAfter('/', ""))?.takeIf { it.indexed }
         return openFile(node, relativePath)
     }
 
     private fun prefix(volume: String) = if (volume == PRIMARY_VOLUME) PRIMARY_PREFIX else "sd-$volume"
 
-    private fun volumeOf(prefix: String) =
+    private fun volumeOfPrefix(prefix: String) =
         if (prefix == PRIMARY_PREFIX) PRIMARY_VOLUME else prefix.removePrefix("sd-")
 
     companion object {

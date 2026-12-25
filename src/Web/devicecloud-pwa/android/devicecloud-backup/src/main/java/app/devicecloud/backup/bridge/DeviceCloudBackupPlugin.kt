@@ -28,7 +28,19 @@ class ShellHost(
     val launchSignIn: (PluginCall, Intent) -> Unit = { _, _ -> },
     val ensureTick: () -> Unit = {},
     val askForJobs: suspend () -> Unit = {},
+    val linker: DeviceLinker? = null,
+    val status: suspend () -> JSObject = { JSObject() },
+    /** Outlives the activity: a link that waits for its answer has to end confirmed or rejected. */
+    val linkScope: CoroutineScope = scope,
+    val runControl: RunControl? = null,
 )
+
+/** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
+interface RunControl {
+    suspend fun runNow(jobId: String?)
+
+    suspend fun stop()
+}
 
 private const val SIGN_IN_REQUEST = 0x0a17
 
@@ -64,6 +76,21 @@ class DeviceCloudBackupPlugin : Plugin() {
         host.configurator.configure(call.getString("url"), call.getString("altUrl"))
         JSObject()
     }
+
+    @PluginMethod
+    fun getDeviceStatus(call: PluginCall) = answer(call) { JSObject() }
+
+    @PluginMethod
+    fun link(call: PluginCall) = answer(call) { JSObject() }
+
+    @PluginMethod
+    fun unlink(call: PluginCall) = answer(call) { JSObject() }
+
+    @PluginMethod
+    fun runNow(call: PluginCall) = answer(call) { JSObject() }
+
+    @PluginMethod
+    fun stopRun(call: PluginCall) = answer(call) { JSObject() }
 
     /** Resolves once the sign-in screen closes with an answer, which `authCallback` carries. */
     @PluginMethod
@@ -102,6 +129,8 @@ class DeviceCloudBackupPlugin : Plugin() {
         notifyListeners("authCallback", JSObject().put("url", callback), true)
         call?.resolve()
     }
+
+    internal fun onNavigationIntent(intent: Intent?) = Unit
 
     override fun handleOnDestroy() {
         shell?.scope?.cancel()

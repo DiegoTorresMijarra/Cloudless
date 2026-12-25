@@ -178,7 +178,7 @@ class DeviceCloudBackupPluginTest {
 
     @Test
     fun exposesItsMethodsToCapacitor() = assertEquals(
-        setOf("getShellConfig", "configureServer", "openAuthorization", "refreshJobs"),
+        setOf("getShellConfig", "configureServer", "openAuthorization", "refreshJobs", "getDeviceStatus", "link", "unlink", "runNow", "stopRun"),
         DeviceCloudBackupPlugin::class.java.declaredMethods
             .filter { it.isAnnotationPresent(PluginMethod::class.java) }
             .map { it.name }

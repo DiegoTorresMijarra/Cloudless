@@ -155,14 +155,14 @@
       <trans-unit id="130909633852702443" datatype="html">
         <source>Dirección principal</source>
       </trans-unit>
-      <trans-unit id="1331768700114207961" datatype="html">
-        <source>No se pudo guardar la dirección del servidor</source>
-      </trans-unit>
       <trans-unit id="1338318432041036057" datatype="html">
         <source>El Dispositivo pasará a pendiente de revincular y podrás generar un código para revincularlo. Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules.</source>
       </trans-unit>
       <trans-unit id="1342070396030481299" datatype="html">
         <source>Eliminar grupo</source>
+      </trans-unit>
+      <trans-unit id="1360078458108098009" datatype="html">
+        <source>No se pudo completar la operación en el móvil</source>
       </trans-unit>
       <trans-unit id="1372173599787735409" datatype="html">
         <source>Guardar</source>
@@ -517,6 +517,9 @@
       </trans-unit>
       <trans-unit id="2239036026575391943" datatype="html">
         <source>Permitir: <x id="action" equiv-text="ACTION_LABELS[action]"/></source>
+      </trans-unit>
+      <trans-unit id="2257324966497612100" datatype="html">
+        <source>Cancelado: no se ha cambiado nada</source>
       </trans-unit>
       <trans-unit id="2257587528418455151" datatype="html">
         <source>¿Reasignar los Espacios a <x id="PH" equiv-text="target.displayName"/>?</source>
@@ -2547,6 +2550,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6217537574332687457" datatype="html">
         <source>Nuevo propietario</source>
       </trans-unit>
+      <trans-unit id="6220127296684026866" datatype="html">
+        <source>Has rechazado la cuenta, pero no se pudo avisar al servidor: revoca el dispositivo desde «Dispositivos» en la web</source>
+      </trans-unit>
       <trans-unit id="6227711055821214491" datatype="html">
         <source>Completada</source>
       </trans-unit>
@@ -2915,6 +2921,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6957423522621145006" datatype="html">
         <source>Este agente usa un protocolo que el servidor ya no admite: actualízalo</source>
+      </trans-unit>
+      <trans-unit id="6963085008915068892" datatype="html">
+        <source>Has rechazado la cuenta: el dispositivo no se ha vinculado</source>
       </trans-unit>
       <trans-unit id="6967601387018893223" datatype="html">
         <source>La pauta no es válida: revisa la frecuencia, la expresión y la zona horaria (mínimo 15 minutos)</source>
@@ -3285,9 +3294,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="779148832006237236" datatype="html">
         <source>sin límite de días</source>
       </trans-unit>
-      <trans-unit id="7795177734366977941" datatype="html">
-        <source>El servidor rechazó la vinculación: la cuenta no está activa o el dispositivo está revocado</source>
-      </trans-unit>
       <trans-unit id="7800102928825401266" datatype="html">
         <source>Marca al menos un permiso</source>
       </trans-unit>
@@ -3626,9 +3632,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8472677144253107821" datatype="html">
         <source>En cola</source>
-      </trans-unit>
-      <trans-unit id="8479836241830804612" datatype="html">
-        <source>No se ha cambiado el servidor</source>
       </trans-unit>
       <trans-unit id="8483083550527828723" datatype="html">
         <source>Ver el historial</source>

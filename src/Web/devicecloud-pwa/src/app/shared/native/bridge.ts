@@ -141,14 +141,16 @@ export function bridgeErrorCode(error: unknown): string | null {
 }
 
 /** The `data` of a rejected bridge call (only `link` and `unlink` send it). */
-export function bridgeErrorData(_error: unknown): { readonly revoked?: boolean; readonly credentialState?: CredentialState } | null {
-  return null;
+export function bridgeErrorData(error: unknown): { readonly revoked?: boolean; readonly credentialState?: CredentialState } | null {
+  const data = (error as { data?: unknown } | null)?.data;
+  return typeof data === 'object' && data !== null ? data : null;
 }
 
 /**
  * After `link_rejected`: false when the server could not be told, so the Device is still there and has to be
  * revoked from the web; null when the error does not say.
  */
-export function linkRejectionRevoked(_error: unknown): boolean | null {
-  return null;
+export function linkRejectionRevoked(error: unknown): boolean | null {
+  const revoked = bridgeErrorData(error)?.revoked;
+  return typeof revoked === 'boolean' ? revoked : null;
 }

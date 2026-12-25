@@ -166,9 +166,13 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 /** `data` is the one of the rejected call (`bridgeErrorData`). */
-export function describeBridgeError(code: string | null, data?: { readonly revoked?: boolean } | null): string {
+export function describeBridgeError(code: string | null, data?: { readonly revoked?: boolean; readonly failure?: string } | null): string {
   if (code === 'link_rejected' && data?.revoked === false) {
     return $localize`Se canceló: el móvil no hace copias para esa cuenta. El Dispositivo quedó en el servidor: revócalo desde «Dispositivos»`;
+  }
+  // Without `data` the reason is unknown: the signing key is the one the issue asks to name (0251).
+  if (code === 'update_signature_mismatch' && (data?.failure ?? 'signature') === 'signature') {
+    return $localize`El APK descargado no está firmado con la misma clave que esta app: no se instala`;
   }
   return (code !== null ? BRIDGE_MESSAGES[code] : undefined) ?? $localize`No se pudo completar la operación en el móvil`;
 }

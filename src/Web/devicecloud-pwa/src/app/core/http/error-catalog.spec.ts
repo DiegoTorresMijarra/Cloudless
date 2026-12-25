@@ -56,8 +56,12 @@ describe('error catalog (pwa.md section 6)', () => {
     expect(describeBridgeError(code)).not.toBe(describeBridgeError('algo_nuevo'));
   });
 
-  it('refuses a package with a text that holds for every reason of update_signature_mismatch (issue 0251)', () => {
-    expect(describeBridgeError('update_signature_mismatch')).toBe('Este paquete no es una actualización válida de la app instalada');
+  it.each([undefined, {}, { failure: 'signature' }])('says the APK is signed with another key with data %j (issue 0251)', (data) => {
+    expect(describeBridgeError('update_signature_mismatch', data)).toBe('El APK descargado no está firmado con la misma clave que esta app: no se instala');
+  });
+
+  it.each(['package_name', 'version_code', 'min_sdk', 'unreadable'])('refuses the package without blaming the key with failure %s (issue 0251)', (failure) => {
+    expect(describeBridgeError('update_signature_mismatch', { failure })).toBe('Este paquete no es una actualización válida de la app instalada');
   });
 
   it('does not speak of the server address when another action fails or is cancelled (issue 0246)', () => {

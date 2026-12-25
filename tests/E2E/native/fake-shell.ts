@@ -78,6 +78,9 @@ export interface FakeServer {
   readonly tokenRequests: URLSearchParams[];
   /** The Devices of everybody; `/api/devices` answers those of the signed-in user. */
   devices: FakeDevice[];
+  /** Jobs and Runs as the backup API answers them. */
+  jobs: object[];
+  runs: object[];
 }
 
 export interface FakeDevice {
@@ -100,7 +103,19 @@ export function fakeDevice(id: string, name: string, over: Partial<FakeDevice> =
 
 /** The native side of the phone: what `getDeviceStatus` says and how `link` ends. */
 export interface FakePhone {
-  status: { credentialState: string; deviceId?: string; deviceName?: string; ownerUserName?: string; ownerDisplayName?: string };
+  status: {
+    credentialState: string;
+    deviceId?: string;
+    deviceName?: string;
+    ownerUserName?: string;
+    ownerDisplayName?: string;
+    jobs?: object[];
+    notices?: object[];
+    battery?: { optimizationExempt: boolean; powerSaveOrIdle: boolean };
+    notificationsAllowed?: boolean;
+  };
+  /** The answer of the person to the system dialog of the battery. */
+  battery: 'accept' | 'reject';
   /** `accept`/`reject` the native confirmation, or lose the response of the exchange. */
   link: 'accept' | 'reject' | 'lost';
   update: {
@@ -123,8 +138,8 @@ export interface FakePhone {
 export async function launch(page: Page, bridge: Bridge) {
   const requests: { url: string; headers: Record<string, string> }[] = [];
   const calls: { method: string; options: unknown }[] = [];
-  const server: FakeServer = { screen: 'approve', user: 'ana', offline: false, tokenRequests: [], devices: [] };
-  const phone: FakePhone = { status: { credentialState: 'none' }, link: 'accept', update: { downloaded: false, installs: 0 } };
+  const server: FakeServer = { screen: 'approve', user: 'ana', offline: false, tokenRequests: [], devices: [], jobs: [], runs: [] };
+  const phone: FakePhone = { status: { credentialState: 'none' }, battery: 'accept', link: 'accept', update: { downloaded: false, installs: 0 } };
   /** Link codes issued and not used: the Device to relink, or null for a new one. */
   const linkCodes = new Map<string, string | null>();
   let linked = 0;
@@ -215,6 +230,8 @@ export async function launch(page: Page, bridge: Bridge) {
         linkCodes.set(code, deviceId);
         return json({ code, expiresAt: new Date(Date.now() + 600_000).toISOString(), deviceId });
       }
+      case '/api/backup/jobs':
+        return json(server.jobs);
       case '/api/me':
         return json(USERS[server.user]);
       case '/api/auth/logout':
@@ -223,6 +240,7 @@ export async function launch(page: Page, bridge: Bridge) {
       case '/api/me/security-notices':
         return json([]);
       default: {
+        if (/^\/api\/backup\/jobs\/[^/]+\/runs$/.test(new URL(route.request().url()).pathname)) return json({ items: server.runs, nextCursor: null });
         const forced = /^\/api\/devices\/([^/]+)\/force-relink$/.exec(new URL(route.request().url()).pathname);
         if (!forced) return json({});
         const device = server.devices.find((d) => d.id === forced[1]);
@@ -254,6 +272,10 @@ export async function launch(page: Page, bridge: Bridge) {
     if (method === 'getDeviceStatus') return { value: { jobs: [], notices: [], battery: {}, notificationsAllowed: true, ...phone.status } };
     if (method === 'link') return { error: linkPhone(options), value: { deviceId: phone.status.deviceId } };
     if (method === 'unlink') return { error: unlinkPhone(options), value: {} };
+    if (method === 'requestBatteryExemption') {
+      if (phone.battery === 'accept') phone.status.battery = { optimizationExempt: true, powerSaveOrIdle: false };
+      return { value: {} };
+    }
     return updatePhone(method);
   });
   /** The isolated screen: the callback URL it would capture, or null if the user closes it. */
@@ -284,6 +306,10 @@ export async function launch(page: Page, bridge: Bridge) {
             { name: 'getDeviceStatus', rtype: 'promise' },
             { name: 'link', rtype: 'promise' },
             { name: 'unlink', rtype: 'promise' },
+            ...['runNow', 'stopRun', 'requestBatteryExemption', 'requestNotificationPermission', 'openNotificationSettings'].map((name) => ({
+              name,
+              rtype: 'promise',
+            })),
             ...(fake.withoutUpdates ? [] : ['checkForUpdate', 'downloadUpdate', 'installUpdate']).map((name) => ({ name, rtype: 'promise' })),
             { name: 'addListener', rtype: 'callback' },
             { name: 'removeListener', rtype: 'promise' },
@@ -304,7 +330,12 @@ export async function launch(page: Page, bridge: Bridge) {
           emit('authCallback', { url });
           return {};
         }
-        if (method === 'getDeviceStatus' || method === 'link' || method === 'unlink') {
+        if (method === 'runNow') {
+          // The engine reports the Run it has just started.
+          setTimeout(() => emit('runProgress', { jobId: (options as unknown as { jobId: string }).jobId, phase: 'uploading', files: 3, bytes: 1536 }), 100);
+          return {};
+        }
+        if (method === 'getDeviceStatus' || method === 'link' || method === 'unlink' || method === 'requestBatteryExemption') {
           const result = await w['runPhone'](method, options);
           if (method !== 'getDeviceStatus') setTimeout(() => emit('statusChanged', {}));
           if (result.error) throw Object.assign(new Error(result.error.code), result.error);

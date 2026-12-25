@@ -25,7 +25,7 @@ public sealed record RunIssueDetailDto(string Source, string Path, string Code, 
 
 public sealed record RunIssuesDto(IReadOnlyList<RunIssueDetailDto> Items, bool Truncated);
 
-public sealed record DeviceStatusJobDto(Guid Id, string Name, LastRunDto? LastRun, DateTimeOffset? OverdueSince);
+public sealed record DeviceStatusJobDto(Guid Id, string Name, LastRunDto? LastRun, DateTimeOffset? OverdueSince, DateTimeOffset? LastSuccessfulRunAt);
 
 public sealed record DeviceStatusDto(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJobDto> Jobs,
     DeviceCloud.Backup.Contracts.DeviceBackupAgent? Agent = null, DateTimeOffset? ProtocolRejectedAt = null,
@@ -89,7 +89,7 @@ public static class RunEndpoints
                 var v = result.Value!;
                 return Results.Json(new DeviceStatusDto(v.LastContactAt, v.ProtocolVersion,
                     [.. v.Jobs.Select(j => new DeviceStatusJobDto(j.Id, j.Name,
-                        j.LastRun is null ? null : new LastRunDto(j.LastRun.RunId, j.LastRun.State, j.LastRun.StartedAt, j.LastRun.FinishedAt), j.OverdueSince))], v.Agent, v.ProtocolRejectedAt, v.LatestAgentVersion, v.UpdateAvailable),
+                        j.LastRun is null ? null : new LastRunDto(j.LastRun.RunId, j.LastRun.State, j.LastRun.StartedAt, j.LastRun.FinishedAt), j.OverdueSince, j.LastSuccessfulRunAt))], v.Agent, v.ProtocolRejectedAt, v.LatestAgentVersion, v.UpdateAvailable),
                     ProtocolJson.Options);
             })
             .RequireManageSession("backup.devices.status");

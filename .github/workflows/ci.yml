@@ -458,7 +458,7 @@ jobs:
           path: src/Web/devicecloud-pwa/android/*/build/reports
           if-no-files-found: ignore
 
-  # Instrumented tests of the plugin in an emulator (part of issue 0254): the SDK and an own script, no third-party
+  # Instrumented tests of the plugin and the app in an emulator (part of issue 0254): the SDK and an own script, no third-party
   # actions (Q105). Not on pull requests, for the cost in minutes; API 29 as well on manual runs.
   android-instrumented:
     name: android-instrumented (API ${{ matrix.api }})
@@ -487,10 +487,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle
-      # Capacitor's Android library comes from node_modules; the plugin tests need no web build.
       - run: npm ci
+      # The app tests load the PWA from the APK; Capacitor's Android library comes from node_modules.
+      - run: npx ng build --configuration android
+      - run: npx cap sync android
       - name: Instrumented tests in an emulator
-        run: android/emulator-tests.sh --api ${{ matrix.api }}
+        run: android/emulator-tests.sh --api ${{ matrix.api }} -- :app:connectedDebugAndroidTest --continue
       - uses: actions/upload-artifact@v4
         if: ${{ !success() }}
         with:
@@ -499,6 +501,8 @@ jobs:
             src/Web/devicecloud-pwa/android/build/emulator
             src/Web/devicecloud-pwa/android/devicecloud-backup/build/reports
             src/Web/devicecloud-pwa/android/devicecloud-backup/build/outputs/androidTest-results
+            src/Web/devicecloud-pwa/android/app/build/reports
+            src/Web/devicecloud-pwa/android/app/build/outputs/androidTest-results
           if-no-files-found: ignore
 
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS

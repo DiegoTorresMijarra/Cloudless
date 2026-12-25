@@ -166,6 +166,7 @@ class SourceScannerTest {
         val run = world.run()
 
         assertNull(run.outcome.deletions)
+        assertEquals(false, run.outcome.voided)
         assertEquals(BaselineState.Established, world.state()?.baseline)
     }
 
@@ -283,6 +284,7 @@ class SourceScannerTest {
 
         assertNull(run.outcome.deletions)
         assertEquals(false, run.outcome.result.complete)
+        assertEquals(true, run.outcome.voided)
     }
 
     @Test
@@ -293,6 +295,7 @@ class SourceScannerTest {
         val run = world.run()
 
         assertEquals(false, run.outcome.result.complete)
+        assertEquals(true, run.outcome.voided)
     }
 
     @Test

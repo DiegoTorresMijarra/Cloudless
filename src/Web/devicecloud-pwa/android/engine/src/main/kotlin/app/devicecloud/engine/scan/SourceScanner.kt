@@ -41,10 +41,13 @@ data class DeletionScope(
 )
 
 /**
- * `result.complete` is false when the root changed or could not be examined again after the scan: its
- * candidates must not be used.
+ * `result.complete` is false when not everything could be seen. Then nothing is taken as deleted and no baseline
+ * is set, but the files that were seen are still good, unless [voided].
+ *
+ * @property voided what was read may not be of the source: the root changed, it could not be examined again
+ *   after the scan or a volume was rebuilt. None of its candidates may be used.
  */
-data class SourceScanOutcome(val result: ScanResult, val deletions: DeletionScope?)
+data class SourceScanOutcome(val result: ScanResult, val deletions: DeletionScope?, val voided: Boolean = false)
 
 /**
  * Scan of one source with the safeguards of §4.3, §4.5 and §6.4: probe, baseline and what may be deleted.

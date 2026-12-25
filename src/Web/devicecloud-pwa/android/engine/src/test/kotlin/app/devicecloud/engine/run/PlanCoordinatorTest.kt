@@ -1,5 +1,6 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.BatchState
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.PlanItemKind
@@ -107,6 +108,54 @@ class PlanCoordinatorTest {
         assertEquals(60, JSONObject(note.json).getLong("missingBytes"))
         assertEquals(1, server.closes.size)
         assertTrue(server.cancels.isEmpty())
+    }
+
+    private fun sent() = server.received.flatMap { it.entries }.map { it.path }.toSet()
+
+    @Test
+    fun whatIsSeenIsCopiedRunAfterRunBesideAFolderThatCannotBeRead() {
+        world.write("a", "sub/x")
+        world.scan.files.failListing("primary", "Docs/sub")
+
+        ready(world.plan())
+        assertEquals(setOf("a"), sent())
+        world.complete()
+        server.received.clear()
+        world.write("b")
+
+        ready(world.plan())
+
+        assertEquals(setOf("a", "b"), sent())
+        val state = world.read { sourceStates(world.job.id) }.single()
+        assertEquals(BaselineState.None, state.baseline)
+        assertNull(state.lastFullVerifyAt)
+    }
+
+    @Test
+    fun aFolderThatStopsBeingReadableBlocksOnlyTheDeletions() {
+        world.write("a", "gone", "sub/x")
+        ready(world.plan())
+        world.complete()
+        server.received.clear()
+        world.scan.clock.advance(Duration.ofDays(1))
+        world.scan.files.delete("primary", "Docs/gone")
+        world.scan.files.failListing("primary", "Docs/sub")
+        world.write("c")
+
+        ready(world.plan())
+
+        assertTrue("${sent()}", "c" in sent())
+        assertTrue(server.received.flatMap { it.entries }.none { it.path == "gone" || it.path.startsWith("sub/") })
+    }
+
+    @Test
+    fun aScanThatMayNotBeOfTheSourceSendsNothing() {
+        world.write("a", "b")
+        world.scan.files.duringNextListing("primary", "Docs") { world.scan.memory.failProbe = true }
+
+        world.plan()
+
+        assertEquals(emptySet<String>(), sent())
     }
 
     // Scenario: weekly reconciliation.

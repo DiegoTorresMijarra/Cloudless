@@ -36,6 +36,11 @@ tasks.test {
     val samples = rootProject.file("../../../../tests/Fixtures/protocol-v1")
     inputs.dir(samples).withPropertyName("protocolSamples").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("devicecloud.protocolSamples", samples.absolutePath)
+
+    // Filter cases shared with the PC agent (agente-pc.md 4.3).
+    val filterCases = rootProject.file("../../../../tests/Fixtures/job-filters/cases.json")
+    inputs.file(filterCases).withPropertyName("jobFilterCases").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("devicecloud.jobFilterCases", filterCases.absolutePath)
 }
 
 // Against a real server (server-contract.sh starts it with Docker): not part of `check`, which must run without Docker.

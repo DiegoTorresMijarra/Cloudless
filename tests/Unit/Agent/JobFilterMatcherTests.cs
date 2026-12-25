@@ -42,7 +42,9 @@ public sealed class JobFilterMatcherTests
     {
         var @case = Cases.Single(c => c.Name == name);
         // Android matches like Windows as far as the agent can tell: without case, and it has no attributes to look at.
-        var rules = platform == "linux" ? PathRules.Linux : PathRules.Windows;
+        // Except for '\\', which on Android is a character of the name, as on Linux.
+        var backslashInName = platform == "android" && @case.Path.Contains('\\');
+        var rules = platform == "linux" || backslashInName ? PathRules.Linux : PathRules.Windows;
         var attributes = platform == "android"
             ? FsEntryAttributes.None
             : @case.Attributes.Aggregate(FsEntryAttributes.None, (all, a) => all | Enum.Parse<FsEntryAttributes>(a, ignoreCase: true));

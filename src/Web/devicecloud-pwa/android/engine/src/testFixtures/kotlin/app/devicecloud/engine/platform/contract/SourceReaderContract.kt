@@ -198,6 +198,17 @@ abstract class SourceReaderContract {
 
     private fun files() = entries().filter { it.type == EntryType.File }.map { it.relativePath }.toSet()
 
+    @Test
+    fun whatIsUnderARefusedFolderIsNotListed() {
+        write("kept/a")
+        write("refused/b")
+        val refused = path("refused")
+
+        val listed = runBlocking { reader.enumerate(source) { it != refused }.toList() }.map { it.relativePath }
+
+        assertEquals(listOf(file("kept/a")), listed)
+    }
+
     private fun probe(baseline: RootIdentity? = null, ref: SourceRef = source) =
         runBlocking { reader.probe(ref, baseline) }
 

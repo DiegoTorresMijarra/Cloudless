@@ -10,10 +10,16 @@ export const NATIVE_CLIENT_ID = 'devicecloud-android';
 /** Never loaded: the isolated sign-in screen of the app captures it (ADR-0034). */
 export const NATIVE_REDIRECT_URI = 'https://app.devicecloud.invalid/oauth/callback';
 
+/** The client of this shell: the Android app signs in as its own client. */
+export function oidcClientId(shell: ShellState): string {
+  return shell.native ? NATIVE_CLIENT_ID : PWA_CLIENT_ID;
+}
+
 /**
  * OIDC configuration (pwa.md section 4). The authority is the origin that served the PWA; in the Android app, the
  * configured server. Every endpoint is fixed to it, whatever the discovery document says: the issuer is the first
- * PublicUrl and may be another host, but the CSP only allows that origin. The redirect URIs are pages of the PWA.
+ * PublicUrl and may be another host, but the CSP only allows that origin. The redirect URIs are pages of the PWA, except
+ * in the Android app (ADR-0034).
  */
 export function oidcConfiguration(origin: string, shell: ShellState = BROWSER_SHELL): OpenIdConfiguration {
   const server = shell.apiBaseUrl || origin;
@@ -29,10 +35,10 @@ export function oidcConfiguration(origin: string, shell: ShellState = BROWSER_SH
       jwksUri: `${server}/.well-known/jwks`,
     },
     strictIssuerValidationOnWellKnownRetrievalOff: true,
-    redirectUrl: `${origin}/auth/callback`,
+    redirectUrl: shell.native ? NATIVE_REDIRECT_URI : `${origin}/auth/callback`,
     postLogoutRedirectUri: `${origin}/login`,
     checkRedirectUrlWhenCheckingIfIsCallback: true,
-    clientId: PWA_CLIENT_ID,
+    clientId: oidcClientId(shell),
     scope: 'openid profile offline_access dc.api',
     responseType: 'code',
     useRefreshToken: true,
@@ -49,8 +55,10 @@ export function oidcConfiguration(origin: string, shell: ShellState = BROWSER_SH
     unauthorizedRoute: '/login',
     forbiddenRoute: '/',
     // The library adds `ngsw-bypass` to its requests so the service worker never answers them.
-    ngswBypass: true,
-    logLevel: isDevMode() ? LogLevel.Warn : LogLevel.None,
+    // The Android app has no service worker.
+    ngswBypass: !shell.native,
+    // The library logs callback URLs, with their code: never in the Android app.
+    logLevel: isDevMode() && !shell.native ? LogLevel.Warn : LogLevel.None,
   };
 }
 

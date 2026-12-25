@@ -126,6 +126,11 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     this.remove(AUTH_CONFIG_ID);
   }
 
+  /** Forgets the authorization request in progress (PKCE verifier, state, nonce), not the Session. */
+  clearAuthorizationRequest(): void {
+    this.session.removeItem(storageKey(AUTH_CONFIG_ID));
+  }
+
   accessToken(): MemoryAccessToken | null {
     return this.accessTokenOf(AUTH_CONFIG_ID);
   }

@@ -149,6 +149,7 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
   server_not_reachable: $localize`No se pudo conectar con el servidor. Revisa la dirección, la red y el certificado`,
   server_change_requires_unlink: $localize`Para cambiar de servidor, desvincula antes este dispositivo`,
   cancelled_by_user: $localize`No se ha cambiado el servidor`,
+  not_configured: $localize`Configura primero la dirección del servidor`,
   bridge_unsupported: $localize`Actualiza «Android System WebView» (o Chrome) en este dispositivo y vuelve a abrir la app.`,
 };
 

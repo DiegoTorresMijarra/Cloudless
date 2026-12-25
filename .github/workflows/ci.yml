@@ -427,6 +427,14 @@ jobs:
       - run: npx ng build
       - run: npx ng test --no-watch
       - run: npm run i18n:check
+      # Android app without a device (issues 0244, 0245): its bundle in Chromium, with a fake bridge and server.
+      - run: npx ng build --configuration android
+      - name: Android shell tests (Playwright)
+        working-directory: tests/E2E
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:native
 
   # Android app (issue 0224): PWA in its android configuration, then check (compilation, JVM and Robolectric tests,
   # dependency allowlist) and the debug APK. No third-party actions (Q105): the SDK and JDK of the runner.

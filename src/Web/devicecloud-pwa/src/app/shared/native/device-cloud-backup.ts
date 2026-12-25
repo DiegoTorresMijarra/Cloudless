@@ -10,6 +10,6 @@ const plugin = registerPlugin<DeviceCloudBackup>('DeviceCloudBackup');
 export const deviceCloudBackup: DeviceCloudBackup = {
   getShellConfig: () => plugin.getShellConfig(),
   configureServer: (servers) => plugin.configureServer(servers),
-  openAuthorization: () => Promise.resolve(),
-  addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
+  openAuthorization: (options) => plugin.openAuthorization(options),
+  addListener: (event, listener) => plugin.addListener(event, listener),
 };

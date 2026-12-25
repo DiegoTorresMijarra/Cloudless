@@ -287,6 +287,9 @@
       <trans-unit id="1730253367685381728" datatype="html">
         <source>Cambiaron durante la copia</source>
       </trans-unit>
+      <trans-unit id="1738942852121616900" datatype="html">
+        <source>No se pudo iniciar sesión. Vuelve a intentarlo</source>
+      </trans-unit>
       <trans-unit id="1740131816894001902" datatype="html">
         <source>Esa sesión ya no existe</source>
       </trans-unit>
@@ -538,6 +541,9 @@
       </trans-unit>
       <trans-unit id="2322785408049845264" datatype="html">
         <source>El aviso ya no existe</source>
+      </trans-unit>
+      <trans-unit id="2330215751936654880" datatype="html">
+        <source> Iniciar sesión </source>
       </trans-unit>
       <trans-unit id="2331922454242712594" datatype="html">
         <source>El código de instalación no es válido</source>
@@ -1646,6 +1652,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="452830638458584000" datatype="html">
         <source>Anterior</source>
+      </trans-unit>
+      <trans-unit id="4532787483392502670" datatype="html">
+        <source>No se pudo abrir el inicio de sesión: la dirección del servidor no es válida</source>
       </trans-unit>
       <trans-unit id="4537065577364113259" datatype="html">
         <source>Espacio temporal por Dispositivo</source>
@@ -3566,6 +3575,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8509080022378905009" datatype="html">
         <source>No tienes permiso para sacar este contenido de su Espacio</source>
+      </trans-unit>
+      <trans-unit id="8510542598763280662" datatype="html">
+        <source>Configura primero la dirección del servidor</source>
       </trans-unit>
       <trans-unit id="8512497358609964108" datatype="html">
         <source>Subido</source>

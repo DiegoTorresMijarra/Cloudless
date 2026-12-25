@@ -229,6 +229,58 @@ class MediaStoreSourceReaderTest {
         assertEquals(mapOf("a.jpg" to MissingCheck.Missing), result)
     }
 
+    @Test
+    fun withoutTheOriginalsTheWholeSourceIsNotReadable() {
+        write("DCIM/a.jpg")
+        platform.originals = false
+
+        assertEquals(SourceProbe.AccessLost, probe())
+    }
+
+    @Test
+    fun theSameBaselineIsStillGoodOnceTheOriginalsAreReadable() {
+        write("DCIM/a.jpg")
+        val baseline = identity()
+        platform.originals = false
+        probe(baseline)
+        platform.originals = true
+
+        val again = ok(baseline)
+
+        assertEquals(baseline to emptySet<String>(), again.identity to again.changedVolumes)
+    }
+
+    @Test
+    fun withoutTheOriginalsNothingIsListed() {
+        write("DCIM/a.jpg")
+        platform.originals = false
+
+        val found = entries()
+
+        assertEquals(emptySet<String>() to true, paths(found) to incomplete(found))
+    }
+
+    @Test
+    fun aListingDuringWhichTheOriginalsAreLostIsIncomplete() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        platform.afterRows = 1 to { platform.originals = false }
+
+        assertTrue(incomplete(entries()))
+    }
+
+    @Test
+    fun nothingIsMissingOnceTheOriginalsAreLost() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        val cache = ProbeCache(mapOf(source to identity()))
+        confirm("interno/DCIM", "b.jpg", cache = cache)
+        files.delete(PRIMARY, "DCIM/a.jpg")
+        platform.originals = false
+
+        assertEquals(mapOf("a.jpg" to MissingCheck.Unknown), confirm("interno/DCIM", "a.jpg", cache = cache))
+    }
+
     private fun confirm(folder: String, vararg names: String, cache: ProbeCache) =
         runBlocking { reader.confirmMissing(source, folder, names.toSet(), cache) }
 

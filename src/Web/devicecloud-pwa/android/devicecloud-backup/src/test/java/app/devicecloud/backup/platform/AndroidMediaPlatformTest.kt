@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -114,6 +115,32 @@ class AndroidMediaPlatformTest {
         grant("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
 
         assertEquals(listOf(MediaAccess.Denied, MediaAccess.Partial), listOf(none, platform.access()))
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun theOriginalsNeedTheLocationPermission() {
+        val before = platform.originalsReadable()
+        grant(Manifest.permission.ACCESS_MEDIA_LOCATION)
+
+        assertEquals(listOf(false, true), listOf(before, platform.originalsReadable()))
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun untilApi33TheAccessToAllFilesDoesNotGiveTheOriginals() {
+        grant(Manifest.permission.MANAGE_EXTERNAL_STORAGE)
+
+        assertFalse(platform.originalsReadable())
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun sinceApi34TheAccessToAllFilesGivesTheOriginals() {
+        val before = platform.originalsReadable()
+        grant(Manifest.permission.MANAGE_EXTERNAL_STORAGE)
+
+        assertEquals(listOf(false, true), listOf(before, platform.originalsReadable()))
     }
 
     @Test

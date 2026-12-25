@@ -49,6 +49,8 @@ internal class AndroidMediaPlatform(private val context: Context) : MediaPlatfor
         }
     }
 
+    override fun originalsReadable(): Boolean = true
+
     private fun granted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 

@@ -34,6 +34,9 @@ internal class OpenedMedia(val stream: InputStream, val size: Long?)
 internal interface MediaPlatform {
     fun access(): MediaAccess
 
+    /** MediaStore gives the originals of other applications' media, with their location. */
+    fun originalsReadable(): Boolean
+
     /** Mounted external volumes, as MediaStore names them. */
     fun volumes(): Set<String>
 

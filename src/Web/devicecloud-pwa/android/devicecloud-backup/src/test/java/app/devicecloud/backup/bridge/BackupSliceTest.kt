@@ -1,0 +1,293 @@
+package app.devicecloud.backup.bridge
+
+import android.content.Context
+import android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.TestDriver
+import androidx.work.testing.WorkManagerTestInitHelper
+import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.platform.ExecutionContext
+import app.devicecloud.engine.platform.IndexState
+import app.devicecloud.engine.platform.LeaseKind
+import app.devicecloud.engine.platform.LocalRun
+import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.RunPhase
+import app.devicecloud.engine.platform.RunProgress
+import app.devicecloud.engine.platform.StopController
+import app.devicecloud.engine.platform.StoredCredential
+import app.devicecloud.engine.platform.fakes.FakeFileSystem
+import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
+import app.devicecloud.engine.platform.fakes.InMemorySourceReader
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The whole copy: WorkManager, the slice, the engine and a server that keeps the protocol. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29, 33, 36])
+class BackupSliceTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val http = MockWebServer()
+    private val server = FakeBackupServer(http, DEVICE)
+    private val vault = InMemoryCredentialStore()
+    private val files = FakeFileSystem()
+    private lateinit var workManager: WorkManager
+    private lateinit var driver: TestDriver
+    private lateinit var graph: AgentGraph
+
+    @Before
+    fun start() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+        )
+        workManager = WorkManager.getInstance(context)
+        driver = checkNotNull(WorkManagerTestInitHelper.getTestDriver(context))
+        AgentGraph.replaceForTest(context, vault)
+        graph = AgentGraph.of(context)
+        graph.sourceReaders = { listOf(InMemorySourceReader(files)) }
+        files.mount("v")
+        files.write("v", "DCIM/a.jpg", "first".toByteArray(), Instant.parse("2026-01-01T10:00:00Z"))
+        files.write("v", "DCIM/b.jpg", "second".toByteArray(), Instant.parse("2026-01-01T10:00:00Z"))
+        http.dispatcher = server
+        http.start()
+        runBlocking {
+            vault.save(StoredCredential("refresh", DEVICE, listOf(http.url("/").toString()), Instant.now(), confirmed = true))
+        }
+    }
+
+    @After
+    fun stop() {
+        workManager.cancelAllWork().result.get()
+        AgentGraph.replaceForTest(null, null)
+        http.shutdown()
+    }
+
+    @Test
+    fun aDueJobIsCopiedAndTheIndexIsConfirmed() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+
+        startTheTick()
+        runTheWork()
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(setOf("a.jpg", "b.jpg"), server.uploaded.toSet())
+        assertEquals(listOf(IndexState.Confirmed, IndexState.Confirmed), index(JOB).map { it.state })
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    fun aSliceCutShortIsContinuedByTheNextOne() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        val uploading = CompletableDeferred<Unit>()
+        val slices = AtomicInteger()
+        graph.deadlineWait = {
+            if (slices.incrementAndGet() == 1) uploading.await() else awaitCancellation()
+        }
+        server.override = { request ->
+            if (request.method == "PATCH" && uploading.complete(Unit)) {
+                MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            } else {
+                null
+            }
+        }
+
+        startTheTick()
+        val first = runTheWork()
+        assertEquals(emptyList<String>(), server.completed)
+        runTheWork(after = first)
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals("The run is the same one", 1, server.runs.size)
+        assertEquals(listOf(IndexState.Confirmed, IndexState.Confirmed), index(JOB).map { it.state })
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    fun copyNowCopiesThoughTheConditionsDoNotHold() {
+        server.jobs = listOf(server.job(JOB, PHOTOS, wifiOnly = true))
+        refresh()
+
+        copyNow(JOB)
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(0, runBlocking { graph.store.transaction { pendingUserRuns().size } })
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    fun aDueJobWithoutItsConditionsWaitsAndTheOtherIsCopied() {
+        server.jobs = listOf(server.job(JOB, PHOTOS, wifiOnly = true), server.job(OTHER, PHOTOS))
+        refresh()
+        workManager.cancelAllWork().result.get()
+
+        copyNow(OTHER)
+
+        assertEquals(listOf(OTHER), server.completed)
+        assertEquals(listOf(OTHER), server.runs.map { it.jobId })
+        val next = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        assertEquals(true, next.constraints.requiredNetworkRequest?.hasCapability(NET_CAPABILITY_NOT_METERED))
+        assertTrue(next.initialDelayMillis > 0)
+    }
+
+    @Test
+    fun aJobTheServerRejectsDoesNotStopTheOthers() {
+        server.jobs = listOf(server.job(JOB, PHOTOS), server.job(OTHER, PHOTOS))
+        server.override = { request ->
+            if (request.path == "/api/backup/runs" && request.body.clone().readUtf8().contains(JOB)) {
+                server.problem(403, "job_not_authorized")
+            } else {
+                null
+            }
+        }
+
+        startTheTick()
+        runTheWork()
+
+        assertEquals(listOf(OTHER), server.completed)
+    }
+
+    @Test
+    fun aServerThatFailsKeepsTheOrderAndTriesLater() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        workManager.cancelAllWork().result.get()
+        server.override = { request ->
+            if (request.path!!.endsWith("/manifest")) server.problem(503, "unavailable") else null
+        }
+
+        copyNow(JOB)
+
+        assertEquals(emptyList<String>(), server.completed)
+        assertEquals(listOf(JOB), runBlocking { graph.store.transaction { pendingUserRuns().map { it.jobId } } })
+        val next = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        assertTrue("It does not try again at once", next.initialDelayMillis > 0)
+    }
+
+    @Test
+    fun aSourceNobodyReadsIsAnIssueAndTheRestIsCopied() {
+        server.jobs = listOf(server.job(JOB, PHOTOS, "nothing://here"))
+
+        startTheTick()
+        runTheWork()
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(2, server.uploaded.size)
+        assertEquals(listOf("source_not_found"), server.issues)
+    }
+
+    @Test
+    fun anOutdatedJobIsAskedForAgainBeforeTryingAgain() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        workManager.cancelAllWork().result.get()
+        server.jobs = listOf(server.job(JOB, PHOTOS, revision = 2))
+
+        copyNow(JOB)
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(2, server.requests.count { it == "GET /api/backup/device/jobs" })
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    fun theJobIsAnnouncedBeforeItsRunAndItsProgressFollowsAtABoundedPace() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        graph.progressWait = { delay(20) }
+        server.override = { request ->
+            if (request.method == "PATCH") Thread.sleep(300)
+            null
+        }
+        val calls = CopyOnWriteArrayList<Pair<String, RunProgress>>()
+        val recorder = object : ExecutionContext {
+            override val deadline = null
+            override val stopSignal = StopController()
+
+            override suspend fun promoteToForeground(progress: RunProgress): Boolean {
+                calls += "promote with ${server.runs.size} runs" to progress
+                return true
+            }
+
+            override suspend fun reportProgress(progress: RunProgress) {
+                calls += "report" to progress
+            }
+        }
+
+        val outcome = runBlocking {
+            val permit = checkNotNull(graph.runGate.tryAcquire(LeaseKind.Worker))
+            graph.runSlice.run(permit, recorder).also { graph.runGate.release(permit) }
+        }
+
+        assertEquals(SliceOutcome.Done, outcome)
+        assertEquals("promote with 0 runs", calls.first().first)
+        val reported = calls.filter { it.first == "report" }.map { it.second }
+        assertTrue("Bytes are reported: $reported", reported.any { it.phase == RunPhase.Uploading && it.bytesDone > 0 })
+        assertEquals("Only changes are reported", reported.size, reported.zipWithNext().count { it.first != it.second } + 1)
+    }
+
+    private fun refresh() = runBlocking { graph.jobs.refresh() }
+
+    private fun copyNow(jobId: String) = runBlocking { graph.copyNow(jobId, context, StopController()) }
+
+    private fun index(jobId: String) = runBlocking {
+        graph.store.transaction { indexEntries(jobId, "source0", null, 10) }
+    }
+
+    private fun startTheTick() {
+        graph.ensurePeriodicTick()
+        val id = workManager.getWorkInfosForUniqueWork(WorkManagerScheduler.TICK).get().single().id
+        driver.setAllConstraintsMet(id)
+    }
+
+    /** Lets the next enqueued run start, and waits for it to end. */
+    private fun runTheWork(after: WorkInfo? = null): WorkInfo {
+        val work = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED && it.id != after?.id }
+        driver.setInitialDelayMet(work.id)
+        driver.setAllConstraintsMet(work.id)
+        return await(WorkManagerScheduler.RUN) { it.id == work.id && it.state.isFinished }
+    }
+
+    private fun await(name: String, condition: (WorkInfo) -> Boolean): WorkInfo {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (true) {
+            shadowOf(Looper.getMainLooper()).idle()
+            val works = workManager.getWorkInfosForUniqueWork(name).get()
+            works.firstOrNull(condition)?.let { return it }
+            if (System.nanoTime() >= end) {
+                org.junit.Assert.fail("$name never was as expected: ${works.map { it.state }} ${server.requests}")
+            }
+            Thread.yield()
+        }
+    }
+
+    private companion object {
+        const val DEVICE = "device"
+        const val JOB = "job"
+        const val OTHER = "other"
+        const val PHOTOS = "mem-tree://v/DCIM"
+    }
+}

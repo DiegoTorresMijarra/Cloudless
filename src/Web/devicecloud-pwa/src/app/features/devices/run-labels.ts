@@ -82,7 +82,7 @@ export function issueHelp(code: string): string | null {
     client_path_too_long: $localize`Acorta la ruta o los nombres de las carpetas en el equipo.`,
     client_too_large: $localize`El fichero supera el tamaño máximo que admite el servidor por fichero.`,
     client_name_conflict: $localize`Cambia el nombre de uno de los dos en el equipo.`,
-    client_source_access_lost: $localize`Vuelve a dar acceso a la carpeta en la app del Dispositivo.`,
+    client_source_access_lost: $localize`La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde «Este móvil». No se ha borrado nada. En «Cámara y galería», puede faltar el permiso de ubicación de las fotos.`,
   };
   return Object.hasOwn(help, code) ? help[code] : null;
 }

@@ -152,7 +152,7 @@ test.describe('Ejecuciones de un Job', () => {
     const marta = await createActiveUser('admin', 'e2e-marta');
     await assignUserToAdmin(root, marta.id, owner.user.id);
     await openRun(page, marta.userName, userPassword, runId);
-    const issue = page.getByTestId('run-issue').filter({ hasText: `Se perdió el acceso al origen ${source}` });
+    const issue = page.getByTestId('run-issue').filter({ hasText: `Se perdió el acceso al origen «${source}»` });
     await expect(issue).toContainText(
       'La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde «Este móvil». No se ha borrado nada',
     );

@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
-import { PC_AGENT } from '../../shared/api/agent-release-api';
+import { ANDROID_APP, PC_AGENT } from '../../shared/api/agent-release-api';
 import { BackupApi, DeviceBackupAgent, DeviceStatus } from '../../shared/api/backup-api';
 import { DateTimePipe } from '../../shared/ui/format';
 
@@ -30,7 +30,7 @@ const SYSTEMS: Readonly<Record<string, string>> = { windows: 'Windows', linux: '
         @if (status.agent; as agent) {
           <dl class="mt-2 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1">
             <dt class="font-medium" i18n>Versión</dt>
-            <dd class="break-all">{{ agent.version }}</dd>
+            <dd class="break-all">{{ version(agent) }}</dd>
             <dt class="font-medium" i18n>Sistema</dt>
             <dd class="break-all">{{ system(agent) }}</dd>
             <dt class="font-medium" i18n>Informado</dt>
@@ -85,6 +85,11 @@ export class AgentSection {
       const id = this.deviceId();
       untracked(() => void this.load(id));
     });
+  }
+
+  /** The Android app says which product it is, with its architecture (issue 0253). */
+  protected version(agent: DeviceBackupAgent): string {
+    return agent.product === ANDROID_APP ? `${agent.product} ${agent.version} (${agent.arch})` : agent.version;
   }
 
   protected system(agent: DeviceBackupAgent): string {

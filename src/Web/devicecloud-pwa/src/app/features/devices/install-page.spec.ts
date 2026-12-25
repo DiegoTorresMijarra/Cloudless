@@ -263,7 +263,12 @@ describe('InstallPage (/devices/install, issue 0210)', () => {
 
   describe('inside the Android app (issue 0253)', () => {
     beforeEach(() => {
-      TestBed.overrideProvider(SHELL, { useValue: { ...BROWSER_SHELL, native: true } });
+      // The outer setup already created the module: build it again as the app has it.
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } }],
+      });
+      backend = TestBed.inject(HttpTestingController);
     });
 
     it('offers no download, which would do nothing there, and says where to get the files', async () => {

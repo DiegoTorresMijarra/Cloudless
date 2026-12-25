@@ -404,8 +404,8 @@ internal class UploadPass(
     }
 
     private suspend fun denied(entry: LocalRunEntry, error: ProtocolException) {
-        // The quota is of the whole run: the server has ended it.
-        if (error.failure == ProtocolFailure.QUOTA_EXCEEDED) throw error
+        // A quota that fails one upload leaves the Run alive; one that has ended it stops the pass.
+        if (error.failure == ProtocolFailure.QUOTA_EXCEEDED && !running()) throw error
         gate.transaction(permit) {
             putRunEntry(entry.copy(result = DENIED))
             val known = indexEntry(run.jobId, entry.sourceName, entry.relativePath)
@@ -415,17 +415,20 @@ internal class UploadPass(
         }
     }
 
-    private suspend fun gone(entry: LocalRunEntry) {
+    private suspend fun running(): Boolean {
         val state = withContext(Dispatchers.IO) { protocol.getRun(run.serverRunId!!) }.state
-        if (state != RunState.UPLOADING && state != RunState.PLANNING) {
-            throw ProtocolException(409, ProtocolFailure.RUN_NOT_ACTIVE.code)
-        }
+        return state == RunState.UPLOADING || state == RunState.PLANNING
+    }
+
+    private suspend fun gone(entry: LocalRunEntry) {
+        if (!running()) throw ProtocolException(409, ProtocolFailure.RUN_NOT_ACTIVE.code)
         attempted(entry)
         turn.withLock { error = IOException("The server gave up an upload.") }
     }
 
     private suspend fun refused(entry: LocalRunEntry, e: ProtocolException) {
-        if (e.failure in RunExecutor.OVER || e.failure == ProtocolFailure.QUOTA_EXCEEDED || e.status == 401) throw e
+        if (e.failure == ProtocolFailure.QUOTA_EXCEEDED) return denied(entry, e)
+        if (e.failure in RunExecutor.OVER || e.status == 401) throw e
         val status = e.status
         if (!e.retryable && status != null && status != 429 && status < 500) {
             save(entry.copy(result = UPLOAD_FAILED))

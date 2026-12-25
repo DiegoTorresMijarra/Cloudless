@@ -131,9 +131,21 @@ class RunContractTest {
     fun `a quota that refuses one upload does not stop the Run`() {
         val (job, sourceName) = newJob()
         listOf("a", "b", "c").forEach { world.write(it, "$it-${UUID.randomUUID()}") }
-        var uploads = 0
-        // Set after the plan has reserved its bytes, and lifted again before the second upload.
-        beforeUpload = { RealServer.setOwnerQuota(if (++uploads == 1) 1 else null) }
+        val planned = "a-".length + 36L
+        // The reservation of the plan covers what was planned whatever the quota: "a" grows before it is sent, so that its
+        // new content, asked for again, is the one the quota refuses.
+        beforeUpload = {
+            val request = requests.last()
+            if (request.nodePath == "$sourceName/a") {
+                if (request.size == planned) {
+                    world.write("a", "a-${UUID.randomUUID()}-${UUID.randomUUID()}", world.t0.plusSeconds(60))
+                } else {
+                    RealServer.setOwnerQuota(1)
+                }
+            } else {
+                RealServer.setOwnerQuota(null)
+            }
+        }
 
         val outcome = try {
             run(job, oneAtATime())

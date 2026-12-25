@@ -84,8 +84,6 @@ class FakeBackupServer(private val server: MockWebServer, private val deviceId: 
         val action = RUN.matchEntire(path)?.groupValues?.get(2).orEmpty()
         return when {
             path == "/api/backup/protocol" -> protocol()
-            // The tick also looks for a new version of the app: none published.
-            path == "/api/agent-releases" -> MockResponse().setResponseCode(404)
             path == "/api/backup/device/jobs" -> json(
                 JSONObject().put("deviceId", deviceId).put("serverTime", Instant.now().toString())
                     .put("jobs", JSONArray(jobs.map { it.toJson() })).put("device", JSONObject.NULL),

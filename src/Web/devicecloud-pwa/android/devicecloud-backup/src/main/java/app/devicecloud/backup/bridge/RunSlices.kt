@@ -96,6 +96,8 @@ internal class SliceRunner(
     private val heartbeatWait: suspend (java.time.Duration) -> Unit = { delay(it.toMillis()) },
     private val recheckWait: suspend (Duration) -> Unit = { delay(it) },
     private val stopBudget: Duration = SliceLimits.OnTimeoutStopBudget,
+    /** Holds what «Detener» leaves open, a run that was being opened too. */
+    private val userStopped: suspend () -> Unit = {},
 ) {
     /**
      * Runs slices while the lease of [permit] has work, and always frees it. [limit] is null for a run without a

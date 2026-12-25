@@ -20,6 +20,8 @@ import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.platform.StopController
 import app.devicecloud.engine.platform.StoredCredential
+import app.devicecloud.engine.schedule.holdStoppedRuns
+import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.platform.fakes.FakeFileSystem
 import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import app.devicecloud.engine.platform.fakes.InMemorySourceReader
@@ -140,6 +142,34 @@ class BackupSliceTest {
         assertEquals(listOf(JOB), server.completed)
         assertEquals(0, runBlocking { graph.store.transaction { pendingUserRuns().size } })
         assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
+    fun copyNowTakesUpTheRunTheUserHadStopped() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        val open = LocalRun(
+            "held", JOB, 1, null, "scheduled", RunKind.Normal, RunPhase.Planning, "scan", Instant.now(),
+            null, null, null,
+        )
+        runBlocking {
+            graph.store.transaction { putRun(open) }
+            graph.store.holdStoppedRuns(graph.clock)
+        }
+        val stop = StopController()
+        server.override = { request ->
+            if (request.path == "/api/backup/runs") {
+                stop.stop(StopReason.SystemStopped)
+                server.problem(503, "unavailable")
+            } else {
+                null
+            }
+        }
+
+        runBlocking { graph.copyNow(JOB, context, stop) }
+
+        val due = runBlocking { checkNotNull(graph.jobs.link()).scheduler.due() }
+        assertEquals(listOf("held"), due.map { it.resume?.id })
     }
 
     @Test

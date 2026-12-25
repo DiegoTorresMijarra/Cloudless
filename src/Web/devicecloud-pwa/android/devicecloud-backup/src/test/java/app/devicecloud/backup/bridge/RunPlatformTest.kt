@@ -1,5 +1,8 @@
 package app.devicecloud.backup.bridge
 
+import java.time.Instant
+import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.LocalRun
 import org.robolectric.shadows.ShadowPowerManager
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
@@ -163,6 +166,21 @@ class RunPlatformTest {
         StopRunReceiver().onReceive(context, Intent(context, StopRunReceiver::class.java))
 
         assertEquals(StopReason.UserStopped, stop.requested().value)
+    }
+
+    @Test
+    fun stoppingFromTheNotificationIsRememberedForTheOpenRun() {
+        val open = LocalRun(
+            "run", "job", 1, null, "scheduled", RunKind.Normal, RunPhase.Uploading, "scan", Instant.now(),
+            null, null, null,
+        )
+        runBlocking { graph.store.transaction { putRun(open) } }
+
+        StopRunReceiver().onReceive(context, Intent(context, StopRunReceiver::class.java))
+
+        await("the stop is written down") {
+            runBlocking { graph.store.transaction { config("scheduler.stoppedAt:job") } } != null
+        }
     }
 
     @Test

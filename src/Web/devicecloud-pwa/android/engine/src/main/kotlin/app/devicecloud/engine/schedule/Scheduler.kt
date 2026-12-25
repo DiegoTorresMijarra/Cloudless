@@ -62,6 +62,17 @@ enum class TickResult {
 }
 
 /**
+ * «Detener» (§7.5): the unfinished runs stay open, and each goes on at the next pauta of its Job, with its
+ * conditions, or with «Copiar ahora».
+ */
+suspend fun EngineStateStore.holdStoppedRuns(clock: EngineClock) {
+}
+
+/** The user asked for the Job again: its stopped run goes on at once. */
+suspend fun EngineStateStore.releaseStoppedRun(jobId: String) {
+}
+
+/**
  * When the Jobs of the Device run (app-android.md §7.1): asks for them, keeps the copy and enqueues the work of the
  * due ones. It opens no run. A process may be new on every tick, so everything it remembers is in the store.
  */

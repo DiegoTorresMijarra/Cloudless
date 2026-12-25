@@ -62,6 +62,8 @@ class SliceRunnerTest {
         }
     }
 
+    private var holds = 0
+
     private fun runner(slice: RunSlice, stopBudget: KotlinDuration = 5.seconds) = SliceRunner(
         gate,
         slice,
@@ -71,6 +73,7 @@ class SliceRunnerTest {
         { beaten.send(it); beats.receive() },
         { rechecked.send(it); rechecks.receive() },
         stopBudget,
+        { holds++ },
     )
 
     private fun progress(jobId: String = "wifi", files: Long = 0) =
@@ -338,6 +341,7 @@ class SliceRunnerTest {
         }
 
         assertEquals(StopReason.UserStopped to SliceEnd(), reason to end)
+        assertEquals("the open runs are not held", 1, holds)
         assertEquals(emptyList<String>() to true, pendingUserRuns() to runBlocking { leaseIsFree() })
     }
 

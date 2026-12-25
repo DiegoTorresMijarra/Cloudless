@@ -32,7 +32,7 @@ on:
       android_e2e_group:
         description: "Grupo de escenarios de android-e2e"
         type: choice
-        options: [all, copy]
+        options: [all, copy, sources, deletions, link, protocol, update]
         default: all
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
@@ -569,7 +569,7 @@ jobs:
   # The app in an emulator against the real server (issue 0254): API 36 on every PR, API 29 in the daily run, both on a
   # manual run, which can also choose one group of scenarios.
   android-e2e:
-    name: android-e2e (API ${{ matrix.api }})
+    name: android-e2e (API ${{ matrix.api }}, ${{ matrix.shard }})
     if: ${{ !inputs.only_msi && !inputs.only_windows && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -577,6 +577,8 @@ jobs:
       fail-fast: false
       matrix:
         api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[36, 29]' || (github.event_name == 'schedule' && '[29]' || '[36]')) }}
+        # All the groups do not fit in one job under the limit; a single group runs in one.
+        shard: ${{ fromJSON((inputs.android_e2e_group || 'all') == 'all' && '[1, 2, 3]' || '[1]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -619,14 +621,15 @@ jobs:
         run: bash tests/E2E/android/run.sh up
       - name: Scenarios in an emulator
         env:
-          GROUP: ${{ inputs.android_e2e_group || 'all' }}
-        run: src/Web/devicecloud-pwa/android/emulator-tests.sh --api ${{ matrix.api }} --exec -- bash "$GITHUB_WORKSPACE/tests/E2E/android/run.sh" test "$GROUP"
+          # A new group (tests/E2E/android/*.spec.ts) has to be added to a shard.
+          E2E_GROUPS: ${{ (inputs.android_e2e_group || 'all') != 'all' && inputs.android_e2e_group || (matrix.shard == 1 && 'copy sources' || matrix.shard == 2 && 'deletions link' || 'protocol update') }}
+        run: src/Web/devicecloud-pwa/android/emulator-tests.sh --api ${{ matrix.api }} --exec -- bash "$GITHUB_WORKSPACE/tests/E2E/android/run.sh" test $E2E_GROUPS
       # Screenshots, window trees, and the logcat and server log without tokens or passwords (run.sh). The raw logcat of
       # emulator-tests.sh is left out on purpose.
       - uses: actions/upload-artifact@v4
         if: ${{ !success() }}
         with:
-          name: android-e2e-api${{ matrix.api }}
+          name: android-e2e-api${{ matrix.api }}-${{ matrix.shard }}
           path: |
             tests/E2E/.android/artifacts
             src/Web/devicecloud-pwa/android/build/emulator/emulator.log

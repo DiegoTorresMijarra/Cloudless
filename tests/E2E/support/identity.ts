@@ -16,7 +16,7 @@ export const superadmin = {
 export const userPassword = 'Bateria-correcta-grapa-2026';
 
 /** Name of the server container of the e2e compose project (stack.sh, project devicecloud-e2e). */
-const serverContainer = process.env.E2E_SERVER_CONTAINER ?? 'devicecloud-e2e-devicecloud-server-1';
+export const serverContainer = process.env.E2E_SERVER_CONTAINER ?? 'devicecloud-e2e-devicecloud-server-1';
 
 export type Role = 'user' | 'admin' | 'superadmin';
 

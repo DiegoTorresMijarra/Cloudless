@@ -66,6 +66,13 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
     expect(moreButton()).toBeUndefined();
   });
 
+  it('says that a Job that is gone or of another account does not exist', async () => {
+    harness = await RouterTestingHarness.create('/jobs/j1');
+    expect1('/api/backup/jobs/j1').flush({ code: 'job_not_found' }, { status: 404, statusText: 'Not Found' });
+    await settle(harness.fixture);
+    expect(text(harness.fixture, '[role="alert"]')).toContain('No existe o no tienes acceso');
+  });
+
   it('appends the next page without repeating a Run and keeps the focus on the first new one', async () => {
     await open([summary('r3'), summary('r2')], { nextCursor: 'abc' });
     moreButton()!.click();

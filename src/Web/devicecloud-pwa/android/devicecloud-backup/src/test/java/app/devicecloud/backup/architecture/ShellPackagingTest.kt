@@ -1,0 +1,95 @@
+package app.devicecloud.backup.architecture
+
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.w3c.dom.Element
+
+/** The manifest, resources and Capacitor settings of the app (app-android.md §3 and §14). */
+@RunWith(RobolectricTestRunner::class)
+class ShellPackagingTest {
+    private val android = "http://schemas.android.com/apk/res/android"
+
+    private fun xml(path: String): Element? = File("../app/src/$path").takeIf { it.isFile }?.let {
+        DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(it).documentElement
+    }
+
+    private fun Element?.all(tag: String): List<Element> {
+        val nodes = this?.getElementsByTagName(tag) ?: return emptyList()
+        return (0 until nodes.length).map { nodes.item(it) as Element }
+    }
+
+    @Test
+    fun theManifestKeepsDataOutOfBackups() {
+        val application = xml("main/AndroidManifest.xml").all("application").single()
+
+        assertEquals(
+            listOf("false", "false", "@xml/data_extraction_rules", "@xml/network_security_config", "true"),
+            listOf("allowBackup", "fullBackupContent", "dataExtractionRules", "networkSecurityConfig", "requestLegacyExternalStorage")
+                .map { application.getAttributeNS(android, it) },
+        )
+    }
+
+    @Test
+    fun dataExtractionRulesExcludeEveryDomainFromBothTransfers() {
+        val rules = xml("main/res/xml/data_extraction_rules.xml")
+        val domains = setOf(
+            "root", "file", "database", "sharedpref", "external",
+            "device_root", "device_file", "device_database", "device_sharedpref",
+        )
+
+        assertEquals(
+            listOf(domains, domains),
+            listOf("cloud-backup", "device-transfer").map { section ->
+                rules.all(section).flatMap { it.all("exclude") }
+                    .filter { it.getAttribute("path") == "." }
+                    .map { it.getAttribute("domain") }
+                    .toSet()
+            },
+        )
+        assertEquals(emptyList<Element>(), rules.all("include"))
+    }
+
+    @Test
+    fun releaseTrustsSystemAndUserAuthoritiesWithoutCleartext() {
+        val config = xml("main/res/xml/network_security_config.xml")
+
+        assertEquals(listOf("false"), config.all("base-config").map { it.getAttribute("cleartextTrafficPermitted") })
+        assertEquals(listOf("system", "user"), config.all("certificates").map { it.getAttribute("src") })
+        assertEquals(emptyList<Element>(), config.all("domain-config"))
+    }
+
+    @Test
+    fun debugAllowsCleartextOnlyToLoopback() {
+        val config = xml("debug/res/xml/network_security_config.xml")
+
+        assertEquals(listOf("false"), config.all("base-config").map { it.getAttribute("cleartextTrafficPermitted") })
+        assertEquals(listOf("true"), config.all("domain-config").map { it.getAttribute("cleartextTrafficPermitted") })
+        assertEquals(listOf("localhost", "127.0.0.1"), config.all("domain").map { it.textContent.trim() })
+    }
+
+    @Test
+    fun theApplicationHasAnIcon() {
+        val application = xml("main/AndroidManifest.xml").all("application").single()
+
+        assertEquals("@mipmap/ic_launcher", application.getAttributeNS(android, "icon"))
+    }
+
+    @Test
+    fun capacitorServesTheAppFromItsOwnOriginOnly() {
+        val config = JSONObject(File("../../capacitor.config.json").readText())
+        val server = config.getJSONObject("server")
+        val platform = config.getJSONObject("android")
+
+        assertEquals("https" to "localhost", server.optString("androidScheme") to server.optString("hostname"))
+        assertEquals(false to false, server.has("url") to server.has("allowNavigation"))
+        assertEquals(false, platform.opt("useLegacyBridge"))
+        // A service worker would answer requests behind the back of the shell's client and its CSP.
+        assertEquals(false, platform.opt("resolveServiceWorkerRequests"))
+    }
+}

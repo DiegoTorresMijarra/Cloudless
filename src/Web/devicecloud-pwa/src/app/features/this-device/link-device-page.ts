@@ -12,6 +12,7 @@ import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { FormError } from '../../shared/ui/form-error';
 import { injectFocus } from '../../shared/ui/focus';
+import { DEVICE_NAME_MAX, cleanDeviceName, pluginDeviceName } from './device-name';
 import { PhoneUnavailable } from './phone-unavailable';
 import { proposedDeviceName } from './proposed-device-name';
 import { ThisPhone } from './this-phone';
@@ -117,7 +118,8 @@ const PROBABLE_WINDOW_MS = 15 * 60_000;
         <form class="mt-4 flex flex-col gap-4" (submit)="linkNew($event)" novalidate [attr.aria-busy]="phone.busy()">
           <div class="dc-field">
             <label i18n class="dc-label" for="device-name">Nombre del Dispositivo</label>
-            <input class="dc-input" id="device-name" type="text" autocomplete="off" required [value]="name()" (input)="typed.set($any($event.target).value)" />
+            <input class="dc-input" id="device-name" type="text" autocomplete="off" required aria-describedby="device-name-hint" [value]="name()" (input)="typed.set($any($event.target).value)" />
+            <p i18n class="dc-hint" id="device-name-hint">Hasta 60 caracteres. Las comillas se quitan.</p>
           </div>
           <button dcButton type="submit" [disabled]="disabled()">
             @if (s.kind === 'revoked') {
@@ -184,14 +186,15 @@ export class LinkDevicePage {
   }
 
   protected isProbable(device: DeviceSummary): boolean {
-    return device.name === this.name().trim() && Date.now() - Date.parse(device.relinkedAt ?? device.linkedAt) < PROBABLE_WINDOW_MS;
+    return pluginDeviceName(device.name) === pluginDeviceName(this.name()) && Date.now() - Date.parse(device.relinkedAt ?? device.linkedAt) < PROBABLE_WINDOW_MS;
   }
 
   protected linkNew(event: Event): void {
     event.preventDefault();
-    const deviceName = this.name().trim();
-    if (deviceName.length < 1 || deviceName.length > 64 || /\p{Cc}/u.test(deviceName)) {
-      this.nameError.set({ text: $localize`El nombre del Dispositivo debe tener entre 1 y 64 caracteres`, details: [] });
+    const deviceName = cleanDeviceName(this.name());
+    const length = [...deviceName].length;
+    if (length < 1 || length > DEVICE_NAME_MAX || /\p{Cc}/u.test(this.name().trim())) {
+      this.nameError.set({ text: $localize`El nombre del Dispositivo debe tener entre 1 y 60 caracteres`, details: [] });
       return;
     }
     this.start((alive) => this.linkWithCode(alive, deviceName));

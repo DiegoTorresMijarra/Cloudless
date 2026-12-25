@@ -19,6 +19,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -32,6 +33,7 @@ import app.devicecloud.engine.protocol.v1.DeleteMode
 import app.devicecloud.engine.protocol.v1.ScheduleKind
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -205,6 +207,44 @@ class AgentLinkTest {
             .flatMap { works.getWorkInfosForUniqueWork(it).get() }.map { it.state }
         assertEquals(listOf(WorkInfo.State.CANCELLED, WorkInfo.State.CANCELLED), states)
     }
+
+    @Test
+    fun noDialogOfTheLinkOpensOverTheOneOfTheServer() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Boolean>()
+        val configuring = launch(Dispatchers.Default) {
+            runCatching { graph.configurator { asked.complete(Unit); reply.await() }.configure(serverUrl(), null) }
+        }
+        withTimeout(HELD.toMillis()) { asked.await() }
+        var stacked = false
+
+        val second = runCatching { graph.linker({ stacked = true; false }, "Phone").unlink(UnlinkMode.Local) }
+        reply.complete(false)
+        configuring.join()
+
+        assertFalse("A second dialog was shown", stacked)
+        assertEquals("cancelled_by_user", (second.exceptionOrNull() as? BridgeError)?.code)
+    }
+
+    @Test
+    fun noDialogOfTheServerOpensOverTheOneOfTheLink() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Boolean>()
+        val unlinking = launch(Dispatchers.Default) {
+            runCatching { graph.linker({ asked.complete(Unit); reply.await() }, "Phone").unlink(UnlinkMode.Local) }
+        }
+        withTimeout(HELD.toMillis()) { asked.await() }
+        var stacked = false
+
+        val second = runCatching { graph.configurator { stacked = true; false }.configure(serverUrl(), null) }
+        reply.complete(false)
+        unlinking.join()
+
+        assertFalse("A second dialog was shown", stacked)
+        assertEquals("cancelled_by_user", (second.exceptionOrNull() as? BridgeError)?.code)
+    }
+
+    private fun serverUrl() = server.url("/").toString()
 
     private fun requestedJob() = AgentJob(
         "job", "job", 1, true, "root", DeleteMode.entries.first(),

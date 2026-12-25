@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { expectNoA11yViolations } from '../support/axe';
-import { APP, SERVER, config, launch, skipWithoutBundle } from './fake-shell';
+import { APP, SERVER, config, launch, skipWithoutBundle, test } from './fake-shell';
 
 skipWithoutBundle();
 
@@ -39,10 +39,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
 
     test('cancelar vuelve a la entrada sin error y permite reintentar', async ({ page }) => {
-      const { server } = await launch(page, NAS);
+      const { server, calls } = await launch(page, NAS);
       server.screen = 'cancel';
       await page.goto(`${APP}/login`);
       await page.getByRole('button', loginButton).click();
+      // The click returns before the screen opens: the attempt has ended when the app stops listening for its callback.
+      await expect.poll(() => calls.filter((c) => c.method === 'removeListener').length).toBe(1);
       await expect(page.getByRole('button', loginButton)).toBeEnabled();
       await expect(page.getByRole('alert')).toHaveCount(0);
       expect(server.tokenRequests).toEqual([]);

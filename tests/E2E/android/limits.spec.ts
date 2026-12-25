@@ -14,6 +14,7 @@ import { content, independent } from './story';
  */
 const tlsPort = Number(process.env['ANDROID_E2E_TLS_PORT'] ?? 8443);
 /** How long nothing may happen for it to count as not happening. */
+const DOZE_MS = 45_000;
 const QUIET_MS = 20_000;
 /** A registered job of WorkManager, not a line of the history of the system. */
 const SCHEDULED = new RegExp(`^\\s*JOB [^\\n]*${appId.replace(/\./g, '\\.')}/androidx\\.work\\.impl\\.background\\.systemjob\\.SystemJobService`, 'm');
@@ -143,7 +144,8 @@ test('a Run that loses the network is not cancelled and goes on when it is back'
 });
 
 // Whether Android stops the work here depends on it being a foreground service or not (app-android.md §7.3), and the
-// proxy is reached over adb, which Doze does not cut: only the outcome is checked.
+// proxy is reached over adb, which Doze does not cut: what is checked is that the phone stays in Doze with the request
+// let go without starting another Run, and the outcome. What Doze does to a real phone is for issue 0257.
 test('a Run that goes through Doze ends once, with every file', async () => {
   test.setTimeout(12 * 60_000);
   const { before, trap } = await held('doze');
@@ -152,6 +154,17 @@ test('a Run that goes through Doze ends once, with every file', async () => {
   await shell('dumpsys deviceidle force-idle');
   expect(await shell('dumpsys deviceidle get deep')).toBe('IDLE');
   void trap.release();
+  // With the request let go, the phone stays in Doze for a while: what had to wait for it to end would show now.
+  const released = Date.now();
+  await until(
+    `${DOZE_MS / 1000} s more in Doze, with no second Run`,
+    async () => {
+      expect(await shell('dumpsys deviceidle get deep')).toBe('IDLE');
+      expect(await since(before)).toHaveLength(1);
+      return Date.now() - released >= DOZE_MS;
+    },
+    DOZE_MS * 3,
+  );
   await awake();
   await consistent(before, 1);
 });

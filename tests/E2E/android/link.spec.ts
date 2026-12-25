@@ -50,12 +50,13 @@ test('alerts and stops asking when the owner forces a relink', async () => {
   await phone.copy('Documentos', jobId);
   rootId = (await server.deviceRoot(phone.bearer, phone.deviceId)).id;
 
+  const answered = server.responseLog().length;
   await copyAfter(() => server.forceRelink(phone.bearer, phone.deviceId));
 
   await notified(ALERT);
   await asksNothingMore();
-  // The one refresh the server refused.
-  expect(server.requestLog()).toContain('POST /connect/token');
+  // The phone tried to refresh once and was refused: what came before the relink was forced does not count.
+  expect(server.responseLog().slice(answered).filter((answer) => answer === 'POST /connect/token 400')).toHaveLength(1);
   expect(await deviceStatuses()).toEqual([[phone.deviceId, 'relink_required']]);
 });
 

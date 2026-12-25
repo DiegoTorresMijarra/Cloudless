@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { inflateSync } from 'node:zlib';
-import { revokeDevice } from '../support/devices';
 import { api } from '../support/nodes';
 import { adb, appId, serial, shell, until } from './adb';
-import { App, keepEvidence, launch, serverUrl } from './app';
+import { App, keepEvidence, launch, serverUrl, watchAppFailures } from './app';
 import { documentsFolder, seed, write } from './media';
+import { notified } from './notifications';
 import * as server from './server';
 import { content, Story } from './story';
 import { startTokenProxy, type TokenProxy } from './token-proxy';
@@ -32,6 +32,7 @@ let proxy: TokenProxy;
 let linked = false;
 /** The Job of the files of the attacker, once they are copied. */
 let jobId: string | undefined;
+let appFailures: () => Promise<string[]>;
 
 const phone = new Story();
 
@@ -182,6 +183,7 @@ async function copied(): Promise<string> {
 test.beforeAll(async () => {
   // A test cut off by its timeout may have left the clock ahead or a second user in front.
   await shell('settings put global auto_time 1');
+  appFailures = await watchAppFailures();
   proxy = await startTokenProxy(tlsPort);
   // Before linking: the phone reaches the server through the proxy from its first request.
   await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
@@ -201,7 +203,9 @@ test.beforeEach(async ({}, info) => {
 });
 
 test.afterEach(async ({}, info) => {
-  if (info.status !== info.expectedStatus) await keepEvidence(info.title);
+  const failures = await appFailures();
+  if (info.status !== info.expectedStatus || failures.length) await keepEvidence(info.title);
+  expect(failures, 'ANR or crash of the app in logcat').toEqual([]);
 });
 
 test('copies the files an attacker uploaded', async () => {
@@ -419,7 +423,10 @@ test('gives nothing to the backups of the system', async () => {
     // to it: the storage of the WebView goes in, as run-as also gives it. The published APK is not debuggable
     // (verify-apk.sh --release) and `adb backup` leaves it out. What lives in noBackupFilesDir never goes.
     const names = tarEntries(tar).map((entry) => entry.name);
-    expect(names.filter((name) => /credential\.bin|state\.db/.test(name))).toEqual([]);
+    // Positive control: an empty archive would pass too. Of the debug APK the storage of its WebView does go in (the
+  // published one is left out whole).
+  expect(names.filter((name) => name.includes('/app_webview/')), 'the storage of the WebView in the archive').not.toEqual([]);
+  expect(names.filter((name) => /credential\.bin|state\.db/.test(name))).toEqual([]);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
@@ -448,7 +455,9 @@ test('links another user of the phone as another Device, which sees none of the 
   test.setTimeout(12 * 60_000);
   const created = await shell('pm create-user dc-second 2>&1 || true');
   const user = /created user id (\d+)/.exec(created)?.[1];
-  test.skip(!user, `the image does not allow a second user: ${created}`);
+  // The emulator of the CI allows it: there, not being able to is a failure and not a case left out.
+  if (!process.env['CI']) test.skip(!user, `the image does not allow a second user: ${created}`);
+  expect(user, `a second user of the phone: ${created}`).toBeDefined();
   const firstPhone = phone.deviceId;
   const first = phone.app;
   const switchTo = async (to: string) => {
@@ -504,28 +513,33 @@ test('links another user of the phone as another Device, which sees none of the 
   }
 });
 
-test('shows no file or folder name in the alerts on a locked screen', async () => {
-  await copied();
-  await revokeDevice(phone.bearer, phone.deviceId);
-  const dumped = await hoursAhead(25, () =>
-    until(
-      'the alert of the revoked Device',
-      async () => {
-        await forceTick();
-        const notifications = await shell('dumpsys notification --noredact');
-        return notifications.includes('Vuelve a vincular este dispositivo') && notifications;
-      },
-      180_000,
-    ),
-  );
-  // The dump also names records without their detail: only the ones that carry the notification are looked at.
-  const records = dumped
-    .split('NotificationRecord(')
-    .filter((record) => record.split('\n')[0].includes(`pkg=${appId}`) && /\bvis=/.test(record));
-  expect(records.length).toBeGreaterThan(0);
-  for (const record of records) {
-    expect(/\bvis=(\w+)/.exec(record)![1]).toBe('PRIVATE');
-    for (const name of ['doc-0', 'dc-e2e', 'after-logout', ...hostileFiles.keys()]) expect(record).not.toContain(name);
+test('shows no file or folder name in the alert of a mass deletion, with the screen off', async () => {
+  await freshPhone();
+  // The alert of the Gherkin of 0256: more of a source goes than the server applies on its own (30 of 60 files).
+  const more = new Map(Array.from({ length: 57 }, (_, i) => [`doc-${String(i + 4).padStart(2, '0')}.txt`, Buffer.from(`document ${i + 4}\n`)]));
+  await write(documentsFolder, more);
+  const job = await phone.documentsJob('propagate');
+  await phone.copy('Documentos', job);
+  await shell(`rm ${[...more.keys()].slice(-30).map((name) => `${documentsFolder}/${name}`).join(' ')}`);
+  await phone.run('Documentos', job);
+  const title = '30 borrados esperan tu confirmación';
+  await notified(title);
+  linked = false;
+
+  await shell('input keyevent KEYCODE_SLEEP');
+  try {
+    await until('the screen is off', async () => !(await shell('dumpsys power')).includes('mWakefulness=Awake'));
+    const records = (await shell('dumpsys notification --noredact'))
+      .split('NotificationRecord(')
+      .filter((record) => record.includes(`pkg=${appId}`) && record.includes('vis='));
+    expect(records.filter((record) => record.includes(title))).not.toEqual([]);
+    for (const record of records) {
+      expect(record).toContain('vis=PRIVATE');
+      for (const name of [/doc-\d\d/, /dc-e2e/]) expect(record).not.toMatch(name);
+    }
+  } finally {
+    await shell('input keyevent KEYCODE_WAKEUP');
+    await shell('wm dismiss-keyguard');
   }
 });
 

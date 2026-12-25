@@ -131,6 +131,8 @@ jobs:
           global-json-file: global.json
       - name: Release tag validation tests
         run: scripts/validate-release-tag.test.sh
+      - name: Every group of the Android end-to-end suite has a job
+        run: scripts/android-e2e-groups.test.sh
       - name: Publish the PC agent (win-x64, linux-x64)
         run: |
           for rid in win-x64 linux-x64; do

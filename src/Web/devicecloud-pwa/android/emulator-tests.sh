@@ -78,9 +78,10 @@ trap 'exit 130' INT TERM
 export ANDROID_AVD_HOME="$work/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 "$tools/avdmanager" create avd --force --name dc-test --package "$image" --device pixel_5 <<< no > /dev/null
+# With 2 GB, API 36 with two users, the WebView and the browser runs out of memory and Android kills the app under test.
 
 "$sdk/emulator/emulator" -avd dc-test -port "$port" -accel "$accel" -gpu swiftshader_indirect \
-  -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none -memory 2048 > "$logs/emulator.log" 2>&1 &
+  -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none -memory 4096 > "$logs/emulator.log" 2>&1 &
 emulator_pid=$!
 
 shell() { timeout 120 "$adb" -s "$serial" shell "$@" 2> /dev/null | tr -d '\r'; }

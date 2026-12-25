@@ -11,6 +11,17 @@ export interface PhoneRequest {
   /** It says which protocol it speaks: the engine of the app, not its web. */
   engine: boolean;
   refused: boolean;
+  /** When it arrived, and when the server finished answering it. */
+  at: number;
+  answeredAt?: number;
+}
+
+/** One request caught on its way, so that a spec acts at that exact point of a Run instead of waiting a while. */
+export interface Trap {
+  /** `request`: it arrived and has not been sent on. `answer`: the server answered and the phone has nothing yet. */
+  caught: Promise<void>;
+  /** Sends a held request on; resolves when its answer has been delivered. */
+  release(): Promise<void>;
 }
 
 export interface Proxy {
@@ -18,6 +29,11 @@ export interface Proxy {
   requests: PhoneRequest[];
   /** From now on the protocol paths answer as a server whose minimum is `version`. */
   require(version: number): void;
+  /**
+   * Catches the next request of the engine that `matches`: held before the server sees it (`request`) or sent on with its
+   * answer never delivered (`answer`). Only one at a time.
+   */
+  trap(point: 'request' | 'answer', matches: (line: string) => boolean): Trap;
   close(): Promise<void>;
 }
 
@@ -28,11 +44,13 @@ export interface Proxy {
 export async function startProxy(serverPort: number): Promise<Proxy> {
   const requests: PhoneRequest[] = [];
   let minimum = 1;
+  let armed: { point: 'request' | 'answer'; matches: (line: string) => boolean; caught(forward: () => Promise<void>): void } | undefined;
 
   const serve = (incoming: IncomingMessage, outgoing: ServerResponse) => {
     const spoken = incoming.headers['devicecloud-protocol'];
     const refused = spoken !== undefined && Number(spoken) < minimum && PROTOCOL_PATHS.test(incoming.url ?? '');
-    requests.push({ line: `${incoming.method} ${incoming.url?.split('?')[0]}`, engine: spoken !== undefined, refused });
+    const seen: PhoneRequest = { line: `${incoming.method} ${incoming.url?.split('?')[0]}`, engine: spoken !== undefined, refused, at: Date.now() };
+    requests.push(seen);
     if (refused) {
       incoming.resume();
       outgoing.writeHead(426, {
@@ -44,16 +62,34 @@ export async function startProxy(serverPort: number): Promise<Proxy> {
       outgoing.end(JSON.stringify({ code: 'protocol_unsupported', minimum, current: minimum }));
       return;
     }
-    // Trusts the test authority through NODE_EXTRA_CA_CERTS (run.sh).
-    const upstream = request(
-      { host: 'localhost', port: serverPort, method: incoming.method, path: incoming.url, headers: incoming.headers },
-      (answer) => {
-        outgoing.writeHead(answer.statusCode!, answer.rawHeaders);
-        answer.pipe(outgoing);
-      },
-    );
-    upstream.on('error', () => outgoing.destroy());
-    incoming.pipe(upstream);
+    const trap = armed && seen.engine && armed.matches(seen.line) ? armed : undefined;
+    if (trap) armed = undefined;
+    const forward = (deliver: boolean) =>
+      new Promise<void>((done) => {
+        // Trusts the test authority through NODE_EXTRA_CA_CERTS (run.sh).
+        const upstream = request(
+          { host: 'localhost', port: serverPort, method: incoming.method, path: incoming.url, headers: incoming.headers },
+          (answer) => {
+            answer.on('end', () => (seen.answeredAt = Date.now()));
+            if (!deliver) {
+              answer.on('end', done).resume();
+              return;
+            }
+            outgoing.writeHead(answer.statusCode!, answer.rawHeaders);
+            // `close` also comes when the phone is gone and never takes it.
+            outgoing.on('close', done);
+            answer.pipe(outgoing);
+          },
+        );
+        upstream.on('error', () => {
+          outgoing.destroy();
+          done();
+        });
+        incoming.pipe(upstream);
+      });
+    if (!trap) void forward(true);
+    else if (trap.point === 'request') trap.caught(() => forward(true));
+    else void forward(false).then(() => trap.caught(() => Promise.resolve()));
   };
 
   const pem = readFileSync(join(__dirname, '..', '.android', 'proxy.pem'));
@@ -64,6 +100,20 @@ export async function startProxy(serverPort: number): Promise<Proxy> {
     port: typeof address === 'object' && address ? address.port : 0,
     requests,
     require: (version) => (minimum = version),
+    trap: (point, matches) => {
+      let forward: () => Promise<void> = () => Promise.reject(new Error('nothing was caught'));
+      const caught = new Promise<void>((resolve) => {
+        armed = {
+          point,
+          matches,
+          caught: (send) => {
+            forward = send;
+            resolve();
+          },
+        };
+      });
+      return { caught, release: () => forward() };
+    },
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve());

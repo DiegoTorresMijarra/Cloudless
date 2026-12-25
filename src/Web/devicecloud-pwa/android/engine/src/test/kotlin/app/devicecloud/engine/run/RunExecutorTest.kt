@@ -309,7 +309,7 @@ class RunExecutorTest {
     }
 
     @Test
-    fun `an exhausted quota ends the Run and stops the other uploads`() {
+    fun `a quota refusal of a Run that the server has ended stops the other uploads`() {
         u.world.write("a", "b", "c")
         u.intercept = { _, _ ->
             u.server.getRunAnswer = { u.server.run!!.copy(state = RunState.FAILED, endReason = "quota_exceeded") }
@@ -323,6 +323,21 @@ class RunExecutorTest {
         assertEquals(RunPhase.Failed, u.world.lastRun().phase)
         assertTrue(u.world.note("quota_exceeded:job-1") != null)
         listOf("a", "b", "c").forEach { assertNotEquals(IndexState.Confirmed, u.state(it)) }
+    }
+
+    @Test
+    fun `a quota refusal of one upload leaves the Run alive and the others go on`() {
+        u.world.write("a", "b", "c")
+        u.intercept = { request, _ ->
+            if (request.nodePath == "docs/a") UploadOutcome.Denied(ProtocolException(507, "quota_exceeded")) else null
+        }
+
+        val outcome = u.run()
+
+        assertTrue("$outcome", outcome is RunOutcome.Completed)
+        assertEquals(listOf("a", "b", "c"), u.requests.map { it.nodePath.substringAfter("/") }.sorted())
+        assertNotEquals(IndexState.Confirmed, u.state("a"))
+        listOf("b", "c").forEach { assertEquals(it, IndexState.Confirmed, u.state(it)) }
     }
 
     private fun adoptable(path: String) = PendingUpload(

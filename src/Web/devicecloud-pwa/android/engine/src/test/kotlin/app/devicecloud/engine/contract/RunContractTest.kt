@@ -128,6 +128,24 @@ class RunContractTest {
     private fun oneAtATime() = protocol.getProtocol().limits.copy(maxConcurrentUploads = 1)
 
     @Test
+    fun `a quota that refuses one upload does not stop the Run`() {
+        val (job, sourceName) = newJob()
+        listOf("a", "b", "c").forEach { world.write(it, "$it-${UUID.randomUUID()}") }
+        var uploads = 0
+        // Set after the plan has reserved its bytes, and lifted again before the second upload.
+        beforeUpload = { RealServer.setOwnerQuota(if (++uploads == 1) 1 else null) }
+
+        val outcome = try {
+            run(job, oneAtATime())
+        } finally {
+            RealServer.setOwnerQuota(null)
+        }
+
+        completed(outcome)
+        assertEquals(listOf("b", "c"), listOf("a", "b", "c").filter { state(job.id, sourceName, it) == IndexState.Confirmed })
+    }
+
+    @Test
     fun `files gone after the plan leave no upload open behind`() {
         val (job, sourceName) = newJob()
         val names = List(20) { "f%02d".format(it) }

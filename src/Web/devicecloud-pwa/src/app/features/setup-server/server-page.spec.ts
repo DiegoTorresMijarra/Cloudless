@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
 import { DeviceCloudSecurityStorage } from '../../core/auth/security-storage';
 import { BROWSER_LOCATION } from '../../core/browser';
 import { DeviceCloudBackup } from '../../shared/native/bridge';
@@ -13,7 +14,7 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
   let location: { assign: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
   let session: { clear: ReturnType<typeof vi.fn> };
 
-  async function render(serverUrls: string[] = []) {
+  async function render(serverUrls: string[] = [], signedIn = false) {
     bridge = {
       getShellConfig: vi.fn(),
       configureServer: vi.fn(async () => undefined),
@@ -43,6 +44,7 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
       providers: [
         provideRouter([]),
         { provide: DeviceCloudSecurityStorage, useValue: session },
+        { provide: AuthService, useValue: { user: () => (signedIn ? { userName: 'lucia' } : null) } },
         { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true, configured: serverUrls.length > 0, serverUrls } },
         { provide: DEVICE_CLOUD_BACKUP, useValue: bridge },
         { provide: BROWSER_LOCATION, useValue: location },
@@ -106,14 +108,17 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
     expect(session.clear).not.toHaveBeenCalled();
   });
 
-  it('keeps the Session when the change is refused, and offers to unlink first', async () => {
-    const fixture = await render(['https://nas.local']);
+  it.each([
+    [true, '/this-device/unlink'],
+    [false, '/setup/server/unlink'],
+  ])('keeps the Session when the change is refused, and offers to unlink first (signed in: %s)', async (signedIn, href) => {
+    const fixture = await render(['https://nas.local'], signedIn);
     bridge.configureServer.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'server_change_requires_unlink' }));
     type(fixture, '#server-url', 'https://other.example');
     submit(fixture);
     await settle(fixture);
     expect(session.clear).not.toHaveBeenCalled();
-    expect(page(fixture).querySelector('a[href="/this-device/unlink"]')?.textContent).toContain('Desvincular este móvil');
+    expect(page(fixture).querySelector(`a[href="${href}"]`)?.textContent).toContain('Desvincular este móvil');
     expect(page(fixture).textContent).toContain('Este móvil está vinculado a tu servidor actual');
   });
 

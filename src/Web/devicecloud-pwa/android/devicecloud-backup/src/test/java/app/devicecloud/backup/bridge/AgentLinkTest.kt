@@ -196,6 +196,7 @@ class AgentLinkTest {
         val refused = runCatching { linker().unlink(UnlinkMode.Local) }.exceptionOrNull()
 
         assertTrue("Unlinked under a live Run: $refused", refused is BridgeError)
+        assertEquals("run_in_progress", (refused as BridgeError).code)
         assertEquals(DEVICE_A to true, stored())
         leave.complete(Unit)
         copy.join()

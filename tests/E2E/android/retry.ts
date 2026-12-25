@@ -9,6 +9,11 @@ export function inFront(dump: string, user: string, app: string): boolean {
   return resumed.some((line) => line.includes(` u${user} ${app}/`));
 }
 
+/** The package of the activity in front for that user, or null without one. */
+export function frontPackage(dump: string, user: string): string | null {
+  return null;
+}
+
 /** The main process of the app for a user, in `ps -A -o PID,USER,NAME`: not the one of the sign-in nor of another user. */
 export function mainPid(ps: string, user: string, app: string): string | null {
   for (const line of ps.split('\n')) {

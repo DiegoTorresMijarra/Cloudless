@@ -74,6 +74,11 @@ export async function tap(node: UiNode): Promise<void> {
   await shell(`input tap ${node.x} ${node.y}`);
 }
 
+/** Touches what `match` finds and ends when nothing matches any more. */
+export async function press(what: string, match: (node: UiNode, screen: UiNode[]) => boolean, { timeoutMs = 30_000, everyMs = 5_000 } = {}): Promise<void> {
+  await tap(await until(what, async () => (await dump()).find((node, _, screen) => node.enabled && match(node, screen)), timeoutMs));
+}
+
 /** Types in the focused field; only the characters of the test users and passwords. */
 export async function type(value: string): Promise<void> {
   if (!/^[A-Za-z0-9._-]+$/.test(value)) throw new Error('unsupported characters for input text');

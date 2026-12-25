@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { atMostEvery, inFront, mainPid } from '../android/retry';
+import { atMostEvery, frontPackage, inFront, mainPid } from '../android/retry';
 
 const app = 'app.devicecloud.android';
 
@@ -37,4 +37,11 @@ test('repeats an action only when what it acts on changes or after a long while'
   expect(done).toEqual(['a@0', 'a@10000']);
   await poll('b');
   expect(done).toEqual(['a@0', 'a@10000', 'b@11000']);
+});
+
+test('tells which app is in front', () => {
+  const chrome = '  topResumedActivity=ActivityRecord{1a u0 com.android.chrome/org.chromium.chrome.browser.ChromeTabbedActivity t9}';
+  expect(frontPackage(`  mResumedActivity: ActivityRecord{3c u0 ${app}/.MainActivity t1}\n${chrome}`, '0')).toBe('com.android.chrome');
+  expect(frontPackage(chrome, '10')).toBeNull();
+  expect(frontPackage('', '0')).toBeNull();
 });

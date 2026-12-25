@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { expectNoA11yViolations } from '../support/axe';
-import { APP, SERVER, config, launch, skipWithoutBundle } from './fake-shell';
+import { APP, SERVER, config, launch, skipWithoutBundle, test } from './fake-shell';
 
 skipWithoutBundle();
 

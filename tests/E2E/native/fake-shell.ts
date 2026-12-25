@@ -1,4 +1,4 @@
-import { test, type Page, type Route } from '@playwright/test';
+import { expect, test as base, type Page, type Route } from '@playwright/test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
@@ -12,6 +12,46 @@ const USERS = {
   ana: { id: '00000000-0000-0000-0000-000000000001', userName: 'ana', displayName: 'Ana Pérez', role: 'user', principalType: 'user' },
   luis: { id: '00000000-0000-0000-0000-000000000002', userName: 'luis', displayName: 'Luis Gil', role: 'user', principalType: 'user' },
 };
+
+const SHELL_CSP = resolve(
+  __dirname,
+  '../../../src/Web/devicecloud-pwa/android/devicecloud-backup/src/main/java/app/devicecloud/backup/bridge/ContentSecurityPolicy.kt',
+);
+
+/**
+ * The CSP the shell puts on every response of the app, read from `ContentSecurityPolicy.build`: the directives live in
+ * one place. It throws if the Kotlin code stops being a plain list joined with "; ". There is no inline bridge script
+ * here (the fake bridge is injected by Playwright), so `$script` is empty.
+ */
+export function shellCsp(serverUrls: string[]): string {
+  const source = readFileSync(SHELL_CSP, 'utf8').replace(/\r\n/g, '\n');
+  const list = /return listOf\(\n([\s\S]*?)\n\s*\)\.joinToString\("; "\)\n {4}\}/.exec(source)?.[1];
+  if (!list) throw new Error('ContentSecurityPolicy.build changed: update shellCsp');
+  const servers = [...new Set(serverUrls.map((url) => new URL(url).origin))].map((origin) => ` ${origin}`).join('');
+  const policy = [...list.matchAll(/"([^"]*)"/g)].map((match) => match[1].replace('$script', '').replace('$servers', servers)).join('; ');
+  if (policy.includes('$')) throw new Error('ContentSecurityPolicy.build has a variable shellCsp does not know');
+  return policy;
+}
+
+/** Every spec of the app fails on a CSP violation, an uncaught exception or a console error. */
+export const test = base.extend<{ cleanConsole: void }>({
+  cleanConsole: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      page.on('console', (message) => {
+        // The aborted requests of the tests without network are the only errors expected.
+        if (message.type() === 'error' && !message.text().includes('net::ERR_INTERNET_DISCONNECTED')) errors.push(message.text());
+      });
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addInitScript(() =>
+        document.addEventListener('securitypolicyviolation', (event) => console.error(`CSP ${event.violatedDirective} ${event.blockedURI}`)),
+      );
+      await use();
+      expect(errors).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
 
 export function skipWithoutBundle(): void {
   test.skip(!existsSync(join(DIST, 'index.html')), 'No hay build "android" de la PWA (npx ng build --configuration android)');
@@ -37,7 +77,8 @@ export interface FakeServer {
 
 /**
  * Serves the bundle as the Capacitor WebView does, answers for the server (OpenID Connect included) and fakes the
- * native bridge, recording what goes to both. It does not exercise the CSP of the shell nor the Kotlin plugin.
+ * native bridge, recording what goes to both. The app is served with the CSP of the shell; it does not exercise the
+ * Kotlin plugin.
  */
 export async function launch(page: Page, bridge: Bridge) {
   const requests: { url: string; headers: Record<string, string> }[] = [];
@@ -93,7 +134,11 @@ export async function launch(page: Page, bridge: Bridge) {
     const path = new URL(route.request().url()).pathname;
     const file = extname(path) ? join(DIST, path) : join(DIST, 'index.html');
     return existsSync(file)
-      ? route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] ?? 'application/octet-stream' })
+      ? route.fulfill({
+          body: readFileSync(file),
+          contentType: TYPES[extname(file)] ?? 'application/octet-stream',
+          headers: { 'Content-Security-Policy': shellCsp(bridge.config?.serverUrls ?? []) },
+        })
       : route.fulfill({ status: 404 });
   });
   await page.route(`${SERVER}/**`, async (route) => {

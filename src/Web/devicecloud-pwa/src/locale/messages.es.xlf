@@ -107,6 +107,9 @@
       <trans-unit id="1206907748448390719" datatype="html">
         <source>su rol tiene acceso privilegiado</source>
       </trans-unit>
+      <trans-unit id="1211991995667113104" datatype="html">
+        <source>Hasta 60 caracteres. Las comillas se quitan.</source>
+      </trans-unit>
       <trans-unit id="1216869482998988794" datatype="html">
         <source>La duración tiene demasiados decimales</source>
       </trans-unit>
@@ -830,6 +833,9 @@
       <trans-unit id="2662341202775705387" datatype="html">
         <source>Escribe al menos <x id="INTERPOLATION" equiv-text="{{ min() }}"/> caracteres</source>
       </trans-unit>
+      <trans-unit id="2666953882282092308" datatype="html">
+        <source>Configurar el servidor</source>
+      </trans-unit>
       <trans-unit id="2669746622609810769" datatype="html">
         <source>No tiene Espacios asignados directamente.</source>
       </trans-unit>
@@ -1322,6 +1328,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="350249811195829995" datatype="html">
         <source>Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso</source>
+      </trans-unit>
+      <trans-unit id="3505808204101358104" datatype="html">
+        <source> «Solo en este móvil» borra la credencial de este móvil sin avisar al servidor. En la web seguirá activo hasta que lo revoques en «Dispositivos». </source>
       </trans-unit>
       <trans-unit id="3507286750833848993" datatype="html">
         <source>Elimina el Espacio con todo su contenido.</source>
@@ -2199,9 +2208,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5053456268089219546" datatype="html">
         <source>Si quieres comprobar el fichero en un ordenador, compara la huella del certificado (apksigner la muestra en minúsculas y sin los dos puntos):</source>
       </trans-unit>
-      <trans-unit id="5056754387973233126" datatype="html">
-        <source>El nombre del Dispositivo debe tener entre 1 y 64 caracteres</source>
-      </trans-unit>
       <trans-unit id="5067423922662185242" datatype="html">
         <source>Revincular</source>
       </trans-unit>
@@ -2429,6 +2435,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5357661269973482487" datatype="html">
         <source>Nombre</source>
+      </trans-unit>
+      <trans-unit id="5359442499915482098" datatype="html">
+        <source>«Revincular más tarde» y «Revocar» necesitan que inicies sesión.</source>
       </trans-unit>
       <trans-unit id="5359751386135164450" datatype="html">
         <source>Usuarios</source>
@@ -2910,6 +2919,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6389084880444053890" datatype="html">
         <source>El fichero estaba bloqueado por otro programa</source>
       </trans-unit>
+      <trans-unit id="6390378446925937041" datatype="html">
+        <source>El nombre del Dispositivo debe tener entre 1 y 60 caracteres</source>
+      </trans-unit>
       <trans-unit id="6392287252933354335" datatype="html">
         <source>Volver a las Copias</source>
       </trans-unit>
@@ -3197,6 +3209,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6850468431702345656" datatype="html">
         <source>El elemento está en la papelera</source>
+      </trans-unit>
+      <trans-unit id="6852409161244667799" datatype="html">
+        <source>Cancelado: el móvil sigue pendiente de volver a vincularse. Puedes intentarlo de nuevo.</source>
       </trans-unit>
       <trans-unit id="6857791299740666734" datatype="html">
         <source>Dispositivo revocado</source>
@@ -3623,6 +3638,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7702017446635752561" datatype="html">
         <source>No se puede subir: una carpeta de la ruta es un fichero.</source>
+      </trans-unit>
+      <trans-unit id="7702932191832438457" datatype="html">
+        <source>Cancelado, pero el Dispositivo ya necesita revincularse: vuelve a pulsar «Terminar la vinculación»</source>
       </trans-unit>
       <trans-unit id="7708839945651690916" datatype="html">
         <source>No puedes nombrarte propietario de este Espacio</source>
@@ -4130,6 +4148,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="859123595991345012" datatype="html">
         <source>¿Vincular un Dispositivo nuevo?</source>
+      </trans-unit>
+      <trans-unit id="8610086431862635889" datatype="html">
+        <source>Este móvil ya no está vinculado. En la web seguirá activo hasta que lo revoques en «Dispositivos».</source>
       </trans-unit>
       <trans-unit id="8627448919171559806" datatype="html">
         <source>Navegador</source>

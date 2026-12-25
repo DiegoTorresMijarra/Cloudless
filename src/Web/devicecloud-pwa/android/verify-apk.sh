@@ -28,6 +28,19 @@ grep -qx "\(sdkVersion\|minSdkVersion\):'29'" "$work/badging" || fail "minSdk is
 grep -qx "targetSdkVersion:'36'" "$work/badging" || fail "targetSdk is not 36"
 grep -qx "uses-permission: name='android.permission.ACCESS_MEDIA_LOCATION'" "$work/badging" || fail "ACCESS_MEDIA_LOCATION is not declared"
 grep -q "Class descriptor  : 'Lapp/devicecloud/android/MainActivity;'" "$work/dex" || fail "dex dump has no MainActivity"
+for permission in FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC RUN_USER_INITIATED_JOBS REQUEST_IGNORE_BATTERY_OPTIMIZATIONS; do
+  grep -qx "uses-permission: name='android.permission.$permission'" "$work/badging" || fail "$permission is not declared"
+done
+"$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > "$work/manifest"
+# foregroundServiceType="dataSync" is 0x1: the service of «copy now» and the one of a promoted work.
+for service in app.devicecloud.backup.bridge.CopyNowService androidx.work.impl.foreground.SystemForegroundService; do
+  awk -v name="$service" '
+    /E: / { if (found && typed) ok = 1; found = 0; typed = 0 }
+    index($0, ":name(") && index($0, "=\"" name "\"") { found = 1 }
+    /:foregroundServiceType\(/ && /=(0x0*)?1$/ { typed = 1 }
+    END { if (found && typed) ok = 1; exit !ok }
+  ' "$work/manifest" || fail "$service is not a dataSync foreground service"
+done
 if grep -q "Class descriptor  : 'Lorg/json/" "$work/dex"; then fail "the APK packages org.json classes"; fi
 if [ -n "$version_name" ]; then
   grep -q "^package: .* versionCode='$version_code' versionName='$version_name' " "$work/badging" || fail "unexpected version"

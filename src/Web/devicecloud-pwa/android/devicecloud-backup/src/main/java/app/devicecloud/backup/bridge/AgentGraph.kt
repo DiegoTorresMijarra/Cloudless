@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.app.ActivityManager
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
@@ -9,6 +10,7 @@ import app.devicecloud.backup.platform.AndroidAppEnvironment
 import app.devicecloud.backup.platform.AndroidDeviceConditions
 import app.devicecloud.backup.platform.AndroidEngineClock
 import app.devicecloud.backup.platform.AndroidNotifier
+import app.devicecloud.backup.platform.CopyNowStarter
 import app.devicecloud.backup.platform.KeystoreCredentialStore
 import app.devicecloud.backup.platform.SqliteEngineStateStore
 import app.devicecloud.backup.platform.WorkManagerScheduler
@@ -51,12 +53,26 @@ class AgentGraph private constructor(private val context: Context, private val v
     val serverUrlCache = ServerUrlCache()
 
     val background: WorkManagerScheduler by lazy {
-        WorkManagerScheduler(WorkManager.getInstance(context), TickWorker::class.java, RunWorker::class.java)
+        WorkManagerScheduler(
+            WorkManager.getInstance(context),
+            TickWorker::class.java,
+            RunWorker::class.java,
+            CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java),
+        )
     }
     val runGate by lazy { RunGate(store, clock, environment.processBootId) }
+    internal val runControl = RunControl()
+
+    /** Whether an activity of the app is on screen, one of the cases that may start a foreground service. */
+    internal var appVisible: () -> Boolean = ::processVisible
+
+    /** The slice of the engine; empty until it is wired. */
+    internal var runSlice = RunSlice { _, _ -> SliceOutcome.Done }
     internal val jobs by lazy {
-        JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp)
+        JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp, conditions)
     }
+
+    internal fun sliceRunner() = SliceRunner(runGate, runSlice, conditions, clock, jobs::jobInfo)
 
     /** The shell asks on every start: a forced stop cancels the works (§7.4). */
     fun ensurePeriodicTick() = background.ensurePeriodicTick(TICK_MINUTES)
@@ -151,4 +167,10 @@ class AgentGraph private constructor(private val context: Context, private val v
         internal fun requireAgentProcess(processName: String) =
             check(!processName.endsWith(":auth")) { "The sign-in process has no access to the Agent" }
     }
+}
+
+private fun processVisible(): Boolean {
+    val state = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(state)
+    return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
 }

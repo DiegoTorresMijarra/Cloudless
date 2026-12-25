@@ -78,6 +78,14 @@ internal class FakeBackup(private val world: ScanWorld) {
     var completeError: (Int) -> IOException? = { null }
     var report: (String) -> RunReport = { aReport(it) }
     var getRunAnswer: ((String) -> RunDto)? = null
+    /** Upload ids whose content the server holds: they are not pending any more. */
+    val committed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Uploads the server refused for good. */
+    val refused = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Entry ids in `hash_mismatch`: the only ones that may be replanned. */
+    val mismatched = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val reissued = LinkedHashMap<String, ReplanRequest>()
+    private val reissuedIds = LinkedHashMap<String, String>()
 
     /** Not a proxy: it would wrap the `IOException`s, which Kotlin does not declare. */
     val client: BackupProtocolClient = object : BackupProtocolClient {
@@ -85,7 +93,13 @@ internal class FakeBackup(private val world: ScanWorld) {
         override fun getRun(runId: String) = getRunAnswer?.invoke(runId) ?: run!!
         override fun submitBatch(runId: String, batch: ManifestBatchRequest) = submit(batch)
         override fun closePlan(runId: String, request: ClosePlanRequest) = close(request)
-        override fun listPendingUploads(runId: String) = (uploads() + pendingUploads).asSequence()
+        override fun listPendingUploads(runId: String) = (uploads() + pendingUploads)
+            .map { p ->
+                val again = reissued[p.entryId] ?: return@map p
+                PendingUpload(p.entryId, p.source, p.path, again.size, again.sha256, reissuedIds.getValue(p.entryId))
+            }
+            .filter { it.uploadId !in committed && it.uploadId !in refused }
+            .asSequence()
         override fun cancel(runId: String, request: CancelRunRequest) {
             cancels += request
             run = null
@@ -96,7 +110,13 @@ internal class FakeBackup(private val world: ScanWorld) {
         override fun getJobs(etag: String?) = unexpected()
         override fun replan(runId: String, request: ReplanRequest): ReplanResponse {
             replans += request
-            return replanAnswer(request)
+            if (!mismatched.remove(request.entryId)) throw ProtocolException(409, "entry_not_replannable")
+            return replanAnswer(request).also { answer ->
+                answer.uploadId?.let {
+                    reissued[request.entryId] = request
+                    reissuedIds[request.entryId] = it
+                }
+            }
         }
 
         override fun complete(runId: String, request: CompleteRunRequest) = completed(runId, request)
@@ -107,6 +127,7 @@ internal class FakeBackup(private val world: ScanWorld) {
     private fun completed(runId: String, request: CompleteRunRequest): RunReport {
         calls += "complete"
         completes += request
+        if (run?.state == RunState.PLANNING) throw ProtocolException(409, "plan_not_finished")
         completeError(completes.size)?.let {
             // The server did complete it: only the answer was lost.
             run = null
@@ -194,13 +215,14 @@ internal class PlanWorld {
     val source = AgentJobSource("docs", InMemorySourceReader.folder("primary", scan.folder).clientPath, null)
     var reader: SourceReader = scan.reader
     var job: AgentJob = aJob(source).copy(deleteMode = DeleteMode.PROPAGATE)
-    val pauses = mutableListOf<Duration>()
+    val pauses = java.util.Collections.synchronizedList(mutableListOf<Duration>())
+    var jobsAnswer: (String?) -> JobsResult = { JobsResult.NotModified(it ?: "") }
     private var ids = 0
 
     val scheduler = Scheduler(
         scan.store,
         scan.clock,
-        { JobsResult.NotModified(it ?: "") },
+        { jobsAnswer(it) },
         { SessionState.Active },
         RecordingBackgroundScheduler(),
         "1.0.0",

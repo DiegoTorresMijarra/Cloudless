@@ -11,15 +11,19 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestDriver
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.devicecloud.backup.platform.defaultNetwork
 import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.schedule.RunConditions
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.RunKind
 import app.devicecloud.engine.platform.RunPhase
+import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.platform.StoredCredential
 import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -123,9 +127,9 @@ class AgentWorkManagerTest {
             shadowOf(Looper.getMainLooper()).idle()
             val works = workManager.getWorkInfosForUniqueWork(name).get()
             works.firstOrNull(condition)?.let { return it }
-            check(System.nanoTime() < deadline) {
-                "$name never was as expected after ${server.requestCount} requests: ${works.map { listOf(it.state, it.runAttemptCount, it.periodicityInfo, it.nextScheduleTimeMillis) }}"
-            }
+            if (System.nanoTime() >= deadline) org.junit.Assert.fail(
+                "$name never was as expected after ${server.requestCount} requests: ${works.map { listOf(it.state, it.runAttemptCount, it.periodicityInfo, it.nextScheduleTimeMillis) }}",
+            )
             Thread.yield()
         }
     }
@@ -150,6 +154,40 @@ class AgentWorkManagerTest {
 
         assertEquals(WorkInfo.State.SUCCEEDED, ended.state)
         assertEquals(true, runBlocking { graph.runGate.tryAcquire(LeaseKind.Worker) } != null)
+    }
+
+    @Test
+    fun aRunWithPendingWorkIsFollowedByAnotherWithTheSameConditions() {
+        // What the driver says of the constraints has to be true for the slice too, which checks the Device.
+        defaultNetwork(NET_CAPABILITY_NOT_METERED)
+        link()
+        serveJobs(::wifiOnlyHourlyJob)
+        ranTwoHoursAgo()
+        val slices = AtomicInteger()
+        graph.runSlice = RunSlice { _, context ->
+            context.reportProgress(RunProgress(JOB, RunPhase.Uploading, 0, null, 0, null))
+            if (slices.incrementAndGet() == 1) SliceOutcome.Continue else SliceOutcome.Done
+        }
+
+        startTheTick()
+        val first = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        driver.setAllConstraintsMet(first.id)
+        val next = await(WorkManagerScheduler.RUN) { it.id != first.id && it.state == WorkInfo.State.ENQUEUED }
+        assertEquals(true, next.constraints.requiredNetworkRequest?.hasCapability(NET_CAPABILITY_NOT_METERED))
+        driver.setAllConstraintsMet(next.id)
+        await(WorkManagerScheduler.RUN) { it.id == next.id && it.state.isFinished }
+
+        assertEquals(2, slices.get())
+    }
+
+    /** «Copiar ahora» of a Job that is not due: its notification still says which one it is. */
+    @Test
+    fun aJobThatIsNotDueKeepsItsNameAndAsksForNoConditions() = runBlocking {
+        link()
+        serveJobs(::wifiOnlyHourlyJob)
+        graph.jobs.refresh()
+
+        assertEquals(JobInfo(JOB, RunConditions.NONE), graph.jobs.jobInfo(JOB))
     }
 
     @Test

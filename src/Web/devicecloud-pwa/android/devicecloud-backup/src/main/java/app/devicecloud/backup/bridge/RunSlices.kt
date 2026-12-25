@@ -1,0 +1,248 @@
+package app.devicecloud.backup.bridge
+
+import app.devicecloud.engine.gate.RunGate
+import app.devicecloud.engine.gate.RunPermit
+import android.app.job.JobParameters
+import androidx.work.WorkInfo
+import app.devicecloud.engine.platform.Deadline
+import app.devicecloud.engine.platform.DeviceConditions
+import app.devicecloud.engine.platform.EngineClock
+import app.devicecloud.engine.platform.ExecutionContext
+import app.devicecloud.engine.platform.RunProgress
+import app.devicecloud.engine.platform.RunRequest
+import app.devicecloud.engine.platform.RunRequestReason
+import app.devicecloud.engine.platform.StopController
+import app.devicecloud.engine.platform.StopReason
+import app.devicecloud.engine.schedule.RunConditions
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The work of one slice of `devicecloud-run`; the engine brings it (0240). */
+internal fun interface RunSlice {
+    suspend fun run(permit: RunPermit, context: ExecutionContext): SliceOutcome
+}
+
+internal sealed interface SliceOutcome {
+    data object Done : SliceOutcome
+    data object Continue : SliceOutcome
+    data class Wait(val retryAfter: Duration?) : SliceOutcome
+    data object ConditionsNotMet : SliceOutcome
+}
+
+/** The figures of app-android.md §15 that the platform applies. */
+internal object SliceLimits {
+    val SliceMaxDuration = 8.minutes
+    val OnTimeoutStopBudget = 5.seconds
+    val ConditionRecheckInterval = 60.seconds
+}
+
+/** The stops of the slices in progress, for «Detener» and `unlink`, which come from outside them (§7.5). */
+internal class RunControl {
+    private val open = mutableSetOf<StopController>()
+
+    fun open(): StopController = StopController().also { synchronized(open) { open += it } }
+
+    fun close(stop: StopController): Unit = synchronized(open) { open -= stop }
+
+    fun stop(reason: StopReason) = synchronized(open) { open.toList() }.forEach { it.stop(reason) }
+}
+
+/** What the engine has to know of the Job in progress. */
+internal data class JobInfo(val name: String, val conditions: RunConditions)
+
+/** Where a slice runs: a work, a foreground service or a user-initiated job. */
+internal interface SliceHost {
+    /** False when the slice stays limited. */
+    suspend fun promote(progress: RunProgress, jobName: String?): Boolean
+
+    /** The progress of a slice that was promoted. */
+    fun update(progress: RunProgress, jobName: String?)
+}
+
+/** What has to be enqueued after a slice; [retry] is the backoff of a network failure (§13). */
+internal data class SliceEnd(val next: RunRequest? = null, val retry: Boolean = false)
+
+internal class SliceRunner(
+    private val gate: RunGate,
+    private val slice: RunSlice,
+    private val device: DeviceConditions,
+    private val clock: EngineClock,
+    private val job: suspend (jobId: String) -> JobInfo?,
+    private val heartbeatWait: suspend (java.time.Duration) -> Unit = { delay(it.toMillis()) },
+    private val recheckWait: suspend (Duration) -> Unit = { delay(it) },
+    private val stopBudget: Duration = SliceLimits.OnTimeoutStopBudget,
+) {
+    /**
+     * Runs slices while the lease of [permit] has work, and always frees it. [limit] is null for a run without a
+     * time limit, and [workConditions] are those of the work that carries it. Cancelled, it asks the engine to stop
+     * for [cancelReason] and gives it [stopBudget] to reach a safe point.
+     */
+    suspend fun run(
+        permit: RunPermit,
+        host: SliceHost,
+        stop: StopController,
+        limit: Duration?,
+        workConditions: RunConditions = RunConditions.NONE,
+        cancelReason: () -> StopReason = { StopReason.SystemStopped },
+    ): SliceEnd {
+        // Apart from the caller, so that its cancellation does not cut the slice off before a safe point.
+        val apart = CoroutineScope(currentCoroutineContext().minusKey(Job) + SupervisorJob())
+        val running = apart.async { Run(host, stop, limit, workConditions).slices(permit) }
+        try {
+            return running.await()
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) {
+                stop.stop(cancelReason())
+                withContext(NonCancellable) {
+                    if (withTimeoutOrNull(stopBudget) { running.join() } == null) running.cancelAndJoin()
+                }
+            }
+            throw e
+        } finally {
+            gate.release(permit)
+        }
+    }
+
+    /** One run: what it asks of the Device and what its notification shows. It is the context of its slices. */
+    private inner class Run(
+        private val host: SliceHost,
+        private val stop: StopController,
+        private val limit: Duration?,
+        private val workConditions: RunConditions,
+    ) : ExecutionContext {
+        private val end = limit?.let { Deadline(clock.elapsedRealtime() + it.toJavaDuration()) }
+
+        /** A run without a time limit is in the foreground from the start. */
+        @Volatile
+        private var promoted = limit == null
+
+        @Volatile
+        private var current: Pair<String, JobInfo?>? = null
+
+        @Volatile
+        private var paused = false
+        private var userJobId: String? = null
+
+        override val deadline: Deadline? get() = if (promoted) null else end
+        override val stopSignal get() = stop
+
+        override suspend fun promoteToForeground(progress: RunProgress): Boolean {
+            watch(progress.jobId)
+            if (!promoted) promoted = host.promote(progress, current?.second?.name)
+            return promoted
+        }
+
+        override suspend fun reportProgress(progress: RunProgress) {
+            watch(progress.jobId)
+            if (promoted) host.update(progress, current?.second?.name)
+        }
+
+        suspend fun slices(first: RunPermit): SliceEnd = coroutineScope {
+            val heartbeat = launch { gate.keepAlive(first, heartbeatWait) }
+            val conditions = launch {
+                while (true) {
+                    recheckWait(SliceLimits.ConditionRecheckInterval)
+                    pauseIfUnmet()
+                }
+            }
+            try {
+                var permit = first
+                var next: SliceEnd? = null
+                while (next == null) {
+                    userJobId = permit.request?.jobId
+                    current = null
+                    val outcome = try {
+                        slice.run(permit, this@Run)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        forget(permit)
+                        throw e
+                    }
+                    val halted = stop.requested().value
+                    when {
+                        halted == StopReason.UserStopped || halted == StopReason.Unlinked -> {
+                            forget(permit)
+                            next = SliceEnd()
+                        }
+                        paused -> next = continuation(SliceLimits.ConditionRecheckInterval)
+                        outcome == SliceOutcome.Done -> {
+                            forget(permit)
+                            val pending = if (halted == null) gate.releaseOrNext(permit) else null
+                            if (pending == null) next = SliceEnd() else permit = permit.copy(request = pending)
+                        }
+                        // Stopped by the system with work left: the order stays for whoever goes on with it.
+                        halted != null -> next = continuation((outcome as? SliceOutcome.Wait)?.retryAfter)
+                        outcome == SliceOutcome.Continue -> if (limit != null && !promoted) next = continuation(null)
+                        outcome is SliceOutcome.Wait -> next =
+                            if (outcome.retryAfter == null && limit != null) SliceEnd(retry = true)
+                            else continuation(outcome.retryAfter)
+                        else -> next = continuation(SliceLimits.ConditionRecheckInterval)
+                    }
+                }
+                next
+            } finally {
+                heartbeat.cancel()
+                conditions.cancel()
+            }
+        }
+
+        private suspend fun forget(permit: RunPermit) {
+            permit.request?.let { gate.userRunDone(permit, it) }
+        }
+
+        private fun continuation(delay: Duration?): SliceEnd {
+            val conditions = current?.second?.conditions ?: workConditions
+            return SliceEnd(
+                RunRequest(
+                    jobId = null,
+                    reason = RunRequestReason.Continuation,
+                    requiresUnmeteredNetwork = conditions.unmeteredNetwork,
+                    requiresCharging = conditions.charging,
+                    initialDelay = delay?.toJavaDuration() ?: java.time.Duration.ZERO,
+                ),
+            )
+        }
+
+        /** The conditions of a Job are checked as soon as it shows up, and then by the clock. */
+        private suspend fun watch(jobId: String) {
+            if (current?.first == jobId) return
+            val info = job(jobId)
+            // What the user asked for by hand skips the conditions.
+            current = jobId to if (jobId == userJobId) info?.copy(conditions = RunConditions.NONE) else info
+            pauseIfUnmet()
+        }
+
+        private fun pauseIfUnmet() {
+            val conditions = current?.second?.conditions ?: return
+            if (stop.requested().value != null || conditions.metBy(device)) return
+            paused = true
+            stop.stop(StopReason.SystemStopped)
+        }
+    }
+}
+
+/** WorkManager's stop reason of a work as the engine knows it (§7.5). */
+internal fun workStopReason(stopReason: Int): StopReason =
+    if (stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT) StopReason.ForegroundTimeout
+    else StopReason.SystemStopped
+
+/** JobScheduler's stop reason of the user-initiated job as the engine knows it. */
+internal fun jobStopReason(stopReason: Int): StopReason =
+    if (stopReason == JobParameters.STOP_REASON_USER) StopReason.UserStopped else StopReason.SystemStopped

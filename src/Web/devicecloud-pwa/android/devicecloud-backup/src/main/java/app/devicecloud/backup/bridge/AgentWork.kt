@@ -1,9 +1,14 @@
 package app.devicecloud.backup.bridge
 
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.util.Log
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
+import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.http.AgentIdentity
@@ -12,13 +17,21 @@ import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.BackgroundScheduler
 import app.devicecloud.engine.platform.CredentialStore
 import app.devicecloud.engine.platform.CredentialUnreadable
+import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.LeaseKind
+import app.devicecloud.engine.platform.RunProgress
+import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.protocol.HttpBackupProtocolClient
+import app.devicecloud.engine.schedule.RunConditions
 import app.devicecloud.engine.schedule.Scheduler
 import app.devicecloud.engine.schedule.TickResult
 import app.devicecloud.engine.session.DeviceSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
 
 /** The scheduler of the linked Device; without a link there is nothing to ask. */
 internal class JobTicks(
@@ -29,6 +42,7 @@ internal class JobTicks(
     private val serverUrls: suspend () -> List<String>,
     private val background: () -> BackgroundScheduler,
     private val allowLoopbackHttp: Boolean,
+    private val device: DeviceConditions? = null,
 ) {
     private var session: Pair<List<String>, DeviceSession>? = null
 
@@ -36,10 +50,22 @@ internal class JobTicks(
 
     suspend fun refresh(): TickResult = scheduler()?.refresh() ?: TickResult.Done
 
+    /** From the copy at hand. One that is not due runs because it was asked for by hand: it has no conditions. */
+    internal suspend fun jobInfo(jobId: String): JobInfo? {
+        scheduler()?.due()?.firstOrNull { it.job.id == jobId }?.let { return JobInfo(it.job.name, it.conditions) }
+        val copy = store.transaction { jobs().firstOrNull { it.jobId == jobId } } ?: return null
+        val name = try {
+            JSONObject(copy.json).optString("name")
+        } catch (_: JSONException) {
+            return null
+        }
+        return JobInfo(name, RunConditions.NONE)
+    }
+
     private suspend fun scheduler(): Scheduler? {
         val session = session() ?: return null
         val client = HttpBackupProtocolClient(session.channel)
-        return Scheduler(store, clock, client::getJobs, { session.status().state }, background(), environment.appVersion)
+        return Scheduler(store, clock, client::getJobs, { session.status().state }, background(), environment.appVersion, device)
     }
 
     /** One session for as long as the addresses of the server stay. */
@@ -71,10 +97,15 @@ internal fun TickResult.toWorkResult(): ListenableWorker.Result = when (this) {
     TickResult.Retry -> ListenableWorker.Result.retry()
 }
 
-/** What `devicecloud-run` does with the lease (app-android.md §7.6). */
-internal suspend fun runSlice(gate: RunGate, slice: suspend (RunPermit) -> Unit): ListenableWorker.Result {
+/** What a run does with the lease (app-android.md §7.6). */
+internal suspend fun runSlice(
+    gate: RunGate,
+    kind: LeaseKind = LeaseKind.Worker,
+    userJobId: String? = null,
+    slice: suspend (RunPermit) -> Unit,
+): ListenableWorker.Result {
     // Someone else is running: a success, so that nothing is retried.
-    val permit = gate.tryAcquire(LeaseKind.Worker) ?: return ListenableWorker.Result.success()
+    val permit = gate.tryAcquire(kind, userJobId) ?: return ListenableWorker.Result.success()
     try {
         slice(permit)
     } finally {
@@ -88,7 +119,49 @@ class TickWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result = AgentGraph.of(applicationContext).jobs.tick().toWorkResult()
 }
 
-/** `devicecloud-run`: its slices arrive with 0242. */
+/** `devicecloud-run` (§7.3): one slice, and the next one appended when there is work left. */
 class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result = runSlice(AgentGraph.of(applicationContext).runGate) {}
+    override suspend fun doWork(): Result {
+        val graph = AgentGraph.of(applicationContext)
+        val stop = graph.runControl.open()
+        var end = SliceEnd()
+        try {
+            runSlice(graph.runGate) { permit ->
+                val conditions = withContext(Dispatchers.IO) { graph.background.conditionsOfRun(id) }
+                end = graph.sliceRunner()
+                    .run(permit, WorkHost(graph), stop, SliceLimits.SliceMaxDuration, conditions, ::cancelReason)
+            }
+        } finally {
+            graph.runControl.close(stop)
+        }
+        end.next?.let { withContext(Dispatchers.IO) { graph.background.enqueueRun(it) } }
+        return if (end.retry) Result.retry() else Result.success()
+    }
+
+    private fun cancelReason(): StopReason =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) workStopReason(stopReason) else StopReason.SystemStopped
+
+    private inner class WorkHost(private val graph: AgentGraph) : SliceHost {
+        /** Only an exempt or visible app may start a foreground service from here (Android 12+). */
+        override suspend fun promote(progress: RunProgress, jobName: String?): Boolean {
+            if (!graph.conditions.batteryOptimizationExempt() && !graph.appVisible()) return false
+            val notification = graph.runNotification(applicationContext, progress, jobName)
+            return try {
+                setForeground(
+                    ForegroundInfo(
+                        AndroidNotifier.PROGRESS_NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                    ),
+                )
+                true
+            } catch (e: IllegalStateException) {
+                Log.w("RunWorker", "The foreground was refused", e)
+                false
+            }
+        }
+
+        override fun update(progress: RunProgress, jobName: String?) =
+            graph.postRunNotification(applicationContext, progress, jobName)
+    }
 }

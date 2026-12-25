@@ -2,6 +2,7 @@ package app.devicecloud.engine.schedule
 
 import app.devicecloud.engine.platform.BackgroundScheduler
 import app.devicecloud.engine.platform.CredentialUnreadable
+import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.JobCopy
@@ -44,7 +45,15 @@ data class DueJob(
     val kind: RunKind,
     val dueAt: Instant,
     val resume: LocalRun? = null,
-)
+) {
+    /** What has to hold to open or go on with this run; a requested or manual one skips the conditions. */
+    val conditions: RunConditions
+        get() = if (trigger == RunTrigger.MANUAL) {
+            RunConditions.NONE
+        } else {
+            RunConditions(job.schedule.wifiOnly, job.schedule.chargingOnly)
+        }
+}
 
 enum class TickResult {
     Done,
@@ -63,6 +72,7 @@ class Scheduler(
     private val sessionState: suspend () -> SessionState,
     private val background: BackgroundScheduler,
     private val appVersion: String,
+    private val device: DeviceConditions? = null,
 ) {
     /** One pass of the periodic tick. */
     suspend fun tick(): TickResult = pass(asked = false)
@@ -80,7 +90,8 @@ class Scheduler(
     suspend fun defer(retryAfter: kotlin.time.Duration?) = store.transaction { hold(RUN_HOLD, retryAfter?.toJavaDuration()) }
 
     /** The upload limit of the Device as of the last answer of Jobs, in bytes per second; null without one. */
-    suspend fun uploadBandwidthLimit(): Long? = null
+    suspend fun uploadBandwidthLimit(): Long? =
+        store.transaction { config(UPLOAD_LIMIT)?.toLongOrNull()?.takeIf { it > 0 } }
 
     /** The server accepted the run of the Job: its request to run is spent. */
     suspend fun runOpened(jobId: String) = store.transaction {
@@ -165,6 +176,7 @@ class Scheduler(
         val device = result.value.deviceId
         if (config(DEVICE).let { it != null && it != device }) putConfig(RUN_HOLD, null)
         putConfig(DEVICE, device)
+        putConfig(UPLOAD_LIMIT, result.value.device?.uploadBandwidthLimitBytesPerSecond?.toString())
         val ids = copies.map { it.jobId }.toSet()
         (ids - before).forEach {
             putConfig(REGISTERED + it, now.toString())
@@ -187,22 +199,34 @@ class Scheduler(
     }
 
     /**
-     * One work for all the due Jobs, with the conditions of the least demanding one: the work picks the Jobs and
-     * checks the conditions of each. A requested or manual run skips them.
+     * One work for all the due Jobs, with the conditions of one of them: the work picks the Jobs and checks the
+     * conditions of each. A requested or manual run skips them.
      */
     private suspend fun enqueue() {
         if (store.transaction { held(RUN_HOLD) }) return
         val due = due()
         if (due.isEmpty()) return
         val skips = due.any { it.trigger == RunTrigger.MANUAL }
+        val conditions = conditionsOfTheWork(due)
         background.enqueueRun(
             RunRequest(
                 jobId = null,
                 reason = if (skips) RunRequestReason.RunRequested else RunRequestReason.Schedule,
-                requiresUnmeteredNetwork = due.all { it.trigger != RunTrigger.MANUAL && it.job.schedule.wifiOnly },
-                requiresCharging = due.all { it.trigger != RunTrigger.MANUAL && it.job.schedule.chargingOnly },
+                requiresUnmeteredNetwork = conditions.unmeteredNetwork,
+                requiresCharging = conditions.charging,
             ),
         )
+    }
+
+    /**
+     * The least demanding conditions that are really those of a Job: a mix of two Jobs would let the work run when
+     * neither may copy. Of those that do not include one another, one the Device meets now goes first.
+     */
+    private fun conditionsOfTheWork(due: List<DueJob>): RunConditions {
+        val all = due.map { it.conditions }.distinct()
+        // Waiting for Wi-Fi goes before waiting to be plugged in.
+        val least = all.filter { set -> all.none { it != set && set.includes(it) } }.sortedBy { it.charging }
+        return least.firstOrNull { device != null && it.metBy(device) } ?: least.first()
     }
 
     private fun StateTransaction.evaluate(copy: JobCopy, now: Instant): DueJob? {
@@ -333,6 +357,8 @@ class Scheduler(
         private val PROTOCOL_RECHECK: Duration = Duration.ofDays(1)
 
         private const val ETAG = "scheduler.jobsEtag"
+
+        private const val UPLOAD_LIMIT = "scheduler.uploadBandwidthLimit"
         private const val DEVICE = "scheduler.deviceId"
         private const val REGISTERED = "scheduler.registeredAt:"
         private const val CLOCK_ANCHOR = "scheduler.clockAnchor:"

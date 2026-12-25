@@ -1,0 +1,276 @@
+package app.devicecloud.backup.bridge
+
+import android.app.Application
+import android.app.Notification
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.NetworkCapabilities
+import android.os.Looper
+import android.os.PowerManager
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.ForegroundInfo
+import androidx.work.ForegroundUpdater
+import androidx.work.ListenableWorker
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.testing.WorkManagerTestInitHelper
+import app.devicecloud.backup.platform.AndroidNotifier
+import app.devicecloud.backup.platform.CopyNowStarter
+import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.platform.LeaseKind
+import app.devicecloud.engine.platform.RunPhase
+import app.devicecloud.engine.platform.RunProgress
+import app.devicecloud.engine.platform.RunRequest
+import app.devicecloud.engine.platform.RunRequestReason
+import app.devicecloud.engine.platform.StopReason
+import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
+import com.google.common.util.concurrent.ListenableFuture
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
+import java.util.concurrent.Future
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** How Android carries a slice: the foreground of the work, the service and the job of «copy now». */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29, 33, 36])
+class RunPlatformTest {
+    private val context: Application = ApplicationProvider.getApplicationContext()
+    private lateinit var graph: AgentGraph
+    private val foreground = mutableListOf<ForegroundInfo>()
+    private var refusal: RuntimeException? = null
+
+    private val updater = ForegroundUpdater { _, _, info ->
+        refusal?.let { throw it }
+        foreground += info
+        done()
+    }
+
+    @Before
+    fun start() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+        )
+        AgentGraph.replaceForTest(context, InMemoryCredentialStore())
+        graph = AgentGraph.of(context)
+        graph.appVisible = { false }
+    }
+
+    @After
+    fun stop() = AgentGraph.replaceForTest(null, null)
+
+    private fun done(): ListenableFuture<Void> {
+        val future: CompletableFuture<Void> = CompletableFuture.completedFuture(null)
+        return object : ListenableFuture<Void>, Future<Void> by future {
+            override fun addListener(listener: Runnable, executor: Executor) = executor.execute(listener)
+        }
+    }
+
+    private fun progress() = RunProgress("job", RunPhase.Uploading, 1, 10, 100, 1000)
+
+    private fun exemptFromBatteryOptimization() =
+        shadowOf(context.getSystemService(PowerManager::class.java))
+            .setIgnoringBatteryOptimizations(context.packageName, true)
+
+    private fun work(): ListenableWorker.Result = runBlocking {
+        TestListenableWorkerBuilder<RunWorker>(context).setForegroundUpdater(updater).build().doWork()
+    }
+
+    /** What a slice of the work sees after asking to be promoted: the answer and whether it is still limited. */
+    private fun promotion(): Pair<Boolean, Boolean> {
+        var seen: Pair<Boolean, Boolean>? = null
+        graph.runSlice = RunSlice { _, runContext ->
+            seen = runContext.promoteToForeground(progress()) to (runContext.deadline != null)
+            SliceOutcome.Done
+        }
+        work()
+        assertNotNull("the slice did not run", seen)
+        return seen!!
+    }
+
+    @Test
+    fun anExemptAppPromotesItsWorkToADataSyncForegroundService() {
+        exemptFromBatteryOptimization()
+
+        assertEquals(true to false, promotion())
+        assertEquals(
+            listOf(AndroidNotifier.PROGRESS_NOTIFICATION_ID to ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC),
+            foreground.map { it.notificationId to it.foregroundServiceType },
+        )
+    }
+
+    @Test
+    fun aVisibleAppPromotesItsWork() {
+        graph.appVisible = { true }
+
+        assertEquals(true to false, promotion())
+    }
+
+    @Test
+    fun anAppThatMayNotStartAForegroundServiceRunsAShortSlice() {
+        assertEquals(false to true, promotion())
+        assertEquals(emptyList<ForegroundInfo>(), foreground)
+    }
+
+    @Test
+    fun aRefusedForegroundServiceLeavesAShortSlice() {
+        exemptFromBatteryOptimization()
+        refusal = IllegalStateException("startForegroundService() not allowed")
+
+        assertEquals(false to true, promotion())
+    }
+
+    @Test
+    fun theNotificationStopsTheRunAndHidesItsContentOnTheLockScreen() {
+        exemptFromBatteryOptimization()
+        promotion()
+
+        val notification = foreground.single().notification
+        val stop = notification.actions.single()
+
+        assertEquals(StopRunReceiver::class.java.name, shadowOf(stop.actionIntent).savedIntent.component?.className)
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+    }
+
+    @Test
+    fun stoppingFromTheNotificationStopsTheSliceInProgress() {
+        val stop = graph.runControl.open()
+
+        StopRunReceiver().onReceive(context, Intent(context, StopRunReceiver::class.java))
+
+        assertEquals(StopReason.UserStopped, stop.requested().value)
+    }
+
+    @Test
+    fun aNetworkFailureRetriesTheWork() {
+        graph.runSlice = RunSlice { _, _ -> SliceOutcome.Wait(null) }
+
+        assertEquals(ListenableWorker.Result.retry(), work())
+    }
+
+    @Test
+    fun onlyTheForegroundTimeoutIsReportedAsSuch() = assertEquals(
+        listOf(StopReason.ForegroundTimeout, StopReason.SystemStopped, StopReason.SystemStopped),
+        listOf(-128, 0, 1).map(::workStopReason),
+    )
+
+    @Test
+    fun onlyAStopOfTheUserFromTheTaskManagerCountsAsTheUser() = assertEquals(
+        listOf(StopReason.UserStopped, StopReason.SystemStopped),
+        listOf(JobParameters.STOP_REASON_USER, JobParameters.STOP_REASON_TIMEOUT).map(::jobStopReason),
+    )
+
+    private fun copyNow() =
+        graph.background.enqueueUserInitiatedRun(RunRequest("job", RunRequestReason.UserInitiated, true, true))
+
+    private fun works() = androidx.work.WorkManager.getInstance(context)
+        .getWorkInfosForUniqueWork(WorkManagerScheduler.RUN).get()
+
+    @Test
+    @Config(sdk = [36])
+    fun copyNowIsAUserInitiatedJobSinceApi34() {
+        copyNow()
+
+        val jobs = context.getSystemService(JobScheduler::class.java).allPendingJobs
+        assertEquals("pending jobs", 1, jobs.size)
+        val job = jobs.single()
+        val network = checkNotNull(job.requiredNetwork)
+
+        assertEquals(CopyNowJobService::class.java.name, job.service.className)
+        assertEquals(true to "job", job.isUserInitiated to job.extras.getString(CopyNowStarter.EXTRA_JOB_ID))
+        assertEquals(
+            listOf(false, false, false),
+            listOf(
+                NetworkCapabilities.NET_CAPABILITY_NOT_METERED,
+                NetworkCapabilities.NET_CAPABILITY_VALIDATED,
+                NetworkCapabilities.NET_CAPABILITY_NOT_VPN,
+            ).map(network::hasCapability),
+        )
+        assertEquals(0, works().size)
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    fun copyNowIsAForegroundServiceUpToApi33() {
+        copyNow()
+
+        val started = shadowOf(context).nextStartedService
+
+        assertEquals(
+            CopyNowService::class.java.name to "job",
+            started?.component?.className to started?.getStringExtra(CopyNowStarter.EXTRA_JOB_ID),
+        )
+        assertEquals(0, works().size)
+    }
+
+    private fun startCopyNow() = Robolectric.buildService(
+        CopyNowService::class.java,
+        Intent(context, CopyNowService::class.java).putExtra(CopyNowStarter.EXTRA_JOB_ID, "job"),
+    ).create().startCommand(0, 1).get()
+
+    private fun await(what: String, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (!condition()) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (System.nanoTime() >= deadline) fail("never happened: $what")
+            Thread.yield()
+        }
+    }
+
+    @Test
+    fun theServiceOfCopyNowRunsItsJobWithoutTimeLimitAndStops() {
+        var seen: Triple<LeaseKind, String?, Any?>? = null
+        graph.runSlice = RunSlice { permit, runContext ->
+            seen = Triple(permit.kind, permit.request?.jobId, runContext.deadline)
+            SliceOutcome.Done
+        }
+
+        val service = startCopyNow()
+
+        assertEquals(AndroidNotifier.PROGRESS_NOTIFICATION_ID, shadowOf(service).lastForegroundNotificationId)
+        await("the service stops") { shadowOf(service).isStoppedBySelf }
+        assertEquals(Triple(LeaseKind.UserInitiated, "job", null), seen)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theTimeoutOfTheServiceStopsItAtOnceAndTellsTheEngine() {
+        val started = CompletableDeferred<Unit>()
+        val reason = CompletableDeferred<StopReason?>()
+        val release = CompletableDeferred<Unit>()
+        graph.runSlice = RunSlice { _, runContext ->
+            started.complete(Unit)
+            reason.complete(runContext.stopSignal.requested().first { it != null })
+            release.await()
+            SliceOutcome.Done
+        }
+        val service = startCopyNow()
+        await("the slice starts") { started.isCompleted }
+
+        service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        val stopped = shadowOf(service).isForegroundStopped to shadowOf(service).isStoppedBySelf
+        await("the engine is told") { reason.isCompleted }
+        release.complete(Unit)
+
+        assertEquals(true to true, stopped)
+        assertEquals(StopReason.ForegroundTimeout, runBlocking { reason.await() })
+    }
+}

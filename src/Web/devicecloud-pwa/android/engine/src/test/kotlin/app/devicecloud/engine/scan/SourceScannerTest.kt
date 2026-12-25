@@ -4,10 +4,14 @@ import app.devicecloud.engine.platform.AccessState
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.LastProbe
+import app.devicecloud.engine.platform.MissingCheck
+import app.devicecloud.engine.platform.ProbeCache
 import app.devicecloud.engine.platform.SourceReader
+import app.devicecloud.engine.platform.SourceRef
 import app.devicecloud.engine.platform.SourceStateKind
 import app.devicecloud.engine.platform.fakes.InMemoryMediaStoreReader
 import app.devicecloud.engine.platform.fakes.InMemorySourceReader
+import app.devicecloud.engine.protocol.v1.AgentFilters
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentJobSource
 import app.devicecloud.engine.protocol.v1.ClientIssueCodes
@@ -39,6 +43,7 @@ private class PhoneWorld(mediaStore: Boolean = false) {
 
     init {
         if (mediaStore) {
+            files.unmount("primary")
             files.mount(PRIMARY)
             files.mount(SD)
         }
@@ -400,6 +405,40 @@ class SourceScannerTest {
         assertTrue(batches.all { it.size <= 4 })
     }
 
+    @Test
+    fun aNameWithoutAnAnswerIsNotSent() {
+        val world = phone("a", "b").apply { backUp() }
+        world.delete("a")
+        val run = world.run()
+        val scope = run.outcome.deletions!!
+        val silent = object : SourceReader by scope.reader {
+            override suspend fun confirmMissing(
+                source: SourceRef,
+                folder: String,
+                names: Set<String>,
+                probe: ProbeCache,
+            ) = emptyMap<String, MissingCheck>()
+        }
+
+        val batch = runBlocking {
+            world.scan.withPermit { DeletionDetector(world.scan.gate).nextBatch(scope.copy(reader = silent), it, null) }
+        }
+
+        assertEquals(emptyList<String>(), batch.paths)
+    }
+
+    @Test
+    fun whatTheFiltersExcludeIsForgottenAndNotDeleted() {
+        val world = phone("a.jpg", "b.tmp", "sub/c").apply { backUp() }
+        world.scan.filters = AgentFilters(emptyList(), listOf("*.tmp", "sub/"), null, false)
+
+        val run = world.run()
+
+        assertEquals(emptyList<String>(), world.deletions(run))
+        assertNull(world.entry("b.tmp"))
+        assertNull(world.entry("sub/c"))
+    }
+
     // MediaStore, volume by volume.
 
     @Test
@@ -437,9 +476,9 @@ class SourceScannerTest {
     fun aRebuiltMediaStoreVolumeDeletesNothingAndRebuildsItsBaseline() {
         val world = gallery(primary = 60).apply { backUp() }
         val before = world.state()?.rootIdentity?.volumes.orEmpty()
-        repeat(50) { world.files.delete(PRIMARY, "DCIM/p$it.jpg") }
         world.files.delete(SD, "DCIM/s0.jpg")
         world.files.rebuildMediaStore(PRIMARY)
+        for (i in 50 until 60) world.photo(PRIMARY, "DCIM/p$i.jpg")
 
         val run = world.run()
 
@@ -488,6 +527,19 @@ class SourceScannerTest {
         world.files.delete(SD, "DCIM/s0.jpg")
         val run = world.run()
         world.files.unmount(SD)
+
+        assertEquals(listOf("interno/DCIM/p0.jpg"), world.deletions(run))
+    }
+
+    @Test
+    fun aCardEjectedDuringTheScanGivesNoDeletionsOfItsOwn() {
+        val world = gallery().apply { backUp() }
+        world.files.delete(PRIMARY, "DCIM/p0.jpg")
+        world.files.delete(SD, "DCIM/s0.jpg")
+        world.files.duringNextListing(SD, "DCIM") { world.files.unmount(SD) }
+
+        val run = world.run()
+        world.files.mount(SD)
 
         assertEquals(listOf("interno/DCIM/p0.jpg"), world.deletions(run))
     }

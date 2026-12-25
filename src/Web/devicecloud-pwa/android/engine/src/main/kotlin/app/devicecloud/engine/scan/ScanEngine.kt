@@ -99,7 +99,7 @@ class ScanEngine(
         return try {
             scan.run()
         } catch (_: LeaseLost) {
-            ScanResult(complete = false, stopped = true, entriesFound = scan.entriesFound)
+            ScanResult(complete = false, stopped = true, scan.entriesFound, scan.volumesFound)
         }
     }
 
@@ -117,6 +117,7 @@ class ScanEngine(
         private var incomplete = false
         var entriesFound = 0L
             private set
+        val volumesFound = mutableSetOf<String>()
 
         suspend fun run(): ScanResult {
             recordInSource { it.copy(lastScanComplete = false, lastScanAt = now()) }
@@ -130,7 +131,7 @@ class ScanEngine(
             if (!stopped) forgetUnseenExcluded()
             val complete = !stopped && !incomplete
             if (complete) recordInSource { it.copy(lastScanComplete = true) }
-            return ScanResult(complete, stopped, entriesFound)
+            return ScanResult(complete, stopped, entriesFound, volumesFound)
         }
 
         private suspend fun enumerate() {
@@ -180,6 +181,7 @@ class ScanEngine(
             }
             if (isOwn(path)) return forget(path)
             entriesFound++
+            entry.volume?.let(volumesFound::add)
             val size = entry.size ?: 0
             when {
                 entry.type == EntryType.Symlink -> {

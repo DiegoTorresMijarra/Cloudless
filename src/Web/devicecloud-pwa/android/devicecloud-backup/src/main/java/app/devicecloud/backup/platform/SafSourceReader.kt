@@ -76,6 +76,8 @@ class SafSourceReader internal constructor(private val access: DocumentsAccess) 
 
     override fun accepts(clientPath: String): Boolean = parse(clientPath) != null
 
+    override fun isSingleDocument(source: SourceRef): Boolean = parse(source.clientPath)?.isTree == false
+
     override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe =
         io { examine(parse(source.clientPath), baseline).probe }
 

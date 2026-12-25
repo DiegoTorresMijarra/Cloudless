@@ -303,4 +303,10 @@ class SafSourceReaderTest {
 
         assertEquals(MissingCheck.Unknown, check(source, "sub", "a", cache))
     }
+
+    @Test
+    fun aPickedDocumentIsASingleDocumentAndAFolderIsNot() {
+        assertTrue(reader.isSingleDocument(world.document("primary:Documents/a.pdf")))
+        assertFalse(reader.isSingleDocument(world.tree("primary:DCIM")))
+    }
 }

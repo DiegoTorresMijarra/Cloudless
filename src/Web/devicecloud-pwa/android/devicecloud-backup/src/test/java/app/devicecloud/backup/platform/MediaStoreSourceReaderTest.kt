@@ -268,4 +268,16 @@ class MediaStoreSourceReaderTest {
 
         assertEquals("from the card", String(content))
     }
+
+    @Test
+    fun theVolumeOfAPathIsTheOneTheScanGivesItsEntries() {
+        files.mount(CARD)
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg", CARD)
+
+        val found = entries().filter { it.type == EntryType.File }
+
+        assertEquals(listOf(PRIMARY, CARD), found.map { reader.volumeOf(it.relativePath) })
+        assertEquals(found.map { it.volume }, found.map { reader.volumeOf(it.relativePath) })
+    }
 }

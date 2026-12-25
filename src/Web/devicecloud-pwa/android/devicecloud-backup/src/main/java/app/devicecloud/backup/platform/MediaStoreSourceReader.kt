@@ -41,6 +41,8 @@ class MediaStoreSourceReader internal constructor(private val platform: MediaPla
 
     override fun accepts(clientPath: String): Boolean = clientPath == CLIENT_PATH
 
+    override fun volumeOf(relativePath: String): String? = volumeOfPrefix(relativePath.substringBefore('/'))
+
     override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe = withContext(Dispatchers.IO) {
         if (!accepts(source.clientPath)) return@withContext SourceProbe.Unsupported
         try {
@@ -137,7 +139,7 @@ class MediaStoreSourceReader internal constructor(private val platform: MediaPla
     ): Map<String, MissingCheck>? {
         if (!accepts(source.clientPath) || folder.isEmpty()) return null
         val baseline = cache.baseline(source) ?: return null
-        val volume = volumeOf(folder.substringBefore('/')) ?: return null
+        val volume = volumeOfPrefix(folder.substringBefore('/')) ?: return null
         val expected = baseline.volumes[volume] ?: return null
         val relative = folder.substringAfter('/', "")
 
@@ -202,7 +204,7 @@ class MediaStoreSourceReader internal constructor(private val platform: MediaPla
     }
 
     private fun open(relativePath: String): ReadHandle {
-        val volume = volumeOf(relativePath.substringBefore('/')) ?: throw IOException("Not a media path")
+        val volume = volumeOfPrefix(relativePath.substringBefore('/')) ?: throw IOException("Not a media path")
         val path = relativePath.substringAfter('/', "")
         val name = path.substringAfterLast('/')
         val rows = platform.folderRows(volume, path.substringBeforeLast('/', ""), name)
@@ -218,7 +220,7 @@ class MediaStoreSourceReader internal constructor(private val platform: MediaPla
 
     private fun prefixOf(volume: String) = if (volume == PRIMARY_VOLUME) PRIMARY_PREFIX else CARD_PREFIX + volume
 
-    private fun volumeOf(prefix: String) = when {
+    private fun volumeOfPrefix(prefix: String) = when {
         prefix == PRIMARY_PREFIX -> PRIMARY_VOLUME
         prefix.startsWith(CARD_PREFIX) -> prefix.removePrefix(CARD_PREFIX)
         else -> null

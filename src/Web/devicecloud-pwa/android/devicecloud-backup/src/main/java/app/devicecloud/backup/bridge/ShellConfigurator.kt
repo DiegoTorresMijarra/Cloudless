@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import com.getcapacitor.JSObject
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.StateTransaction
 import java.util.concurrent.atomic.AtomicBoolean
@@ -11,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 
 /** A rejection of the bridge, with a code of app-android.md §9. */
-class BridgeError(val code: String) : Exception(code)
+class BridgeError(val code: String?, val data: JSObject? = null) : Exception(code)
 
 fun interface ServerProbe {
     suspend fun responds(serverOrigin: String): Boolean

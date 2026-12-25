@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Camera and gallery sources (app-android.md §4). Asking for them is done in their own flow. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- The default network (§7.2) and the local notifications (§10); the PWA asks for the latter (0249). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- No overlay of another app over the confirmation of the server (§3.4). Normal permission, API 31+. -->

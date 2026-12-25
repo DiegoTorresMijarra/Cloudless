@@ -42,7 +42,7 @@ class RecordingMediaProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
         sortOrder: String?,
-    ): Cursor = query(uri, projection, null as Bundle?, null)
+    ): Cursor = query(uri, projection, Bundle().apply { putString("android:query-arg-sql-selection", selection) }, null)
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle =
         Bundle().apply { putString(android.content.Intent.EXTRA_TEXT, "V-$method") }
@@ -125,7 +125,7 @@ class AndroidMediaPlatformTest {
         )
         val (uri, args) = provider.queries.single()
         assertEquals("content://media/1a2b-3c4d/file", uri.toString())
-        assertTrue("$args", "$args".contains("media_type"))
+        assertEquals("media_type IN (?, ?)", args?.getString("android:query-arg-sql-selection"))
     }
 
     @Test

@@ -64,7 +64,7 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
         return cursor(rows)
     }
 
-    override fun folderRows(volume: String, folder: String): MediaRows? {
+    override fun folderRows(volume: String, folder: String, name: String?): MediaRows? {
         when (failureOf(volume, folder)) {
             ListingFailure.NullCursor -> return null
             ListingFailure.Exception -> throw IllegalStateException("Injected query failure")
@@ -73,7 +73,8 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
         }
         val node = files.find(volume, folder)?.takeIf { it.isDirectory }
         val indexed = node?.let { walk(it, folder).filter { row -> row.folder.equals(folder, true) }.toList() }
-        return cursor(indexed.orEmpty() + pendingRows(volume).filter { it.folder.equals(folder, true) })
+        val rows = indexed.orEmpty() + pendingRows(volume).filter { it.folder.equals(folder, true) }
+        return cursor(rows.filter { name == null || it.name.equals(name, true) })
     }
 
     override fun list(volume: String, folder: String): List<String>? {

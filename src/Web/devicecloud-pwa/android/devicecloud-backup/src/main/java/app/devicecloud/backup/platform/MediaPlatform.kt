@@ -46,8 +46,8 @@ internal interface MediaPlatform {
     /** The images and videos of the volume. */
     fun media(volume: String): MediaRows?
 
-    /** Every indexed row of one folder, of any type, pending ones included. */
-    fun folderRows(volume: String, folder: String): MediaRows?
+    /** Every indexed row of one folder, of any type, pending ones included; only those of [name] if given. */
+    fun folderRows(volume: String, folder: String, name: String? = null): MediaRows?
 
     /** Names in the folder on disk (`""` is the root of the volume). */
     fun list(volume: String, folder: String): List<String>?

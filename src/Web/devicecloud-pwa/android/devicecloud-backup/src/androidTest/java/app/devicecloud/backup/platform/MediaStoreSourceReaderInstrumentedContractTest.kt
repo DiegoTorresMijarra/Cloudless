@@ -58,16 +58,17 @@ private class DeviceUnderTest(private val real: MediaPlatform, private val folde
         }
     }
 
-    override fun folderRows(volume: String, folder: String): MediaRows? {
-        if (volume != PRIMARY) return card.folderRows(volume, folder)
+    override fun folderRows(volume: String, folder: String, name: String?): MediaRows? {
+        if (volume != PRIMARY) return card.folderRows(volume, folder, name)
         when (failureOf(folder)) {
             ListingFailure.NullCursor -> return null
             ListingFailure.Exception -> throw IllegalStateException("Injected query failure")
             ListingFailure.SecurityError -> throw SecurityException("Injected query failure")
             else -> Unit
         }
-        val rows = real.folderRows(volume, folder) ?: return null
+        val rows = real.folderRows(volume, folder, name) ?: return null
         val waiting = pending.filter { it.substringBeforeLast('/').equals(folder, true) }
+            .filter { name == null || it.substringAfterLast('/').equals(name, true) }
             .map { MediaRow(-1, folder, it.substringAfterLast('/'), 0, 0, 0, pending = true) }
         return listed(rows, waiting) { true }
     }

@@ -1,8 +1,10 @@
 package app.devicecloud.backup.platform
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -17,6 +19,7 @@ import app.devicecloud.engine.platform.SourceRef
 import app.devicecloud.testing.Screen
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** A folder of the real shared storage, and the permissions that the real picker grants on it. */
@@ -24,6 +27,7 @@ internal object SafDevice {
     const val AUTHORITY = "com.android.externalstorage.documents"
     const val FOLDER = "Documents/dc-saf"
     private const val TIMEOUT_MILLIS = 30_000L
+    private const val REMOUNT_TIMEOUT_MILLIS = 60_000L
     private const val PICKER_TIMEOUT_MILLIS = 60_000L
     private const val PICKER_ATTEMPT_MILLIS = 10_000L
 
@@ -35,6 +39,34 @@ internal object SafDevice {
     fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
             .use { it.readBytes().decodeToString() }
+
+    /**
+     * `sm set-virtual-disk`. It returns at once, but the device then resets its volumes: the shared storage
+     * and its MediaStore volume go away for some seconds, under whatever test runs next. This returns when
+     * the shared storage is mounted again.
+     */
+    fun setVirtualDisk(enabled: Boolean) {
+        val mounted = CountDownLatch(1)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.data?.path == Environment.getExternalStorageDirectory().path) mounted.countDown()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_MEDIA_MOUNTED).apply { addDataScheme("file") }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+        try {
+            shell("sm set-virtual-disk $enabled")
+            check(mounted.await(REMOUNT_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+                "The shared storage was not mounted again. ${Screen.describe("remount")}"
+            }
+        } finally {
+            context.unregisterReceiver(receiver)
+        }
+    }
 
     fun emptyRoot() {
         allowFileAccess()

@@ -104,10 +104,7 @@ class Relay(private val target: Int) : AutoCloseable {
     val port = listener.localPort
     val url get() = "http://127.0.0.1:$port"
     private val open = mutableListOf<Socket>()
-
-    init {
-        accept(listener)
-    }
+    private var acceptor = accept(listener)
 
     private fun accept(server: ServerSocket) = thread(isDaemon = true) {
         while (!server.isClosed) {
@@ -127,6 +124,8 @@ class Relay(private val target: Int) : AutoCloseable {
 
     fun down() {
         listener.close()
+        // The socket keeps listening until the thread blocked in accept() has left it: a connection made before that gets in.
+        acceptor.join()
         synchronized(open) {
             open.forEach { runCatching { it.close() } }
             open.clear()
@@ -135,7 +134,7 @@ class Relay(private val target: Int) : AutoCloseable {
 
     fun up() {
         listener = ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"))
-        accept(listener)
+        acceptor = accept(listener)
     }
 
     override fun close() = down()

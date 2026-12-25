@@ -50,8 +50,9 @@ class AndroidNotifierDeviceTest {
         assertEquals(emptyList<String?>(), shown())
     }
 
+    /** Named to run after the denied one: this grants the permission, and revoking it would kill the process. */
     @Test
-    fun aChannelTurnedOffStaysSilentAndTheOthersKeepWorking() {
+    fun theChannelTurnedOffStaysSilentAndTheOthersKeepWorking() {
         if (Build.VERSION.SDK_INT >= 33) {
             InstrumentationRegistry.getInstrumentation().uiAutomation
                 .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)

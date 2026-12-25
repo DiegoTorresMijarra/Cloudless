@@ -1,0 +1,11 @@
+# Added to deploy/docker-compose.yml by lan-server.sh. Relative paths start at deploy/.
+services:
+  devicecloud-server:
+    environment:
+      # A ticket of a video or a PDF ends in 10 minutes instead of an hour, to see it expire.
+      Storage__ContentTicket__InlineMaxLifetime: "00:10:00"
+      # The disk is reported as almost full when less than this is free. lan-server.sh up <address> <percent> changes it.
+      Storage__Health__FreeSpaceWarnPercent: "${MANUAL_FREE_SPACE_WARN_PERCENT:-10}"
+  caddy:
+    volumes:
+      - ../tests/Manual/Caddyfile.lan:/etc/caddy/Caddyfile:ro

@@ -16,3 +16,4 @@ deploy/secrets/
 tests/E2E/.secrets/
 tests/E2E/.android/
 .claude/worktrees/
+tests/Manual/.lan/

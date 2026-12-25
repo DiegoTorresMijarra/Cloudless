@@ -1,0 +1,17 @@
+# Caddy for the manual tests: HTTPS on the address of the laptop in the LAN, with Caddy's own CA (installed by hand on the phone).
+{
+	# Clients that connect to an address send no SNI, and inside the container Caddy cannot see the address of the laptop.
+	default_sni {$DOMAIN}
+	log {
+		format filter {
+			wrap console
+			request>uri regexp `^(/api/content/)[^?]*(\?.*)?$` "$1[redacted]"
+		}
+	}
+}
+
+{$DOMAIN} {
+	tls internal
+	log_skip /api/content/*
+	reverse_proxy devicecloud-server:8080
+}

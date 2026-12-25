@@ -138,6 +138,7 @@ class ShellPackagingTest {
                 "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
                 "android.permission.REQUEST_INSTALL_PACKAGES",
                 "android.permission.RUN_USER_INITIATED_JOBS",
+                "android.permission.WAKE_LOCK",
             ),
             permissions,
         )

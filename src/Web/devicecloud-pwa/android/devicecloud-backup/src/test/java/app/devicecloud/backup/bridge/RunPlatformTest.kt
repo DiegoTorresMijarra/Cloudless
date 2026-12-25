@@ -1,5 +1,7 @@
 package app.devicecloud.backup.bridge
 
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 import kotlin.time.Duration.Companion.milliseconds
 import android.os.PersistableBundle
@@ -344,6 +346,57 @@ class RunPlatformTest {
         worker.join()
 
         assertEquals(ListenableWorker.Result.success() to true, ended to taken)
+    }
+
+    private fun wakeLockOfCopyNow(): PowerManager.WakeLock? =
+        ShadowPowerManager.getLatestWakeLock()?.takeIf { shadowOf(it).tag == "devicecloud:copy-now" }
+
+    @Test
+    fun theServiceOfCopyNowKeepsTheDeviceAwakeOnlyWhileItCopies() {
+        var held: Boolean? = null
+        graph.runSlice = RunSlice { _, _ ->
+            held = wakeLockOfCopyNow()?.isHeld
+            SliceOutcome.Done
+        }
+
+        val service = startCopyNow()
+        await("the service stops") { shadowOf(service).isStoppedBySelf }
+        await("the lock is released") { wakeLockOfCopyNow()?.isHeld != true }
+
+        assertEquals(true, held)
+    }
+
+    @Test
+    fun theWakeLockOfCopyNowExpiresThoughTheCopyNeverEnds() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        startCopyNow()
+        await("the slice starts") { started.isCompleted }
+
+        val before = wakeLockOfCopyNow()?.isHeld
+        ShadowSystemClock.advanceBy(Duration.ofHours(6).plusSeconds(1))
+        val after = wakeLockOfCopyNow()?.isHeld
+        release.complete(Unit)
+
+        assertEquals(true to false, before to after)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theWakeLockOfCopyNowOutlivesTheTimeoutOfTheServiceUntilTheEngineEnds() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val service = startCopyNow()
+        await("the slice starts") { started.isCompleted }
+
+        service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        val writing = wakeLockOfCopyNow()?.isHeld
+        release.complete(Unit)
+        await("the lock is released") { wakeLockOfCopyNow()?.isHeld != true }
+
+        assertEquals(true, writing)
     }
 
     /** JobParameters has no public constructor: only the two fields the service reads are filled. */

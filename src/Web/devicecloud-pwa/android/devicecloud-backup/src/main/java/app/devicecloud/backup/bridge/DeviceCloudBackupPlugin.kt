@@ -26,6 +26,8 @@ class ShellHost(
     val packageName: String = "app.devicecloud.android",
     val allowLoopbackHttp: Boolean = false,
     val launchSignIn: (PluginCall, Intent) -> Unit = { _, _ -> },
+    val ensureTick: () -> Unit = {},
+    val refreshJobs: suspend () -> Unit = {},
 )
 
 private const val SIGN_IN_REQUEST = 0x0a17
@@ -45,6 +47,10 @@ class DeviceCloudBackupPlugin : Plugin() {
             .put("appVersion", host.appVersion)
             .put("versionCode", host.versionCode.toInt())
     }
+
+    /** Asks for the Jobs now: the PWA calls it after saving one or pressing «Ejecutar ahora». */
+    @PluginMethod
+    fun refreshJobs(call: PluginCall) = Unit
 
     @PluginMethod
     fun configureServer(call: PluginCall) = answer(call) { host ->

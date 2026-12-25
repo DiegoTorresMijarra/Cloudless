@@ -17,8 +17,8 @@ describe('capacitor.config.json', () => {
   it('disables CapacitorHttp, CapacitorCookies and the legacy bridge', async () => {
     const config = await json('capacitor.config.json');
 
-    expect(config.plugins).toEqual({ CapacitorHttp: { enabled: false }, CapacitorCookies: { enabled: false } });
-    expect(config.android).toEqual({ useLegacyBridge: false });
+    expect(config.plugins).toEqual({ CapacitorHttp: { disabled: true }, CapacitorCookies: { disabled: true } });
+    expect(config.android).toEqual({ useLegacyBridge: false, resolveServiceWorkerRequests: false });
   });
 
   it('copies the android build, which has no service worker', async () => {

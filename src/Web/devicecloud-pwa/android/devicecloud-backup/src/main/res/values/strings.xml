@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_confirmation_title">Conectar con este servidor</string>
+    <string name="server_confirmation_message">La aplicación enviará tus archivos y tu inicio de sesión a:\n\n%1$s\n\nContinúa solo si reconoces la dirección.</string>
+    <string name="server_primary">Principal: %1$s</string>
+    <string name="server_primary_unchecked">Principal (sin comprobar): %1$s</string>
+    <string name="server_alternative">Alternativa: %1$s</string>
+    <string name="server_alternative_unchecked">Alternativa (sin comprobar): %1$s</string>
+    <string name="server_confirmation_accept">Conectar</string>
+    <string name="server_confirmation_cancel">Cancelar</string>
+    <string name="channel_progress">Copia en curso</string>
+    <string name="channel_alerts">Avisos de copia</string>
+    <string name="channel_updates">Actualizaciones</string>
+    <string name="alert_run_failed">La copia ha fallado</string>
+    <string name="alert_deletions_pending">Hay borrados pendientes de confirmar</string>
+    <string name="alert_relink">Vuelve a vincular este dispositivo</string>
+    <string name="alert_protocol">Actualiza la app</string>
+    <string name="alert_update">Hay una versión nueva de la app</string>
+    <string name="alert_public">Device Cloud: hay un aviso de copia</string>
+    <string name="progress_public">Device Cloud: copia en curso</string>
+    <string name="progress_stop">Detener</string>
+    <string name="progress_files">%1$d ficheros</string>
+    <string name="progress_files_of">%1$d de %2$d ficheros</string>
+    <string name="progress_bytes_of">%1$s de %2$s</string>
+    <string name="phase_scanning">Buscando cambios</string>
+    <string name="phase_planning">Preparando</string>
+    <string name="phase_uploading">Subiendo</string>
+    <string name="phase_completing">Terminando</string>
+    <string name="phase_done">Terminada</string>
+    <string name="phase_failed">Fallida</string>
+    <string name="phase_cancelled">Cancelada</string>
+</resources>

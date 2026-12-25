@@ -190,7 +190,7 @@ class PlanCoordinator(
             val adopted = mine.copy(
                 serverRunId = server.id,
                 jobRevision = server.jobRevision.toLong(),
-                trigger = trigger.name,
+                trigger = trigger.wire,
                 scanId = newId(),
             )
             gate.transaction(permit) {
@@ -219,7 +219,7 @@ class PlanCoordinator(
             jobId = job.id,
             jobRevision = server.jobRevision.toLong(),
             serverRunId = server.id,
-            trigger = trigger.name,
+            trigger = trigger.wire,
             kind = RunKind.Normal,
             phase = phase,
             scanId = newId(),

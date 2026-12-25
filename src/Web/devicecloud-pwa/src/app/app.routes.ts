@@ -13,6 +13,25 @@ const serverRoute = {
   loadComponent: () => import('./features/setup-server/server-page').then((m) => m.ServerPage),
 };
 
+/** «Este móvil», inside the shell and only in the Android app (pwa.md section 15.2). */
+const thisDeviceRoutes: Routes = [
+  {
+    path: 'this-device',
+    title: $localize`Este móvil · Device Cloud`,
+    loadComponent: () => import('./features/this-device/this-device-page').then((m) => m.ThisDevicePage),
+  },
+  {
+    path: 'this-device/link',
+    title: $localize`Vincular este móvil · Device Cloud`,
+    loadComponent: () => import('./features/this-device/link-device-page').then((m) => m.LinkDevicePage),
+  },
+  {
+    path: 'this-device/unlink',
+    title: $localize`Desvincular este móvil · Device Cloud`,
+    loadComponent: () => import('./features/this-device/unlink-device-page').then((m) => m.UnlinkDevicePage),
+  },
+];
+
 /** Routes of the application; pwa.md section 3. */
 export const routes: Routes = [
   {
@@ -205,5 +224,9 @@ export function appRoutes(shell: ShellState): Routes {
   if (!shell.native) return routes;
   // Nothing to route: the root component shows the error instead of the outlet.
   if (shell.failure) return [{ path: '**', children: [] }];
-  return shell.configured ? [serverRoute, ...routes] : [serverRoute, { path: '**', redirectTo: serverRoute.path }];
+  if (!shell.configured) return [serverRoute, { path: '**', redirectTo: serverRoute.path }];
+  const withThisDevice = routes.map((route) =>
+    route.path === '' && route.children ? { ...route, children: [...thisDeviceRoutes, ...route.children] } : route,
+  );
+  return [serverRoute, ...withThisDevice];
 }

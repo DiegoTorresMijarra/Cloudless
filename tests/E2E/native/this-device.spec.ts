@@ -33,7 +33,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoA11yViolations(page, 'vincular');
       await button(page, 'Vincular este móvil').click();
 
-      await expect(page.getByRole('status')).toContainText('El móvil está vinculado');
+      await expect(page.getByRole('status').filter({ hasText: 'El móvil está vinculado' })).toBeVisible();
       await expect(anchor(page, 'Crear la primera copia')).toHaveAttribute('href', '/devices/dev-new-1/jobs');
       expect(app.server.devices).toMatchObject([{ name: 'Pixel de Lucía', platform: 'android', status: 'active' }]);
       expect(app.calls.filter((c) => c.method === 'link')).toHaveLength(1);
@@ -58,7 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await probable.check();
       await button(page, 'Terminar la vinculación').click();
 
-      await expect(page.getByRole('status')).toContainText('El móvil está vinculado');
+      await expect(page.getByRole('status').filter({ hasText: 'El móvil está vinculado' })).toBeVisible();
       expect(app.server.devices.map((d) => [d.id, d.status])).toEqual([
         ['old', 'active'],
         ['dev-new-1', 'active'],
@@ -75,7 +75,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoA11yViolations(page, 'revincular');
       await button(page, 'Revincular').click();
 
-      await expect(page.getByRole('status')).toContainText('El móvil está revinculado');
+      await expect(page.getByRole('status').filter({ hasText: 'El móvil está revinculado' })).toBeVisible();
       expect(app.server.devices.map((d) => [d.id, d.status])).toEqual([['d1', 'active']]);
     });
 
@@ -119,7 +119,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await anchor(page, 'Vincular como Dispositivo nuevo').click();
       await button(page, 'Vincular como Dispositivo nuevo').click();
 
-      await expect(page.getByRole('status')).toContainText('El móvil está vinculado');
+      await expect(page.getByRole('status').filter({ hasText: 'El móvil está vinculado' })).toBeVisible();
       expect(app.server.devices.map((d) => [d.id, d.status])).toEqual([
         ['d1', 'revoked'],
         ['dev-new-1', 'active'],

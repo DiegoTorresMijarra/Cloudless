@@ -134,6 +134,7 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       expect(fake.api.issueLinkCode).toHaveBeenCalledWith('new');
       expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Pixel 7' });
       expect(fake.api.forceRelink.mock.invocationCallOrder[0]).toBeLessThan(fake.api.issueLinkCode.mock.invocationCallOrder[0]);
+      expect(content(fixture)).toContain('El móvil está vinculado');
     });
 
     it('does not force the relink twice when it has to be repeated', async () => {

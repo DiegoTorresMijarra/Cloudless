@@ -4,6 +4,7 @@
 # Without an argument it takes the most recent session transcript of this project.
 # Prints one line per agent and a summary: turns, input processed (cache reads + writes + new input),
 # average and maximum context per turn, and output. Requires jq.
+# A container restart can leave a truncated line in a transcript: those lines are skipped and counted at the end.
 set -euo pipefail
 
 project_dir="$HOME/.claude/projects/$(pwd | sed 's|[/.]|-|g')"
@@ -12,10 +13,19 @@ session="${1:-$(ls -t "$project_dir"/*.jsonl 2>/dev/null | head -1)}"
 subagents="${session%.jsonl}/subagents"
 
 usage() { # file -> "turns input output maxctx" (assistant messages deduplicated by id)
-  jq -r 'select(.message.usage) | [.message.id,
+  jq -rR 'fromjson? | select(type == "object" and (.message | type) == "object" and .message.usage) | [.message.id,
       ((.message.usage.input_tokens//0)+(.message.usage.cache_creation_input_tokens//0)+(.message.usage.cache_read_input_tokens//0)),
-      (.message.usage.output_tokens//0)] | @tsv' "$1" 2>/dev/null |
+      (.message.usage.output_tokens//0)] | @tsv' "$1" |
     sort -u -k1,1 | awk -F'\t' '{n++; i+=$2; o+=$3; if ($2>m) m=$2} END {printf "%d %d %d %d\n", n, i, o, m}'
+}
+
+damaged() { # files -> lines that are not JSON
+  local n=0 c f
+  for f in "$@"; do
+    c=$(jq -nR '[inputs | select(length > 0) | (try (fromjson | false) catch true) | select(.)] | length' "$f")
+    n=$((n+c))
+  done
+  echo "$n"
 }
 
 printf '%-28s %-14s %6s %10s %9s %9s %9s\n' agent type turns in_Mtok avg_k max_k out_Mtok
@@ -42,6 +52,10 @@ fi
 awk -v ti="$total_in" -v to="$total_out" -v wi="$workers_in" -v wt="$workers_turns" -v pi="$pm_in" 'BEGIN {
   printf "\nTotal input %.1f M, output %.2f M. Workers %.1f M (%.0f%%, avg context %.0f k). PM %.1f M (%.0f%%).\n",
     ti/1e6, to/1e6, wi/1e6, (ti?100*wi/ti:0), (wt?wi/wt/1000:0), pi/1e6, (ti?100*pi/ti:0) }'
+
+files=("$session"); [ -d "$subagents" ] && files+=("$subagents"/*.jsonl)
+bad=$(damaged "${files[@]}")
+[ "$bad" -eq 0 ] || echo "Skipped $bad damaged lines: the figures leave out what they held."
 
 # Optional epic metrics: ISSUES_DIR=issues/03-autorizacion EPIC_BRANCH=origin/epica-03-impl bash .claude/skills/pm/metrics.sh
 # Size points (S=1, M=2, L=3) from the issues' front matter, and the share of issues whose first commit was a test commit

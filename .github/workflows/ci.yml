@@ -136,8 +136,13 @@ jobs:
       - name: Install minisign (pinned)
         run: scripts/install-minisign.sh
       # Signing, manifest, verification and release requirements, with disposable keys (issue 0209).
+      - name: Android SDK packages of the release scripts (issue 0252)
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - name: Test the release scripts
-        run: scripts/agent-release.test.sh
+        run: |
+          scripts/android-release.test.sh
+          scripts/agent-release.test.sh
       - name: Test the Linux packages and install.sh
         run: installers/linux/test.sh
       # The .deb and install.sh with a real systemd of user, in a container (issue 0208). About two minutes.
@@ -152,11 +157,11 @@ jobs:
           name: agent-linux-test-build
           path: artifacts/packages/*
 
-  # The release without publishing (issue 0209): signs the test builds with a disposable key (never stored nor printed),
-  # puts them in the server image and checks that its catalogue is the manifest.
+  # The release without publishing (issues 0209 and 0252): signs the test builds and the unsigned APK of the android job with
+  # disposable keys (never stored nor printed), puts them in the server image and checks that its catalogue is the manifest.
   agent-release-rehearsal:
     if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
-    needs: [release-checks, windows-msi]
+    needs: [release-checks, windows-msi, android]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -171,7 +176,13 @@ jobs:
         with:
           name: windows-msi-test-build
           path: artifacts/test-builds
-      - name: Sign and verify with a disposable key
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release-unsigned
+          path: artifacts/test-builds
+      - name: Android build tools (pinned)
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Sign and verify with disposable keys
         run: scripts/agent-release-rehearsal.sh 1.5.0 artifacts/test-builds artifacts/rehearsal
       - name: Public key of the rehearsal
         id: key
@@ -457,6 +468,17 @@ jobs:
         run: ./gradlew check assembleDebug
       - name: APK has minSdk 29, targetSdk 36 and no org.json classes
         run: android/verify-apk.sh
+      # What a release signs (issue 0252), with no secret; agent-release-rehearsal signs it with a disposable keystore.
+      - name: Unsigned release APK
+        working-directory: src/Web/devicecloud-pwa/android
+        run: ./gradlew assembleRelease -Pdevicecloud.versionName=1.5.0 -Pdevicecloud.versionCode=10500
+      - name: The release APK has nothing of debug builds
+        run: android/verify-apk.sh --release 1.5.0 10500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-unsigned
+          path: src/Web/devicecloud-pwa/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
       - name: Engine against the real server (protocol and tus contract; builds the server image)
         run: android/server-contract.sh
       - uses: actions/upload-artifact@v4

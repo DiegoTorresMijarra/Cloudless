@@ -1,5 +1,8 @@
 package app.devicecloud.backup.bridge
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
 import android.os.Looper
@@ -88,6 +91,21 @@ class BackupSliceTest {
         workManager.cancelAllWork().result.get()
         AgentGraph.replaceForTest(null, null)
         http.shutdown()
+    }
+
+    @Test
+    fun aClosedSliceAndAStopSayThatTheStatusChanged() = runBlocking {
+        val changes = CopyOnWriteArrayList<Unit>()
+        val listening = launch(Dispatchers.Unconfined) { graph.statusChanges.collect { changes += it } }
+        graph.runSlice = RunSlice { _, _ -> SliceOutcome.Done }
+
+        graph.copyNow("job", context, StopController())
+        val closed = changes.size
+        // With nothing running: the orders and the open runs are held all the same.
+        graph.stopByUser().join()
+
+        listening.cancelAndJoin()
+        assertEquals(1 to 2, closed to changes.size)
     }
 
     @Test

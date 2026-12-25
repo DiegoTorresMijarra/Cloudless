@@ -1,5 +1,8 @@
 package app.devicecloud.backup.bridge
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.withTimeoutOrNull
+import app.devicecloud.engine.protocol.v1.CancelRunRequest
 import app.devicecloud.engine.platform.RunProgress
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -69,7 +72,7 @@ class AgentGraph private constructor(private val context: Context, private val v
             WorkManager.getInstance(context),
             TickWorker::class.java,
             RunWorker::class.java,
-            CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java),
+            copyNowStarter,
         )
     }
     val runGate by lazy { RunGate(store, clock, environment.processBootId) }
@@ -78,6 +81,9 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** What the slices report, for the shell. Nobody listening, nothing is kept. */
     internal val runProgress =
         MutableSharedFlow<RunProgress>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A slice closed or the runs were stopped: what the page reads with `getDeviceStatus` is another. */
+    internal val statusChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** How long a stopped run keeps its notification and its component (app-android.md §7.3). */
     internal var stopBudget = SliceLimits.OnTimeoutStopBudget
@@ -112,15 +118,23 @@ class AgentGraph private constructor(private val context: Context, private val v
         userStopped = { store.holdStoppedRuns(clock) },
         foregroundTimedOut = { store.foregroundTimedOut(clock) },
         onProgress = { runProgress.tryEmit(it) },
+        onClosed = { statusChanges.tryEmit(Unit) },
     )
+
+    /** The ids of the user-initiated jobs that are running: the rest of ours are still waiting for the system. */
+    internal val systemCopies: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    private val copyNowStarter = CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java)
 
     /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
     internal fun stopByUser(): Job {
         runControl.stop(StopReason.UserStopped)
+        copyNowStarter.cancelWaiting(systemCopies)
         return processScope.launch {
             store.holdStoppedRuns(clock)
             // What was still waiting for its turn is not to start by itself later.
             store.transaction { pendingUserRuns().forEach { deletePendingUserRun(it.jobId) } }
+            statusChanges.tryEmit(Unit)
         }
     }
 
@@ -146,6 +160,10 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** How long `unlink` waits for the live Run to stop. */
     internal var unlinkWait: java.time.Duration = java.time.Duration.ofSeconds(30)
 
+    /** What an unlink waits for the server to take the cancellation of the open Runs. */
+    @Volatile
+    internal var cancelWait: java.time.Duration = java.time.Duration.ofSeconds(10)
+
     private var deviceSession: Pair<List<String>, ServerSession>? = null
 
     /** Runs [block] once the live Run has stopped, keeping any other from starting (§8.5). */
@@ -153,6 +171,20 @@ class AgentGraph private constructor(private val context: Context, private val v
         val ran = runGate.whileShut(unlinkWait, { runControl.stop(StopReason.Unlinked) }, block)
         // None of the codes of §9 says that a Run did not stop in time.
         if (!ran) throw BridgeError(null)
+    }
+
+    /**
+     * Cancels on the server the Runs still open, with a slice behind them or without one. What has not been answered after
+     * [cancelWait], as without network, is left to the server, which abandons those Runs by itself.
+     */
+    private suspend fun cancelOpenRuns() {
+        val cancelling = processScope.launch(Dispatchers.IO) {
+            val open = store.transaction { unfinishedRuns() }.mapNotNull { it.serverRunId }
+            if (open.isEmpty()) return@launch
+            val client = runCatching { jobs.link()?.client }.getOrNull() ?: return@launch
+            for (runId in open) runCatching { client.cancel(runId, CancelRunRequest(false, "user_stopped")) }
+        }
+        withTimeoutOrNull(cancelWait.toMillis()) { cancelling.join() }
     }
 
     fun linker(confirmation: LinkConfirmation, fallbackName: String) = DeviceLinker(
@@ -171,6 +203,7 @@ class AgentGraph private constructor(private val context: Context, private val v
         },
         fallbackName = fallbackName,
         withoutRuns = ::withoutRuns,
+        cancelOpenRuns = ::cancelOpenRuns,
     )
 
     fun statusReport() = DeviceStatusReport(

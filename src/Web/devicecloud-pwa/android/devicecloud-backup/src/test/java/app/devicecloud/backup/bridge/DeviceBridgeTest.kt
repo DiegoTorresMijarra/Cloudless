@@ -114,6 +114,7 @@ class DeviceBridgeTest {
     private var supported = true
     private var missing = emptyMap<String, List<String>>()
     private val progress = MutableSharedFlow<RunProgress>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val statusChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val gap = Channel<Unit>()
     private var runControl: RunCommands? = null
     private val plugin by lazy { plugin() }
@@ -150,6 +151,7 @@ class DeviceBridgeTest {
                 runControl = runControl,
                 runProgress = progress,
                 progressGap = { gap.receive() },
+                statusChanges = statusChanges,
             )
         }
     }
@@ -495,6 +497,16 @@ class DeviceBridgeTest {
         link()
 
         assertTrue(listener.ended > 0)
+    }
+
+    @Test
+    fun tellsThePageThatTheStatusChangedWhenASliceClosesOrStops() {
+        val listener = RecordingCall(data("eventName" to "statusChanged")).also(plugin::addListener)
+        plugin.load()
+
+        statusChanges.tryEmit(Unit)
+
+        assertEquals(1, listener.ended)
     }
 
     @Test

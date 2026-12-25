@@ -44,6 +44,7 @@ class ShellHost(
     val runProgress: Flow<RunProgress> = emptyFlow(),
     /** Between two `runProgress` events (§9). */
     val progressGap: suspend () -> Unit = { delay(1.seconds) },
+    val statusChanges: Flow<Unit> = emptyFlow(),
 )
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
@@ -66,6 +67,7 @@ class DeviceCloudBackupPlugin : Plugin() {
         host.ensureTick()
         host.scope.launch { host.updates()?.checkQuietly() }
         host.scope.launch { tellProgress(host) }
+        host.scope.launch { host.statusChanges.collect { statusChanged() } }
         // The activity may have been opened by a notification.
         onNavigationIntent((bridge?.context as? Activity)?.intent)
     }
@@ -269,6 +271,7 @@ class DeviceCloudBackupPlugin : Plugin() {
             linkScope = graph.processScope,
             runControl = AgentRunCommands(graph),
             runProgress = graph.runProgress,
+            statusChanges = graph.statusChanges,
         )
     }
 }

@@ -38,6 +38,15 @@ class CopyNowStarter(
         false
     }
 
+    /** Takes back the copies the system has not started yet; the ones in [started] stop by their own signal. */
+    fun cancelWaiting(started: Set<Int>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        scheduler.allPendingJobs
+            .filter { it.service.className == jobService.name && it.id !in started }
+            .forEach { scheduler.cancel(it.id) }
+    }
+
     /** WorkManager numbers its jobs from zero: this range stays clear of them. */
     private fun freeId(pending: List<JobInfo>): Int {
         val taken = pending.mapTo(mutableSetOf()) { it.id }

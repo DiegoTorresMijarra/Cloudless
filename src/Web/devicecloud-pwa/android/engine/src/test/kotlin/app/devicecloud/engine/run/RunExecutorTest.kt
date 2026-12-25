@@ -380,6 +380,19 @@ class RunExecutorTest {
         listOf("b", "c").forEach { assertEquals(it, IndexState.Confirmed, u.state(it)) }
     }
 
+    @Test
+    fun `a completed Run whose report has a quota refusal keeps the note of the quota`() {
+        u.world.write("a", "b")
+        u.intercept = { request, _ ->
+            if (request.nodePath == "docs/a") UploadOutcome.Denied(ProtocolException(507, "quota_exceeded")) else null
+        }
+        u.server.report = { id -> aReport(id, issues = listOf(RunIssue("docs/a", "quota_exceeded", IssueSeverity.ERROR))) }
+
+        completed(u.run())
+
+        assertTrue(u.world.note("quota_exceeded:job-1") != null)
+    }
+
     /** Counts the listings and may lose a replan, with or without the server having applied it. */
     private class Flaky(private val real: BackupProtocolClient) : BackupProtocolClient by real {
         var listings = 0

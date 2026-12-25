@@ -1,5 +1,6 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.tus.UploadSourceException
 import app.devicecloud.engine.platform.ConditionState
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.LocalRunEntry
@@ -205,6 +206,40 @@ class RunExecutorTest {
         assertEquals(5, u.server.replans.size)
         assertEquals("skipped", u.entry("log").result)
         assertNotEquals(IndexState.Confirmed, u.state("log"))
+    }
+
+    @Test
+    fun `a source that goes away in the middle of the uploads keeps its files pending`() {
+        u.world.write("a", "b", "c")
+        u.intercept = { _, _ ->
+            u.scan.files.unmount("primary")
+            throw UploadSourceException("The file cannot be read.")
+        }
+
+        completed(u.run())
+
+        assertEquals(1, u.requests.size)
+        assertEquals(listOf("upload", "upload", "upload"), u.entries().map { it.result })
+        assertEquals(listOf(null), u.issues().map { it.relativePath })
+        assertTrue(u.abandoned.isEmpty())
+    }
+
+    @Test
+    fun `the issues of a run are not read again for every file that cannot be uploaded`() {
+        val paths = (0 until 40).map { "f$it" }.toTypedArray()
+        u.world.write(*paths)
+        var before: Int? = null
+        u.intercept = { _, _ ->
+            if (before == null) before = u.scan.store.issueReads
+            throw UploadSourceException("The file cannot be read.")
+        }
+
+        completed(u.run())
+
+        assertEquals(40, u.issues().count { it.code == ClientIssueCodes.UNREADABLE })
+        // Once to know what is there and once to complete (the assertion above reads them too).
+        val reads = u.scan.store.issueReads - before!! - 1
+        assertTrue("the issues were read $reads times", reads <= 3)
     }
 
     @Test

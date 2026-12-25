@@ -37,8 +37,8 @@ collect() {
   # Whatever failed, a hook included: what is on the screen at the end.
   if (( status != 0 )); then
     adb exec-out screencap -p > "$artifacts/end.png" 2>/dev/null || true
-    adb shell 'rm -f /sdcard/dc-ui.xml; uiautomator dump /sdcard/dc-ui.xml' > /dev/null 2>&1 || true
-    adb exec-out cat /sdcard/dc-ui.xml 2>/dev/null | redact > "$artifacts/end.xml" || true
+    adb shell 'rm -f /data/local/tmp/dc-ui.xml; uiautomator dump /data/local/tmp/dc-ui.xml' > /dev/null 2>&1 || true
+    adb exec-out cat /data/local/tmp/dc-ui.xml 2>/dev/null | redact > "$artifacts/end.xml" || true
     adb shell dumpsys window windows 2>/dev/null | redact > "$artifacts/end.windows.txt" || true
   fi
   adb logcat -d -t 20000 2>/dev/null | redact > "$artifacts/logcat.txt" || true

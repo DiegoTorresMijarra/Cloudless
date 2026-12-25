@@ -111,12 +111,17 @@ class AgentGraph private constructor(private val context: Context, private val v
         jobs::jobInfo,
         userStopped = { store.holdStoppedRuns(clock) },
         foregroundTimedOut = { store.foregroundTimedOut(clock) },
+        onProgress = { runProgress.tryEmit(it) },
     )
 
     /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
     internal fun stopByUser(): Job {
         runControl.stop(StopReason.UserStopped)
-        return processScope.launch { store.holdStoppedRuns(clock) }
+        return processScope.launch {
+            store.holdStoppedRuns(clock)
+            // What was still waiting for its turn is not to start by itself later.
+            store.transaction { pendingUserRuns().forEach { deletePendingUserRun(it.jobId) } }
+        }
     }
 
     /** The shell asks on every start: a forced stop cancels the works (§7.4). */

@@ -65,6 +65,7 @@ class DeviceCloudBackupPlugin : Plugin() {
         val host = shell ?: createHost().also { shell = it }
         host.ensureTick()
         host.scope.launch { host.updates()?.checkQuietly() }
+        host.scope.launch { tellProgress(host) }
         // The activity may have been opened by a notification.
         onNavigationIntent((bridge?.context as? Activity)?.intent)
     }
@@ -177,6 +178,17 @@ class DeviceCloudBackupPlugin : Plugin() {
         navigateEvent(intent)?.let { notifyListeners("navigate", it, true) }
     }
 
+    /** The latest report of each gap: the ones it replaces are not worth an event (§9). */
+    private suspend fun tellProgress(host: ShellHost) = host.runProgress.collect {
+        val event = JSObject()
+            .put("jobId", it.jobId)
+            .put("phase", it.phase.name.lowercase())
+            .put("files", it.filesDone)
+            .put("bytes", it.bytesDone)
+        notifyListeners("runProgress", event)
+        host.progressGap()
+    }
+
     private fun statusChanged() = notifyListeners("statusChanged", JSObject())
 
     /** In a scope that outlives the activity, so that a link never stays half way. */
@@ -255,6 +267,8 @@ class DeviceCloudBackupPlugin : Plugin() {
             linker = graph.linker(NativeLinkConfirmation { context as? Activity }, Build.MODEL.orEmpty()),
             status = graph.statusReport()::read,
             linkScope = graph.processScope,
+            runControl = AgentRunCommands(graph),
+            runProgress = graph.runProgress,
         )
     }
 }

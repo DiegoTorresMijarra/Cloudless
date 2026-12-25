@@ -126,6 +126,8 @@ internal class SliceRunner(
     private val userStopped: suspend () -> Unit = {},
     /** The daily quota of `dataSync` is spent. */
     private val foregroundTimedOut: suspend () -> Unit = {},
+    /** What the shell shows of the slice, in the foreground or not. */
+    private val onProgress: (RunProgress) -> Unit = {},
 ) {
     /**
      * Runs slices while the lease of [permit] has work, and always frees it. [limit] is null for a run without a
@@ -206,6 +208,7 @@ internal class SliceRunner(
 
         override suspend fun reportProgress(progress: RunProgress) {
             watch(progress.jobId)
+            onProgress(progress)
             if (!promoted || stopped) return
             host.update(progress, current?.second?.name)
             if (stopped) host.withdraw()

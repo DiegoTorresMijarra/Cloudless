@@ -7,6 +7,7 @@ import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
 import app.devicecloud.engine.session.CredentialNotPersisted
 import app.devicecloud.engine.session.DeviceSession
+import app.devicecloud.engine.session.RelinkRequired
 import app.devicecloud.engine.session.SessionState
 import app.devicecloud.engine.session.UnlinkMode
 import kotlinx.coroutines.runBlocking
@@ -161,7 +162,7 @@ class DeviceSessionContractTest {
     }
 
     @Test
-    fun `A Device that was unlinked from somewhere else needs a new link, and unlinking again succeeds`() {
+    fun `A Device that was unlinked from somewhere else needs a new link, and only the web can revoke it`() {
         val (session, id) = linked()
         val copy = InMemoryCredentialStore()
         runBlocking { copy.save(checkNotNull(store.load())) }
@@ -171,7 +172,10 @@ class DeviceSessionContractTest {
         val other = session()
         assertTrue(runCatching { other.accessToken() }.isFailure)
         assertEquals(SessionState.RelinkRequired, other.state())
-        runBlocking { other.unlink(UnlinkMode.Revoke) }
+        // The dead token is not presented again: revoking is refused and unlinking only cleans what is local.
+        assertTrue(runCatching { runBlocking { other.unlink(UnlinkMode.Revoke) } }.exceptionOrNull() is RelinkRequired)
+        assertEquals(SessionState.RelinkRequired, other.state())
+        runBlocking { other.unlink(UnlinkMode.Relink) }
 
         assertEquals(SessionState.None, other.state())
         assertEquals("relink_required", RealServer.deviceStatus(id))

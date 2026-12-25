@@ -132,7 +132,6 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
       // What was on screen stays while it is read.
       expect(rows()).toHaveLength(1);
       await flush('/api/backup/jobs/j1', job);
-      await flush('/api/devices', [device]);
       await flush('/api/backup/devices/d1/status', { lastContactAt: null, jobs: [] });
       await flush('/api/backup/jobs/j1/runs', { items: [summary('r2'), summary('r1')], nextCursor: null });
       // The deletions waiting are what a notification may be about.

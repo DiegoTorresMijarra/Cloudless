@@ -32,7 +32,8 @@ export function followShellNavigation(bridge: DeviceCloudBackup, router: Router)
   bridge
     .addListener('navigate', (event) => {
       const url = screenOf(event);
-      if (url) void router.navigateByUrl(url);
+      // The same screen is read again: what the notification is about may have happened since it was loaded.
+      if (url) void router.navigateByUrl(url, { onSameUrlNavigation: 'reload' });
     })
     // An app without the event leaves the user on its first screen.
     .catch(() => undefined);

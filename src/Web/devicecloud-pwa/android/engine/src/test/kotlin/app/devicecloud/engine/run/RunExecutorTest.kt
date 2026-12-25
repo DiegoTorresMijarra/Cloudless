@@ -1,0 +1,476 @@
+package app.devicecloud.engine.run
+
+import app.devicecloud.engine.platform.ConditionState
+import app.devicecloud.engine.platform.IndexState
+import app.devicecloud.engine.platform.LocalRunEntry
+import app.devicecloud.engine.platform.RunPhase
+import app.devicecloud.engine.platform.SourceProbe
+import app.devicecloud.engine.platform.SourceReader
+import app.devicecloud.engine.platform.SourceRef
+import app.devicecloud.engine.platform.RootIdentity
+import app.devicecloud.engine.platform.StopController
+import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
+import app.devicecloud.engine.protocol.JobsResult
+import app.devicecloud.engine.protocol.v1.RunTrigger
+import app.devicecloud.engine.protocol.v1.AgentDeviceSettings
+import app.devicecloud.engine.protocol.v1.ClientIssueCodes
+import app.devicecloud.engine.protocol.v1.DeviceJobsResponse
+import app.devicecloud.engine.protocol.v1.FileEntryResults
+import app.devicecloud.engine.protocol.v1.IssueSeverity
+import app.devicecloud.engine.protocol.v1.PendingUpload
+import app.devicecloud.engine.protocol.v1.ContentHash
+import app.devicecloud.engine.protocol.v1.ProtocolException
+import app.devicecloud.engine.protocol.v1.ReplanResponse
+import app.devicecloud.engine.protocol.v1.RunDto
+import app.devicecloud.engine.protocol.v1.RunIssue
+import app.devicecloud.engine.protocol.v1.RunState
+import app.devicecloud.engine.scan.sha
+import app.devicecloud.engine.tus.BandwidthLimiter
+import app.devicecloud.engine.tus.UploadOutcome
+import app.devicecloud.engine.tus.UploadRequest
+import app.devicecloud.engine.tus.UploadResult
+import app.devicecloud.engine.tus.UploadSource
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A tus server as strict as the real one: it hashes what it receives and holds what it has committed. */
+private class UploadWorld {
+    val world = PlanWorld()
+    val server get() = world.server
+    val scan get() = world.scan
+    val conditions = FakeDeviceConditions()
+    val limiter = BandwidthLimiter()
+    val recheck = Channel<Unit>(Channel.UNLIMITED)
+    val requests = CopyOnWriteArrayList<UploadRequest>()
+    val contents = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private val running = AtomicInteger()
+    val peak = AtomicInteger()
+
+    /** Runs before the content is read; a non null answer is the answer of the upload. */
+    var intercept: (UploadRequest, app.devicecloud.engine.platform.StopSignal) -> UploadOutcome? = { _, _ -> null }
+
+    private fun upload(
+        request: UploadRequest,
+        source: UploadSource,
+        stop: app.devicecloud.engine.platform.StopSignal,
+        onLocation: (String) -> Unit,
+    ): UploadOutcome {
+        peak.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+        try {
+            requests += request
+            if (request.uploadId in server.committed) return UploadOutcome.Confirmed(UploadResult.CREATED)
+            intercept(request, stop)?.let { return it }
+            onLocation("/tus/${request.uploadId}")
+            val bytes = source.open(0).use { it.readNBytes(request.size.toInt()) }
+            if (ContentHash.PREFIX + sha(bytes) != request.sha256.toString()) {
+                server.mismatched += "e-" + request.nodePath.removePrefix("docs/")
+                return UploadOutcome.HashMismatch
+            }
+            contents[request.nodePath] = bytes
+            server.committed += request.uploadId
+            return UploadOutcome.Confirmed(UploadResult.CREATED)
+        } finally {
+            running.decrementAndGet()
+        }
+    }
+
+    fun executor() = RunExecutor(
+        server.client,
+        scan.gate,
+        app.devicecloud.engine.scan.SourceScanner(scan.gate, scan.clock, scan.engine(), scan.settings),
+        app.devicecloud.engine.scan.DeletionDetector(scan.gate, scan.settings),
+        world.scheduler,
+        scan.clock,
+        scan.stop,
+        { world.reader },
+        conditions,
+        ::upload,
+        limiter,
+        scan.settings,
+        { "id-${ids.incrementAndGet()}" },
+        { world.pauses += it },
+        { recheck.receive() },
+    )
+
+    private val ids = AtomicInteger()
+
+    fun run(trigger: RunTrigger = RunTrigger.SCHEDULED, maxConcurrent: Int = 1): RunOutcome = runBlocking {
+        withTimeout(20.seconds) {
+            scan.withPermit { executor().run(world.job, trigger, scan.limits.copy(maxConcurrentUploads = maxConcurrent), it) }
+        }
+    }
+
+    fun entries(): List<LocalRunEntry> = world.read { runEntries(world.runs().last().id, -1, 10_000) }
+    fun entry(path: String) = entries().first { it.relativePath == path }
+    fun state(path: String) = scan.entry(path)?.state
+    fun issues() = world.read { runIssues(world.lastRun().id) }
+    fun uploaded() = requests.map { it.nodePath.removePrefix("docs/") }.sorted()
+}
+
+class RunExecutorTest {
+    private val u = UploadWorld()
+
+    private fun completed(outcome: RunOutcome) = assertTrue("expected Completed, was $outcome", outcome is RunOutcome.Completed)
+
+    @Test
+    fun `at most two files are uploaded at once and all are confirmed`() {
+        val paths = (0 until 10).map { "f$it" }.toTypedArray()
+        u.world.write(*paths)
+        val together = CyclicBarrier(2)
+        u.intercept = { _, _ -> together.await(5, TimeUnit.SECONDS); null }
+
+        completed(u.run(maxConcurrent = 4))
+
+        assertEquals(2, u.peak.get())
+        assertEquals(10, u.contents.size)
+        paths.forEach { assertEquals(it, IndexState.Confirmed, u.state(it)) }
+        assertEquals(1, u.server.completes.size)
+        assertEquals(RunPhase.Done, u.world.lastRun().phase)
+    }
+
+    @Test
+    fun `a content that changed after the hash is hashed again, replanned and uploaded`() {
+        u.world.write("photo")
+        var edited = false
+        u.intercept = { _, _ ->
+            if (!edited) {
+                edited = true
+                u.scan.write("photo", "edited!")
+            }
+            null
+        }
+
+        completed(u.run())
+
+        val replan = u.server.replans.single()
+        assertEquals("sha256:" + sha("edited!".toByteArray()), replan.sha256.toString())
+        assertEquals("again-e-photo", u.requests.last().uploadId)
+        assertArrayEquals("edited!".toByteArray(), u.contents.getValue("docs/photo"))
+        assertEquals(sha("edited!".toByteArray()), u.scan.entry("photo")!!.sha256)
+        assertEquals(IndexState.Confirmed, u.state("photo"))
+    }
+
+    @Test
+    fun `a file that never stops changing is left as skipped after five replans`() {
+        u.world.write("log")
+        var version = 0
+        u.intercept = { _, _ -> u.scan.write("log", "version ${++version}"); null }
+
+        completed(u.run())
+
+        assertEquals(5, u.server.replans.size)
+        assertEquals("skipped", u.entry("log").result)
+        assertNotEquals(IndexState.Confirmed, u.state("log"))
+    }
+
+    @Test
+    fun `leaving the unmetered network pauses at a safe point and keeps the Run open`() {
+        u.world.job = u.world.job.copy(schedule = u.world.job.schedule.copy(wifiOnly = true))
+        u.world.write("a", "b")
+        u.intercept = { _, stop ->
+            u.conditions.network = ConditionState.NotMet
+            u.recheck.trySend(Unit)
+            runBlocking { withTimeout(5.seconds) { stop.requested().first { it != null } } }
+            UploadOutcome.Stopped
+        }
+
+        val outcome = u.run()
+
+        assertEquals(RunOutcome.Paused, outcome)
+        assertEquals(1, u.requests.size)
+        assertTrue(u.server.cancels.isEmpty())
+        assertTrue(u.server.completes.isEmpty())
+        assertEquals(RunPhase.Uploading, u.world.lastRun().phase)
+        assertNotEquals(IndexState.Confirmed, u.state("a"))
+
+        u.conditions.network = ConditionState.Met
+        u.intercept = { _, _ -> null }
+        completed(u.run())
+        assertEquals(IndexState.Confirmed, u.state("a"))
+    }
+
+    @Test
+    fun `a scheduled Run does not start to upload without its condition, a manual one does`() {
+        u.world.job = u.world.job.copy(schedule = u.world.job.schedule.copy(chargingOnly = true))
+        u.conditions.power = ConditionState.NotMet
+        u.world.write("a")
+
+        assertEquals(RunOutcome.Paused, u.run())
+        assertTrue(u.requests.isEmpty())
+
+        completed(u.run(RunTrigger.MANUAL))
+        assertEquals(IndexState.Confirmed, u.state("a"))
+    }
+
+    @Test
+    fun `a full staging area is waited for and nothing confirmed is lost`() {
+        u.world.write("a", "b")
+        var full = true
+        u.intercept = { request, _ ->
+            if (request.nodePath == "docs/b" && full) {
+                full = false
+                throw ProtocolException(503, "staging_full", retryable = true, retryAfter = 60.seconds)
+            }
+            null
+        }
+
+        val first = u.run()
+
+        assertTrue("$first", first is RunOutcome.Deferred && first.retryAfter == 60.seconds)
+        assertTrue("${u.world.pauses}", u.world.pauses.any { it >= 60.seconds })
+        assertEquals(IndexState.Confirmed, u.state("a"))
+        assertEquals(RunPhase.Uploading, u.world.lastRun().phase)
+        assertTrue(u.server.completes.isEmpty())
+
+        completed(u.run())
+        assertEquals(listOf("a", "b", "b"), u.uploaded())
+        assertEquals(IndexState.Confirmed, u.state("b"))
+    }
+
+    @Test
+    fun `three retryable rejections in a row stop new uploads and an entry fails for good after three attempts`() {
+        u.world.write("a", "b", "c", "d", "e")
+        u.intercept = { _, _ -> throw ProtocolException(500, "internal_error", retryable = true) }
+
+        val first = u.run()
+
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        assertEquals(3, u.requests.size)
+
+        u.run()
+        u.run()
+        u.run()
+        u.run()
+        u.run()
+
+        assertEquals(List(5) { "upload_failed" }, u.entries().map { it.result })
+        assertEquals(15, u.requests.size)
+        assertEquals(1, u.server.completes.size)
+    }
+
+    @Test
+    fun `a write refused by the server leaves the index unconfirmed and the entry denied`() {
+        u.scan.index("a", "old", state = IndexState.Confirmed)
+        u.world.write("a", "b")
+        u.intercept = { request, _ ->
+            if (request.nodePath != "docs/a") {
+                null
+            } else {
+                u.server.refused += request.uploadId
+                UploadOutcome.Denied(ProtocolException(403, "node_action_denied"))
+            }
+        }
+
+        completed(u.run())
+
+        assertEquals("denied", u.entry("a").result)
+        assertEquals(IndexState.Pending, u.state("a"))
+        assertEquals(IndexState.Confirmed, u.state("b"))
+    }
+
+    @Test
+    fun `an exhausted quota ends the Run and stops the other uploads`() {
+        u.world.write("a", "b", "c")
+        u.intercept = { _, _ ->
+            u.server.getRunAnswer = { u.server.run!!.copy(state = RunState.FAILED, endReason = "quota_exceeded") }
+            UploadOutcome.Denied(ProtocolException(403, "quota_exceeded"))
+        }
+
+        val outcome = u.run()
+
+        assertTrue("$outcome", outcome is RunOutcome.Ended)
+        assertEquals(1, u.requests.size)
+        assertEquals(RunPhase.Failed, u.world.lastRun().phase)
+        assertTrue(u.world.note("quota_exceeded:job-1") != null)
+        listOf("a", "b", "c").forEach { assertNotEquals(IndexState.Confirmed, u.state(it)) }
+    }
+
+    @Test
+    fun `complete carries the client issues and the report is stored`() {
+        u.world.write("a", "b", "c", "d")
+        u.intercept = { request, _ ->
+            if (request.nodePath != "docs/d") throw app.devicecloud.engine.tus.UploadSourceException("unreadable")
+            null
+        }
+        u.server.report = { id ->
+            aReport(id, RunState.COMPLETED_WITH_ERRORS, listOf(RunIssue("docs/a", ClientIssueCodes.UNREADABLE, IssueSeverity.ERROR)))
+        }
+
+        val outcome = u.run()
+
+        completed(outcome)
+        val sent = u.server.completes.single().clientIssues!!
+        assertEquals(listOf("a", "b", "c"), sent.map { it.path }.sorted())
+        assertEquals(setOf(ClientIssueCodes.UNREADABLE), sent.map { it.code }.toSet())
+        assertEquals(RunState.COMPLETED_WITH_ERRORS, (outcome as RunOutcome.Completed).report.state)
+        assertTrue(u.world.lastRun().statsJson!!, u.world.lastRun().statsJson!!.contains("completed_with_errors"))
+        assertEquals(IndexState.Confirmed, u.state("d"))
+    }
+
+    @Test
+    fun `a stop between chunks leaves the Run open and the next call goes on`() {
+        u.world.write("a", "b", "c")
+        u.intercept = { request, _ ->
+            if (request.nodePath != "docs/b") {
+                null
+            } else {
+                u.scan.stop.stop()
+                UploadOutcome.Stopped
+            }
+        }
+
+        assertEquals(RunOutcome.Stopped, u.run())
+        assertEquals(listOf("a", "b"), u.uploaded())
+        assertEquals(IndexState.Confirmed, u.state("a"))
+        assertNotEquals(IndexState.Confirmed, u.state("b"))
+        assertTrue(u.server.completes.isEmpty() && u.server.cancels.isEmpty())
+
+        u.scan.stop = StopController()
+        u.intercept = { _, _ -> null }
+        completed(u.run())
+        assertEquals(listOf("a", "b", "b", "c"), u.uploaded())
+        assertEquals(1, u.server.opened)
+    }
+
+    @Test
+    fun `a lost answer of complete repeats it without opening another Run`() {
+        u.world.write("a")
+        u.server.completeError = { if (it == 1) IOException("cut") else null }
+
+        assertTrue(u.run() is RunOutcome.Interrupted)
+        assertEquals(RunPhase.Completing, u.world.lastRun().phase)
+
+        completed(u.run())
+        assertEquals(2, u.server.completes.size)
+        assertEquals(1, u.server.opened)
+        assertEquals(1, u.requests.size)
+        assertEquals(RunPhase.Done, u.world.lastRun().phase)
+    }
+
+    @Test
+    fun `a content committed whose answer was lost is confirmed without being read again`() {
+        u.world.write("a", "b")
+        var cut = true
+        u.intercept = { request, _ ->
+            if (request.nodePath == "docs/a" && cut) {
+                cut = false
+                u.server.committed += request.uploadId
+                throw IOException("the answer is lost")
+            }
+            null
+        }
+
+        val first = u.run()
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        assertNotEquals(IndexState.Confirmed, u.state("a"))
+        u.scan.write("a", "changed afterwards")
+
+        completed(u.run())
+
+        assertEquals(IndexState.Confirmed, u.state("a"))
+        // What is confirmed is what the server holds, not what the file says now.
+        assertEquals(sha("a".toByteArray()), u.scan.entry("a")!!.sha256)
+        assertNull(u.contents["docs/a"])
+        assertTrue(u.server.replans.isEmpty())
+    }
+
+    @Test
+    fun `the pending uploads of the server are adopted when there is no local Run`() {
+        u.world.write("x")
+        u.server.run = RunDto("run-9", "job-1", RunState.UPLOADING, null, 1, u.scan.clock.wallNow(), 0, 0)
+        u.server.pendingUploads += PendingUpload("e-x", "docs", "x", 1, ContentHash.parse(ContentHash.PREFIX + sha("x".toByteArray())), "u-x")
+
+        completed(u.run())
+
+        assertEquals("run-9", u.requests.single().runId)
+        assertEquals(u.scan.t0, u.requests.single().mtime)
+        assertEquals(IndexState.Confirmed, u.state("x"))
+    }
+
+    @Test
+    fun `a link is confirmed only when the report has no issue for its path`() {
+        u.world.write("a", "b")
+        u.server.result = { FileEntryResults.LINK }
+        u.server.report = { id -> aReport(id, issues = listOf(RunIssue("docs/b", "not_uploaded", IssueSeverity.ERROR))) }
+
+        completed(u.run())
+
+        assertEquals(IndexState.Confirmed, u.state("a"))
+        assertEquals(IndexState.Pending, u.state("b"))
+    }
+
+    @Test
+    fun `a source whose access is lost does not upload what is pending`() {
+        u.world.write("a")
+        // Planned with access, uploaded without it.
+        u.world.plan()
+        val real = u.world.reader
+        u.world.reader = object : SourceReader by real {
+            override suspend fun probe(source: SourceRef, baseline: RootIdentity?) = SourceProbe.AccessLost
+        }
+
+        completed(u.run())
+
+        assertTrue(u.requests.isEmpty())
+        assertNotEquals(IndexState.Confirmed, u.state("a"))
+        assertTrue(u.issues().any { it.code == ClientIssueCodes.CLIENT_SOURCE_ACCESS_LOST })
+    }
+
+    @Test
+    fun `a Run abandoned by its maximum duration goes on in a new one, once`() {
+        u.world.write("a")
+        u.server.completeError = { ProtocolException(409, "run_not_active") }
+        u.server.getRunAnswer = { id ->
+            RunDto(id, "job-1", RunState.ABANDONED, null, 1, u.scan.clock.wallNow(), 0, 0, endReason = "max_duration")
+        }
+
+        val outcome = u.run()
+
+        assertEquals(2, u.server.opened)
+        assertTrue("$outcome", outcome is RunOutcome.Ended)
+    }
+
+    @Test
+    fun `an unexpected failure cancels the Run as failed`() {
+        u.world.write("a")
+        u.intercept = { _, _ -> throw IllegalStateException("broken") }
+
+        val outcome = u.run()
+
+        assertTrue("$outcome", outcome is RunOutcome.Failed)
+        assertTrue(u.server.cancels.single().failed)
+        assertEquals(RunPhase.Failed, u.world.lastRun().phase)
+    }
+
+    @Test
+    fun `the upload limit of the Device reaches the limiter`() {
+        u.world.jobsAnswer = {
+            JobsResult.Modified(
+                DeviceJobsResponse("device-1", u.scan.clock.wallNow(), listOf(u.world.job), AgentDeviceSettings(1_000_000L)),
+                "etag",
+            )
+        }
+        runBlocking { u.world.scheduler.refresh() }
+        u.world.write("a")
+
+        completed(u.run())
+
+        assertEquals(1_000_000L, runBlocking { u.world.scheduler.uploadBandwidthLimit() })
+        assertEquals(1_000_000L, u.limiter.bytesPerSecond)
+    }
+}

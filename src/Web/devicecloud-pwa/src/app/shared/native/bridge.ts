@@ -90,6 +90,8 @@ export interface StatusNotice {
   readonly key: string;
   readonly severity: 'info' | 'warning' | 'error';
   readonly at: string;
+  /** Only on a `quota_exceeded:{jobId}` notice, when the server said how much does not fit. */
+  readonly missingBytes?: number;
 }
 
 /** `getDeviceStatus()`: never a token, a credential or a path of the device. */

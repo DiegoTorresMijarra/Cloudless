@@ -150,6 +150,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 - [Q143](#q143) — el listado por ACL se optimiza en un issue aparte (0451), sin caché global, y la búsqueda exige que el índice trigram sea utilizable, no que PostgreSQL lo elija — E3 (0451), E5 (0176)
 - [Q147](#q147) — app Android: ubicación de las fotos, Wi-Fi sin internet, carpeta SAF vacía, `base-uri` y dos dependencias — ADR-0010, E7
 - [Q148](#q148) — app Android: recorrido completo solo en API 36, desvincular en local sin Sesión y cancelar la confirmación al revincular — E7
+- [Q149](#q149) — app Android: dos criterios de 0256 aceptados con diferencias (`iframe` del mismo origen y `adb backup` del APK de depuración)
 
 ## Preguntas
 
@@ -1030,3 +1031,12 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 3. **Rechazar la confirmación al revincular**. Si el canje era de un Dispositivo que ya existía, rechazarla no lo revoca: queda en `relink_required`, como estaba. En una vinculación nueva se sigue revocando el Dispositivo recién creado.
 
 **Dónde impacta**: [app-android.md](../modules/app-android.md) §8.1, §8.4, §8.5 y §16, [pwa.md](../modules/pwa.md) §15, E7 (0229, 0246, 0247, 0254)
+
+### Q149
+
+**Resuelta** (2026-12-25, decisión del usuario al cerrar E7). Dos criterios de 0256 no se cumplen al pie de la letra y se **aceptan como están**:
+
+1. **`iframe` del mismo origen**. El issue pide que una llamada a `parent.androidBridge` no se despache; Capacitor sí la despacha. Basta con `frame-src 'none'`, que impide incrustar páginas, y con la confirmación nativa de las operaciones delicadas.
+2. **`adb backup`**. El almacenamiento del WebView sale en el APK de depuración, porque Android no aplica las reglas de exclusión a las apps depurables. El APK publicado no lo es.
+
+**Dónde impacta**: [app-android.md](../modules/app-android.md) §3.5, §14 y §16, E7 (0256)

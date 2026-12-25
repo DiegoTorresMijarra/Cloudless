@@ -22,6 +22,18 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONArray
 import org.json.JSONObject
+import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.protocol.v1.AgentJob
+import app.devicecloud.engine.protocol.v1.AgentSchedule
+import app.devicecloud.engine.protocol.v1.DeleteMode
+import app.devicecloud.engine.protocol.v1.ScheduleKind
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +65,11 @@ class AgentLinkTest {
     private val server = MockWebServer()
     private val vault = FailingVault()
     private val jobRequests = CopyOnWriteArrayList<String>()
+
+    /** While set, the next query of the Jobs is answered only when the latch opens. */
+    @Volatile private var holdJobs: CountDownLatch? = null
+    @Volatile private var jobsArrived = CountDownLatch(1)
+    @Volatile private var served = JSONArray()
     private lateinit var graph: AgentGraph
 
     @Before
@@ -89,9 +106,14 @@ class AgentLinkTest {
         "/api/backup/device/jobs" -> {
             val account = request.getHeader("Authorization").orEmpty().substringAfterLast('-')
             jobRequests += account
+            holdJobs?.let { held ->
+                holdJobs = null
+                jobsArrived.countDown()
+                held.await(HELD.seconds, TimeUnit.SECONDS)
+            }
             MockResponse().setBody(
                 JSONObject().put("deviceId", "device-$account").put("serverTime", Instant.now().toString())
-                    .put("jobs", JSONArray()).put("device", JSONObject.NULL).toString(),
+                    .put("jobs", served).put("device", JSONObject.NULL).toString(),
             )
         }
         "/api/devices/me/unlink" -> MockResponse().setResponseCode(204)
@@ -146,7 +168,36 @@ class AgentLinkTest {
         assertEquals(DEVICE_B, graph.store.transaction { config("scheduler.deviceId") })
     }
 
+    @Test
+    fun aQueryInFlightWritesNothingAfterTheUnlink() = runBlocking {
+        graph.jobs.refresh()
+        served = JSONArray().put(requestedJob())
+        val answer = CountDownLatch(1)
+        holdJobs = answer
+        val query = launch(Dispatchers.Default) { graph.jobs.refresh() }
+        check(jobsArrived.await(HELD.seconds, TimeUnit.SECONDS)) { "The query did not reach the server" }
+
+        val unlinking = launch(Dispatchers.Default) { linker().unlink(UnlinkMode.Local) }
+        // The unlink may wait for the query: the answer leaves once it ends or has had time to.
+        withTimeoutOrNull(UNLINK_HEAD_START.toMillis()) { unlinking.join() }
+        answer.countDown()
+        joinAll(query, unlinking)
+
+        assertEquals(emptyList<String>(), graph.store.transaction { jobs().map { it.jobId } })
+        assertNull(graph.store.transaction { config("scheduler.deviceId") })
+        val runs = WorkManager.getInstance(context).getWorkInfosForUniqueWork(WorkManagerScheduler.RUN).get()
+        assertEquals(emptyList<Any>(), runs.filterNot { it.state.isFinished })
+    }
+
+    private fun requestedJob() = AgentJob(
+        "job", "job", 1, true, "root", DeleteMode.entries.first(),
+        AgentSchedule(ScheduleKind.INTERVAL, 60, null, "Europe/Madrid", false, false),
+        emptyList(), null, true,
+    ).toJson()
+
     private companion object {
+        val HELD: Duration = Duration.ofSeconds(20)
+        val UNLINK_HEAD_START: Duration = Duration.ofSeconds(2)
         const val DEVICE_A = "device-A"
         const val DEVICE_B = "device-B"
         val RETRY_WINDOW: Duration = Duration.ofSeconds(8)

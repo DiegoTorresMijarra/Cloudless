@@ -33,6 +33,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SchedulerTest {
@@ -63,6 +64,44 @@ class SchedulerTest {
         appVersion,
         conditionsNow,
     )
+
+    /** The phone is unlinked, or linked to another account, while the request is in flight. */
+    private fun tickWithTheDeviceChanging(after: String?, answer: () -> JobsResult) = runBlocking {
+        store.transaction { putConfig("session.device_id", "device") }
+        Scheduler(
+            store,
+            clock,
+            {
+                runBlocking { store.transaction { putConfig("session.device_id", after) } }
+                answer()
+            },
+            { SessionState.Active },
+            background,
+            appVersion,
+        ).tick()
+    }
+
+    @Test
+    fun `the answer of a Device that is no longer linked is neither saved nor enqueued`() {
+        for (after in listOf(null, "other")) {
+            tickWithTheDeviceChanging(after) {
+                JobsResult.Modified(DeviceJobsResponse("device", clock.wallNow(), listOf(job(runRequested = true)), null), etag)
+            }
+
+            assertEquals(emptyList<String>(), runBlocking { store.transaction { jobs().map { it.jobId } } })
+            assertNull(runBlocking { store.transaction { config("scheduler.deviceId") } })
+            assertTrue(background.runs.isEmpty())
+        }
+    }
+
+    @Test
+    fun `the refusal of a Device that is no longer linked holds nothing back`() {
+        tickWithTheDeviceChanging(null) {
+            throw ProtocolException(429, "rate_limited", retryable = true, retryAfter = 1.hours)
+        }
+
+        assertNull(runBlocking { store.transaction { config("scheduler.queryHold") } })
+    }
 
     private fun tick() = runBlocking { scheduler().tick() }
 

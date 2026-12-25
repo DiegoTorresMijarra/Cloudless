@@ -37,6 +37,8 @@ import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.platform.StopController
 import app.devicecloud.engine.platform.StoredCredential
 import app.devicecloud.engine.schedule.holdStoppedRuns
+import app.devicecloud.engine.platform.Severity
+import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.platform.fakes.FakeFileSystem
 import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
@@ -560,6 +562,71 @@ class BackupSliceTest {
 
         assertEquals("cancelled", server.runs.single().state)
         assertEquals(emptyList<String?>(), notifications().activeNotifications.map { it.tag })
+    }
+
+    @Test
+    fun aRefusedProtocolWhenTheRunIsOpenedAlertsAndTheNextGoodAnswerClearsIt() =
+        aRefusedProtocolAlertsOnce { it.method == "POST" && it.requestUrl!!.encodedPath == "/api/backup/runs" }
+
+    @Test
+    fun aRefusedProtocolOnABatchAlertsAndTheNextGoodAnswerClearsIt() =
+        aRefusedProtocolAlertsOnce { it.requestUrl!!.encodedPath.endsWith("/manifest") }
+
+    @Test
+    fun aRefusedProtocolOnAnUploadAlertsAndTheNextGoodAnswerClearsIt() =
+        aRefusedProtocolAlertsOnce { it.method == "PATCH" }
+
+    private fun aRefusedProtocolAlertsOnce(refusedOn: (RecordedRequest) -> Boolean) {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        var refusing = true
+        server.override = { request ->
+            if (refusing && refusedOn(request)) server.problem(426, "protocol_unsupported") else null
+        }
+        val version = graph.environment.appVersion
+
+        copyNow(JOB)
+
+        assertTrue("No alert: ${server.requests}", alert(AlertKind.ProtocolUnsupported, version) != null)
+        // Once: taken away by the user, the next look does not bring it back.
+        notifications().cancelAll()
+        runBlocking { graph.showAlerts() }
+        assertEquals(null, alert(AlertKind.ProtocolUnsupported, version))
+
+        // Another process, and the server takes this app again: what is left to clear is in the store.
+        refusing = false
+        restartTheProcess()
+        copyNow(JOB)
+
+        assertEquals(listOf(JOB), server.completed)
+        // No file was given up for the refusal.
+        assertEquals(setOf("a.jpg", "b.jpg"), server.uploaded.toSet())
+        assertEquals(emptyList<String>(), server.violations)
+        assertEquals(false, protocolRefused())
+        assertEquals(null, alert(AlertKind.ProtocolUnsupported, version))
+    }
+
+    @Test
+    fun aRefusalOfAnOlderVersionOfTheAppIsForgotten() = runBlocking {
+        graph.store.transaction {
+            putStatusNote(StatusNote("protocolUnsupported", Severity.Error, """{"appVersion":"0.0.1"}""", Instant.now()))
+        }
+
+        graph.showAlerts()
+
+        assertEquals(null, alert(AlertKind.ProtocolUnsupported, graph.environment.appVersion))
+        assertEquals(false, protocolRefused())
+    }
+
+    private fun protocolRefused() = runBlocking {
+        graph.store.transaction { statusNotes().any { it.key == "protocolUnsupported" } }
+    }
+
+    private fun restartTheProcess() {
+        AgentGraph.replaceForTest(context, vault)
+        graph = AgentGraph.of(context)
+        graph.sourceReaders = { listOf(InMemorySourceReader(files)) }
+        graph.appVisible = { false }
     }
 
     private fun alert(kind: AlertKind, key: String) =

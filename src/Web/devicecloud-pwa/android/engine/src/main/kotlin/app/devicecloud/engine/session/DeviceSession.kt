@@ -1,5 +1,6 @@
 package app.devicecloud.engine.session
 
+import app.devicecloud.engine.alert.AlertRules
 import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.AnswerTimeout
 import app.devicecloud.engine.http.ChannelClock
@@ -17,8 +18,8 @@ import app.devicecloud.engine.platform.Severity
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
 import app.devicecloud.engine.platform.StoredCredential
-import app.devicecloud.engine.schedule.Scheduler.Companion.forgetSchedule
 import app.devicecloud.engine.protocol.v1.ProtocolException
+import app.devicecloud.engine.schedule.Scheduler.Companion.forgetSchedule
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
@@ -110,7 +111,7 @@ class DeviceSession(
     private val timeouts: SessionTimeouts = SessionTimeouts(),
     private val pause: suspend (Duration) -> Unit = { delay(it) },
 ) : SessionTokens {
-    val channel = HttpChannel(servers, agent, this, log, channelClock)
+    val channel = HttpChannel(servers, agent, this, log, channelClock, protocolVerdict = { protocolAnswered(agent.appVersion, it) })
 
     /** Which of the two configured addresses answered last ([HttpChannel.answeredByAlternative]). */
     val answeredByAlternative: Boolean? get() = channel.answeredByAlternative
@@ -120,6 +121,27 @@ class DeviceSession(
     private companion object {
         /** One for the whole process: two sessions over the same store must not present the same token at once. */
         val turn = Mutex()
+    }
+
+    /**
+     * The note of a server that refuses this app, written where any `426` arrives and taken back by an accepted request
+     * (§11), so that the alerts and the next process know it. No request is made inside a transaction.
+     */
+    private fun protocolAnswered(appVersion: String, accepted: Boolean) {
+        try {
+            runBlocking {
+                state.transaction {
+                    if (accepted) {
+                        deleteStatusNote(AlertRules.PROTOCOL_NOTE)
+                    } else {
+                        val detail = JSONObject().put("appVersion", appVersion).toString()
+                        putStatusNote(StatusNote(AlertRules.PROTOCOL_NOTE, Severity.Error, detail, clock.wallNow()))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            log("The answer about the protocol could not be written: ${e.javaClass.simpleName}.")
+        }
     }
 
     private class Tokens(val access: String, val issuedAt: Duration, val lifetime: Duration)

@@ -481,7 +481,8 @@ internal class UploadPass(
 
     private suspend fun refused(entry: LocalRunEntry, e: ProtocolException) {
         if (e.failure == ProtocolFailure.QUOTA_EXCEEDED) return denied(entry, e)
-        if (e.failure in RunExecutor.OVER || e.status == 401) throw e
+        // Neither of these says anything of the file: the session, and an app the server no longer takes.
+        if (e.failure in RunExecutor.OVER || e.status == 401 || e.status == 426) throw e
         val status = e.status
         if (!e.retryable && status != null && status != 429 && status < 500) {
             save(entry.copy(result = UPLOAD_FAILED))

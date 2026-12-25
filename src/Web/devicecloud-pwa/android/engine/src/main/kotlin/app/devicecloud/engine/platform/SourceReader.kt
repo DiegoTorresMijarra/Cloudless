@@ -89,7 +89,11 @@ data class SourceEntry(
     val type: EntryType = EntryType.File,
 )
 
-enum class MissingCheck { Missing, Present, Unknown }
+/**
+ * [EmptyFolder] is an [Unknown] that the user has to be told about: the folder that would prove the absence of
+ * the name is listed empty, which a provider that could not read it also answers (§4.5).
+ */
+enum class MissingCheck { Missing, Present, Unknown, EmptyFolder }
 
 /**
  * The baselines and the root probes of one batch of deletions: at most one probe per source and
@@ -147,7 +151,8 @@ interface SourceReader {
      * Rule B2 (§4.5). [MissingCheck.Missing] only when a probe of this batch is `Ok` with the baseline
      * identity, the permission is still granted and the parent folder, or the nearest existing ancestor
      * up to an existing root, is listed without the name. Everything else, I/O errors included, is
-     * [MissingCheck.Unknown]. Permission and listing are checked on every call.
+     * [MissingCheck.Unknown]. Permission and listing are checked on every call. A folder source answers
+     * [MissingCheck.EmptyFolder] instead of `Missing` when the listing that would prove the absence is empty.
      */
     suspend fun confirmMissing(
         source: SourceRef,

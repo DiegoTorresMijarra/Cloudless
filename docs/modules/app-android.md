@@ -80,7 +80,7 @@ interface SourceReader {
     fun volumeOf(relativePath: String): String?                  // volumen de una entrada del índice; null fuera de MediaStore
     fun isSingleDocument(source: SourceRef): Boolean             // un documento suelto: su ausencia nunca se confirma
     suspend fun confirmMissing(source: SourceRef, folder: String, names: Set<String>,
-                               probe: ProbeCache): Map<String, MissingCheck>          // por carpeta padre; Missing | Present | Unknown; regla B2 de §4.5
+                               probe: ProbeCache): Map<String, MissingCheck>          // por carpeta padre; Missing | Present | Unknown | EmptyFolder; regla B2 de §4.5
     suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle        // InputStream con tamaño y mtime al abrir
 }
 
@@ -278,7 +278,7 @@ Ninguna pérdida de permiso produce borrados ni cambia la línea base.
 
 ### 4.5 Identidad de la raíz y salvaguardas
 
-Las salvaguardas de E6 ([agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvaguardas-de-los-orígenes)) se aplican igual: sin línea base no hay borrados; solo un escaneo **completo** con sonda `Ok` fija la línea base y produce candidatos; la comprobación final (`confirmMissing`) justo antes de enviar el lote; los excluidos se olvidan sin borrar; el umbral de borrado masivo lo aplica el servidor. Si la raíz cambia durante el escaneo o la sonda del final falla, el escaneo queda **incompleto** y sus candidatos no se usan. Como en el PC, una entrada cuyo fichero solo cambió de mayúsculas o de forma Unicode (misma ruta en el servidor) se olvida del índice **sin** informar un borrado. Cada escaneo lleva un `scanId` nuevo, también al reanudar una Ejecución local. Lo propio de Android **(mecanismo: decisión local)**:
+Las salvaguardas de E6 ([agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvaguardas-de-los-orígenes)) se aplican igual: sin línea base no hay borrados; solo un escaneo **completo** con sonda `Ok` fija la línea base y produce candidatos; la comprobación final (`confirmMissing`) justo antes de enviar el lote; los excluidos se olvidan sin borrar; el umbral de borrado masivo lo aplica el servidor. Si la raíz cambia durante el escaneo, la sonda del final falla o se reconstruye un volumen, el escaneo queda **anulado**: está incompleto y sus candidatos no se usan. Un escaneo incompleto solo por carpetas ilegibles sí copia lo que ha visto; bloquea únicamente los borrados y la línea base ([agente-pc.md §4.2](agente-pc.md#42-escaneo)). Como en el PC, una entrada cuyo fichero solo cambió de mayúsculas o de forma Unicode (misma ruta en el servidor) se olvida del índice **sin** informar un borrado. Cada escaneo lleva un `scanId` nuevo, también al reanudar una Ejecución local. Lo propio de Android **(mecanismo: decisión local)**:
 
 | Tipo | Identidad de la raíz | Sonda |
 |---|---|---|
@@ -298,7 +298,7 @@ Cómo se aplica **(mecanismo: decisión local)**:
 - Los nombres se comparan en **NFC y sin distinguir mayúsculas** (`sameName`), el del fichero y los de las carpetas padre.
 - Si el nombre lo ocupa ahora una carpeta, o un padre es ahora un fichero, la respuesta es `Unknown`. En MediaStore, un `.pending-<n>-<nombre>` en el disco da `Unknown`.
 - Cualquier fallo del listado (excepción, `SecurityException`, cursor nulo, `File.list()` nulo, `EXTRA_ERROR` o `EXTRA_LOADING`) da `Unknown`; en `enumerate`, una entrada `UnreadableDirectory`.
-- **En SAF, un listado vacío no es evidencia de ausencia** (decisión del usuario, 2026-12-25): el proveedor de almacenamiento local devuelve un cursor vacío, sin `EXTRA_ERROR`, cuando no ha podido leer la carpeta. Si el listado que probaría la ausencia (la carpeta padre o, si esta ya no está, el antepasado más cercano) viene vacío, la respuesta es `Unknown`. Una carpeta eliminada sigue dando `Missing` si ese antepasado lista algo. Consecuencia aceptada: vaciar una carpeta sin eliminarla (o eliminar la única entrada de su antepasado) no propaga esos borrados. La incidencia visible de esa carpeta está pendiente: `confirmMissing` no tiene todavía cómo informarla.
+- **En SAF, un listado vacío no es evidencia de ausencia** (decisión del usuario, 2026-12-25): el proveedor de almacenamiento local devuelve un cursor vacío, sin `EXTRA_ERROR`, cuando no ha podido leer la carpeta. Si el listado que probaría la ausencia (la carpeta padre o, si esta ya no está, el antepasado más cercano) viene vacío, la respuesta es `Unknown`. Una carpeta eliminada sigue dando `Missing` si ese antepasado lista algo. Consecuencia aceptada: vaciar una carpeta sin eliminarla (o eliminar la única entrada de su antepasado) no propaga esos borrados. `SafSourceReader` responde en ese caso `EmptyFolder`, que se trata como `Unknown` a todos los efectos y además deja **una** incidencia `client_source_suspicious_empty` por carpeta y Ejecución (Q147): `relativePath` es la carpeta padre por la que se preguntó (vacío para la raíz), aunque la que venga vacía sea un antepasado.
 - Si al enumerar no hay permiso, o se pierde a mitad, o falta la raíz (SAF y ruta), `enumerate` emite `UnreadableDirectory` con ruta `""`: una fuente sin acceso nunca parece una carpeta vacía.
 - La suite de contrato solo deja omitir a un adaptador las capacidades que su tipo de origen no tiene.
 
@@ -332,7 +332,7 @@ Todo en el almacenamiento interno de la app, en `noBackupFilesDir` (excluido de 
 
 ### 5.2 Tablas
 
-Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}` y `AccessState{Ok|Lost|Partial}`, y su `RootIdentity` guarda la identidad de la raíz y, en MediaStore, las de los volúmenes (`volumes`: versión por volumen, o la global en la API 29; en `:engine`, `RootIdentity(root, volumes)`); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); y se añaden:
+Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}` y `AccessState{Ok|Lost|Partial}`, y su `RootIdentity` guarda la identidad de la raíz y, en MediaStore, las de los volúmenes (`volumes`: versión por volumen, o la global en la API 29; en `:engine`, `RootIdentity(root, volumes)`); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); `LocalRunEntry` y `LocalPendingPlan` ganan `SourceMtimeUtc?` y `ChangeSeenAtUtc?`, para que la confirmación deje en el índice lo que vio el escaneo (versión 2 del esquema); y se añaden:
 
 ```
 RunLease(Id PK = 1, OwnerId, OwnerBootId, Kind{Worker|UserInitiated|Foreground}, AcquiredAt, HeartbeatAt)
@@ -366,7 +366,9 @@ En Android **(decisión local)**:
 
 ### 6.1 Ciclo de una Ejecución
 
-El de [agente-pc.md §4.1](agente-pc.md#41-ciclo-de-una-ejecución): pauta o «copiar ahora» → condiciones → sonda y escaneo de cada origen → candidatos y borrados → apertura → lotes → cierre (repetir mientras `202`) → subidas tus con `replan` tras `460` → `complete` con las incidencias `client_*`. Un Job a la vez por Dispositivo. Cada paso guarda su progreso en `LocalRun*` antes de hablar con el servidor, para que el siguiente **tramo** (§7.3) continúe.
+El de [agente-pc.md §4.1](agente-pc.md#41-ciclo-de-una-ejecución): pauta o «copiar ahora» → condiciones → apertura → sonda y escaneo de cada origen → candidatos y borrados → lotes → cierre (repetir mientras `202`) → subidas tus con `replan` tras `460` → `complete` con las incidencias `client_*`. Un Job a la vez por Dispositivo. Cada paso guarda su progreso en `LocalRun*` antes de hablar con el servidor, para que el siguiente **tramo** (§7.3) continúe.
+
+**Escaneo cortado.** Una `LocalRun` en `Scanning` no se abandona: el tramo siguiente la adopta (también si el servidor abrió otra Ejecución) y repite el escaneo, pero reutiliza el hash ya guardado de los ficheros con igual ruta, tamaño y `mtime` si la raíz del origen es la misma (`clientPath` y, fuera de MediaStore, su identidad).
 
 ### 6.2 Escaneo y filtros
 
@@ -384,7 +386,7 @@ Las reglas de [agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvaguardas-de-lo
 
 ### 6.5 Plan, cierre y subidas
 
-Como [agente-pc.md §4.8](agente-pc.md#48-plan-cierre-y-subidas) (lotes con `batchId` guardado antes de enviarlo, plan demasiado grande con `LocalPendingPlan` y continuación, cierre con `202`, `409 plan_incomplete`, `507`, subidas, `460` y `replan`, errores de tus, `abandoned` por `max_duration`). Cifras propias de Android (**propuesta local, a revisar con S3**): como mucho **2** subidas a la vez (`MaxParallelUploads`) y trozos de `min(limits.maxPatchBytes, 8 MiB, límite de ancho de banda × 60 s)`, con un mínimo de 256 KiB. El **límite de subida por Dispositivo** de E6 ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) se aplica igual, con un limitador de cubo de fichas.
+Como [agente-pc.md §4.8](agente-pc.md#48-plan-cierre-y-subidas) (lotes con `batchId` guardado antes de enviarlo, plan demasiado grande con `LocalPendingPlan` y continuación, cierre con `202`, `409 plan_incomplete`, `507`, subidas, `460` y `replan`, errores de tus, `abandoned` por `max_duration`). Cifras propias de Android (**propuesta local, a revisar con S3**): como mucho **2** subidas a la vez (`MaxParallelUploads`) y trozos de `min(limits.maxPatchBytes, 8 MiB, límite de ancho de banda × 60 s)`, con un mínimo de 256 KiB. En el plan **(decisión local)**: los candidatos de un escaneo anulado, una entrada de borrado que la comprobación final ya no da por `Missing`, o un lote que el servidor no aceptó al cerrarse el plan, quedan en `LocalRunEntry` con el resultado local `withdrawn` y no se suben ni confirman nada. El **límite de subida por Dispositivo** de E6 ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) se aplica igual, con un limitador de cubo de fichas.
 
 ### 6.6 Actualización del índice
 
@@ -393,6 +395,8 @@ La tabla de [agente-pc.md §4.9](agente-pc.md#49-actualización-del-índice), si
 ### 6.7 Reconciliación del índice
 
 La de [agente-pc.md §4.12](agente-pc.md#412-reconciliación-del-índice-con-el-servidor) (decisión del usuario U4 de E6): cada **7 días** por origen y siempre que cambie el `deviceRootNodeId` del Job o el nombre del origen; plan completo con el hash del índice para lo que no cambió.
+
+Al cambiar el nombre del origen o el `deviceRootNodeId`, las entradas quedan `Pending` con su hash (no se releen y no cuentan como confirmadas hasta que el servidor conteste). Si la raíz de un origen que no es de MediaStore resulta ser otra, su índice pierde hash y confirmación: no sirve de prefiltro. La reconciliación se da por hecha al cerrar en todo origen leído (sonda `Ok` o `Changed`, o `SuspiciousEmpty` en MediaStore), aunque alguna carpeta no se haya podido listar.
 
 ### 6.8 Incidencias del cliente
 

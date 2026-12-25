@@ -267,6 +267,7 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
             text("LocalRunId"), long("Seq"), text("SourceName"), text("RelativePath"), enum<PlanItemKind>("Kind"),
             longOrNull("Size"), instantOrNull("MtimeUtc"), textOrNull("Sha256"), textOrNull("EntryId"),
             textOrNull("Result"), textOrNull("UploadId"), textOrNull("TusLocation"), long("Attempts").toInt(),
+            instantOrNull("SourceMtimeUtc"), instantOrNull("ChangeSeenAtUtc"),
         )
     }
 
@@ -285,6 +286,8 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
         "UploadId" to entry.uploadId,
         "TusLocation" to entry.tusLocation,
         "Attempts" to entry.attempts,
+        "SourceMtimeUtc" to entry.sourceMtimeUtc,
+        "ChangeSeenAtUtc" to entry.changeSeenAtUtc,
     )
 
     override fun runIssues(localRunId: String) =
@@ -293,6 +296,10 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
                 text("LocalRunId"), long("Seq"), text("SourceName"), textOrNull("RelativePath"), text("Code"),
             )
         }
+
+    override fun deleteRunIssues(localRunId: String) {
+        db.delete("LocalRunIssue", "LocalRunId = ?", arrayOf(localRunId))
+    }
 
     override fun putRunIssue(issue: LocalRunIssue) = put(
         "LocalRunIssue",
@@ -311,6 +318,7 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
         PendingPlanItem(
             text("JobId"), long("Seq"), text("SourceName"), text("RelativePath"), enum<PlanItemKind>("Kind"),
             longOrNull("Size"), instantOrNull("MtimeUtc"), textOrNull("Sha256"),
+            instantOrNull("SourceMtimeUtc"), instantOrNull("ChangeSeenAtUtc"),
         )
     }
 
@@ -324,6 +332,8 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
         "Size" to item.size,
         "MtimeUtc" to item.mtimeUtc,
         "Sha256" to item.sha256,
+        "SourceMtimeUtc" to item.sourceMtimeUtc,
+        "ChangeSeenAtUtc" to item.changeSeenAtUtc,
     )
 
     override fun deletePendingPlan(jobId: String) = write("DELETE FROM LocalPendingPlan WHERE JobId = ?", jobId)

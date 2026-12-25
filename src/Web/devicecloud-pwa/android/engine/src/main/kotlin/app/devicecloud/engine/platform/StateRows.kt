@@ -96,6 +96,9 @@ data class LocalRunEntry(
     val uploadId: String?,
     val tusLocation: String?,
     val attempts: Int,
+    /** What the index keeps for a file: the time of the source and when a change was seen (§6.6). */
+    val sourceMtimeUtc: Instant? = null,
+    val changeSeenAtUtc: Instant? = null,
 )
 
 data class LocalRunIssue(
@@ -115,6 +118,8 @@ data class PendingPlanItem(
     val size: Long?,
     val mtimeUtc: Instant?,
     val sha256: String?,
+    val sourceMtimeUtc: Instant? = null,
+    val changeSeenAtUtc: Instant? = null,
 )
 
 enum class LeaseKind { Worker, UserInitiated, Foreground }

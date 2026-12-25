@@ -64,12 +64,13 @@ private val pendingName = Regex("""\.pending-\d+-(.+)""")
 /**
  * Third condition of rule B2, for the [names] of one folder: `Missing` only when that folder, or the
  * nearest existing ancestor up to [root], is listed without the next segment. A folder that cannot be
- * listed gives `Unknown`. The folder is listed once for all its names.
+ * listed gives `Unknown`, and one listed empty gives [emptyListing]. The folder is listed once for all its names.
  */
 internal fun FakeFileSystem.lookUp(
     root: FakeFileSystem.Node,
     folders: List<String>,
     names: Set<String>,
+    emptyListing: MissingCheck = MissingCheck.Missing,
 ): Map<String, MissingCheck> {
     fun all(check: MissingCheck) = names.associateWith { check }
     fun listed(folder: FakeFileSystem.Node) = try {
@@ -84,10 +85,11 @@ internal fun FakeFileSystem.lookUp(
     for (name in folders) {
         val children = listed(folder) ?: return all(MissingCheck.Unknown)
         val matches = children.filter { sameName(it.name, name) }
-        if (matches.isEmpty()) return all(MissingCheck.Missing)
+        if (matches.isEmpty()) return all(if (children.isEmpty()) emptyListing else MissingCheck.Missing)
         folder = matches.singleOrNull()?.takeIf { it.isDirectory } ?: return all(MissingCheck.Unknown)
     }
     val children = listed(folder) ?: return all(MissingCheck.Unknown)
+    if (children.isEmpty()) return all(emptyListing)
     return names.associateWith { name ->
         val matches = children.filter { sameName(it.name, name) }
         when {

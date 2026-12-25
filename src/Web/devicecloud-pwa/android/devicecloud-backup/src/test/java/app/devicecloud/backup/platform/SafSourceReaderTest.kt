@@ -311,7 +311,7 @@ class SafSourceReaderTest {
         val cache = cache(source)
         provider.silentlyEmpty += "primary:DCIM/sub"
 
-        assertEquals(MissingCheck.Unknown, check(source, "sub", "a", cache))
+        assertEquals(MissingCheck.EmptyFolder, check(source, "sub", "a", cache))
     }
 
     @Test
@@ -322,7 +322,7 @@ class SafSourceReaderTest {
         val cache = cache(source)
         world.delete("primary:DCIM/sub/a")
 
-        assertEquals(MissingCheck.Unknown, check(source, "sub", "a", cache))
+        assertEquals(MissingCheck.EmptyFolder, check(source, "sub", "a", cache))
     }
 
     @Test
@@ -333,7 +333,7 @@ class SafSourceReaderTest {
         val cache = cache(source)
         provider.silentlyEmpty += "primary:DCIM/top"
 
-        assertEquals(MissingCheck.Unknown, check(source, "top/sub", "a", cache))
+        assertEquals(MissingCheck.EmptyFolder, check(source, "top/sub", "a", cache))
     }
 
     @Test

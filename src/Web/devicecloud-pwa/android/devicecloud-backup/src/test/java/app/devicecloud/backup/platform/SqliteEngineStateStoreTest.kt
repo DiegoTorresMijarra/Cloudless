@@ -165,7 +165,7 @@ class SqliteEngineStateStoreTest {
         assertEquals("2", store.value("PRAGMA synchronous"))
         assertEquals("1", store.value("PRAGMA foreign_keys"))
         assertEquals("1", store.value("PRAGMA secure_delete"))
-        assertEquals("1", store.value("PRAGMA user_version"))
+        assertEquals("2", store.value("PRAGMA user_version"))
     }
 
     @Test
@@ -381,13 +381,13 @@ class SqliteEngineStateStoreTest {
 
     @Test
     fun aMigrationKeepsTheDataOfEachPreviousVersion() {
-        val v2: Migration = { it.execSQL("CREATE TABLE Extra(Id INTEGER PRIMARY KEY)") }
+        val next: Migration = { it.execSQL("CREATE TABLE Extra(Id INTEGER PRIMARY KEY)") }
         open().apply { fill(3) }.close()
 
-        val upgraded = open(migrations = STATE_MIGRATIONS + v2)
+        val upgraded = open(migrations = STATE_MIGRATIONS + next)
 
         upgraded.tx { assertEquals(3, indexEntries("job", "photos", null, 10).size) }
-        assertEquals("2", upgraded.value("PRAGMA user_version"))
+        assertEquals("3", upgraded.value("PRAGMA user_version"))
         assertEquals("0", upgraded.value("SELECT COUNT(*) FROM Extra"))
         assertEquals(emptyList<String>(), setAside())
     }
@@ -410,7 +410,7 @@ class SqliteEngineStateStoreTest {
             File(directory, "state.db.corrupt-20260304T050607Z").path, null, SQLiteDatabase.OPEN_READWRITE,
         )
         old.use {
-            assertEquals(1, it.version)
+            assertEquals(2, it.version)
             it.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE name = 'Half'", null).use { c ->
                 c.moveToFirst()
                 assertEquals(0, c.getInt(0))
@@ -457,7 +457,7 @@ class SqliteEngineStateStoreTest {
         assertThrows(NewerStateSchema::class.java) { store.tx { } }
 
         assertEquals(99, failure.found)
-        assertEquals(1, failure.supported)
+        assertEquals(2, failure.supported)
         assertTrue(before.contentEquals(database.readBytes()))
         assertEquals(emptyList<String>(), setAside())
     }
@@ -546,5 +546,32 @@ class SqliteEngineStateStoreTest {
         assertEquals(1, permits.count { it != null })
         assertEquals(20, second.tx { pendingUserRuns().size })
         assertNotNull(first.tx { runLease() })
+    }
+
+    @Test
+    fun aBaseOfTheFirstVersionKeepsItsRowsWhenItIsUpgraded() {
+        val first = open(migrations = STATE_MIGRATIONS.take(1))
+        first.tx { putConfig("indexGeneration", "4") }
+        first.sql { db ->
+            db.execSQL(
+                "INSERT INTO LocalRunEntry(LocalRunId, Seq, SourceName, RelativePath, Kind, Size, MtimeUtc, Sha256, Attempts) " +
+                    "VALUES ('run', 0, 'photos', 'a.jpg', 'File', 10, '$at', 'aa', 2)",
+            )
+            db.execSQL(
+                "INSERT INTO LocalPendingPlan(JobId, Seq, SourceName, RelativePath, Kind, Size, MtimeUtc, Sha256) " +
+                    "VALUES ('job', 0, 'photos', 'b.jpg', 'File', 11, '$at', 'bb')",
+            )
+        }
+        first.close()
+
+        open().tx {
+            assertEquals("4", config("indexGeneration"))
+            val row = runEntries("run", null, 10).single()
+            assertEquals(listOf("a.jpg", "aa", 2), listOf(row.relativePath, row.sha256, row.attempts))
+            assertNull(row.sourceMtimeUtc)
+            assertNull(row.changeSeenAtUtc)
+            assertEquals("b.jpg", pendingPlan("job", null, 10).single().relativePath)
+        }
+        assertEquals(emptyList<String>(), setAside())
     }
 }

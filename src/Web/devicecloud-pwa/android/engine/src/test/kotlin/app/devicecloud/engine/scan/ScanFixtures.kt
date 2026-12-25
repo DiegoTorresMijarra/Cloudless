@@ -98,7 +98,7 @@ internal class ScanWorld(val folder: String = "Docs") {
     val files = FakeFileSystem().apply { mount("primary"); mkdirs("primary", folder) }
     val store = InMemoryEngineStateStore()
     val clock = FakeEngineClock()
-    val stop = StopController()
+    var stop = StopController()
     val gate = RunGate(store, clock, "boot-1", mutex = Mutex())
     val memory = InMemorySourceReader(files)
     val reader = SpyReader(memory)

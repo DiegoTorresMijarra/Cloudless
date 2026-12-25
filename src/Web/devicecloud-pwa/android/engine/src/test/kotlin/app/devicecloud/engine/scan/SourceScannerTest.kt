@@ -166,6 +166,7 @@ class SourceScannerTest {
         val run = world.run()
 
         assertNull(run.outcome.deletions)
+        assertEquals(false, run.outcome.voided)
         assertEquals(BaselineState.Established, world.state()?.baseline)
     }
 
@@ -283,6 +284,7 @@ class SourceScannerTest {
 
         assertNull(run.outcome.deletions)
         assertEquals(false, run.outcome.result.complete)
+        assertEquals(true, run.outcome.voided)
     }
 
     @Test
@@ -293,6 +295,7 @@ class SourceScannerTest {
         val run = world.run()
 
         assertEquals(false, run.outcome.result.complete)
+        assertEquals(true, run.outcome.voided)
     }
 
     @Test
@@ -407,7 +410,7 @@ class SourceScannerTest {
 
     @Test
     fun aFileThatReappearsBeforeTheBatchIsNotSent() {
-        val world = phone("a", "b", "sub/c").apply { backUp() }
+        val world = phone("a", "b", "sub/c", "sub/d").apply { backUp() }
         world.delete("a")
         world.delete("sub/c")
         val run = world.run()

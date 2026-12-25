@@ -41,10 +41,13 @@ data class DeletionScope(
 )
 
 /**
- * `result.complete` is false when the root changed or could not be examined again after the scan: its
- * candidates must not be used.
+ * `result.complete` is false when not everything could be seen. Then nothing is taken as deleted and no baseline
+ * is set, but the files that were seen are still good, unless [voided].
+ *
+ * @property voided what was read may not be of the source: the root changed, it could not be examined again
+ *   after the scan or a volume was rebuilt. None of its candidates may be used.
  */
-data class SourceScanOutcome(val result: ScanResult, val deletions: DeletionScope?)
+data class SourceScanOutcome(val result: ScanResult, val deletions: DeletionScope?, val voided: Boolean = false)
 
 /**
  * Scan of one source with the safeguards of §4.3, §4.5 and §6.4: probe, baseline and what may be deleted.
@@ -67,11 +70,12 @@ class SourceScanner(
             when (val probe = scan.probe(before.baselineIdentity())) {
                 is SourceProbe.Ok, is SourceProbe.Changed -> {
                     val first = Found(probe)
+                    request.cache?.root(first.identity)
                     val known = scan.invalidate(before, first)
                     result = engine.scan(request, permit, sink)
                     val deletions = scan.conclude(known, first, result)
                     if (scan.voided) result = result.copy(complete = false)
-                    SourceScanOutcome(result, deletions)
+                    SourceScanOutcome(result, deletions, scan.voided)
                 }
                 else -> {
                     scan.unusable(probe)
@@ -132,11 +136,23 @@ class SourceScanner(
             val names = request.job.sources.map { it.name }.toSet()
             val states = sourceStates(jobId)
             states.filter { it.sourceName !in names }.forEach { forgetSource(it.sourceName) }
-            val previous = states.firstOrNull { it.sourceName == sourceName }?.takeIf {
-                val same = it.clientPath == request.source.clientPath &&
-                    it.deviceRootNodeId == request.job.deviceRootNodeId
+            var previous = states.firstOrNull { it.sourceName == sourceName }?.takeIf {
+                val same = it.clientPath == request.source.clientPath
                 if (!same) forgetSource(sourceName)
                 same
+            }
+            val deviceRoot = request.job.deviceRootNodeId
+            if (previous != null && previous.deviceRootNodeId != deviceRoot) {
+                // The same folder for another Device: what was read holds, what the server has does not.
+                unconfirmSource(jobId, sourceName, settings.batchSize)
+                deleteStatusNote(noteKey)
+                previous = previous.copy(
+                    deviceRootNodeId = deviceRoot,
+                    rootIdentity = null,
+                    baseline = BaselineState.None,
+                    lastFullVerifyAt = null,
+                    fullVerifyRequired = true,
+                )
             }
             val position = request.job.sources.indexOfFirst { it.name == sourceName }
             val state = previous?.copy(sourcePosition = position) ?: SourceState(
@@ -154,7 +170,7 @@ class SourceScanner(
                 lastFullVerifyAt = null,
                 fullVerifyRequired = false,
                 lastProbe = null,
-                indexGeneration = 0,
+                indexGeneration = config("indexGeneration")?.toLongOrNull() ?: 0,
             )
             state.also { putSourceState(it) }
         }
@@ -198,6 +214,16 @@ class SourceScanner(
             sink.issue(ScanIssue(null, code))
         }
 
+        /** The root is another one: the index of the old one says nothing about these files, hash included. */
+        private suspend fun distrustIndex() {
+            eachPage { page ->
+                page.forEach {
+                    putIndexEntry(it.copy(state = IndexState.Pending, sha256 = null, confirmedAt = null))
+                }
+                false
+            }
+        }
+
         /**
          * Removes from the baseline, before anything is read from the new root or volume, what no longer holds.
          *
@@ -215,7 +241,8 @@ class SourceScanner(
                 }.toSet()
                 remaining = known?.let { RootIdentity(it.root, it.volumes - changed) }
             } else {
-                val moved = known != null && (found.changedRoot || known != found.identity)
+                val moved = found.changedRoot || (known != null && known != found.identity)
+                if (moved) distrustIndex()
                 changed = if (moved) setOf("") else emptySet()
                 remaining = known.takeUnless { moved }
             }
@@ -252,10 +279,11 @@ class SourceScanner(
                 if (swapped.isNotEmpty()) {
                     voided = true
                     baseline = known?.let { RootIdentity(it.root, it.volumes - swapped) }
-                    update { it.copy(rootIdentity = baseline, lastScanComplete = false) }
+                    update { it.copy(rootIdentity = baseline, lastScanComplete = false, lastProbe = LastProbe.Error) }
                 }
             } else if (second.identity != first.identity) {
                 voided = true
+                distrustIndex()
                 update {
                     it.copy(
                         rootIdentity = null,
@@ -369,4 +397,20 @@ class SourceScanner(
     }
 
     private fun SourceState.baselineIdentity() = rootIdentity.takeIf { baseline == BaselineState.Established }
+}
+
+/** `IndexEntry.lastResult` of an entry whose hash holds but which the server does not have under this name. */
+internal const val MOVED = "moved"
+
+/** Null when it is a deletion already reported, which stays as it is. */
+internal fun IndexEntry.unconfirmed(): IndexEntry? =
+    if (state == IndexState.DeletionReported) null else copy(state = IndexState.Pending, lastResult = MOVED, confirmedAt = null)
+
+internal fun StateTransaction.unconfirmSource(jobId: String, sourceName: String, pageSize: Int) {
+    var after: String? = null
+    do {
+        val page = indexEntries(jobId, sourceName, after, pageSize)
+        page.forEach { entry -> entry.unconfirmed()?.let(::putIndexEntry) }
+        after = page.lastOrNull()?.relativePath
+    } while (page.size >= pageSize)
 }

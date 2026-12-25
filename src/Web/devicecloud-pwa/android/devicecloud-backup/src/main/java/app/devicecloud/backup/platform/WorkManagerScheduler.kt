@@ -25,6 +25,7 @@ class WorkManagerScheduler(
     private val workManager: WorkManager,
     private val tickWorker: Class<out ListenableWorker>,
     private val runWorker: Class<out ListenableWorker>,
+    private val copyNow: CopyNowStarter,
 ) : BackgroundScheduler {
     /** Also brings back a tick that was cancelled (a forced stop). */
     override fun ensurePeriodicTick(intervalMinutes: Int) {

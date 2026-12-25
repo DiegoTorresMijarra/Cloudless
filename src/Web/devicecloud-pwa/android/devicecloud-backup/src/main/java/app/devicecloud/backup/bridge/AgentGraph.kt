@@ -8,6 +8,7 @@ import app.devicecloud.backup.platform.AndroidAppEnvironment
 import app.devicecloud.backup.platform.AndroidDeviceConditions
 import app.devicecloud.backup.platform.AndroidEngineClock
 import app.devicecloud.backup.platform.AndroidNotifier
+import app.devicecloud.backup.platform.CopyNowStarter
 import app.devicecloud.backup.platform.KeystoreCredentialStore
 import app.devicecloud.backup.platform.SqliteEngineStateStore
 import app.devicecloud.backup.platform.WorkManagerScheduler
@@ -40,9 +41,21 @@ class AgentGraph private constructor(context: Context, private val vault: Creden
     val serverUrlCache = ServerUrlCache()
 
     val background: WorkManagerScheduler by lazy {
-        WorkManagerScheduler(WorkManager.getInstance(context), TickWorker::class.java, RunWorker::class.java)
+        WorkManagerScheduler(
+            WorkManager.getInstance(context),
+            TickWorker::class.java,
+            RunWorker::class.java,
+            CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java),
+        )
     }
     val runGate by lazy { RunGate(store, clock, environment.processBootId) }
+    internal val runControl = RunControl()
+
+    /** Whether an activity of the app is on screen, one of the cases that may start a foreground service. */
+    internal var appVisible: () -> Boolean = { false }
+
+    /** The slice of the engine; empty until it is wired. */
+    internal var runSlice = RunSlice { _, _ -> SliceOutcome.Done }
     internal val jobs by lazy {
         JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp)
     }

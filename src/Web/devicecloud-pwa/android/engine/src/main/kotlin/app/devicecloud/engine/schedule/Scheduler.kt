@@ -2,6 +2,7 @@ package app.devicecloud.engine.schedule
 
 import app.devicecloud.engine.platform.BackgroundScheduler
 import app.devicecloud.engine.platform.CredentialUnreadable
+import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.JobCopy
@@ -44,7 +45,10 @@ data class DueJob(
     val kind: RunKind,
     val dueAt: Instant,
     val resume: LocalRun? = null,
-)
+) {
+    /** What has to hold to open or go on with this run; a requested or manual one skips the conditions. */
+    val conditions: RunConditions get() = RunConditions.NONE
+}
 
 enum class TickResult {
     Done,
@@ -63,6 +67,7 @@ class Scheduler(
     private val sessionState: suspend () -> SessionState,
     private val background: BackgroundScheduler,
     private val appVersion: String,
+    private val device: DeviceConditions? = null,
 ) {
     /** One pass of the periodic tick. */
     suspend fun tick(): TickResult = pass(asked = false)

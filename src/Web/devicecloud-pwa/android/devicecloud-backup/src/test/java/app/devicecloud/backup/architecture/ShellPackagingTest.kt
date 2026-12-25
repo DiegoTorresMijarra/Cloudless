@@ -126,6 +126,8 @@ class ShellPackagingTest {
             listOf(
                 "android.permission.ACCESS_MEDIA_LOCATION",
                 "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
                 "android.permission.HIDE_OVERLAY_WINDOWS",
                 "android.permission.MANAGE_EXTERNAL_STORAGE",
                 "android.permission.POST_NOTIFICATIONS",
@@ -133,6 +135,8 @@ class ShellPackagingTest {
                 "android.permission.READ_MEDIA_IMAGES",
                 "android.permission.READ_MEDIA_VIDEO",
                 "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+                "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+                "android.permission.RUN_USER_INITIATED_JOBS",
             ),
             permissions,
         )
@@ -141,6 +145,31 @@ class ShellPackagingTest {
             xml("main/AndroidManifest.xml").all("activity").count {
                 "app.devicecloud.android" + it.getAttributeNS(android, "name") == ShellRoute.SHELL_ACTIVITY
             },
+        )
+    }
+
+    /** The components that carry a run (§7.3): private, and the services of data transfer declared as such. */
+    @Test
+    fun theLibraryDeclaresTheComponentsOfARun() {
+        val manifest = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(File("src/main/AndroidManifest.xml")).documentElement
+        fun components(tag: String) = manifest.all(tag).map { component ->
+            component.getAttributeNS(android, "name") to
+                listOf("exported", "foregroundServiceType", "permission").map { component.getAttributeNS(android, it) }
+        }.toMap()
+
+        assertEquals(
+            mapOf(
+                "app.devicecloud.backup.bridge.CopyNowService" to listOf("false", "dataSync", ""),
+                "app.devicecloud.backup.bridge.CopyNowJobService" to
+                    listOf("false", "", "android.permission.BIND_JOB_SERVICE"),
+                "androidx.work.impl.foreground.SystemForegroundService" to listOf("", "dataSync", ""),
+            ),
+            components("service"),
+        )
+        assertEquals(
+            mapOf("app.devicecloud.backup.bridge.StopRunReceiver" to listOf("false", "", "")),
+            components("receiver"),
         )
     }
 

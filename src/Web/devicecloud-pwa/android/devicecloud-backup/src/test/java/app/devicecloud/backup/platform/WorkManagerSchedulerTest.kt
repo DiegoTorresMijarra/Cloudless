@@ -1,5 +1,7 @@
 package app.devicecloud.backup.platform
 
+import android.app.Service
+import android.app.job.JobService
 import android.content.Context
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
@@ -42,7 +44,12 @@ class WorkManagerSchedulerTest {
         workManager = WorkManager.getInstance(context)
         workManager.cancelAllWork().result.get()
         workManager.pruneWork().result.get()
-        scheduler = WorkManagerScheduler(workManager, IdleWorker::class.java, IdleWorker::class.java)
+        scheduler = WorkManagerScheduler(
+            workManager,
+            IdleWorker::class.java,
+            IdleWorker::class.java,
+            CopyNowStarter(context, JobService::class.java, Service::class.java),
+        )
     }
 
     private fun works(name: String): List<WorkInfo> = workManager.getWorkInfosForUniqueWork(name).get()
@@ -156,11 +163,14 @@ class WorkManagerSchedulerTest {
     }
 
     @Test
-    fun copyNowDoesNotWaitForTheConditions() {
-        scheduler.enqueueRun(request(unmetered = true, charging = true))
+    fun aContinuationIsAppendedBehindTheSliceInProgress() {
+        scheduler.enqueueRun(request(unmetered = true))
 
-        scheduler.enqueueUserInitiatedRun(RunRequest("job", RunRequestReason.UserInitiated, true, true))
+        scheduler.enqueueRun(RunRequest(null, RunRequestReason.Continuation, true, false))
 
-        assertEquals(listOf(Triple(WorkInfo.State.ENQUEUED, anyNetwork, false)), conditions())
+        assertEquals(
+            listOf(WorkInfo.State.BLOCKED, WorkInfo.State.ENQUEUED),
+            conditions().map { it.first }.sortedBy { it.name },
+        )
     }
 }

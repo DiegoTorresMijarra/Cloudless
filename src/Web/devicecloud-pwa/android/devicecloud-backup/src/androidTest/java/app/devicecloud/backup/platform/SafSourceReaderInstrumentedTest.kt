@@ -50,7 +50,7 @@ class SafSourceReaderInstrumentedTest {
      */
     @Test
     fun anEjectedCardIsNotFoundAndAnotherOneDoesNotTakeItsPlace() {
-        SafDevice.shell("sm set-virtual-disk true")
+        SafDevice.setVirtualDisk(true)
         try {
             val disk = runCatching {
                 SafDevice.await("a virtual disk") { SafDevice.shell("sm list-disks").trim().lines().firstOrNull { it.startsWith("disk:") } }
@@ -76,7 +76,7 @@ class SafSourceReaderInstrumentedTest {
 
             assertNotFound(reader, source, baseline)
         } finally {
-            SafDevice.shell("sm set-virtual-disk false")
+            SafDevice.setVirtualDisk(false)
         }
     }
 

@@ -118,7 +118,7 @@ class PathSourceReaderInstrumentedTest {
     /** A removable card, as a virtual disk of the emulator, ejected after the enumeration. */
     @Test
     fun anEjectedCardIsNotFoundAndItsFilesAreUnknown() {
-        SafDevice.shell("sm set-virtual-disk true")
+        SafDevice.setVirtualDisk(true)
         try {
             val disk = runCatching {
                 SafDevice.await("a virtual disk") {
@@ -145,7 +145,7 @@ class PathSourceReaderInstrumentedTest {
             val check = runBlocking { reader.confirmMissing(file, "", setOf("a.jpg"), ProbeCache(baselines)) }
             assertEquals(mapOf("a.jpg" to MissingCheck.Unknown), check)
         } finally {
-            SafDevice.shell("sm set-virtual-disk false")
+            SafDevice.setVirtualDisk(false)
         }
     }
 }

@@ -59,9 +59,10 @@ class ShellTest {
         assertTrue(csp, csp.contains("script-src 'self'") && csp.contains("frame-src 'none'"))
         // The header is enforced on the document: an inline script does not run.
         expectedErrors += listOf("'TrustedScript' assignment", "Refused to execute inline event handler")
+        // With Trusted Types the assignment throws. Uncaught, the page would report it as its own "Script error.".
         shell.evaluate(
             "const s = document.createElement('div'); document.body.appendChild(s); " +
-                "s.setAttribute('onclick', 'window.__inline = true'); s.click(); 0",
+                "try { s.setAttribute('onclick', 'window.__inline = true'); } catch {} s.click(); 0",
         )
         assertEquals(false, shell.evaluate("window.__inline === true"))
     }

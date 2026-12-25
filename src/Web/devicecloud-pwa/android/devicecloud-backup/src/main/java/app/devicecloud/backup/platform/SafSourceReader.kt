@@ -143,7 +143,9 @@ class SafSourceReader internal constructor(private val access: DocumentsAccess) 
         null
     }
 
-    override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
+    override fun enumerate(source: SourceRef): Flow<SourceEntry> = enumerate(source) { true }
+
+    override fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean): Flow<SourceEntry> = flow {
         // Without flowOn: a buffer would let the listing go on after the collector has seen a folder.
         val target = parse(source.clientPath)
         val before = examineOrNull(target)
@@ -165,10 +167,10 @@ class SafSourceReader internal constructor(private val access: DocumentsAccess) 
                 for (child in children.orEmpty()) {
                     val path = if (folder.path.isEmpty()) child.name else "${folder.path}/${child.name}"
                     val hidden = folder.hidden || child.name.startsWith(".")
-                    if (child.isDirectory) {
-                        pending.addLast(Pending(path, child.id, hidden))
-                    } else {
+                    if (!child.isDirectory) {
                         emit(entry(path, child, hidden))
+                    } else if (descend(path)) {
+                        pending.addLast(Pending(path, child.id, hidden))
                     }
                 }
                 // What was listed after the access was lost, or the volume went away, is not the tree.

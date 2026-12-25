@@ -252,6 +252,23 @@ class SafSourceReaderTest {
     }
 
     @Test
+    fun aRefusedFolderIsNotListed() {
+        val source = world.tree("primary:DCIM")
+        world.write("primary:DCIM/a")
+        world.write("primary:DCIM/skip/b")
+        world.write("primary:DCIM/sub/c")
+        val asked = mutableListOf<String>()
+
+        val found = runBlocking {
+            reader.enumerate(source) { folder -> asked.add(folder); folder != "skip" }.toList()
+        }
+
+        assertEquals(setOf("a", "sub/c"), found.map { it.relativePath }.toSet())
+        assertEquals(listOf("primary:DCIM", "primary:DCIM/sub"), provider.listed)
+        assertEquals(setOf("skip", "sub"), asked.toSet())
+    }
+
+    @Test
     fun stoppingTheCollectionStopsTheListing() {
         val source = world.tree("primary:DCIM")
         world.write("primary:DCIM/a")

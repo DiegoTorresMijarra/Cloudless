@@ -159,11 +159,22 @@ class ScanEngine(
             flush()
         }
 
+        private fun isWanted(folder: String) = !matcher.isFolderExcluded(folder) && !isOwn(folder)
+
         private suspend fun consider(entry: SourceEntry, known: IndexEntry?) {
             val path = entry.relativePath
-            if (entry.type == EntryType.UnreadableDirectory) {
-                if (path.isEmpty()) unreadable(null) else if (!matcher.isFolderExcluded(path) && !isOwn(path)) unreadable(path)
-                return
+            // No `else`: a new type of entry must say here whether it is a file.
+            when (entry.type) {
+                EntryType.File, EntryType.Symlink -> Unit
+                EntryType.UnreadableDirectory -> {
+                    if (path.isEmpty()) unreadable(null) else if (isWanted(path)) unreadable(path)
+                    return
+                }
+                // The path is the folder that holds the name: not a file, not a deletion, the scan stays complete.
+                EntryType.UndecodableName -> {
+                    if (path.isEmpty() || isWanted(path)) issue(path.ifEmpty { null }, ClientIssueCodes.INVALID_NAME)
+                    return
+                }
             }
             if (isOwn(path)) return forget(path)
             entriesFound++

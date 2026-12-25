@@ -77,7 +77,9 @@ class PathSourceReader internal constructor(
         return path.removePrefix("$EMULATED/").substringBefore('/') != access.userId().toString()
     }
 
-    override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
+    override fun enumerate(source: SourceRef): Flow<SourceEntry> = enumerate(source) { true }
+
+    override fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean): Flow<SourceEntry> = flow {
         // Without flowOn: a buffer would let the listing go on after the collector has seen a folder.
         val before = examineOrNull(source)
         val root = before?.root
@@ -108,7 +110,8 @@ class PathSourceReader internal constructor(
                     val stat = try {
                         io { access.stat(full) }
                     } catch (error: IOException) {
-                        emit(unreadable(path))
+                        // It may be a refused folder, which must not make the scan incomplete.
+                        if (descend(path)) emit(unreadable(path))
                         continue
                     }
                     when {
@@ -116,7 +119,8 @@ class PathSourceReader internal constructor(
                         stat == null -> if (REPLACEMENT in name) {
                             emit(SourceEntry(folder.path, null, null, type = EntryType.UndecodableName))
                         }
-                        stat.kind == PathKind.Folder -> pending.addLast(Pending(path, stat.inode, hidden))
+                        stat.kind == PathKind.Folder ->
+                            if (descend(path)) pending.addLast(Pending(path, stat.inode, hidden))
                         stat.kind == PathKind.File -> emit(file(path, stat, hidden))
                         stat.kind == PathKind.Link ->
                             emit(SourceEntry(path, null, null, hidden = hidden, type = EntryType.Symlink))

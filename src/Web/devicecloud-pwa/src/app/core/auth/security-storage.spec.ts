@@ -152,6 +152,12 @@ describe('DeviceCloudSecurityStorage · the Session belongs to one server (issue
     expect(storage(AWAY).refreshToken()).toBe('rt-home');
   });
 
+  it('keeps it when the address it was issued at is removed after noting another one of the same server', () => {
+    signIn(HOME);
+    storage(HOME).moveTo(AWAY);
+    expect(storage(AWAY, [AWAY]).refreshToken()).toBe('rt-home');
+  });
+
   it('drops in the app a Session stored without its server', () => {
     signIn(null);
     expect(storage(HOME).refreshToken()).toBeNull();

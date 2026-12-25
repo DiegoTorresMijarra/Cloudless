@@ -23,7 +23,7 @@ describe('«Desvincular este móvil» (issue 0247)', () => {
     expect(fake.bridge.unlink).toHaveBeenCalledWith({ mode });
     expect(content(fixture)).toContain('Este móvil ya no está vinculado');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(content(fixture).includes('seguirá activo')).toBe(mode === 'local');
+    expect(content(fixture).includes('El servidor no se entera: si sigue en «Dispositivos», revócalo allí')).toBe(mode === 'local');
   });
 
   it('offers «Solo en este móvil» when the server cannot be reached', async () => {
@@ -32,7 +32,7 @@ describe('«Desvincular este móvil» (issue 0247)', () => {
     const fixture = await render(UnlinkDevicePage, fake);
     await click(fixture, 'Desvincular');
     expect(content(fixture)).toContain('No se pudo conectar con el servidor');
-    expect(content(fixture)).toContain('en la web seguirá activo');
+    expect(content(fixture)).toContain('El servidor no se entera: si sigue en «Dispositivos», revócalo allí');
     await click(fixture, 'Desvincular solo en este móvil');
     expect(fake.bridge.unlink).toHaveBeenLastCalledWith({ mode: 'local' });
   });

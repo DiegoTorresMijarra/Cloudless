@@ -1,6 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, PendingTasks, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { isNoResponse } from '../../core/http/api-error';
 import { BackupApi, Job } from '../../shared/api/backup-api';
 import { DeviceStatus, JobStatus, RunProgressEvent } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
@@ -19,6 +21,8 @@ const REQUEST_PATIENCE_MS = 30_000;
 /** What the server says about the Jobs of this phone. */
 interface ServerData {
   readonly reachable: boolean;
+  /** The server answered with an error: it is not a matter of the connection. */
+  readonly failed?: boolean;
   readonly overdue: ReadonlySet<string>;
   /** Per Job: the end of its last successful Run, or null when there is none. Jobs without the field are left out. */
   readonly lastSuccess: ReadonlyMap<string, string | null>;
@@ -286,7 +290,12 @@ export class BackupStatus {
     if (!deviceId) return;
     const data = await firstValueFrom(this.api.jobs(deviceId))
       .then((jobs) => serverData(jobs))
-      .catch(() => ({ reachable: false, overdue: new Set<string>(), lastSuccess: new Map<string, string | null>() }));
+      .catch((error: unknown) => ({
+        reachable: false,
+        failed: error instanceof HttpErrorResponse && !isNoResponse(error.status, error.error),
+        overdue: new Set<string>(),
+        lastSuccess: new Map<string, string | null>(),
+      }));
     if (load === this.loads) this.server.set(data);
   }
 }
@@ -311,6 +320,7 @@ function serverData(jobs: readonly Job[]): ServerData {
 
 /** Only the server knows it: what the phone reports of its last Run does not say whether it was a success. */
 function successText(server: ServerData, jobId: string): string | null {
+  if (server.failed) return $localize`Fecha de la última Ejecución correcta no disponible\: el servidor ha respondido con un error.`;
   if (!server.reachable) return $localize`Fecha de la última Ejecución correcta no disponible sin conexión con el servidor.`;
   const at = server.lastSuccess.get(jobId);
   if (at === undefined) return null;

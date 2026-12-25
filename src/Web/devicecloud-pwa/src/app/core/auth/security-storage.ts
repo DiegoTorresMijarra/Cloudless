@@ -147,6 +147,11 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     this.remove(AUTH_CONFIG_ID);
   }
 
+  /** The app keeps the server of the Session under another of its addresses. */
+  moveTo(origin: string): void {
+    if (this.refreshToken()) this.local.setItem(SERVER_KEY, origin);
+  }
+
   /** Forgets the authorization request in progress (PKCE verifier, state, nonce), not the Session. */
   clearAuthorizationRequest(): void {
     this.session.removeItem(storageKey(AUTH_CONFIG_ID));

@@ -23,6 +23,9 @@
       <trans-unit id="1019576121713796693" datatype="html">
         <source>Si quitas las restricciones de batería a esta app, las copias podrán usar la red con el móvil en reposo y seguir en primer plano; consume algo más de batería.</source>
       </trans-unit>
+      <trans-unit id="1027588321837302764" datatype="html">
+        <source>El servidor no se entera: si sigue en «Dispositivos», revócalo allí.</source>
+      </trans-unit>
       <trans-unit id="1029288091046010751" datatype="html">
         <source>Salud · Device Cloud</source>
       </trans-unit>
@@ -1332,9 +1335,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="350249811195829995" datatype="html">
         <source>Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso</source>
       </trans-unit>
-      <trans-unit id="3505808204101358104" datatype="html">
-        <source> «Solo en este móvil» borra la credencial de este móvil sin avisar al servidor. En la web seguirá activo hasta que lo revoques en «Dispositivos». </source>
-      </trans-unit>
       <trans-unit id="3507286750833848993" datatype="html">
         <source>Elimina el Espacio con todo su contenido.</source>
       </trans-unit>
@@ -1379,6 +1379,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3550630536360483145" datatype="html">
         <source>Correcto</source>
+      </trans-unit>
+      <trans-unit id="3557004709499216225" datatype="html">
+        <source> «Solo en este móvil» borra la credencial de este móvil. El servidor no se entera: si sigue en «Dispositivos», revócalo allí. </source>
       </trans-unit>
       <trans-unit id="3573109240772939738" datatype="html">
         <source>Esta sesión</source>
@@ -1451,9 +1454,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3694329507203062456" datatype="html">
         <source>Nombre del Dispositivo</source>
-      </trans-unit>
-      <trans-unit id="3703825978792573104" datatype="html">
-        <source>Si desvinculas solo en este móvil, en la web seguirá activo.</source>
       </trans-unit>
       <trans-unit id="370405736348595049" datatype="html">
         <source>La instalación está lista. Inicia sesión con tu cuenta.</source>
@@ -2886,9 +2886,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6291407502005924941" datatype="html">
         <source>Esta acción no está disponible</source>
       </trans-unit>
-      <trans-unit id="6303415351966844329" datatype="html">
-        <source>En la web seguirá activo hasta que lo revoques en «Dispositivos».</source>
-      </trans-unit>
       <trans-unit id="6313734668493507850" datatype="html">
         <source>Cuenta</source>
       </trans-unit>
@@ -3377,6 +3374,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7104226053071266462" datatype="html">
         <source>Caducó el permiso de subida</source>
+      </trans-unit>
+      <trans-unit id="7132024518906067518" datatype="html">
+        <source>Este móvil ya no está vinculado. El servidor no se entera: si sigue en «Dispositivos», revócalo allí.</source>
       </trans-unit>
       <trans-unit id="7132730488496169673" datatype="html">
         <source>Contraseña</source>
@@ -4155,9 +4155,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="859123595991345012" datatype="html">
         <source>¿Vincular un Dispositivo nuevo?</source>
       </trans-unit>
-      <trans-unit id="8610086431862635889" datatype="html">
-        <source>Este móvil ya no está vinculado. En la web seguirá activo hasta que lo revoques en «Dispositivos».</source>
-      </trans-unit>
       <trans-unit id="8627448919171559806" datatype="html">
         <source>Navegador</source>
       </trans-unit>
@@ -4460,6 +4457,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="9150014301684643670" datatype="html">
         <source>Mantenimiento</source>
+      </trans-unit>
+      <trans-unit id="9152783417637447059" datatype="html">
+        <source>Fecha de la última Ejecución correcta no disponible: el servidor ha respondido con un error.</source>
       </trans-unit>
       <trans-unit id="917058007170590195" datatype="html">
         <source>Límite guardado.</source>

@@ -24,8 +24,8 @@ import { FormError } from '../../shared/ui/form-error';
         <a i18n class="dc-touch mt-2 underline" routerLink="/setup/server">Configurar el servidor</a>
       } @else if (linked()) {
         <p i18n class="mt-4">
-          «Solo en este móvil» borra la credencial de este móvil sin avisar al servidor. En la web seguirá activo hasta que
-          lo revoques en «Dispositivos».
+          «Solo en este móvil» borra la credencial de este móvil.
+          El servidor no se entera: si sigue en «Dispositivos», revócalo allí.
         </p>
         @if (user()) {
           <p i18n class="dc-hint mt-2">

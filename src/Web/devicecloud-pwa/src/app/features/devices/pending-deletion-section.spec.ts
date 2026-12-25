@@ -242,4 +242,17 @@ describe('PendingDeletionSection (issue 0171)', () => {
     await answer('GET', LIST, { code: 'boom' }, { status: 500, statusText: 'Error' });
     expect(text(fixture, '[role="alert"]')).toContain('No se pudo consultar si hay borrados pendientes');
   });
+
+  it('drops a read asked for before the user acted on the deletion', async () => {
+    await open();
+    await review();
+    void fixture.componentInstance.reread();
+    const stale = expect1('GET', LIST);
+    await click('Rechazar');
+    stale.flush([]);
+    await settle(fixture);
+    expect(query('[data-testid="pending-notice"]')).not.toBeNull();
+    await answer('POST', `${DETAIL}/reject`, null, { status: 204, statusText: 'No Content' });
+    await answer('GET', LIST, []);
+  });
 });

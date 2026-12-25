@@ -24,7 +24,7 @@ describe('«Desvincular este móvil» without a Session (Q148.2)', () => {
     expect(button(fixture, 'Desvincular solo en este móvil')).toBeDefined();
     expect(host(fixture).querySelectorAll('button, input')).toHaveLength(1);
     expect(content(fixture)).toContain('«Revincular más tarde» y «Revocar» necesitan que inicies sesión');
-    expect(content(fixture)).toContain('seguirá activo');
+    expect(content(fixture)).toContain('El servidor no se entera: si sigue en «Dispositivos», revócalo allí');
     expect(link(fixture, 'Iniciar sesión')?.getAttribute('href')).toBe('/login');
   });
 

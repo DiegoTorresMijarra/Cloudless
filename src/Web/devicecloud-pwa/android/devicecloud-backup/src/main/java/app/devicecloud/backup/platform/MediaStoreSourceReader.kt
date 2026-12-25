@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 private const val PRIMARY_VOLUME = "external_primary"
 private const val PRIMARY_PREFIX = "interno"
 private const val CARD_PREFIX = "sd-"
+private const val REMEMBERED_ITEMS = 200_000
 private val PENDING_NAME = Regex("""\.pending-\d+-(.+)""")
 
 /**
@@ -35,7 +36,10 @@ private val PENDING_NAME = Regex("""\.pending-\d+-(.+)""")
  * Items in the trash of the gallery are not listed, so they count as deleted once rule B2 holds; items
  * still being written (`IS_PENDING`) are left for the next run.
  */
-class MediaStoreSourceReader internal constructor(private val platform: MediaPlatform) : SourceReader {
+class MediaStoreSourceReader internal constructor(
+    private val platform: MediaPlatform,
+    private val rememberedItems: Int = REMEMBERED_ITEMS,
+) : SourceReader {
     constructor(context: Context) : this(AndroidMediaPlatform(context))
 
     override val kind = SourceKind.MediaStore

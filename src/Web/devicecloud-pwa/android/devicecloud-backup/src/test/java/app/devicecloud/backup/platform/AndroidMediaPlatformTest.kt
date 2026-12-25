@@ -157,6 +157,18 @@ class AndroidMediaPlatformTest {
     }
 
     @Test
+    fun anItemIsLookedUpByItsIdAmongTheVisibleOnes() {
+        provider.rows = listOf(listOf(7, "DCIM/", "a.jpg", 10, 100, 90, 0, "/x/a.jpg"))
+
+        val names = platform.row("external_primary", 7)?.use { rows -> generateSequence(rows::next).map { it.name }.toList() }
+
+        assertEquals(listOf("a.jpg"), names)
+        val (uri, args) = provider.queries.single()
+        assertEquals("content://media/external_primary/file", uri.toString())
+        assertEquals("_id = ?", args?.getString("android:query-arg-sql-selection"))
+    }
+
+    @Test
     fun theVersionOfAVolumeComesFromMediaStore() {
         assertTrue(platform.version("external_primary").startsWith("V-"))
     }

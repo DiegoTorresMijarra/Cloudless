@@ -98,6 +98,8 @@ internal class AndroidMediaPlatform(private val context: Context) : MediaPlatfor
         return cursor?.let(::CursorRows)
     }
 
+    override fun row(volume: String, id: Long): MediaRows? = null
+
     // The only way of API 29 to see pending items; QUERY_ARG_MATCH_PENDING replaces it since API 30.
     @Suppress("DEPRECATION")
     private fun withPending(uri: Uri) = MediaStore.setIncludePending(uri)

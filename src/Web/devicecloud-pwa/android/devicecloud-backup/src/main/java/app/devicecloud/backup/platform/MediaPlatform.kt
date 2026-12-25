@@ -60,5 +60,8 @@ internal interface MediaPlatform {
      */
     fun exists(volume: String, path: String): Boolean?
 
+    /** The row with that id, if the listing of its folder would still show it. */
+    fun row(volume: String, id: Long): MediaRows?
+
     fun open(volume: String, id: Long): OpenedMedia
 }

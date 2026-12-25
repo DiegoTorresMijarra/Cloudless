@@ -1,7 +1,13 @@
 package app.devicecloud.engine.platform
 
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 enum class RunRequestReason { Schedule, RunRequested, UserInitiated, Continuation }
 
@@ -34,6 +40,31 @@ enum class StopReason { SystemStopped, ForegroundTimeout, UserStopped, Unlinked 
 /** `onStopped`, `onTimeout`, «Detener» and `unlink` (§7.5). Once set, the reason does not go back to null. */
 fun interface StopSignal {
     fun requested(): StateFlow<StopReason?>
+}
+
+/** The side that raises the signal. The first reason stays. */
+class StopController : StopSignal {
+    private val reason = MutableStateFlow<StopReason?>(null)
+
+    override fun requested(): StateFlow<StopReason?> = reason.asStateFlow()
+
+    fun stop(why: StopReason = StopReason.SystemStopped) {
+        reason.compareAndSet(null, why)
+    }
+}
+
+internal val StopSignal.isStopped: Boolean get() = requested().value != null
+
+/**
+ * For code that blocks: runs [action] on the thread that raises the signal, at once if it already was.
+ * Closing the answer forgets the action.
+ */
+internal fun StopSignal.onStop(action: () -> Unit): AutoCloseable {
+    val waiting = CoroutineScope(Dispatchers.Unconfined).launch {
+        requested().first { it != null }
+        action()
+    }
+    return AutoCloseable { waiting.cancel() }
 }
 
 data class RunProgress(

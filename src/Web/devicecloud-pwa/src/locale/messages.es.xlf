@@ -680,9 +680,6 @@
       <trans-unit id="2400396442299471511" datatype="html">
         <source>una carpeta que no puedes ver</source>
       </trans-unit>
-      <trans-unit id="2403247941947687467" datatype="html">
-        <source>Ninguna de las Ejecuciones más recientes fue correcta.</source>
-      </trans-unit>
       <trans-unit id="2406990666990402057" datatype="html">
         <source>Hay que confirmar la operación</source>
       </trans-unit>
@@ -3558,6 +3555,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7601409465331919443" datatype="html">
         <source>¿Mover a otro Espacio?</source>
       </trans-unit>
+      <trans-unit id="7620651384734131639" datatype="html">
+        <source>Este móvil está vinculado a tu servidor actual. Desvincúlalo antes de cambiar de servidor.</source>
+      </trans-unit>
       <trans-unit id="7624611145246655607" datatype="html">
         <source>Este móvil está pendiente de revincular: no hace copias hasta entonces.</source>
       </trans-unit>
@@ -3980,6 +3980,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8330940027774750164" datatype="html">
         <source>Fichero más grande que se admite en una subida nueva.</source>
+      </trans-unit>
+      <trans-unit id="8340358498768484629" datatype="html">
+        <source>Cambiar de servidor</source>
       </trans-unit>
       <trans-unit id="8345973894022873516" datatype="html">
         <source>Eliminar con sus permisos</source>

@@ -110,10 +110,12 @@ internal class JobTicks(
     }
 }
 
-internal fun TickResult.toWorkResult(): ListenableWorker.Result = when (this) {
-    TickResult.Done -> ListenableWorker.Result.success()
-    TickResult.Retry -> ListenableWorker.Result.retry()
-}
+/**
+ * A retry of WorkManager also holds back the periodic tick, up to five hours: after a few attempts the work ends,
+ * and the next tick asks again (§7.1).
+ */
+internal fun workResult(retry: Boolean, attempt: Int): ListenableWorker.Result =
+    if (retry && attempt < SliceLimits.RetryAttempts) ListenableWorker.Result.retry() else ListenableWorker.Result.success()
 
 /** What a run does with the lease (app-android.md §7.6). */
 internal suspend fun runSlice(
@@ -137,7 +139,7 @@ internal suspend fun runSlice(
 class TickWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val graph = AgentGraph.of(applicationContext)
-        val result = graph.jobs.tick().toWorkResult()
+        val result = workResult(graph.jobs.tick() == TickResult.Retry, runAttemptCount)
         // Its own interval, and after the backup: what fails here does not retry the tick (§11).
         graph.updates.checkInBackground(::logUpdateFailure)
         return result
@@ -158,7 +160,7 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
             withContext(NonCancellable) { run.join() }
             throw e
         }
-        return if (run.isCompleted && run.await().retry) Result.retry() else Result.success()
+        return workResult(run.isCompleted && run.await().retry, runAttemptCount)
     }
 
     private suspend fun slice(graph: AgentGraph, stop: StopController): SliceEnd {

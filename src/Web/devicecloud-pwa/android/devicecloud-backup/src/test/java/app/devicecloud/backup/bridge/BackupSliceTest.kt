@@ -155,11 +155,12 @@ class BackupSliceTest {
         // The continuation: what falls due later is still copied, though the failing one goes on failing.
         server.jobs = server.jobs + server.job("third", PHOTOS)
         makeDue("third")
-        attempt(2)
+        // The answer of that query replaced the run that waited: it counts its attempts anew.
+        attempt(1)
         assertEquals(listOf("second", "third"), server.completed)
         assertEquals(null, graph.store.transaction { alertState(AlertKind.RunFailed, JOB) })
 
-        attempt(3)
+        attempt(2)
         assertTrue(graph.store.transaction { alertState(AlertKind.RunFailed, JOB) } != null)
     }
 
@@ -177,7 +178,7 @@ class BackupSliceTest {
         // The continuation: the next answer of the tick enqueues one without the delay of those attempts.
         server.override = { null }
         runBlocking { graph.jobs.refresh() }
-        assertEquals(0, runTheWork(after = last).runAttemptCount)
+        assertEquals(1, runTheWork(after = last).runAttemptCount)
         assertEquals(listOf(JOB), server.completed)
     }
 
@@ -209,6 +210,7 @@ class BackupSliceTest {
         (1..4).forEach { number ->
             await(WorkManagerScheduler.TICK) { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == number }
             driver.setInitialDelayMet(tick().id)
+            driver.setPeriodDelayMet(tick().id)
             driver.setAllConstraintsMet(tick().id)
         }
 

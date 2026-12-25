@@ -60,6 +60,9 @@ internal object SliceLimits {
 
     /** The window of the daily quota of `dataSync` (API 35+). */
     val ForegroundQuotaWindow = 24.hours
+
+    /** With a backoff of 30 s, the last one waits 4 min: less than the interval of the tick. */
+    const val RetryAttempts = 4
     val ConditionRecheckInterval = 60.seconds
 
     /** A network failure without a time limit has no backoff of WorkManager to wait for. */

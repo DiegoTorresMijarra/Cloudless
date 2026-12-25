@@ -44,11 +44,22 @@ class WorkManagerScheduler(
             workManager.enqueueUniqueWork(RUN, ExistingWorkPolicy.APPEND_OR_REPLACE, work).result.get()
             return
         }
-        workManager.enqueueUniqueWork(RUN, ExistingWorkPolicy.KEEP, work).result.get()
+        workManager.enqueueUniqueWork(RUN, backingOff(), work).result.get()
         val wanted = constraints(request)
         workManager.getWorkInfosForUniqueWork(RUN).get()
             .filter { (it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED) && it.constraints != wanted }
             .forEach { workManager.updateWork(runRequest(request, it.id)).get() }
+    }
+
+    /**
+     * This request comes with a good answer of the server: a run that waits for the backoff of a failure starts
+     * anew. One in progress is never replaced.
+     */
+    private fun backingOff(): ExistingWorkPolicy {
+        val works = workManager.getWorkInfosForUniqueWork(RUN).get()
+        val waiting = works.none { it.state == WorkInfo.State.RUNNING } &&
+            works.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }
+        return if (waiting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
     }
 
     override fun enqueueUserInitiatedRun(request: RunRequest) =

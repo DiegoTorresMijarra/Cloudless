@@ -97,7 +97,8 @@ internal class PlanBuilder(
                     state(job.id, source.name)?.let { putSourceState(it.copy(fullVerifyRequired = true)) }
                 }
             }
-            if (!outcome.result.complete) {
+            // An unreadable folder only blocks deletions and the baseline: what was seen is copied all the same.
+            if (outcome.voided) {
                 withdraw(run.id, first, permit)
                 continue
             }

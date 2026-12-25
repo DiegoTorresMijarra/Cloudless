@@ -74,7 +74,7 @@ class SourceScanner(
                     result = engine.scan(request, permit, sink)
                     val deletions = scan.conclude(known, first, result)
                     if (scan.voided) result = result.copy(complete = false)
-                    SourceScanOutcome(result, deletions)
+                    SourceScanOutcome(result, deletions, scan.voided)
                 }
                 else -> {
                     scan.unusable(probe)

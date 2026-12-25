@@ -1,15 +1,18 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { settle } from '../form-testing';
 import { bridgeFailure, button, click, content, host, link, linkedPhone, phone } from './this-device-testing';
 import { UnlinkLocalPage } from './unlink-local-page';
 
 describe('«Desvincular este móvil» without a Session (Q148.2)', () => {
-  async function render(status = linkedPhone(), read: () => Promise<unknown> = async () => status) {
+  async function render(status = linkedPhone(), read: () => Promise<unknown> = async () => status, user: unknown = null) {
     const bridge = { getDeviceStatus: vi.fn(read), unlink: vi.fn(async () => undefined) };
-    // No HttpClient, AuthService or API: the screen cannot ask anything of a server.
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: DEVICE_CLOUD_BACKUP, useValue: bridge }] });
+    // No HttpClient or API: the screen cannot ask anything of a server. Of the Session it only reads who it is.
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: DEVICE_CLOUD_BACKUP, useValue: bridge }, { provide: AuthService, useValue: { user: () => user } }],
+    });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(UnlinkLocalPage);
     await settle(fixture);
@@ -23,6 +26,13 @@ describe('«Desvincular este móvil» without a Session (Q148.2)', () => {
     expect(content(fixture)).toContain('«Revincular más tarde» y «Revocar» necesitan que inicies sesión');
     expect(content(fixture)).toContain('seguirá activo');
     expect(link(fixture, 'Iniciar sesión')?.getAttribute('href')).toBe('/login');
+  });
+
+  it('asks to change account, not to sign in, when there is a Session of another one', async () => {
+    const { fixture } = await render(linkedPhone(), undefined, { userName: 'pablo' });
+    expect(content(fixture)).toContain('cierra la Sesión e inicia sesión con la cuenta del móvil');
+    expect(link(fixture, 'Iniciar sesión')).toBeUndefined();
+    expect(button(fixture, 'Desvincular solo en este móvil')).toBeDefined();
   });
 
   it('unlinks on this phone and goes on to the server screen', async () => {

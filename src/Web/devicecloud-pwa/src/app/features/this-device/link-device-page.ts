@@ -21,8 +21,9 @@ import { ThisPhone } from './this-phone';
 const PROBABLE_WINDOW_MS = 15 * 60_000;
 
 /** A rejected relink does not revoke: the Device waits for it as before (Q148.3). */
-const rejectedRelink = (code: string | null) =>
-  code === 'link_rejected'
+/** The words for a rejection; `relinking` is what the screen deduces when the plugin does not say (Q148.3). */
+const rejected = (relinking: boolean) => (code: string | null, existingDevice: boolean | null) =>
+  code === 'link_rejected' && (existingDevice ?? relinking)
     ? $localize`Cancelado: el móvil sigue pendiente de volver a vincularse. Puedes intentarlo de nuevo.`
     : null;
 
@@ -203,12 +204,12 @@ export class LinkDevicePage {
       this.nameError.set({ text: $localize`El nombre del Dispositivo debe tener entre 1 y 60 caracteres`, details: [] });
       return;
     }
-    this.start((alive) => this.linkWithCode(alive, deviceName));
+    this.start((alive) => this.linkWithCode(alive, deviceName), rejected(false));
   }
 
   protected relink(deviceId: string, deviceName: string | undefined): void {
     const name = deviceName ?? this.name();
-    this.start((alive) => this.linkWithCode(alive, name, deviceId), rejectedRelink);
+    this.start((alive) => this.linkWithCode(alive, name, deviceId), rejected(true));
   }
 
   /** The exchange was done: the plugin only asks for the confirmation again. */
@@ -217,7 +218,7 @@ export class LinkDevicePage {
     this.start(async (alive) => {
       const { deviceId } = await this.bridge.link({ code: '', deviceName: name });
       if (alive()) this.done.set({ deviceId, relinked: false });
-    });
+    }, rejected(false));
   }
 
   /** After a lost response: the Device the person chose gets a new credential. */
@@ -225,10 +226,10 @@ export class LinkDevicePage {
     const device = this.candidates().find((d) => d.id === this.chosen());
     if (!device) return;
     // Once forced, rejecting the confirmation does not undo it: the old credential is already gone.
-    const reword = (code: string | null) =>
+    const reword = (code: string | null, existingDevice: boolean | null) =>
       code === 'cancelled_by_user' && this.forced.has(device.id)
         ? $localize`Cancelado, pero el Dispositivo ya necesita revincularse: vuelve a pulsar «Terminar la vinculación»`
-        : rejectedRelink(code);
+        : rejected(true)(code, existingDevice);
     this.start(async (alive) => {
       if (device.status !== 'relink_required' && !this.forced.has(device.id)) {
         try {
@@ -244,7 +245,10 @@ export class LinkDevicePage {
     }, reword);
   }
 
-  private start(operation: (alive: () => boolean) => Promise<void>, reword?: (code: string | null) => string | null): void {
+  private start(
+    operation: (alive: () => boolean) => Promise<void>,
+    reword?: (code: string | null, existingDevice: boolean | null) => string | null,
+  ): void {
     this.nameError.set(null);
     void this.phone.run(operation, reword);
   }
@@ -258,7 +262,7 @@ export class LinkDevicePage {
       const { code } = await firstValueFrom(relinkOf ? this.api.issueLinkCode(relinkOf) : this.api.issueLinkCode());
       if (!alive()) return;
       try {
-        const { deviceId } = await this.bridge.link({ code, deviceName });
+        const { deviceId } = await this.bridge.link({ code, deviceName, ...(relinkOf && { relinkDeviceId: relinkOf }) });
         if (alive()) this.done.set({ deviceId, relinked });
         return;
       } catch (failure) {

@@ -254,6 +254,9 @@
       <trans-unit id="153928274277610229" datatype="html">
         <source>Archivos</source>
       </trans-unit>
+      <trans-unit id="1549985417683128833" datatype="html">
+        <source> «Revincular más tarde» y «Revocar» necesitan la Sesión de la cuenta del móvil: si es otra, cierra la Sesión e inicia sesión con la cuenta del móvil. </source>
+      </trans-unit>
       <trans-unit id="1550653890476803915" datatype="html">
         <source>Notificaciones permitidas</source>
       </trans-unit>
@@ -328,9 +331,6 @@
       </trans-unit>
       <trans-unit id="170318919781046107" datatype="html">
         <source>La copia «<x id="job" equiv-text="job"/>» no cabe: no hay cuota suficiente en el destino.</source>
-      </trans-unit>
-      <trans-unit id="1709964662828920444" datatype="html">
-        <source> Este móvil hace copias para otra cuenta. Solo esa persona puede revincularlo o desvincularlo desde la app. </source>
       </trans-unit>
       <trans-unit id="1711980434275183069" datatype="html">
         <source>Vinculado el <x id="INTERPOLATION" equiv-text="{{ device.relinkedAt ?? device.linkedAt | date: &apos;short&apos; }}"/></source>
@@ -577,6 +577,9 @@
       </trans-unit>
       <trans-unit id="2242523802680235135" datatype="html">
         <source>Última conexión: <x id="INTERPOLATION" equiv-text="{{ device.lastSeenAt | date: &apos;short&apos; }}"/></source>
+      </trans-unit>
+      <trans-unit id="2256083951343829266" datatype="html">
+        <source> Este móvil hace copias para otra cuenta. Solo esa persona puede revincularlo, o desvincularlo también en la web. </source>
       </trans-unit>
       <trans-unit id="2257324966497612100" datatype="html">
         <source>Cancelado: no se ha cambiado nada</source>
@@ -3167,6 +3170,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6763572945037379569" datatype="html">
         <source><x id="PH" equiv-text="names"/> están pendientes de revincular. Si vas a conectar uno de esos equipos, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.</source>
+      </trans-unit>
+      <trans-unit id="676431328091038101" datatype="html">
+        <source>Desvincular solo en este móvil</source>
       </trans-unit>
       <trans-unit id="676840527796702294" datatype="html">
         <source>Pendiente de activación</source>

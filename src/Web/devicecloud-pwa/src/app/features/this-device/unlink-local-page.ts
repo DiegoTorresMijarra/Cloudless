@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
 import { UserMessage, describeBridgeError } from '../../core/http/error-messages';
 import { bridgeErrorCode, bridgeErrorData } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
@@ -26,8 +27,15 @@ import { FormError } from '../../shared/ui/form-error';
           «Solo en este móvil» borra la credencial de este móvil sin avisar al servidor. En la web seguirá activo hasta que
           lo revoques en «Dispositivos».
         </p>
-        <p i18n class="dc-hint mt-2">«Revincular más tarde» y «Revocar» necesitan que inicies sesión.</p>
-        <a i18n class="dc-touch mt-2 underline" routerLink="/login">Iniciar sesión</a>
+        @if (user()) {
+          <p i18n class="dc-hint mt-2">
+            «Revincular más tarde» y «Revocar» necesitan la Sesión de la cuenta del móvil: si es otra, cierra la Sesión e
+            inicia sesión con la cuenta del móvil.
+          </p>
+        } @else {
+          <p i18n class="dc-hint mt-2">«Revincular más tarde» y «Revocar» necesitan que inicies sesión.</p>
+          <a i18n class="dc-touch mt-2 underline" routerLink="/login">Iniciar sesión</a>
+        }
         <app-form-error class="mt-4 block" [message]="error()" />
         <button i18n dcButton class="mt-4" type="button" [disabled]="busy()" (click)="unlink()">
           Desvincular solo en este móvil
@@ -39,6 +47,7 @@ import { FormError } from '../../shared/ui/form-error';
 export class UnlinkLocalPage {
   private readonly bridge = inject(DEVICE_CLOUD_BACKUP);
   private readonly router = inject(Router);
+  protected readonly user = inject(AuthService).user;
 
   /** Null until the phone answers. One that cannot say is taken as linked: this is the way out. */
   protected readonly linked = signal<boolean | null>(null);

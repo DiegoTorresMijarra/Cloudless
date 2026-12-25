@@ -176,9 +176,14 @@ export interface DeviceCloudBackup {
   /**
    * Exchanges the code and then asks, natively, to confirm the owner account. Rejects with `not_configured`,
    * `invalid_grant`, `network`, `link_outcome_unknown`, `credential_not_persisted`, `cancelled_by_user` (another
-   * dialog is open) or `link_rejected` (see `linkRejectionRevoked`).
+   * dialog is open) or `link_rejected` (see `linkRejectionRevoked` and `linkRejectionExistingDevice`).
+   * `relinkDeviceId` goes whenever the code is for a Device that already exists (relink or take-over, Q148.3).
    */
-  link(options: { readonly code: string; readonly deviceName: string }): Promise<{ readonly deviceId: string }>;
+  link(options: {
+    readonly code: string;
+    readonly deviceName: string;
+    readonly relinkDeviceId?: string;
+  }): Promise<{ readonly deviceId: string }>;
   /** Native confirmation first. `relink` when no mode is given. */
   unlink(options?: { readonly mode?: UnlinkMode }): Promise<void>;
   refreshJobs(): Promise<void>;
@@ -215,7 +220,12 @@ export function bridgeErrorCode(error: unknown): string | null {
 /** The `data` of a rejected bridge call: `link` and `unlink` send it, and the update methods their `failure`. */
 export function bridgeErrorData(
   error: unknown,
-): { readonly revoked?: boolean; readonly credentialState?: CredentialState; readonly failure?: UpdateFailure } | null {
+): {
+  readonly revoked?: boolean;
+  readonly existingDevice?: boolean;
+  readonly credentialState?: CredentialState;
+  readonly failure?: UpdateFailure;
+} | null {
   const data = (error as { data?: unknown } | null)?.data;
   return typeof data === 'object' && data !== null ? data : null;
 }
@@ -227,4 +237,10 @@ export function bridgeErrorData(
 export function linkRejectionRevoked(error: unknown): boolean | null {
   const revoked = bridgeErrorData(error)?.revoked;
   return typeof revoked === 'boolean' ? revoked : null;
+}
+
+/** After `link_rejected`: whether the Device already existed, so it stays pending of relink; null when the error does not say. */
+export function linkRejectionExistingDevice(error: unknown): boolean | null {
+  const existing = bridgeErrorData(error)?.existingDevice;
+  return typeof existing === 'boolean' ? existing : null;
 }

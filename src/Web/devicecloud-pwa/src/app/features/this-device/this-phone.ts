@@ -6,7 +6,7 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { toApiError } from '../../core/http/api-error';
 import { UserMessage, describeBridgeError, describeError } from '../../core/http/error-messages';
 import { DeviceApi, DeviceSummary } from '../../shared/api/device-api';
-import { DeviceStatus, bridgeErrorCode, bridgeErrorData, linkRejectionRevoked } from '../../shared/native/bridge';
+import { DeviceStatus, bridgeErrorCode, bridgeErrorData, linkRejectionExistingDevice, linkRejectionRevoked } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 
 /** What this phone is for the signed-in person: the plugin's state checked against their Devices on the server. */
@@ -95,7 +95,7 @@ export class ThisPhone {
    * a failure whose usual one would not be true after what the operation had already done, and then nothing is left to
    * revoke in the web.
    */
-  async run(operation: (alive: () => boolean) => Promise<void>, reword?: (code: string | null) => string | null): Promise<void> {
+  async run(operation: (alive: () => boolean) => Promise<void>, reword?: (code: string | null, existingDevice: boolean | null) => string | null): Promise<void> {
     if (this.busy()) return;
     const session = this.session();
     const alive = () => session === this.session() && !this.destroyed;
@@ -106,7 +106,7 @@ export class ThisPhone {
     } catch (failure) {
       if (alive()) {
         const problem = problemOf(failure);
-        const text = reword?.(problem.code);
+        const text = reword?.(problem.code, linkRejectionExistingDevice(failure));
         this.problem.set(text ? { ...problem, message: { text, details: [] }, revokeInWeb: false } : problem);
       }
     }

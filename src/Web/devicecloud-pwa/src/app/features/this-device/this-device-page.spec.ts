@@ -39,7 +39,8 @@ describe('«Este móvil» (issue 0247)', () => {
   ])('offers no action when %s', async (_label, status) => {
     const fixture = await render(ThisDevicePage, fakes(status));
     expect(content(fixture)).toContain('Este móvil hace copias para otra cuenta');
-    expect(host(fixture).querySelectorAll('a, button')).toHaveLength(0);
+    expect(host(fixture).querySelectorAll('a, button')).toHaveLength(1);
+    expect(link(fixture, 'Desvincular solo en este móvil')?.getAttribute('href')).toBe('/setup/server/unlink');
   });
 
   it('offers no action while it cannot tell whose phone it is', async () => {

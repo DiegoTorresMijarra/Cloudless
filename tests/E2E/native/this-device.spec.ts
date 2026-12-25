@@ -73,6 +73,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await anchor(page, 'Revincular').click();
       await expect(page.getByText('Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo')).toBeVisible();
       await expectNoA11yViolations(page, 'revincular');
+      app.phone.link = 'reject';
+      await button(page, 'Revincular').click();
+      await expect(page.getByText('Cancelado: el móvil sigue pendiente de volver a vincularse')).toBeVisible();
+      app.phone.link = 'accept';
       await button(page, 'Revincular').click();
 
       await expect(page.getByRole('status').filter({ hasText: 'El móvil está revinculado' })).toBeVisible();
@@ -84,9 +88,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       app.phone.status = { ...lucias, deviceId: 'theirs', ownerUserName: 'pablo', ownerDisplayName: 'Pablo' };
       await open(page, app);
       await expect(page.getByText('Este móvil hace copias para otra cuenta')).toBeVisible();
-      await expect(page.getByRole('main').getByRole('link')).toHaveCount(0);
       await expect(page.getByRole('main').getByRole('button')).toHaveCount(0);
       await expectNoA11yViolations(page, 'móvil de otra cuenta');
+      await anchor(page, 'Desvincular solo en este móvil').click();
+      await expect(page.getByText('cierra la Sesión e inicia sesión con la cuenta del móvil')).toBeVisible();
+      await expectNoA11yViolations(page, 'desvincular con la Sesión de otra cuenta');
+      await button(page, 'Desvincular solo en este móvil').click();
+      await expect(page).toHaveURL(/\/setup\/server$/);
     });
 
     test('sin red al desvincular: se ofrece «Solo en este móvil»', async ({ page, context }) => {

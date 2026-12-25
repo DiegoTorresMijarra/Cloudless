@@ -3,6 +3,7 @@ package app.devicecloud.backup.platform
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import java.time.Instant
 
 /** Persisted read permissions of the SAF sources that the picker chooses. */
 class SafPermissions(context: Context) {
@@ -16,7 +17,7 @@ class SafPermissions(context: Context) {
      * reached. [inUse] has the `clientPath` of the sources of every Job and of a choice not saved yet:
      * when they are not all known, this must not be called.
      */
-    fun releaseUnused(inUse: Set<String>) {
+    fun releaseUnused(inUse: Set<String>, persistedBefore: Instant = Instant.MAX) {
         for (permission in resolver.persistedUriPermissions) {
             if (permission.uri.toString() in inUse) continue
             var flags = 0

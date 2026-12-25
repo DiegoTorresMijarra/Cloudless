@@ -96,7 +96,7 @@ class Scheduler(
     suspend fun tick(): TickResult = pass(asked = false)
 
     /** The pass the app asks for (`refreshJobs`): it also asks a server that said the app is too old. */
-    suspend fun refresh(): TickResult = pass(asked = true)
+    suspend fun refresh(onAnswered: suspend (sourcePaths: Set<String>) -> Unit = {}): TickResult = pass(asked = true)
 
     /** The due Jobs of the copy at hand, the earliest first. */
     suspend fun due(): List<DueJob> = store.transaction {

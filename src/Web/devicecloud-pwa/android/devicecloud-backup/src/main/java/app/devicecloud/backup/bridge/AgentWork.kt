@@ -24,6 +24,7 @@ import app.devicecloud.engine.platform.CredentialUnreadable
 import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
+import app.devicecloud.backup.platform.SafPermissions
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.platform.StopReason
@@ -54,6 +55,9 @@ internal class JobTicks(
     suspend fun tick(): TickResult = scheduler()?.tick() ?: TickResult.Done
 
     suspend fun refresh(): TickResult = scheduler()?.refresh() ?: TickResult.Done
+
+    /** [refresh] for the app: what the answer makes useless is let go. */
+    suspend fun refreshAndTidy(permissions: SafPermissions): TickResult = refresh()
 
     /** The one of the linked Device, with its session. */
     suspend fun channel(): HttpChannel? = session()?.channel

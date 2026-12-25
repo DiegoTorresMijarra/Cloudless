@@ -144,7 +144,7 @@ class DeviceLinker(
         }
     }
 
-    private fun nameOr(deviceName: String) = displayable(deviceName).ifEmpty { fallbackName }
+    private fun nameOr(deviceName: String) = displayable(unquoted(deviceName)).ifEmpty { fallbackName }
 
     /** «Lucía (lucia)», with whichever of the two names the server gave. */
     private fun label(account: LinkedAccount): String {

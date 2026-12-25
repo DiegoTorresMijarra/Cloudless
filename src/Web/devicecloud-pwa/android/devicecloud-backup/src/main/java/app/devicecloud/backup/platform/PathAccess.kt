@@ -53,6 +53,9 @@ internal open class PathAccess(private val context: Context) {
         return volume.uuid ?: "primary".takeIf { volume.isPrimary }
     }
 
+    /** The folder of the mounted volume [volumeId] (`primary`, `home` or a UUID), or null. */
+    open fun root(volumeId: String): String? = null
+
     open fun canonical(path: String): String = File(path).canonicalPath
 
     /** `lstat`: null when the path does not exist; throws [IOException] when it cannot be examined. */

@@ -20,6 +20,9 @@
       <trans-unit id="1018068991583042384" datatype="html">
         <source>Eliminar el grupo</source>
       </trans-unit>
+      <trans-unit id="1019576121713796693" datatype="html">
+        <source>Si quitas las restricciones de batería a esta app, las copias podrán usar la red con el móvil en reposo y seguir en primer plano; consume algo más de batería.</source>
+      </trans-unit>
       <trans-unit id="1029288091046010751" datatype="html">
         <source>Salud · Device Cloud</source>
       </trans-unit>
@@ -31,6 +34,9 @@
       </trans-unit>
       <trans-unit id="1057107033600372848" datatype="html">
         <source>No se han podido leer tus Dispositivos.</source>
+      </trans-unit>
+      <trans-unit id="1070390441670850729" datatype="html">
+        <source>Notificaciones</source>
       </trans-unit>
       <trans-unit id="1072539285343139412" datatype="html">
         <source>Versiones que se conservan en los Espacios que se creen a partir de ahora.</source>
@@ -67,6 +73,9 @@
       </trans-unit>
       <trans-unit id="1156602180612598240" datatype="html">
         <source>Primera instalación</source>
+      </trans-unit>
+      <trans-unit id="1156928307026360773" datatype="html">
+        <source>no se pudo leer</source>
       </trans-unit>
       <trans-unit id="1159410974267203748" datatype="html">
         <source>Elige una carpeta de destino</source>
@@ -158,6 +167,9 @@
       <trans-unit id="130909633852702443" datatype="html">
         <source>Dirección principal</source>
       </trans-unit>
+      <trans-unit id="13135304265291422" datatype="html">
+        <source>no se encontró</source>
+      </trans-unit>
       <trans-unit id="1338318432041036057" datatype="html">
         <source>El Dispositivo pasará a pendiente de revincular y podrás generar un código para revincularlo. Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules.</source>
       </trans-unit>
@@ -233,6 +245,9 @@
       <trans-unit id="153928274277610229" datatype="html">
         <source>Archivos</source>
       </trans-unit>
+      <trans-unit id="1550653890476803915" datatype="html">
+        <source>Notificaciones permitidas</source>
+      </trans-unit>
       <trans-unit id="1564012466765012725" datatype="html">
         <source>Compartido conmigo · Device Cloud</source>
       </trans-unit>
@@ -295,6 +310,9 @@
       </trans-unit>
       <trans-unit id="1663183315189398778" datatype="html">
         <source>Solo el superadmin puede mover este contenido a ese Espacio</source>
+      </trans-unit>
+      <trans-unit id="170318919781046107" datatype="html">
+        <source>La copia «<x id="job" equiv-text="job"/>» no cabe: no hay cuota suficiente en el destino.</source>
       </trans-unit>
       <trans-unit id="1709964662828920444" datatype="html">
         <source> Este móvil hace copias para otra cuenta. Solo esa persona puede revincularlo o desvincularlo desde la app. </source>
@@ -605,6 +623,12 @@
       <trans-unit id="2337442223503892181" datatype="html">
         <source>permitido</source>
       </trans-unit>
+      <trans-unit id="2341935071540528928" datatype="html">
+        <source>Sin restricciones de batería</source>
+      </trans-unit>
+      <trans-unit id="2344095123066587760" datatype="html">
+        <source>Solo se ha dado acceso a algunas fotos y vídeos: las demás no se copian.</source>
+      </trans-unit>
       <trans-unit id="2351966337206093250" datatype="html">
         <source>Guardar límite</source>
       </trans-unit>
@@ -641,6 +665,9 @@
       <trans-unit id="2400396442299471511" datatype="html">
         <source>una carpeta que no puedes ver</source>
       </trans-unit>
+      <trans-unit id="2403247941947687467" datatype="html">
+        <source>Ninguna de las Ejecuciones más recientes fue correcta.</source>
+      </trans-unit>
       <trans-unit id="2406990666990402057" datatype="html">
         <source>Hay que confirmar la operación</source>
       </trans-unit>
@@ -670,6 +697,9 @@
       </trans-unit>
       <trans-unit id="2469430208669155390" datatype="html">
         <source>Elige al menos una acción</source>
+      </trans-unit>
+      <trans-unit id="2474030885312196416" datatype="html">
+        <source>Permitir notificaciones</source>
       </trans-unit>
       <trans-unit id="2482040009896677134" datatype="html">
         <source>Papelera</source>
@@ -749,6 +779,9 @@
       <trans-unit id="2568007904623431019" datatype="html">
         <source>Compartido contigo</source>
       </trans-unit>
+      <trans-unit id="2577608212376526601" datatype="html">
+        <source>En «<x id="job" equiv-text="job"/>», el origen «<x id="source" equiv-text="source"/>» apareció vacío: no se ha aplicado ningún borrado.</source>
+      </trans-unit>
       <trans-unit id="2591854547439943381" datatype="html">
         <source>Cuenta creada por</source>
       </trans-unit>
@@ -796,6 +829,12 @@
       </trans-unit>
       <trans-unit id="2675367115794462969" datatype="html">
         <source>Ejecuciones que retienen cuota</source>
+      </trans-unit>
+      <trans-unit id="2676240711681590351" datatype="html">
+        <source>El móvil está ahora en ahorro de energía o en reposo.</source>
+      </trans-unit>
+      <trans-unit id="2678589851492460778" datatype="html">
+        <source>Detener para la copia en un punto seguro: lo ya subido se conserva y lo que falte se copiará en la siguiente hora programada.</source>
       </trans-unit>
       <trans-unit id="2684478067608602858" datatype="html">
         <source>Grupos · Device Cloud</source>
@@ -892,6 +931,9 @@
       </trans-unit>
       <trans-unit id="2889879186807378642" datatype="html">
         <source>no permitido</source>
+      </trans-unit>
+      <trans-unit id="290175200963119716" datatype="html">
+        <source>preparando</source>
       </trans-unit>
       <trans-unit id="290313232585469193" datatype="html">
         <source>Cambiar la contraseña</source>
@@ -1098,8 +1140,14 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3248746256463757985" datatype="html">
         <source>El servidor está ocupado; inténtalo en unos segundos</source>
       </trans-unit>
+      <trans-unit id="324948879338976063" datatype="html">
+        <source>ya no es la misma carpeta</source>
+      </trans-unit>
       <trans-unit id="325797368688322234" datatype="html">
         <source>Almacenamiento</source>
+      </trans-unit>
+      <trans-unit id="3260276032930660674" datatype="html">
+        <source>Hay una versión nueva de la app: la tienes más abajo, en «Versión de la app».</source>
       </trans-unit>
       <trans-unit id="3264324816695225931" datatype="html">
         <source>Nombre nuevo</source>
@@ -1133,6 +1181,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="328842077883308894" datatype="html">
         <source>Las carpetas con política propia no cambian. La Versión actual nunca se elimina.</source>
+      </trans-unit>
+      <trans-unit id="329292898530631290" datatype="html">
+        <source>Batería</source>
       </trans-unit>
       <trans-unit id="3304492271597763458" datatype="html">
         <source>Volver a Grupos</source>
@@ -1200,6 +1251,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3439466923707858616" datatype="html">
         <source>El Espacio no existe</source>
       </trans-unit>
+      <trans-unit id="3440223391952634424" datatype="html">
+        <source>El reloj del móvil está desajustado: revisa la fecha y la hora en los ajustes de Android.</source>
+      </trans-unit>
       <trans-unit id="3441156617867591634" datatype="html">
         <source>La carpeta tiene demasiados niveles</source>
       </trans-unit>
@@ -1253,6 +1307,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3513990574527890835" datatype="html">
         <source>El almacenamiento no está disponible</source>
+      </trans-unit>
+      <trans-unit id="3515941836488497107" datatype="html">
+        <source>cancelada</source>
       </trans-unit>
       <trans-unit id="3516355222342428136" datatype="html">
         <source>Ficheros en la cola</source>
@@ -1326,6 +1383,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="364483415766018695" datatype="html">
         <source>Espacio</source>
       </trans-unit>
+      <trans-unit id="3646842479683874476" datatype="html">
+        <source>La copia «<x id="INTERPOLATION" equiv-text="{{ view.job.name }}"/>» va con retraso: quitar las restricciones de batería ayuda a que se haga a su hora.</source>
+      </trans-unit>
       <trans-unit id="3657450027230027012" datatype="html">
         <source>Este servidor no tiene la app Android</source>
       </trans-unit>
@@ -1395,6 +1455,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3768205466961899069" datatype="html">
         <source>Esta acción no está disponible para este tipo de sesión</source>
       </trans-unit>
+      <trans-unit id="3772656174593976255" datatype="html">
+        <source>Se ha pedido la copia: empezará en unos segundos.</source>
+      </trans-unit>
       <trans-unit id="3781775857128798181" datatype="html">
         <source>No podrá iniciar sesión y se revocarán sus Dispositivos, sus Tokens y sus sesiones. Podrás reactivar la cuenta más adelante.</source>
       </trans-unit>
@@ -1403,6 +1466,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="378994111667349795" datatype="html">
         <source>Aviso</source>
+      </trans-unit>
+      <trans-unit id="3791481247341728580" datatype="html">
+        <source>sin acceso</source>
       </trans-unit>
       <trans-unit id="3795745119594262505" datatype="html">
         <source>Usuario desbloqueado</source>
@@ -1460,6 +1526,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="391965033705720317" datatype="html">
         <source>Vinculado</source>
+      </trans-unit>
+      <trans-unit id="3921291917820816773" datatype="html">
+        <source>en curso</source>
       </trans-unit>
       <trans-unit id="3921660952016409308" datatype="html">
         <source>Recargar</source>
@@ -1539,6 +1608,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4086752089185849163" datatype="html">
         <source>Ya existe «<x id="name" equiv-text="entry.name"/>»: elige otro nombre</source>
       </trans-unit>
+      <trans-unit id="4088871916464490349" datatype="html">
+        <source>Fecha de la última Ejecución correcta no disponible sin conexión con el servidor.</source>
+      </trans-unit>
       <trans-unit id="4090911692338421719" datatype="html">
         <source>El destino no es una carpeta</source>
       </trans-unit>
@@ -1602,6 +1674,12 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4205173389587287629" datatype="html">
         <source>Nodo</source>
       </trans-unit>
+      <trans-unit id="4208837566880402824" datatype="html">
+        <source>La última Ejecución terminó así:</source>
+      </trans-unit>
+      <trans-unit id="4210287493066209608" datatype="html">
+        <source>El origen «<x id="source" equiv-text="source"/>» apareció vacío: no se ha aplicado ningún borrado.</source>
+      </trans-unit>
       <trans-unit id="4214571916994656836" datatype="html">
         <source>guardado como <x id="INTERPOLATION" equiv-text="{{ row.item.finalName }}"/></source>
       </trans-unit>
@@ -1662,6 +1740,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4311569858228721961" datatype="html">
         <source>Iniciar sesión</source>
       </trans-unit>
+      <trans-unit id="4313896979336126631" datatype="html">
+        <source>Una copia no cabe: no hay cuota suficiente en el destino.</source>
+      </trans-unit>
       <trans-unit id="4315305957207066251" datatype="html">
         <source>El móvil quedará vinculado a tu cuenta para hacer copias. Android te pedirá que lo confirmes.</source>
       </trans-unit>
@@ -1700,6 +1781,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4364525088598642090" datatype="html">
         <source>El propietario no es válido</source>
+      </trans-unit>
+      <trans-unit id="4370464717210963912" datatype="html">
+        <source>Este móvil todavía no tiene ninguna copia configurada.</source>
       </trans-unit>
       <trans-unit id="4381508395332549138" datatype="html">
         <source>Contraseña nueva</source>
@@ -1742,6 +1826,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4467583245397747852" datatype="html">
         <source>Resultados de la búsqueda</source>
+      </trans-unit>
+      <trans-unit id="4467619690511953859" datatype="html">
+        <source>Falta el permiso de ubicación de las fotos: sin él, Android no deja leer los originales y «Cámara y galería» no se copia.</source>
       </trans-unit>
       <trans-unit id="4470071254665626130" datatype="html">
         <source>No hay espacio en el Espacio o en tu cuota</source>
@@ -1794,6 +1881,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="454636291454227395" datatype="html">
         <source>Buscar actualizaciones</source>
       </trans-unit>
+      <trans-unit id="4546813342175916992" datatype="html">
+        <source>Abrir los ajustes de notificaciones</source>
+      </trans-unit>
       <trans-unit id="4548722462586549001" datatype="html">
         <source>Tokens</source>
       </trans-unit>
@@ -1823,6 +1913,12 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4616870698047482733" datatype="html">
         <source>Papelera · Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="4617085670962820437" datatype="html">
+        <source>Falta el permiso de acceso a todos los archivos.</source>
+      </trans-unit>
+      <trans-unit id="4625104991995556396" datatype="html">
+        <source>Todavía no hay ninguna Ejecución correcta.</source>
       </trans-unit>
       <trans-unit id="463123004364045125" datatype="html">
         <source>Aplicar a todos los conflictos</source>
@@ -1991,6 +2087,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4919095152852379368" datatype="html">
         <source>Este Dispositivo no tiene Jobs.</source>
+      </trans-unit>
+      <trans-unit id="4933837967138027609" datatype="html">
+        <source>Última Ejecución correcta: <x id="date" equiv-text="formatDateTime(at)"/></source>
       </trans-unit>
       <trans-unit id="4937448974483509080" datatype="html">
         <source>No se ha movido</source>
@@ -2439,6 +2538,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5626042726083668308" datatype="html">
         <source> Acciones de este admin sobre usuarios que creó </source>
       </trans-unit>
+      <trans-unit id="5631607172392903797" datatype="html">
+        <source>Próxima copia prevista hacia el <x id="date" equiv-text="formatDateTime(job.nextRunAt)"/> (aproximada: Android decide el momento)</source>
+      </trans-unit>
       <trans-unit id="5635232420720125640" datatype="html">
         <source>Entiendo que se enviará 1 fichero a la papelera</source>
       </trans-unit>
@@ -2565,6 +2667,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5977743621242693999" datatype="html">
         <source>Cambiar el rol</source>
       </trans-unit>
+      <trans-unit id="5978388220073927172" datatype="html">
+        <source>faltan permisos</source>
+      </trans-unit>
       <trans-unit id="5979612781220997327" datatype="html">
         <source>Conciliación del almacén</source>
       </trans-unit>
@@ -2631,6 +2736,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6122758238340722417" datatype="html">
         <source>La fecha de modificación está en el futuro</source>
       </trans-unit>
+      <trans-unit id="6127923776970232384" datatype="html">
+        <source>buscando cambios</source>
+      </trans-unit>
       <trans-unit id="6133710391563108356" datatype="html">
         <source>Omitir</source>
       </trans-unit>
@@ -2685,6 +2793,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6231488788918865804" datatype="html">
         <source>Cargando…</source>
       </trans-unit>
+      <trans-unit id="6237143570796472045" datatype="html">
+        <source>fallida</source>
+      </trans-unit>
       <trans-unit id="6241594626079188041" datatype="html">
         <source>Ahora se llama «<x id="name" equiv-text="name"/>»</source>
       </trans-unit>
@@ -2696,6 +2807,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6263515104625694584" datatype="html">
         <source>La consulta no es válida. Revisa los filtros: «Desde» no puede ser posterior a «Hasta» y el rango máximo de fechas es de 366 días, salvo que el servidor tenga otro configurado</source>
+      </trans-unit>
+      <trans-unit id="6264237751001690683" datatype="html">
+        <source>Copia de «<x id="INTERPOLATION" equiv-text="{{ view.job.name }}"/>»:</source>
       </trans-unit>
       <trans-unit id="6270278858592007485" datatype="html">
         <source>Domingo</source>
@@ -2733,6 +2847,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6355059406405034581" datatype="html">
         <source>Cambiar el nombre</source>
       </trans-unit>
+      <trans-unit id="6367410972522194387" datatype="html">
+        <source>Mejorar la puntualidad de las copias</source>
+      </trans-unit>
       <trans-unit id="6381943152460359955" datatype="html">
         <source>El origen no pertenece al Job</source>
       </trans-unit>
@@ -2753,6 +2870,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6403399287517563160" datatype="html">
         <source>Código de instalación</source>
+      </trans-unit>
+      <trans-unit id="6405192859154042210" datatype="html">
+        <source>Detener</source>
       </trans-unit>
       <trans-unit id="6409754436867778228" datatype="html">
         <source>Quitar el acceso de <x id="name" equiv-text="entry.principal.name ?? this.unknown"/></source>
@@ -2940,6 +3060,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6706566617939813854" datatype="html">
         <source>Borrado de Espacios</source>
       </trans-unit>
+      <trans-unit id="6714860103776204939" datatype="html">
+        <source>subiendo</source>
+      </trans-unit>
       <trans-unit id="6715303669351449059" datatype="html">
         <source>Debe tener como mucho 128 caracteres.</source>
       </trans-unit>
@@ -3023,6 +3146,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6872589929710935758" datatype="html">
         <source> Quitar </source>
+      </trans-unit>
+      <trans-unit id="6874210530496117151" datatype="html">
+        <source>Quitar las restricciones de batería</source>
       </trans-unit>
       <trans-unit id="6875496213897558774" datatype="html">
         <source>Volver a Administración</source>
@@ -3117,6 +3243,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7018841206874484558" datatype="html">
         <source>Asignar</source>
       </trans-unit>
+      <trans-unit id="7021089996001681455" datatype="html">
+        <source>Falta un permiso.</source>
+      </trans-unit>
       <trans-unit id="7022752906398015999" datatype="html">
         <source>Este servidor no publica una clave de firma válida. Verifica el paquete con la clave pública de la documentación antes de abrirlo.</source>
       </trans-unit>
@@ -3140,6 +3269,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7055419002212694105" datatype="html">
         <source>Cargar más</source>
+      </trans-unit>
+      <trans-unit id="7061875165868681069" datatype="html">
+        <source>Hay un aviso de la copia que no se puede mostrar aquí.</source>
       </trans-unit>
       <trans-unit id="7062818134160558094" datatype="html">
         <source>del Job</source>
@@ -3198,6 +3330,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7238697538825713346" datatype="html">
         <source>Modificado el <x id="INTERPOLATION" equiv-text="{{ version.sourceMTime | dcDate }}"/></source>
       </trans-unit>
+      <trans-unit id="7246447030320369821" datatype="html">
+        <source>Copia ahora aunque no se cumplan las condiciones (Wi-Fi o cargando).</source>
+      </trans-unit>
       <trans-unit id="7246645307736077794" datatype="html">
         <source>Aviso <x id="INTERPOLATION" equiv-text="{{ position() }}"/> de <x id="INTERPOLATION_1" equiv-text="{{ notices.length }}"/></source>
       </trans-unit>
@@ -3215,6 +3350,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7284413204045478097" datatype="html">
         <source>Creado</source>
+      </trans-unit>
+      <trans-unit id="7314629222863656701" datatype="html">
+        <source>No cabe: no hay cuota suficiente en el destino.</source>
       </trans-unit>
       <trans-unit id="7321991329220023298" datatype="html">
         <source>Restaurar</source>
@@ -3252,6 +3390,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7384392973974230654" datatype="html">
         <source>día</source>
       </trans-unit>
+      <trans-unit id="7387628986423474551" datatype="html">
+        <source>correcto</source>
+      </trans-unit>
       <trans-unit id="7395039806543294098" datatype="html">
         <source>Política guardada</source>
       </trans-unit>
@@ -3266,6 +3407,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7426668065275544292" datatype="html">
         <source>Atrás</source>
+      </trans-unit>
+      <trans-unit id="7432249101814977347" datatype="html">
+        <source>terminada</source>
       </trans-unit>
       <trans-unit id="7435907612030189288" datatype="html">
         <source>Tokens activos</source>
@@ -3345,6 +3489,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7587195752764178036" datatype="html">
         <source>Herencia cambiada</source>
       </trans-unit>
+      <trans-unit id="7597177607403448920" datatype="html">
+        <source>Falta el permiso para ver las fotos y los vídeos.</source>
+      </trans-unit>
       <trans-unit id="7601409465331919443" datatype="html">
         <source>¿Mover a otro Espacio?</source>
       </trans-unit>
@@ -3353,6 +3500,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7624770370842532537" datatype="html">
         <source>Este grupo no tiene miembros.</source>
+      </trans-unit>
+      <trans-unit id="7625449390837125601" datatype="html">
+        <source>Las notificaciones no están permitidas: las copias se hacen igual, pero no avisan.</source>
       </trans-unit>
       <trans-unit id="7627695816780852806" datatype="html">
         <source>Sin permiso para escribirlo</source>
@@ -3432,6 +3582,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7753941570598045870" datatype="html">
         <source>Descargar</source>
       </trans-unit>
+      <trans-unit id="7754798415704181248" datatype="html">
+        <source>no se puede copiar (unidad o proveedor no admitido)</source>
+      </trans-unit>
       <trans-unit id="7759059943690491945" datatype="html">
         <source>Dirección del servidor:</source>
       </trans-unit>
@@ -3464,6 +3617,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7828351860230025796" datatype="html">
         <source>Vincular el agente</source>
+      </trans-unit>
+      <trans-unit id="7838028562796208049" datatype="html">
+        <source>Optimización de batería activa: las copias pueden retrasarse</source>
       </trans-unit>
       <trans-unit id="7838966829377446720" datatype="html">
         <source>Id del objetivo</source>
@@ -3513,6 +3669,12 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7889074341495113666" datatype="html">
         <source>Todavía no has emitido ningún Token.</source>
       </trans-unit>
+      <trans-unit id="7892726297916802092" datatype="html">
+        <source>Se perdió el acceso a la carpeta: hay que volver a elegirla.</source>
+      </trans-unit>
+      <trans-unit id="7896713204859025701" datatype="html">
+        <source>terminando</source>
+      </trans-unit>
       <trans-unit id="7897837655765946630" datatype="html">
         <source>Este Job todavía no tiene Ejecuciones.</source>
       </trans-unit>
@@ -3521,6 +3683,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7913488075045955114" datatype="html">
         <source>Miembro añadido</source>
+      </trans-unit>
+      <trans-unit id="7919990431544626509" datatype="html">
+        <source>Esta versión de la app no puede hacerlo: actualiza la app.</source>
       </trans-unit>
       <trans-unit id="7921531086644889767" datatype="html">
         <source>¿Enviar a la papelera?</source>
@@ -3654,6 +3819,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8154432748397419093" datatype="html">
         <source>De 1 a <x id="INTERPOLATION" equiv-text="{{ maxDays }}"/> días antes de borrar definitivamente.</source>
       </trans-unit>
+      <trans-unit id="8157042892305690688" datatype="html">
+        <source>Copiar ahora</source>
+      </trans-unit>
       <trans-unit id="8167294030468848400" datatype="html">
         <source>Permisos de este fichero</source>
       </trans-unit>
@@ -3735,6 +3903,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8318826712667846673" datatype="html">
         <source>No hay espacio: faltan <x id="bytes" equiv-text="missing"/> en el Espacio</source>
       </trans-unit>
+      <trans-unit id="8326504025661285564" datatype="html">
+        <source>acceso parcial</source>
+      </trans-unit>
       <trans-unit id="8330499276216880723" datatype="html">
         <source>Ocultar el código</source>
       </trans-unit>
@@ -3749,6 +3920,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8363008318341591661" datatype="html">
         <source>Vinculado a tu cuenta.</source>
+      </trans-unit>
+      <trans-unit id="8364324402197624850" datatype="html">
+        <source><x id="files" equiv-text="event.files"/> ficheros · <x id="size" equiv-text="formatBytes(event.bytes)"/></source>
       </trans-unit>
       <trans-unit id="8365964164804052177" datatype="html">
         <source>Fichero que solo está en otra nube, omitido</source>
@@ -3867,6 +4041,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8574579601442992072" datatype="html">
         <source>Subidas</source>
       </trans-unit>
+      <trans-unit id="8582076789404467732" datatype="html">
+        <source>Copia de «<x id="job" equiv-text="job"/>»</source>
+      </trans-unit>
       <trans-unit id="859123595991345012" datatype="html">
         <source>¿Vincular un Dispositivo nuevo?</source>
       </trans-unit>
@@ -3968,6 +4145,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8848113807679868616" datatype="html">
         <source>Correcta</source>
+      </trans-unit>
+      <trans-unit id="8851012795560907556" datatype="html">
+        <source>Ver la copia «<x id="INTERPOLATION" equiv-text="{{ view.job.name }}"/>»</source>
       </trans-unit>
       <trans-unit id="8853482716979213755" datatype="html">
         <source>Este móvil · Device Cloud</source>
@@ -4196,6 +4376,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="9204126466737238819" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/> y a <x id="trashed" equiv-text="trashed"/>.</source>
+      </trans-unit>
+      <trans-unit id="920425896013484538" datatype="html">
+        <source>apareció vacío: no se aplica ningún borrado</source>
       </trans-unit>
       <trans-unit id="9215120802337492440" datatype="html">
         <source>No se ha podido leer el fichero: se ha movido, borrado o cambiado</source>

@@ -1,4 +1,5 @@
 import { _android, expect, type AndroidDevice, type Locator, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
@@ -208,4 +209,17 @@ export async function keepEvidence(title: string): Promise<void> {
   await keep(`${name}.png`, () => adb('exec-out', 'screencap', '-p'));
   await keep(`${name}.xml`, dumpXml);
   await keep(`${name}.windows.txt`, () => shell('dumpsys window windows'));
+}
+
+/** The log of this moment, for a case that goes on writing while it tidies up. Redacted as `run.sh` does with its own. */
+export async function keepLogcat(title: string): Promise<void> {
+  const folder = join(__dirname, '..', '.android', 'artifacts');
+  try {
+    await mkdir(folder, { recursive: true });
+    const log = await adb('logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash', '-t', '20000');
+    const redacted = execFileSync('bash', ['-c', 'source "$1"; redact', 'bash', join(__dirname, 'redact.sh')], { input: log, maxBuffer: 64 * 1024 * 1024 });
+    await writeFile(join(folder, `${title}.logcat.txt`), redacted);
+  } catch (error) {
+    console.warn(`no logcat of ${title}: ${String(error)}`);
+  }
 }

@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { inflateSync } from 'node:zlib';
 import { api } from '../support/nodes';
 import { adb, appId, serial, shell, until } from './adb';
-import { App, keepEvidence, launch, serverUrl, watchAppFailures } from './app';
+import { App, keepEvidence, keepLogcat, launch, serverUrl, watchAppFailures } from './app';
 import { documentsFolder, seed, write } from './media';
 import { notified } from './notifications';
 import * as server from './server';
@@ -49,8 +49,10 @@ async function status(): Promise<string> {
   return device.status.toLowerCase();
 }
 
+/** A screen that cannot be read says nothing about the dialog: read it again. */
 async function dialogOpen(): Promise<boolean> {
-  return (await dump()).some((node) => node.id === 'android:id/button1');
+  const screen = await until('the screen', async () => ({ open: (await dump()).some((node) => node.id === 'android:id/button1') }));
+  return screen.open;
 }
 
 /** A marker in logcat, to count only what comes after it without clearing the evidence of the run. */
@@ -497,6 +499,11 @@ test('links another user of the phone as another Device, which sees none of the 
     await phone.copy('Galeria', gallery);
     expect(await phone.onServer('Galeria')).toEqual([]);
     expect(await find(user!)).toContain('credential.bin');
+  } catch (error) {
+    // Now, with the second user still in front: the afterEach only sees the first one again.
+    await keepEvidence('second-user-failure');
+    await keepLogcat('second-user-failure');
+    throw error;
   } finally {
     phone.deviceId = firstPhone;
     // A failure while tidying up must not hide the one of the case.

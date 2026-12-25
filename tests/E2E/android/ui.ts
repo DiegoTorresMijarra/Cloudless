@@ -9,6 +9,7 @@ export interface UiNode {
   id: string;
   className: string;
   description: string;
+  app: string;
   enabled: boolean;
   x: number;
   y: number;
@@ -17,9 +18,15 @@ export interface UiNode {
 const unescape = (value: string) =>
   value.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
+/** Not in `/sdcard`, which belongs to a user of the phone and one of the cases changes the user in front. */
+const dumpFile = '/data/local/tmp/dc-ui.xml';
+
 export async function dumpXml(): Promise<string> {
-  await shell('rm -f /sdcard/dc-ui.xml; uiautomator dump /sdcard/dc-ui.xml >/dev/null 2>&1 || true');
-  return (await adb('exec-out', 'cat', '/sdcard/dc-ui.xml')).toString();
+  const said = await shell(`rm -f ${dumpFile}; uiautomator dump ${dumpFile} 2>&1 || true`);
+  const xml = (await adb('exec-out', `cat ${dumpFile} 2>/dev/null || true`)).toString();
+  // `uiautomator` exits 0 when it cannot read the screen: what it says is the only clue.
+  if (!xml.startsWith('<?xml')) throw new Error(`uiautomator dump gave no screen: ${said || '(no output)'}`);
+  return xml;
 }
 
 export async function dump(): Promise<UiNode[]> {
@@ -32,6 +39,7 @@ export async function dump(): Promise<UiNode[]> {
       id: get('resource-id'),
       className: get('class'),
       description: get('content-desc'),
+      app: get('package'),
       enabled: get('enabled') === 'true',
       x: Math.round((x1 + x2) / 2),
       y: Math.round((y1 + y2) / 2),
@@ -40,7 +48,25 @@ export async function dump(): Promise<UiNode[]> {
 }
 
 export async function waitNode(what: string, match: (node: UiNode) => boolean, timeoutMs = 30_000): Promise<UiNode> {
-  return until(what, async () => (await dump()).find((node) => node.enabled && match(node)), timeoutMs);
+  let screen = 'never read';
+  const probe = async () => {
+    const nodes = await dump();
+    screen = describe(nodes);
+    return nodes.find((node) => node.enabled && match(node));
+  };
+  try {
+    return await until(what, probe, timeoutMs);
+  } catch (error) {
+    const focus = await shell('dumpsys window | grep mCurrentFocus || true').catch(String);
+    throw new Error(`${(error as Error).message}\nlast screen read: ${screen}\n${focus}`);
+  }
+}
+
+/** The apps and texts on screen, for a failure message. Never what a field holds. */
+function describe(nodes: UiNode[]): string {
+  const apps = [...new Set(nodes.map((node) => node.app))].join(', ');
+  const texts = nodes.filter((node) => node.text && node.className !== 'android.widget.EditText').map((node) => node.text);
+  return `${apps} [${texts.slice(0, 20).join(' | ')}]`;
 }
 
 export async function tap(node: UiNode): Promise<void> {

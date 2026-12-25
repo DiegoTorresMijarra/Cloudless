@@ -28,7 +28,30 @@ kotlin {
     compilerOptions { jvmTarget = JvmTarget.JVM_21 }
 }
 
+// Robolectric would download its Android jar while the tests run (and Maven Central answers 429 in CI):
+// Gradle resolves and caches it like any other artifact, and the tests run offline.
+val robolectricAndroidAll: Configuration by configurations.creating {
+    isTransitive = false
+    isCanBeConsumed = false
+}
+val robolectricJars = tasks.register<Sync>("robolectricJars") {
+    from(robolectricAndroidAll)
+    into(layout.buildDirectory.dir("robolectric"))
+}
+
+tasks.withType<Test>().configureEach {
+    inputs.files(robolectricJars)
+    // The fake documents provider keeps its files on disk: without a UTF-8 locale the JVM mangles
+    // the names that are not ASCII.
+    environment("LC_ALL", "C.UTF-8")
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.path)
+    systemProperty("devicecloud.robolectric.android-all", libs.versions.robolectricAndroidAll.get())
+}
+
 dependencies {
+    robolectricAndroidAll(libs.robolectric.android.all)
+
     api(project(":engine"))
     api(project(":capacitor-android"))
     implementation(libs.androidx.work.runtime)

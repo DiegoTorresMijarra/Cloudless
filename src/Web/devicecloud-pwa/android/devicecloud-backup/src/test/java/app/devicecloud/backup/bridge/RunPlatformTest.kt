@@ -93,6 +93,8 @@ class RunPlatformTest {
         }
     }
 
+    private val TIMED_OUT = "foreground.timedOutAt"
+
     private fun progress() = RunProgress("job", RunPhase.Uploading, 1, 10, 100, 1000)
 
     private fun exemptFromBatteryOptimization() =
@@ -145,6 +147,47 @@ class RunPlatformTest {
         refusal = IllegalStateException("startForegroundService() not allowed")
 
         assertEquals(false to true, promotion())
+    }
+
+    private fun foregroundTimedOut(ago: Duration) = runBlocking {
+        graph.store.transaction { putConfig(TIMED_OUT, Instant.now().minus(ago).toString()) }
+    }
+
+    private fun timeoutRemembered() = runBlocking { graph.store.transaction { config(TIMED_OUT) } } != null
+
+    @Test
+    fun aSpentForegroundQuotaLeavesAShortSliceThoughTheAppIsExempt() {
+        exemptFromBatteryOptimization()
+        foregroundTimedOut(Duration.ofHours(23))
+
+        assertEquals(false to true, promotion())
+        assertEquals(emptyList<ForegroundInfo>(), foreground)
+    }
+
+    @Test
+    fun theForegroundQuotaIsBackADayLater() {
+        exemptFromBatteryOptimization()
+        foregroundTimedOut(Duration.ofHours(25))
+
+        assertEquals(true to false, promotion())
+    }
+
+    @Test
+    fun aVisibleAppPromotesAgainAfterTheTimeoutAndForgetsIt() {
+        graph.appVisible = { true }
+        foregroundTimedOut(Duration.ofHours(1))
+
+        assertEquals(true to false, promotion())
+        assertEquals(false, timeoutRemembered())
+    }
+
+    @Test
+    fun theShellStartingForgetsTheTimeoutOfTheForegroundService() {
+        foregroundTimedOut(Duration.ofHours(1))
+
+        graph.ensurePeriodicTick()
+
+        await("the timeout is forgotten") { !timeoutRemembered() }
     }
 
     @Test
@@ -317,6 +360,7 @@ class RunPlatformTest {
         service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         val stopped = shadowOf(service).isForegroundStopped to shadowOf(service).isStoppedBySelf
         await("the engine is told") { reason.isCompleted }
+        await("the timeout is remembered") { timeoutRemembered() }
         release.complete(Unit)
 
         assertEquals(true to true, stopped)

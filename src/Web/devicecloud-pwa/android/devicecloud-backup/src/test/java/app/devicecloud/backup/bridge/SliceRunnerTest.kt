@@ -63,6 +63,7 @@ class SliceRunnerTest {
     }
 
     private var holds = 0
+    private var timeouts = 0
 
     private fun runner(slice: RunSlice, stopBudget: KotlinDuration = 5.seconds) = SliceRunner(
         gate,
@@ -74,6 +75,7 @@ class SliceRunnerTest {
         { rechecked.send(it); rechecks.receive() },
         stopBudget,
         { holds++ },
+        { timeouts++ },
     )
 
     private fun progress(jobId: String = "wifi", files: Long = 0) =
@@ -392,6 +394,7 @@ class SliceRunnerTest {
 
         assertEquals(StopReason.ForegroundTimeout to false, seen)
         assertEquals(null to true, end to leaseIsFree())
+        assertEquals(1, timeouts)
     }
 
     @Test

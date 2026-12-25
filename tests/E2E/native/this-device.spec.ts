@@ -126,4 +126,70 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ]);
     });
   });
+
+  test.describe(`actualizar la app, tema ${colorScheme} (issue 0251)`, () => {
+    test.use({ colorScheme });
+
+    const offer = { version: '1.1.0', sizeBytes: 12 * 1024 * 1024 };
+
+    async function openLinked(page: Page, over: Partial<Awaited<ReturnType<typeof launch>>['phone']['update']> = {}, bridge: Parameters<typeof launch>[1] = NAS) {
+      const app = await launch(page, bridge);
+      app.server.devices.push(fakeDevice('d1', 'Pixel de Lucía'));
+      app.phone.status = { ...lucias };
+      Object.assign(app.phone.update, { offer }, over);
+      await open(page, app);
+      await expect(heading(page, 'Versión de la app')).toBeVisible();
+      return app;
+    }
+
+    test('actualización correcta: se descarga y se instala', async ({ page }) => {
+      const app = await openLinked(page);
+      await expect(page.getByText('Hay una versión nueva: 1.1.0 (12 MB)')).toBeVisible();
+      await expectNoA11yViolations(page, 'hay una versión nueva');
+      await button(page, 'Descargar').click();
+      await expect(page.getByText('La actualización está descargada y comprobada')).toBeVisible();
+      await expectNoA11yViolations(page, 'actualización descargada');
+      await button(page, 'Instalar').click();
+      await expect.poll(() => app.phone.update.installs).toBe(1);
+    });
+
+    test('mientras descarga, el indicador es indeterminado', async ({ page }) => {
+      await openLinked(page, { download: 'hang' });
+      await button(page, 'Descargar').click();
+      await expect(page.getByRole('progressbar', { name: 'Descarga de la actualización' })).not.toHaveAttribute('value');
+      await expect(button(page, 'Descargar')).toBeDisabled();
+      await expectNoA11yViolations(page, 'descargando');
+    });
+
+    for (const [download, text] of [
+      ['update_signature_mismatch', 'Este paquete no es una actualización válida de la app instalada'],
+      ['update_hash_mismatch', 'El APK descargado está dañado'],
+    ] as const) {
+      test(`APK rechazado (${download}): no se ofrece instalar`, async ({ page }) => {
+        const app = await openLinked(page, { download });
+        await button(page, 'Descargar').click();
+        await expect(page.getByRole('alert')).toContainText(text);
+        await expect(button(page, 'Instalar')).toHaveCount(0);
+        await expectNoA11yViolations(page, download);
+        expect(app.phone.update.installs).toBe(0);
+      });
+    }
+
+    test('permiso denegado: no es un error y la descarga se conserva', async ({ page }) => {
+      const app = await openLinked(page, { downloaded: true, install: 'unknown_sources_not_allowed' });
+      await button(page, 'Instalar').click();
+      await expect(page.getByRole('status').filter({ hasText: 'No se ha instalado nada' })).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expectNoA11yViolations(page, 'instalación no permitida');
+      await button(page, 'Instalar').click();
+      await expect.poll(() => app.phone.update.installs).toBe(1);
+    });
+
+    test('APK anterior a la PWA: lleva a la página de instalación en el navegador', async ({ page }) => {
+      await openLinked(page, {}, { ...NAS, withoutUpdates: true });
+      await expect(page.getByText(`${SERVER}/devices/install`)).toBeVisible();
+      await expect(button(page, 'Buscar actualizaciones')).toHaveCount(0);
+      await expectNoA11yViolations(page, 'actualizar desde el navegador');
+    });
+  });
 }

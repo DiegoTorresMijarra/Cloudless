@@ -159,7 +159,7 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
   permission_denied: $localize`No se concedió el permiso`,
   unsupported_provider: $localize`Esa carpeta no se puede copiar: elige una del almacenamiento del dispositivo`,
   regrant_mismatch: $localize`La carpeta elegida no es la de este origen: vuelve a elegir la misma`,
-  update_signature_mismatch: $localize`El APK descargado no está firmado con la misma clave que esta app: no se instala`,
+  update_signature_mismatch: $localize`Este paquete no es una actualización válida de la app instalada`,
   update_hash_mismatch: $localize`El APK descargado está dañado: vuelve a descargarlo`,
   unknown_sources_not_allowed: $localize`Permite «instalar apps desconocidas» para esta app en los ajustes de Android y vuelve a intentarlo`,
 };

@@ -64,6 +64,8 @@ export interface Bridge {
   /** Answer of `getShellConfig`, or the `code` it fails with. */
   readonly config?: ReturnType<typeof config>;
   readonly failure?: string;
+  /** An APK older than the PWA: the update methods do not exist. */
+  readonly withoutUpdates?: boolean;
 }
 
 /** What the fake server and the fake sign-in screen do; the tests change it on the fly. */
@@ -101,6 +103,16 @@ export interface FakePhone {
   status: { credentialState: string; deviceId?: string; deviceName?: string; ownerUserName?: string; ownerDisplayName?: string };
   /** `accept`/`reject` the native confirmation, or lose the response of the exchange. */
   link: 'accept' | 'reject' | 'lost';
+  update: {
+    /** What the server offers; none means up to date. */
+    offer?: { version: string; sizeBytes: number };
+    downloaded: boolean;
+    /** The code `downloadUpdate`/`installUpdate` reject with, once; `hang` never answers the download. */
+    download?: 'update_hash_mismatch' | 'update_signature_mismatch' | 'network' | 'hang';
+    install?: 'cancelled_by_user' | 'unknown_sources_not_allowed';
+    /** Calls of `installUpdate` that reached the system installer. */
+    installs: number;
+  };
 }
 
 /**
@@ -112,7 +124,7 @@ export async function launch(page: Page, bridge: Bridge) {
   const requests: { url: string; headers: Record<string, string> }[] = [];
   const calls: { method: string; options: unknown }[] = [];
   const server: FakeServer = { screen: 'approve', user: 'ana', offline: false, tokenRequests: [], devices: [] };
-  const phone: FakePhone = { status: { credentialState: 'none' }, link: 'accept' };
+  const phone: FakePhone = { status: { credentialState: 'none' }, link: 'accept', update: { downloaded: false, installs: 0 } };
   /** Link codes issued and not used: the Device to relink, or null for a new one. */
   const linkCodes = new Map<string, string | null>();
   let linked = 0;
@@ -134,6 +146,20 @@ export async function launch(page: Page, bridge: Bridge) {
     }
     phone.status = { credentialState: 'active', deviceId: id, deviceName, ownerUserName: user.userName, ownerDisplayName: user.displayName };
     return undefined;
+  };
+
+  const updatePhone = (method: string) => {
+    const update = phone.update;
+    const code = method === 'downloadUpdate' ? update.download : method === 'installUpdate' ? update.install : undefined;
+    if (code === 'hang') return 'hang';
+    if (code) {
+      if (method === 'downloadUpdate') update.download = undefined;
+      else update.install = undefined;
+      return { error: { code } };
+    }
+    if (method === 'downloadUpdate') update.downloaded = true;
+    if (method === 'installUpdate') update.installs++;
+    return { value: { installedVersion: '1.0.0', downloaded: update.downloaded, available: update.offer } };
   };
 
   const unlinkPhone = ({ mode }: { mode: string }) => {
@@ -227,7 +253,8 @@ export async function launch(page: Page, bridge: Bridge) {
   await page.exposeFunction('runPhone', (method: string, options: never) => {
     if (method === 'getDeviceStatus') return { value: { jobs: [], notices: [], battery: {}, notificationsAllowed: true, ...phone.status } };
     if (method === 'link') return { error: linkPhone(options), value: { deviceId: phone.status.deviceId } };
-    return { error: unlinkPhone(options), value: {} };
+    if (method === 'unlink') return { error: unlinkPhone(options), value: {} };
+    return updatePhone(method);
   });
   /** The isolated screen: the callback URL it would capture, or null if the user closes it. */
   await page.exposeFunction('showSignInScreen', (authorizeUrl: string) => {
@@ -257,6 +284,7 @@ export async function launch(page: Page, bridge: Bridge) {
             { name: 'getDeviceStatus', rtype: 'promise' },
             { name: 'link', rtype: 'promise' },
             { name: 'unlink', rtype: 'promise' },
+            ...(fake.withoutUpdates ? [] : ['checkForUpdate', 'downloadUpdate', 'installUpdate']).map((name) => ({ name, rtype: 'promise' })),
             { name: 'addListener', rtype: 'callback' },
             { name: 'removeListener', rtype: 'promise' },
           ],
@@ -279,6 +307,12 @@ export async function launch(page: Page, bridge: Bridge) {
         if (method === 'getDeviceStatus' || method === 'link' || method === 'unlink') {
           const result = await w['runPhone'](method, options);
           if (method !== 'getDeviceStatus') setTimeout(() => emit('statusChanged', {}));
+          if (result.error) throw Object.assign(new Error(result.error.code), result.error);
+          return result.value;
+        }
+        if (method === 'checkForUpdate' || method === 'downloadUpdate' || method === 'installUpdate') {
+          const result = await w['runPhone'](method, options);
+          if (result === 'hang') return new Promise(() => undefined);
           if (result.error) throw Object.assign(new Error(result.error.code), result.error);
           return result.value;
         }

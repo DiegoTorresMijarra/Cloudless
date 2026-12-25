@@ -48,4 +48,10 @@ internal val STATE_MIGRATIONS: List<Migration> = listOf({ db ->
         "UpdateState(Key TEXT PRIMARY KEY, Value TEXT NOT NULL)",
         "StatusNote(Key TEXT PRIMARY KEY, Severity TEXT NOT NULL, Json TEXT NOT NULL, At TEXT NOT NULL)",
     ).forEach { db.execSQL("CREATE TABLE $it") }
+}, { db ->
+    // What a plan needs to fill the local index: the time of the source and when a change was seen.
+    listOf("LocalRunEntry", "LocalPendingPlan").forEach { table ->
+        db.execSQL("ALTER TABLE $table ADD COLUMN SourceMtimeUtc TEXT")
+        db.execSQL("ALTER TABLE $table ADD COLUMN ChangeSeenAtUtc TEXT")
+    }
 })

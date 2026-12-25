@@ -154,7 +154,7 @@ class SourceScanner(
                 lastFullVerifyAt = null,
                 fullVerifyRequired = false,
                 lastProbe = null,
-                indexGeneration = 0,
+                indexGeneration = config("indexGeneration")?.toLongOrNull() ?: 0,
             )
             state.also { putSourceState(it) }
         }

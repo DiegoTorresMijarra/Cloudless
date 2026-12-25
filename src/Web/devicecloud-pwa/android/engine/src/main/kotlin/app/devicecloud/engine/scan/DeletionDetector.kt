@@ -3,9 +3,18 @@ package app.devicecloud.engine.scan
 import app.devicecloud.engine.gate.LeaseLost
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
+import app.devicecloud.engine.platform.AccessState
+import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.IndexState
+import app.devicecloud.engine.platform.LastProbe
 import app.devicecloud.engine.platform.MissingCheck
 import app.devicecloud.engine.platform.ProbeCache
+import app.devicecloud.engine.platform.SourceKind
+import app.devicecloud.engine.platform.SourceReader
+import app.devicecloud.engine.platform.SourceRef
+import app.devicecloud.engine.protocol.v1.AgentJob
+import app.devicecloud.engine.protocol.v1.AgentJobSource
+import app.devicecloud.engine.protocol.v1.DeleteMode
 import java.io.IOException
 
 /** @property next value of `afterPath` for the following batch; null when there is nothing left. */
@@ -34,6 +43,33 @@ class DeletionDetector(
         }.map { it.relativePath }
         val next = if (page.size >= settings.batchSize) page.last().relativePath else null
         return DeletionBatch(missing(scope, candidates), next)
+    }
+
+    /**
+     * Checks again, just before they are sent, the deletions of a plan saved earlier, maybe by another process. None
+     * is returned when what is stored of the source no longer allows deletions.
+     */
+    suspend fun stillMissing(
+        job: AgentJob,
+        source: AgentJobSource,
+        reader: SourceReader,
+        paths: List<String>,
+        permit: RunPermit,
+    ): List<String> {
+        val state = gate.transaction(permit) { sourceStates(job.id).firstOrNull { it.sourceName == source.name } }
+        val baseline = state?.rootIdentity ?: return emptyList()
+        val byVolume = reader.kind == SourceKind.MediaStore
+        val allowed = job.deleteMode == DeleteMode.PROPAGATE &&
+            state.clientPath == source.clientPath &&
+            state.deviceRootNodeId == job.deviceRootNodeId &&
+            state.baseline == BaselineState.Established &&
+            state.accessState == AccessState.Ok &&
+            state.lastScanComplete &&
+            (byVolume || state.lastProbe != LastProbe.SuspiciousEmpty)
+        if (!allowed) return emptyList()
+        val volumes = if (byVolume) baseline.volumes.keys else null
+        val scope = DeletionScope(job.id, source.name, SourceRef(source.clientPath), reader, "", baseline, volumes)
+        return missing(scope, paths.filter { volumes == null || reader.volumeOf(it) in volumes })
     }
 
     /** Only what is certainly gone: a name without an answer is not known to be missing. */

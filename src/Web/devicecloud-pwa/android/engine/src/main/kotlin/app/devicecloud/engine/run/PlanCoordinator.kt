@@ -1,15 +1,26 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.gate.LeaseLost
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.LocalRun
+import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.SourceReader
+import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StopSignal
 import app.devicecloud.engine.protocol.BackupProtocolClient
+import app.devicecloud.engine.protocol.ProtocolFailure
+import app.devicecloud.engine.protocol.failure
 import app.devicecloud.engine.protocol.v1.AgentJob
 import app.devicecloud.engine.protocol.v1.AgentJobSource
+import app.devicecloud.engine.protocol.v1.CancelRunRequest
+import app.devicecloud.engine.protocol.v1.OpenRunRequest
+import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolLimits
+import app.devicecloud.engine.protocol.v1.RunDto
+import app.devicecloud.engine.protocol.v1.RunState
 import app.devicecloud.engine.protocol.v1.RunTrigger
 import app.devicecloud.engine.scan.DeletionDetector
 import app.devicecloud.engine.scan.ScanSettings
@@ -18,7 +29,9 @@ import app.devicecloud.engine.schedule.Scheduler
 import java.io.IOException
 import java.util.UUID
 import kotlin.time.Duration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 sealed interface PlanOutcome {
     /** The plan is closed: what is left are the uploads and `complete`. */
@@ -42,6 +55,9 @@ sealed interface PlanOutcome {
     data object JobOutdated : PlanOutcome
 }
 
+/** `LocalRunEntry.result` of an entry that is left out of the plan: the uploads must skip it. */
+const val WITHDRAWN = "withdrawn"
+
 /**
  * The part of a run that goes from opening it to closing its plan (app-android.md §6). Each step is saved before
  * the server is told, so that another slice goes on from there.
@@ -49,16 +65,174 @@ sealed interface PlanOutcome {
 class PlanCoordinator(
     private val protocol: BackupProtocolClient,
     private val gate: RunGate,
-    private val scanner: SourceScanner,
-    private val detector: DeletionDetector,
+    scanner: SourceScanner,
+    detector: DeletionDetector,
     private val scheduler: Scheduler,
     private val clock: EngineClock,
-    private val stop: StopSignal,
-    private val readers: (AgentJobSource) -> SourceReader,
-    private val settings: ScanSettings = ScanSettings(),
+    stop: StopSignal,
+    readers: (AgentJobSource) -> SourceReader,
+    settings: ScanSettings = ScanSettings(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
-    private val pause: suspend (Duration) -> Unit = { delay(it) },
+    pause: suspend (Duration) -> Unit = { delay(it) },
 ) {
+    private val builder = PlanBuilder(gate, scanner, detector, clock, readers, settings)
+    private val sender = PlanSender(protocol, gate, detector, clock, stop, readers, settings, newId, pause)
+
     suspend fun run(job: AgentJob, trigger: RunTrigger, limits: ProtocolLimits, permit: RunPermit): PlanOutcome =
-        PlanOutcome.Stopped
+        try {
+            var outcome: PlanOutcome? = null
+            var attempts = 0
+            while (outcome == null && attempts++ < ATTEMPTS) outcome = attempt(job, trigger, limits, permit)
+            outcome ?: PlanOutcome.Interrupted(IOException("The plan was outdated $ATTEMPTS times in a row."))
+        } catch (_: LeaseLost) {
+            PlanOutcome.Stopped
+        } catch (e: ProtocolException) {
+            if (e.failure in LIMITS) {
+                scheduler.defer(e.retryAfter)
+                PlanOutcome.Deferred(e.retryAfter)
+            } else {
+                PlanOutcome.Interrupted(e)
+            }
+        } catch (e: IOException) {
+            PlanOutcome.Interrupted(e)
+        }
+
+    /** Null when the run had to be given up and another one opened. */
+    private suspend fun attempt(
+        job: AgentJob,
+        trigger: RunTrigger,
+        limits: ProtocolLimits,
+        permit: RunPermit,
+    ): PlanOutcome? {
+        val server = try {
+            call { openRun(OpenRunRequest(job.id, trigger)) }
+        } catch (e: ProtocolException) {
+            val code = e.failure.code
+            if (e.failure !in REJECTIONS || code == null) throw e
+            return PlanOutcome.Rejected(code)
+        }
+        scheduler.runOpened(job.id)
+        var run = when (val resumed = resume(job, server, trigger, permit)) {
+            Resumed.Outdated -> return PlanOutcome.JobOutdated
+            Resumed.Reopen -> return null
+            is Resumed.Run -> resumed.run
+        }
+        if (run.phase == RunPhase.Uploading || run.phase == RunPhase.Completing) return PlanOutcome.ReadyToUpload(run)
+        return try {
+            if (run.phase == RunPhase.Scanning) {
+                run = builder.build(run, job, limits, permit) ?: return PlanOutcome.Stopped
+            }
+            sender.send(run, job, limits, permit) ?: run {
+                cancel(server.id)
+                gate.transaction(permit) { end(run, RunPhase.Failed, "plan_outdated") }
+                null
+            }
+        } catch (e: ProtocolException) {
+            if (e.failure !in OVER) throw e
+            ended(run, e, permit)
+        }
+    }
+
+    /** The server says the run is no longer running. */
+    private suspend fun ended(run: LocalRun, error: ProtocolException, permit: RunPermit): PlanOutcome {
+        val remote = if (error.failure == ProtocolFailure.RUN_NOT_ACTIVE) call { getRun(run.serverRunId!!) } else null
+        val phase = if (remote?.state == RunState.CANCELLED) RunPhase.Cancelled else RunPhase.Failed
+        val reason = remote?.endReason ?: error.code
+        return PlanOutcome.Ended(gate.transaction(permit) { end(run, phase, reason) })
+    }
+
+    private sealed interface Resumed {
+        data class Run(val run: LocalRun) : Resumed
+
+        data object Outdated : Resumed
+
+        data object Reopen : Resumed
+    }
+
+    /** The local run that goes with the one of the server, by the phase of each. */
+    private suspend fun resume(job: AgentJob, server: RunDto, trigger: RunTrigger, permit: RunPermit): Resumed {
+        val mine = gate.transaction(permit) {
+            val unfinished = unfinishedRuns().filter { it.jobId == job.id }
+            unfinished.filter { it.serverRunId != server.id }.forEach { end(it, RunPhase.Failed, "superseded") }
+            val mine = unfinished.firstOrNull { it.serverRunId == server.id }
+            // Cut while its plan was being saved: what was saved of it is not trusted.
+            if (mine?.phase == RunPhase.Scanning) end(mine, RunPhase.Failed, "interrupted")
+            mine
+        }
+        if (mine != null && mine.phase != RunPhase.Scanning) return Resumed.Run(mine)
+        if (mine == null && server.state == RunState.UPLOADING) {
+            return Resumed.Run(create(job, server, trigger, RunPhase.Uploading, permit))
+        }
+        // The copy of the Job is older: its sources and destination may not be the ones of the run.
+        if (server.jobRevision > job.revision) return Resumed.Outdated
+        if (server.jobRevision < job.revision) {
+            cancel(server.id)
+            return Resumed.Reopen
+        }
+        // A plan the server holds in part cannot be rebuilt: the totals of the close would not match.
+        if (server.acceptedBatches > 0) {
+            gate.transaction(permit) { deletePendingPlan(job.id) }
+            cancel(server.id)
+            return Resumed.Reopen
+        }
+        gate.transaction(permit) {
+            // What was left of a plan made for another revision of the Job no longer holds.
+            val latest = runs(job.id).firstOrNull()
+            if (latest != null && latest.jobRevision != server.jobRevision.toLong()) deletePendingPlan(job.id)
+        }
+        return Resumed.Run(create(job, server, trigger, RunPhase.Scanning, permit))
+    }
+
+    private suspend fun create(
+        job: AgentJob,
+        server: RunDto,
+        trigger: RunTrigger,
+        phase: RunPhase,
+        permit: RunPermit,
+    ): LocalRun {
+        val run = LocalRun(
+            id = newId(),
+            jobId = job.id,
+            jobRevision = server.jobRevision.toLong(),
+            serverRunId = server.id,
+            trigger = trigger.name,
+            kind = RunKind.Normal,
+            phase = phase,
+            scanId = newId(),
+            startedAt = clock.wallNow(),
+            finishedAt = null,
+            endReason = null,
+            statsJson = null,
+        )
+        gate.transaction(permit) { putRun(run) }
+        return run
+    }
+
+    private fun StateTransaction.end(run: LocalRun, phase: RunPhase, reason: String?): LocalRun {
+        // A plan that never closed did not reach the server whole: its rest is not something to continue with.
+        if (run.phase != RunPhase.Uploading && run.phase != RunPhase.Completing) deletePendingPlan(run.jobId)
+        return run.copy(phase = phase, finishedAt = clock.wallNow(), endReason = reason).also { putRun(it) }
+    }
+
+    private suspend fun cancel(serverRunId: String) = call { cancel(serverRunId, CancelRunRequest(false, null)) }
+
+    private suspend fun <T> call(block: BackupProtocolClient.() -> T): T =
+        withContext(Dispatchers.IO) { protocol.block() }
+
+    private companion object {
+        const val ATTEMPTS = 3
+        val LIMITS = setOf(ProtocolFailure.RATE_LIMITED, ProtocolFailure.RUN_LIMIT_EXCEEDED, ProtocolFailure.THROTTLED)
+        val REJECTIONS = setOf(
+            ProtocolFailure.JOB_DISABLED,
+            ProtocolFailure.JOB_TARGET_UNAVAILABLE,
+            ProtocolFailure.JOB_NOT_AUTHORIZED,
+            ProtocolFailure.JOB_NOT_FOUND,
+        )
+        val OVER = setOf(
+            ProtocolFailure.RUN_NOT_ACTIVE,
+            ProtocolFailure.RUN_NOT_FOUND,
+            ProtocolFailure.JOB_NOT_FOUND,
+            ProtocolFailure.GONE,
+        )
+    }
 }

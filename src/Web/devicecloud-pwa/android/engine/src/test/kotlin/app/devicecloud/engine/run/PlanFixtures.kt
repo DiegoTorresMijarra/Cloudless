@@ -33,7 +33,8 @@ import app.devicecloud.engine.scan.aJob
 import app.devicecloud.engine.schedule.Scheduler
 import app.devicecloud.engine.session.SessionState
 import java.io.IOException
-import java.lang.reflect.Proxy
+import app.devicecloud.engine.protocol.v1.CompleteRunRequest
+import app.devicecloud.engine.protocol.v1.ReplanRequest
 import kotlin.time.Duration
 import kotlinx.coroutines.runBlocking
 
@@ -56,20 +57,27 @@ internal class FakeBackup(private val world: ScanWorld) {
     var beforeBatch: () -> Unit = {}
     private var sent = 0
 
-    val client: BackupProtocolClient = Proxy.newProxyInstance(
-        BackupProtocolClient::class.java.classLoader,
-        arrayOf(BackupProtocolClient::class.java),
-    ) { _, method, args ->
-        when (method.name) {
-            "openRun" -> open(args!![0] as OpenRunRequest)
-            "getRun" -> run!!
-            "submitBatch" -> submit(args!![1] as ManifestBatchRequest)
-            "closePlan" -> close(args!![1] as ClosePlanRequest)
-            "listPendingUploads" -> emptySequence<PendingUpload>()
-            "cancel" -> (args!![1] as CancelRunRequest).let { cancels += it; run = null; null }
-            else -> error("Not expected: ${method.name}")
+    /** Not a proxy: it would wrap the `IOException`s, which Kotlin does not declare. */
+    val client: BackupProtocolClient = object : BackupProtocolClient {
+        override fun openRun(request: OpenRunRequest) = open(request)
+        override fun getRun(runId: String) = run!!
+        override fun submitBatch(runId: String, batch: ManifestBatchRequest) = submit(batch)
+        override fun closePlan(runId: String, request: ClosePlanRequest) = close(request)
+        override fun listPendingUploads(runId: String) = emptySequence<PendingUpload>()
+        override fun cancel(runId: String, request: CancelRunRequest) {
+            cancels += request
+            run = null
         }
-    } as BackupProtocolClient
+
+        override fun getProtocol() = unexpected()
+        override fun getJobs(etag: String?) = unexpected()
+        override fun replan(runId: String, request: ReplanRequest) = unexpected()
+        override fun complete(runId: String, request: CompleteRunRequest) = unexpected()
+        override fun getUpload(uploadId: String) = unexpected()
+        override fun finalizeUpload(uploadId: String) = unexpected()
+    }
+
+    private fun unexpected(): Nothing = error("Not expected")
 
     private fun open(request: OpenRunRequest): RunDto {
         calls += "open"

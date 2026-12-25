@@ -184,7 +184,8 @@ class PlanCoordinatorTest {
         val outcome = world.plan()
 
         assertEquals(PlanOutcome.Deferred(600.seconds), outcome)
-        assertTrue(kotlinx.coroutines.runBlocking { world.scheduler.due() }.isEmpty())
+        // `due()` does not look at the hold: `enqueue()` is who respects it.
+        assertTrue(world.read { config("scheduler.runHold") } != null)
     }
 
     // Scenario: a plan too large (250000 candidates against planMaxEntries 200000, scaled down).
@@ -209,6 +210,7 @@ class PlanCoordinatorTest {
         assertEquals(51, world.pending().size)
         assertEquals(listOf(PlanItemKind.Deletion), world.pending().takeLast(1).map { it.kind })
         world.complete()
+        world.scan.clock.advance(Duration.ofHours(1))
         // Not scanned again: a file that appears now waits for the next scan.
         world.write("h")
         server.received.clear()

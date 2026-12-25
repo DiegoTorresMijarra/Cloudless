@@ -152,6 +152,21 @@ class BackupSliceTest {
     }
 
     @Test
+    fun aCopyNowTheSystemNeverStartedIsDoneByTheNextTick() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+
+        // Asked for, and lost before anything ran it: a restart of the phone with the order still waiting.
+        AgentRunCommands(graph).runNow(JOB)
+        startTheTick()
+        await(WorkManagerScheduler.TICK) { it.state == WorkInfo.State.ENQUEUED && server.requests.count { r -> "jobs" in r } > 1 }
+        runTheWork()
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(emptyList<PendingUserRun>(), graph.store.transaction { pendingUserRuns() })
+    }
+
+    @Test
     fun aDueJobIsCopiedAndTheIndexIsConfirmed() {
         server.jobs = listOf(server.job(JOB, PHOTOS))
 

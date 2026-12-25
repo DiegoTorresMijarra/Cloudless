@@ -8,6 +8,7 @@ import app.devicecloud.engine.platform.AccessState
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.RunRequest
 import app.devicecloud.engine.platform.RunRequestReason
@@ -700,5 +701,19 @@ class SchedulerTest {
         tick()
 
         assertEquals(listOf("clockSkew"), runBlocking { store.transaction { statusNotes().map { it.key } } })
+    }
+
+    @Test
+    fun `a copy now that is still pending is enqueued by the tick, without conditions, until it is done`() {
+        serve(job(wifiOnly = true))
+        ranAgo(1)
+        runBlocking { store.transaction { putPendingUserRun(PendingUserRun("job", clock.wallNow())) } }
+
+        tick()
+        assertEquals(listOf(request(reason = RunRequestReason.RunRequested)), background.runs)
+
+        runBlocking { store.transaction { deletePendingUserRun("job") } }
+        tick()
+        assertEquals(1, background.runs.size)
     }
 }

@@ -589,6 +589,8 @@ Constantes del motor en `EngineSettings` (no las cambia la PWA) **(propuestas lo
 | PWA | Vitest del envoltorio del puente (`notAvailable` en el navegador), pantallas nuevas con Playwright en modo navegador simulando el puente, axe | `src/Web/devicecloud-pwa`, `tests/E2E` |
 | Móvil real (S3) | Ajuste de la estrategia con la medición (0258) y lista de comprobación de §16.1 | issues 0258 y 0257 (manual) |
 
+**Emulador de los instrumentados del plugin** (parte de 0254): `android/emulator-tests.sh [--api 36|29]` instala con `sdkmanager` la imagen `google_apis` x86_64 (admite `adb root`), crea un AVD desechable, espera al arranque y al almacenamiento, desactiva las animaciones y ejecuta `:devicecloud-backup:connectedDebugAndroidTest`; también vale en local, con KVM. En la CI, job `android-instrumented`: API 36 en el push a la rama por defecto y en `workflow_dispatch`, que añade la API 29; no corre en los PR. La entrada `only_android` deja solo los jobs de Android.
+
 ### 16.1 Lista de comprobación en el móvil real
 
 La ejecuta el usuario con el material de S3 (`spikes/s3-android/`) y la app de E7 en al menos un móvil con Android 15 o posterior, y anota los resultados en `docs/research/07-spike-s3-android.md` (que crea 0006):

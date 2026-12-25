@@ -154,6 +154,7 @@ Ningún ADR enumera las dependencias de la app. Lista mínima aceptada por el us
 | `com.squareup.okhttp3:okhttp` | `:engine` | `HttpURLConnection` no admite `PATCH`, que tus necesita; OkHttp es JVM puro y respeta la configuración de seguridad de red de Android |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | `:engine` | El motor usa corrutinas (`Flow`, `Mutex`, `NonCancellable`) y, al ser JVM, tiene que declararla de forma explícita (decisión del usuario U4, 2026-11-10) |
 | `org.json:json` | `:engine`, como `compileOnly` y `testImplementation` | JSON de los DTOs. En el APK se usa la copia de `org.json` que ya trae Android (el artefacto no entra en el APK, para no duplicar clases de la plataforma); en los tests JVM, el artefacto (decisión del usuario U4, 2026-11-10) |
+| `androidx.appcompat:appcompat` | `:app` | `MainActivity` extiende la `BridgeActivity` de Capacitor, que es una `AppCompatActivity`; ya la trae Capacitor y se declara como dependencia directa ([Q147](../research/05-preguntas-resueltas.md#q147)) |
 | `androidx.webkit` | `:app`, `:devicecloud-backup` | Ya la trae Capacitor; se usa para comprobar `WEB_MESSAGE_LISTENER` (§3.5) |
 | Tests: JUnit 4, Robolectric, AndroidX Test (`runner`, `core`, `ext-junit`), UI Automator, `okhttp3:mockwebserver` | Solo tests | Decisión del usuario (Robolectric, emulador); UI Automator para los selectores del sistema en el emulador |
 

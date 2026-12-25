@@ -77,6 +77,7 @@ class KeystoreCredentialStoreInstrumentedTest {
     }
 
     @Test
+    @LocksTheDevice
     fun savesAndLoadsWithTheScreenLocked() {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         save()
@@ -98,23 +99,42 @@ class KeystoreCredentialStoreInstrumentedTest {
     private fun removePin(keyguard: KeyguardManager) {
         device.executeShellCommand("locksettings clear --old $PIN")
         waitUntil("the PIN is removed") { !keyguard.isDeviceSecure }
-        // Without a PIN the device counts as unlocked while the keyguard still covers every window, and a
-        // dismissal asked before the screen is awake leaves its PIN pad there for the rest of the run.
-        device.executeShellCommand("input keyevent KEYCODE_WAKEUP")
-        waitUntil("the screen is on") { device.isScreenOn }
-        waitUntil("the keyguard is gone") {
-            device.executeShellCommand("wm dismiss-keyguard")
-            !keyguard.isKeyguardLocked
-        }
+        dismissKeyguard(keyguard)
         assertFalse(keyguard.isDeviceSecure)
     }
 
-    private fun waitUntil(what: String, condition: () -> Boolean) {
-        val limit = SystemClock.elapsedRealtime() + 30_000
+    /**
+     * Without a PIN the device counts as unlocked while the keyguard still covers every window, and on
+     * API 29 a PIN pad already shown outlives the PIN: `wm dismiss-keyguard` does nothing with it. Back
+     * hides the pad and turning the screen off resets the keyguard, so each new attempt does both.
+     */
+    private fun dismissKeyguard(keyguard: KeyguardManager) {
+        val limit = SystemClock.elapsedRealtime() + 60_000
+        while (true) {
+            device.executeShellCommand("input keyevent KEYCODE_WAKEUP")
+            waitUntil("the screen is on") { device.isScreenOn }
+            device.executeShellCommand("wm dismiss-keyguard")
+            if (holdsWithin(5_000) { !keyguard.isKeyguardLocked }) return
+            check(SystemClock.elapsedRealtime() < limit) {
+                "Timed out waiting until the keyguard is gone. ${Screen.describe("keyguard")}"
+            }
+            device.pressBack()
+            device.executeShellCommand("input keyevent KEYCODE_SLEEP")
+            waitUntil("the screen is off") { !device.isScreenOn }
+        }
+    }
+
+    private fun holdsWithin(millis: Long, condition: () -> Boolean): Boolean {
+        val limit = SystemClock.elapsedRealtime() + millis
         while (!condition()) {
-            check(SystemClock.elapsedRealtime() < limit) { "Timed out waiting until $what. ${Screen.describe("keyguard")}" }
+            if (SystemClock.elapsedRealtime() >= limit) return false
             SystemClock.sleep(100)
         }
+        return true
+    }
+
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        check(holdsWithin(30_000, condition)) { "Timed out waiting until $what. ${Screen.describe("keyguard")}" }
     }
 
     private companion object {

@@ -50,7 +50,7 @@ internal class RateBudgetInterceptor(private val state: ChannelState, private va
 }
 
 /**
- * A token bucket whose tokens come back one minute after being spent, so that no window of one minute holds more than
+ * An allowance whose units come back one minute after being spent, so that no window of one minute holds more than
  * `floor(published * 0.8)` requests.
  */
 internal class RequestBudget(private val clock: ChannelClock, published: Int) {

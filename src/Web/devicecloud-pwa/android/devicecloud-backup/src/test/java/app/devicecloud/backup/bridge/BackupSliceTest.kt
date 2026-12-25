@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.SourceEntry
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
@@ -124,6 +125,28 @@ class BackupSliceTest {
 
         listening.cancelAndJoin()
         assertEquals(1 to 2, closed to changes.size)
+    }
+
+    @Test
+    fun aCopyAskedForRightAfterStoppingIsDoneOnceTheStoppedOneHasLeft() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        graph.sourceReaders = { listOf(PausedScan(InMemorySourceReader(files), reached, release)) }
+        val stopped = launch(Dispatchers.IO) { graph.copyNow(JOB, context, graph.runControl.open()) }
+        reached.await()
+
+        graph.stopByUser().join()
+        // The stopped copy has not left yet: this one only leaves its order.
+        graph.copyNow(JOB, context, graph.runControl.open())
+        release.complete(Unit)
+        stopped.join()
+        assertEquals("completed before the continuation", emptyList<String>(), server.completed)
+
+        runTheWork()
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(emptyList<PendingUserRun>(), graph.store.transaction { pendingUserRuns() })
     }
 
     @Test

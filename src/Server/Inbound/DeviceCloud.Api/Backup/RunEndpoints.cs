@@ -185,7 +185,7 @@ public static class RunEndpoints
                 if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
                 var page = result.Value!;
                 return Results.Json(new PendingUploadsResponse(
-                    [.. page.Items.Select(i => new PendingUploadDto(i.EntryId, i.Source, i.Path, i.Size, i.Sha256, i.UploadId))], page.NextCursor), ProtocolJson.Options);
+                    [.. page.Items.Select(i => new PendingUploadDto(i.EntryId, i.Source, i.Path, i.Size, ContentHash.Prefix + i.Sha256, i.UploadId))], page.NextCursor), ProtocolJson.Options);
             })
             .RequireDeviceSession("runs.uploads");
         return routes;

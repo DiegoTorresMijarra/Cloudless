@@ -55,6 +55,9 @@ public sealed class FakeBackupServer(Guid jobId) : IBackupProtocolClient
     public readonly List<CancelRunRequest> Cancels = [];
     public Action? OnClose;
     public bool LoseCompleteResponse;
+
+    /// <summary>Lists the pending uploads with the bare hex, as the servers before the fix did.</summary>
+    public bool BareHashes;
     public int Opened;
     public RunState State = RunState.Planning;
 
@@ -117,8 +120,10 @@ public sealed class FakeBackupServer(Guid jobId) : IBackupProtocolClient
         await Task.CompletedTask;
         foreach (var (id, e) in _entries.ToList())
         {
-            if (!Done.ContainsKey(e.UploadId) && !Mismatched.ContainsKey(e.UploadId))
-                yield return new PendingUploadDto(id, e.Source, e.Path, e.Size, e.Sha256.Replace(ContentHash.Prefix, "", StringComparison.Ordinal), e.UploadId);
+            if (Done.ContainsKey(e.UploadId) || Mismatched.ContainsKey(e.UploadId))
+                continue;
+            var hash = BareHashes ? e.Sha256.Replace(ContentHash.Prefix, "", StringComparison.Ordinal) : e.Sha256;
+            yield return new PendingUploadDto(id, e.Source, e.Path, e.Size, hash, e.UploadId);
         }
     }
 

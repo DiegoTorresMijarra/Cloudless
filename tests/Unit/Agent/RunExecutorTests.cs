@@ -330,6 +330,33 @@ public sealed class RunExecutorTests : IAsyncLifetime
         Assert.Equal(3, (await IndexAsync()).Count(e => e.State == IndexEntryState.Confirmed));
     }
 
+    [Theory]
+    [InlineData(false)] // "sha256:<hex>", as the protocol says
+    [InlineData(true)] // bare hex, as the servers before the fix answered
+    public async Task A_resumed_run_takes_the_listed_hash_in_either_form_and_sends_each_file_once(bool bare)
+    {
+        _server.BareHashes = bare;
+        for (var i = 0; i < 3; i++)
+            Write($"f{i}.txt", $"content {i}");
+        _tus.Before = _ => throw new HttpRequestException("cut");
+        await Assert.ThrowsAsync<HttpRequestException>(() => RunAsync());
+        // The upload ids on the server are no longer the saved ones, so the agent takes size, hash and id from the list.
+        var run = Assert.Single(await _state.GetUnfinishedRunsAsync(Ct));
+        await _state.SaveRunEntriesAsync([.. (await _state.GetRunEntriesAsync(run.Id, Ct)).Select(e => e with { UploadId = "stale" })], Ct);
+        _tus.Before = null;
+        _tus.Requests.Clear();
+
+        var outcome = await RunAsync();
+
+        Assert.Equal(RunStatus.Completed, outcome.Status);
+        Assert.Equal(3, _tus.Requests.Count);
+        Assert.Empty(_server.Mismatched);
+        Assert.All(_tus.Requests, r => Assert.Matches("^sha256:[0-9a-f]{64}$", r.Sha256));
+        var index = await IndexAsync();
+        Assert.Equal(3, index.Count(e => e.State == IndexEntryState.Confirmed));
+        Assert.Equal(Hash("content 0"), index.Single(e => e.RelativePath == "f0.txt").Sha256);
+    }
+
     private static ProtocolException Unavailable() => new(HttpStatusCode.ServiceUnavailable, null, true, null, null);
 
     private void Write(string name, string content) =>

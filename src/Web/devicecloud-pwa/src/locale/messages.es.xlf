@@ -2334,6 +2334,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5458903245739901590" datatype="html">
         <source>Descarga de la actualización</source>
       </trans-unit>
+      <trans-unit id="5463457775120441600" datatype="html">
+        <source>El APK descargado no está firmado con la misma clave que esta app: no se instala</source>
+      </trans-unit>
       <trans-unit id="5467035578593518722" datatype="html">
         <source>Job eliminado.</source>
       </trans-unit>

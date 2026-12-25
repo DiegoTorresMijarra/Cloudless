@@ -5,6 +5,10 @@ import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.StopController
+import app.devicecloud.engine.tus.UploadRequest
+import app.devicecloud.engine.tus.UploadOutcome
+import app.devicecloud.engine.run.FileUploader
+import app.devicecloud.engine.platform.StopSignal
 import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
 import app.devicecloud.engine.platform.fakes.InMemorySourceReader
 import app.devicecloud.engine.platform.fakes.RecordingBackgroundScheduler
@@ -51,6 +55,11 @@ class RunContractTest {
 
     /** The path and the offset of every read of content, in order. */
     private val reads = mutableListOf<Pair<String, Long>>()
+
+    private val requests = mutableListOf<UploadRequest>()
+
+    /** Runs before each upload. */
+    private var beforeUpload: () -> Unit = {}
 
     /** Asks to stop while the second chunk of this path is being read. */
     private var stopIn: String? = null
@@ -107,6 +116,51 @@ class RunContractTest {
         assertEquals(IndexState.Confirmed, state(jobId, sourceName, "d"))
     }
 
+    private fun newJob(): Pair<AgentJob, String> {
+        val sourceName = "docs-${UUID.randomUUID()}"
+        val jobId = RealServer.createJob("run-$sourceName", sourceName)
+        val served = (protocol.getJobs(null) as JobsResult.Modified).value.jobs.single { it.id == jobId }
+        val folder = InMemorySourceReader.folder("primary", world.folder)
+        return served.copy(sources = listOf(AgentJobSource(sourceName, folder.clientPath, null))) to sourceName
+    }
+
+    private fun oneAtATime() = protocol.getProtocol().limits.copy(maxConcurrentUploads = 1)
+
+    @Test
+    fun `files gone after the plan leave no upload open behind`() {
+        val (job, sourceName) = newJob()
+        val names = List(20) { "f%02d".format(it) }
+        names.forEach { world.write(it, "$it-${UUID.randomUUID()}") }
+        beforeUpload = {
+            beforeUpload = {}
+            names.take(8).forEach { world.files.delete("primary", "${world.folder}/$it") }
+        }
+
+        var outcome = run(job, oneAtATime())
+        repeat(2) { if (outcome !is RunOutcome.Completed) outcome = run(job, oneAtATime()) }
+
+        assertEquals(
+            emptyList<String>(),
+            names.drop(8).filter { state(job.id, sourceName, it) != IndexState.Confirmed },
+        )
+        completed(outcome)
+    }
+
+    @Test
+    fun `an abandoned upload is no longer open in the server`() {
+        val (job, _) = newJob()
+        world.write("big", "${UUID.randomUUID()}".repeat(3 * RUN_CHUNK / 36))
+        stopIn = "big"
+        assertEquals(RunOutcome.Stopped, run(job, oneAtATime()))
+        val request = requests.single()
+        assertEquals("receiving", protocol.getUpload(request.uploadId).state)
+
+        // Without its location, as an adopted upload.
+        tus.abandon(request.copy(location = null), StopController())
+
+        assertEquals("ready", protocol.getUpload(request.uploadId).state)
+    }
+
     private fun run(job: AgentJob, limits: ProtocolLimits): RunOutcome {
         val executor = RunExecutor(
             protocol,
@@ -125,8 +179,19 @@ class RunContractTest {
             world.stop,
             { world.reader },
             FakeDeviceConditions(),
-            { request, source, stop, onLocation ->
-                tus.upload(request, watched(request.nodePath.substringAfter('/'), source), stop, onLocation)
+            object : FileUploader {
+                override fun upload(
+                    request: UploadRequest,
+                    source: UploadSource,
+                    stop: StopSignal,
+                    onLocation: (String) -> Unit,
+                ): UploadOutcome {
+                    requests += request
+                    beforeUpload()
+                    return tus.upload(request, watched(request.nodePath.substringAfter('/'), source), stop, onLocation)
+                }
+
+                override fun abandon(request: UploadRequest, stop: StopSignal) = tus.abandon(request, stop)
             },
             limiter,
             world.settings,

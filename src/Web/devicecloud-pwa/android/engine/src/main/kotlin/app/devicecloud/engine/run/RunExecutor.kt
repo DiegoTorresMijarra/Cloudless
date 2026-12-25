@@ -57,6 +57,12 @@ import org.json.JSONObject
 /** One file through tus; `TusUploader::upload` is the real one. */
 fun interface FileUploader {
     fun upload(request: UploadRequest, source: UploadSource, stop: StopSignal, onLocation: (String) -> Unit): UploadOutcome
+
+    /**
+     * Gives up the upload of an entry that will not be sent: the resource it may hold counts against the open uploads of
+     * the Device until the server drops it. It may fail with an `IOException`.
+     */
+    fun abandon(request: UploadRequest, stop: StopSignal) {}
 }
 
 sealed interface RunOutcome {

@@ -64,6 +64,25 @@ private class UploadWorld {
     /** Runs before the content is read; a non null answer is the answer of the upload. */
     var intercept: (UploadRequest, app.devicecloud.engine.platform.StopSignal) -> UploadOutcome? = { _, _ -> null }
 
+    /** Runs once the upload has a resource. */
+    var located: (UploadRequest) -> Unit = {}
+    val abandoned = CopyOnWriteArrayList<UploadRequest>()
+    var abandonError: IOException? = null
+
+    private val files = object : FileUploader {
+        override fun upload(
+            request: UploadRequest,
+            source: UploadSource,
+            stop: app.devicecloud.engine.platform.StopSignal,
+            onLocation: (String) -> Unit,
+        ) = this@UploadWorld.upload(request, source, stop, onLocation)
+
+        override fun abandon(request: UploadRequest, stop: app.devicecloud.engine.platform.StopSignal) {
+            abandoned += request
+            abandonError?.let { throw it }
+        }
+    }
+
     private fun upload(
         request: UploadRequest,
         source: UploadSource,
@@ -76,6 +95,7 @@ private class UploadWorld {
             if (request.uploadId in server.committed) return UploadOutcome.Confirmed(UploadResult.CREATED)
             intercept(request, stop)?.let { return it }
             onLocation("/tus/${request.uploadId}")
+            located(request)
             val bytes = source.open(0).use { it.readNBytes(request.size.toInt()) }
             if (ContentHash.PREFIX + sha(bytes) != request.sha256.toString()) {
                 server.mismatched += "e-" + request.nodePath.removePrefix("docs/")
@@ -99,7 +119,7 @@ private class UploadWorld {
         scan.stop,
         { world.reader },
         conditions,
-        ::upload,
+        files,
         limiter,
         scan.settings,
         { "id-${ids.incrementAndGet()}" },
@@ -303,6 +323,40 @@ class RunExecutorTest {
         assertEquals(RunPhase.Failed, u.world.lastRun().phase)
         assertTrue(u.world.note("quota_exceeded:job-1") != null)
         listOf("a", "b", "c").forEach { assertNotEquals(IndexState.Confirmed, u.state(it)) }
+    }
+
+    private fun adoptable(path: String) = PendingUpload(
+        "e-$path", "docs", path, 1, ContentHash.parse(ContentHash.PREFIX + sha(path.toByteArray())), "u-$path",
+    )
+
+    private fun runOpenInTheServer() {
+        u.server.run = RunDto("run-9", "job-1", RunState.UPLOADING, null, 1, u.scan.clock.wallNow(), 0, 0)
+    }
+
+    @Test
+    fun `the adopted upload of a file that is gone is abandoned, and a failure to do so changes nothing else`() {
+        u.world.write("x")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("gone")
+        u.server.pendingUploads += adoptable("x")
+        u.abandonError = IOException("no answer")
+
+        completed(u.run())
+
+        assertEquals(listOf("u-gone"), u.abandoned.map { it.uploadId })
+        assertEquals("client_error", u.entry("gone").result)
+        assertEquals(IndexState.Confirmed, u.state("x"))
+    }
+
+    @Test
+    fun `an upload refused for good is abandoned at its resource`() {
+        u.world.write("a", "b")
+        u.located = { if (it.nodePath == "docs/a") throw ProtocolException(400, "upload_metadata_mismatch") }
+
+        completed(u.run())
+
+        assertEquals("upload_failed", u.entry("a").result)
+        assertEquals(listOf("/tus/${u.entry("a").uploadId}"), u.abandoned.map { it.location })
     }
 
     @Test

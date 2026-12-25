@@ -19,6 +19,7 @@ import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolHeaders
 import app.devicecloud.engine.protocol.v1.TusMetadataKeys
 import app.devicecloud.engine.protocol.v1.UploadStatus
+import app.devicecloud.engine.run.FileUploader
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -74,19 +75,24 @@ class TusUploader(
     private val limiter: BandwidthLimiter = BandwidthLimiter(),
     private val chunkMaxBytes: Long = CHUNK_MAX_BYTES,
     private val clock: ChannelClock = SystemChannelClock,
-) {
+) : FileUploader {
+    fun upload(request: UploadRequest, source: UploadSource, stop: StopSignal = StopController()): UploadOutcome =
+        upload(request, source, stop) {}
+
     /** Blocks until the upload is over. [onLocation] gets the resource as soon as it is known, to resume it later. */
-    fun upload(
+    override fun upload(
         request: UploadRequest,
         source: UploadSource,
-        stop: StopSignal = StopController(),
-        onLocation: (String) -> Unit = {},
+        stop: StopSignal,
+        onLocation: (String) -> Unit,
     ): UploadOutcome = try {
         Transfer(request, source, stop, onLocation).run()
     } catch (e: IOException) {
         if (e is UploadSourceException || !stop.isStopped) throw e
         UploadOutcome.Stopped
     }
+
+    override fun abandon(request: UploadRequest, stop: StopSignal) {}
 
     private inner class Transfer(
         private val entry: UploadRequest,

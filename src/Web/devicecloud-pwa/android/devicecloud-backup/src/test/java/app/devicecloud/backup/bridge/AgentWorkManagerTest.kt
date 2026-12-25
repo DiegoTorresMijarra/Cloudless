@@ -11,7 +11,9 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestDriver
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.devicecloud.backup.platform.defaultNetwork
 import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.schedule.RunConditions
 import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.RunKind
@@ -156,6 +158,8 @@ class AgentWorkManagerTest {
 
     @Test
     fun aRunWithPendingWorkIsFollowedByAnotherWithTheSameConditions() {
+        // What the driver says of the constraints has to be true for the slice too, which checks the Device.
+        defaultNetwork(NET_CAPABILITY_NOT_METERED)
         link()
         serveJobs(::wifiOnlyHourlyJob)
         ranTwoHoursAgo()
@@ -174,6 +178,16 @@ class AgentWorkManagerTest {
         await(WorkManagerScheduler.RUN) { it.id == next.id && it.state.isFinished }
 
         assertEquals(2, slices.get())
+    }
+
+    /** «Copiar ahora» of a Job that is not due: its notification still says which one it is. */
+    @Test
+    fun aJobThatIsNotDueKeepsItsNameAndAsksForNoConditions() = runBlocking {
+        link()
+        serveJobs(::wifiOnlyHourlyJob)
+        graph.jobs.refresh()
+
+        assertEquals(JobInfo(JOB, RunConditions.NONE), graph.jobs.jobInfo(JOB))
     }
 
     @Test

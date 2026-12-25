@@ -1,7 +1,6 @@
 package app.devicecloud.backup.platform
 
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -14,6 +13,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.devicecloud.engine.platform.BackgroundScheduler
 import app.devicecloud.engine.platform.RunRequest
+import app.devicecloud.engine.platform.RunRequestReason
+import app.devicecloud.engine.schedule.RunConditions
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -33,11 +34,16 @@ class WorkManagerScheduler(
     }
 
     /**
-     * `KEEP`, and a run still waiting takes the conditions of this request: they come from all the Jobs that are due
-     * now, so none of them waits for the conditions of an earlier one.
+     * The next slice is appended behind the one in progress, so that `KEEP` cannot drop it. Any other run is kept,
+     * and one still waiting takes the conditions of this request: they come from the Jobs that are due now, so none
+     * of them waits for the conditions of an earlier one.
      */
     override fun enqueueRun(request: RunRequest) {
         val work = runRequest(request)
+        if (request.reason == RunRequestReason.Continuation) {
+            workManager.enqueueUniqueWork(RUN, ExistingWorkPolicy.APPEND_OR_REPLACE, work).result.get()
+            return
+        }
         workManager.enqueueUniqueWork(RUN, ExistingWorkPolicy.KEEP, work).result.get()
         val wanted = constraints(request)
         workManager.getWorkInfosForUniqueWork(RUN).get()
@@ -45,9 +51,15 @@ class WorkManagerScheduler(
             .forEach { workManager.updateWork(runRequest(request, it.id)).get() }
     }
 
-    /** Until 0242 brings the user-initiated job, the ordinary run without conditions. */
     override fun enqueueUserInitiatedRun(request: RunRequest) =
-        enqueueRun(request.copy(requiresUnmeteredNetwork = false, requiresCharging = false))
+        copyNow.start(requireNotNull(request.jobId) { "Copy now is of one Job" })
+
+    /** What the run work [id] waited for; none when it is unknown. */
+    fun conditionsOfRun(id: UUID): RunConditions {
+        val constraints = workManager.getWorkInfoById(id).get()?.constraints ?: return RunConditions.NONE
+        val unmetered = constraints.requiredNetworkRequest?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        return RunConditions(unmetered == true, constraints.requiresCharging())
+    }
 
     internal fun tickRequest(intervalMinutes: Int): PeriodicWorkRequest =
         PeriodicWorkRequest.Builder(tickWorker, intervalMinutes.toLong(), TimeUnit.MINUTES)
@@ -66,16 +78,9 @@ class WorkManagerScheduler(
     private fun constraints(request: RunRequest): Constraints =
         networkConstraint(request.requiresUnmeteredNetwork).setRequiresCharging(request.requiresCharging).build()
 
-    /**
-     * The only place that says what network a work waits for (§7.2). The server is at home: a Wi-Fi without
-     * internet, or a VPN, serves, so neither `INTERNET`, `VALIDATED` nor `NOT_VPN` is asked for. The type is
-     * only for the APIs where WorkManager takes no request (below 28).
-     */
     private fun networkConstraint(unmeteredOnly: Boolean): Constraints.Builder {
-        val request = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-        if (unmeteredOnly) request.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
         val type = if (unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
-        return Constraints.Builder().setRequiredNetworkRequest(request.build(), type)
+        return Constraints.Builder().setRequiredNetworkRequest(serverNetwork(unmeteredOnly), type)
     }
 
     companion object {

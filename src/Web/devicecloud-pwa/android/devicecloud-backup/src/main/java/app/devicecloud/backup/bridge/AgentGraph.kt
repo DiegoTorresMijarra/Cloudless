@@ -1,5 +1,6 @@
 package app.devicecloud.backup.bridge
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -52,13 +53,15 @@ class AgentGraph private constructor(context: Context, private val vault: Creden
     internal val runControl = RunControl()
 
     /** Whether an activity of the app is on screen, one of the cases that may start a foreground service. */
-    internal var appVisible: () -> Boolean = { false }
+    internal var appVisible: () -> Boolean = ::processVisible
 
     /** The slice of the engine; empty until it is wired. */
     internal var runSlice = RunSlice { _, _ -> SliceOutcome.Done }
     internal val jobs by lazy {
-        JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp)
+        JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp, conditions)
     }
+
+    internal fun sliceRunner() = SliceRunner(runGate, runSlice, conditions, clock, jobs::jobInfo)
 
     /** The shell asks on every start: a forced stop cancels the works (§7.4). */
     fun ensurePeriodicTick() = background.ensurePeriodicTick(TICK_MINUTES)
@@ -100,4 +103,10 @@ class AgentGraph private constructor(context: Context, private val vault: Creden
         internal fun requireAgentProcess(processName: String) =
             check(!processName.endsWith(":auth")) { "The sign-in process has no access to the Agent" }
     }
+}
+
+private fun processVisible(): Boolean {
+    val state = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(state)
+    return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
 }

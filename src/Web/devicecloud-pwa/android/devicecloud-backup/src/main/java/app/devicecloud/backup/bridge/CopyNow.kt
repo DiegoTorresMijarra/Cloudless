@@ -6,21 +6,121 @@ import android.app.job.JobService
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import app.devicecloud.backup.platform.AndroidNotifier
+import app.devicecloud.backup.platform.CopyNowStarter
+import app.devicecloud.engine.platform.StopController
+import app.devicecloud.engine.platform.StopReason
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** The runs of «copy now» outlive the component that started them until they reach a safe point. */
+private val copies = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 /** «Copiar ahora» on API 29 to 33, and when the user-initiated job cannot be scheduled (§7.3). */
 class CopyNowService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val running = mutableSetOf<StopController>()
+    private var lastStartId = 0
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val graph = AgentGraph.of(this)
+        lastStartId = startId
+        try {
+            startForeground(
+                AndroidNotifier.PROGRESS_NOTIFICATION_ID,
+                graph.runNotification(this, null, null),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } catch (e: IllegalStateException) {
+            // The daily quota of `dataSync` is spent: the order is still noted and run while the process lives.
+            Log.w("CopyNow", "The foreground was refused", e)
+        }
+        val jobId = intent?.getStringExtra(CopyNowStarter.EXTRA_JOB_ID)
+        if (jobId == null) {
+            finish()
+            return START_NOT_STICKY
+        }
+        val stop = graph.runControl.open()
+        running += stop
+        copies.launch {
+            try {
+                graph.copyNow(jobId, applicationContext, stop)
+            } finally {
+                main.post {
+                    running -= stop
+                    finish()
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    /** API 35+: the service stops inside this call, and the engine ends out of the foreground (§7.3). */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        running.forEach { it.stop(StopReason.ForegroundTimeout) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        running.forEach { it.stop(StopReason.SystemStopped) }
+    }
+
+    private fun finish() {
+        if (running.isNotEmpty()) return
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(lastStartId)
+    }
 }
 
 /** «Copiar ahora» as a user-initiated data transfer job, API 34+. */
 class CopyNowJobService : JobService() {
-    override fun onStartJob(params: JobParameters): Boolean = false
+    private val main = Handler(Looper.getMainLooper())
+    private val running = mutableMapOf<Int, StopController>()
 
-    override fun onStopJob(params: JobParameters): Boolean = false
+    override fun onStartJob(params: JobParameters): Boolean {
+        val jobId = params.extras.getString(CopyNowStarter.EXTRA_JOB_ID) ?: return false
+        val graph = AgentGraph.of(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            setNotification(
+                params,
+                AndroidNotifier.PROGRESS_NOTIFICATION_ID,
+                graph.runNotification(this, null, null),
+                JOB_END_NOTIFICATION_POLICY_REMOVE,
+            )
+        }
+        val stop = graph.runControl.open()
+        running[params.jobId] = stop
+        copies.launch {
+            try {
+                graph.copyNow(jobId, applicationContext, stop)
+            } finally {
+                main.post { if (running.remove(params.jobId, stop)) jobFinished(params, false) }
+            }
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else 0
+        running.remove(params.jobId)?.stop(jobStopReason(reason))
+        // What is left is enqueued as work by the run itself.
+        return false
+    }
 }
 
 /** «Detener» of the notification of the run. */
 class StopRunReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Unit
+    override fun onReceive(context: Context, intent: Intent) =
+        AgentGraph.of(context).runControl.stop(StopReason.UserStopped)
 }

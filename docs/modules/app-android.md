@@ -179,11 +179,11 @@ La CSP de E5 ([pwa.md §12](pwa.md#12-seguridad-del-frontal)) se mantiene, con l
 ```
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: <servidores>;
 media-src 'self' <servidores>; connect-src 'self' <servidores>; font-src 'self'; object-src 'none';
-frame-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script';
+frame-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script';
 trusted-types angular angular#bundler
 ```
 
-`<servidores>` son los orígenes (`https://host[:puerto]`) de la URL principal y las alternativas. Sin servidor configurado, la CSP no tiene `<servidores>` (la app solo muestra la pantalla de configuración). Si la cabecera no se pudiera inyectar en alguna versión del WebView, la prueba de 0244 falla y se usa una `<meta>` equivalente generada al arrancar (sin `frame-ancestors`, que no aplica dentro del APK).
+`<servidores>` son los orígenes (`https://host[:puerto]`) de la URL principal y las alternativas. Sin servidor configurado, la CSP no tiene `<servidores>` (la app solo muestra la pantalla de configuración). `base-uri` es `'self'` ([Q147](../research/05-preguntas-resueltas.md#q147), como la PWA servida por el Host): con `'none'` el WebView ignora `<base href="/">` y la recarga en una ruta anidada no pinta la app. Si la cabecera no se pudiera inyectar en alguna versión del WebView, la prueba de 0244 falla y se usa una `<meta>` equivalente generada al arrancar (sin `frame-ancestors`, que no aplica dentro del APK).
 
 En los WebView sin *document start script*, Capacitor inserta su script del puente dentro del `index.html`; en ese caso `script-src` añade el `'sha256-…'` de los scripts en línea de la respuesta, calculado al servirla. La cabecera va en todas las respuestas del origen de la app, y las rutas internas `_capacitor_*` se bloquean (implementado en 0244).
 

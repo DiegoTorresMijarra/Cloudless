@@ -27,7 +27,7 @@ object ContentSecurityPolicy {
             "font-src 'self'",
             "object-src 'none'",
             "frame-src 'none'",
-            "base-uri 'none'",
+            "base-uri 'self'",
             "form-action 'none'",
             "require-trusted-types-for 'script'",
             "trusted-types angular angular#bundler",

@@ -19,7 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** What the plugin needs from the app; tests replace it. */
-class ShellHost(
+internal class ShellHost(
     val bridgeSupported: () -> Boolean,
     val configurator: ShellConfigurator,
     val appVersion: String,
@@ -36,6 +36,8 @@ class ShellHost(
     /** Outlives the activity: a link that waits for its answer has to end confirmed or rejected. */
     val linkScope: CoroutineScope = scope,
     val runControl: RunCommands? = null,
+    val sources: SourceDialogs? = null,
+    val startSettings: (Intent) -> Unit = {},
 )
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
@@ -46,11 +48,12 @@ interface RunCommands {
 }
 
 private const val SIGN_IN_REQUEST = 0x0a17
+internal const val PICK_REQUEST = 0x0a18
 
 /** Bridge between the PWA and the engine (app-android.md §2.1). Methods arrive with later issues. */
 @CapacitorPlugin(name = "DeviceCloudBackup", requestCodes = [SIGN_IN_REQUEST])
 class DeviceCloudBackupPlugin : Plugin() {
-    var shell: ShellHost? = null
+    internal var shell: ShellHost? = null
     private val signIn = AtomicReference<PluginCall?>()
 
     override fun load() {
@@ -124,6 +127,21 @@ class DeviceCloudBackupPlugin : Plugin() {
     @PluginMethod
     fun stopRun(call: PluginCall) = controllingRuns(call) { runs -> runs.stop() }
 
+    @PluginMethod
+    fun pickFolder(call: PluginCall) = call.unimplemented()
+
+    @PluginMethod
+    fun pickDocument(call: PluginCall) = call.unimplemented()
+
+    @PluginMethod
+    fun requestMediaAccess(call: PluginCall) = call.unimplemented()
+
+    @PluginMethod
+    fun getAllFilesAccess(call: PluginCall) = call.unimplemented()
+
+    @PluginMethod
+    fun openAllFilesAccessSettings(call: PluginCall) = call.unimplemented()
+
     /** Resolves once the sign-in screen closes with an answer, which `authCallback` carries. */
     @PluginMethod
     fun openAuthorization(call: PluginCall) = guarded(call) { host ->
@@ -147,6 +165,10 @@ class DeviceCloudBackupPlugin : Plugin() {
     // The activity result API of Capacitor needs `androidx.activity`, which this module does not declare.
     @Suppress("OVERRIDE_DEPRECATION")
     override fun handleOnActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        onResult(requestCode, resultCode, data)
+    }
+
+    internal fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == SIGN_IN_REQUEST) onSignInResult(resultCode, data)
     }
 

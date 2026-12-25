@@ -1,11 +1,16 @@
 package app.devicecloud.backup.bridge
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import app.devicecloud.backup.platform.PathAccess
 import app.devicecloud.engine.platform.fakes.InMemoryEngineStateStore
 import com.getcapacitor.JSObject
+import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -20,6 +25,17 @@ class DeviceCloudBackupPluginTest {
     private val launched = mutableListOf<Intent>()
     private var ticksEnsured = 0
     private var refreshed = 0
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val pickers = mutableListOf<Intent>()
+    private val settings = mutableListOf<Intent>()
+    private val sources = SourceDialogs(
+        context,
+        PathAccess(context),
+        AtomicBoolean(),
+        launchPicker = { _, intent -> pickers.add(intent) },
+        requestMedia = { _, _ -> },
+        blocked = { false },
+    )
     private val plugin = DeviceCloudBackupPlugin().apply {
         shell = ShellHost(
             { supported },
@@ -30,6 +46,8 @@ class DeviceCloudBackupPluginTest {
             launchSignIn = { _, intent -> launched.add(intent) },
             ensureTick = { ticksEnsured++ },
             askForJobs = { refreshed++ },
+            sources = sources,
+            startSettings = { settings.add(it) },
         )
     }
 
@@ -176,11 +194,81 @@ class DeviceCloudBackupPluginTest {
         assertEquals("not_configured" to 0, call.code to launched.size)
     }
 
+    private fun picked(method: (PluginCall) -> Unit): RecordingCall {
+        val call = RecordingCall().also(method)
+        plugin.onResult(PICK_REQUEST, Activity.RESULT_CANCELED, null)
+        return call
+    }
+
+    @Test
+    fun thePickersOpenAndTheirResultEndsTheCall() {
+        val codes = listOf(picked(plugin::pickFolder).code, picked(plugin::pickDocument).code)
+
+        assertEquals(
+            listOf(Intent.ACTION_OPEN_DOCUMENT_TREE, Intent.ACTION_OPEN_DOCUMENT) to listOf("cancelled_by_user", "cancelled_by_user"),
+            pickers.map { it.action } to codes,
+        )
+    }
+
+    @Test
+    fun aDestroyedScreenEndsThePickerItOpened() {
+        val call = RecordingCall().also(plugin::pickFolder)
+
+        DeviceCloudBackupPlugin::class.java.getDeclaredMethod("handleOnDestroy")
+            .apply { isAccessible = true }
+            .invoke(plugin)
+
+        assertEquals(1 to "cancelled_by_user", call.ended to call.code)
+    }
+
+    @Test
+    fun answersAboutAllFilesAccessAndOpensItsScreen() {
+        val access = RecordingCall().also(plugin::getAllFilesAccess)
+        val opened = RecordingCall().also(plugin::openAllFilesAccessSettings)
+
+        assertEquals(
+            listOf(true, 1, 1),
+            listOf(access.resolved?.has("granted"), opened.ended, settings.size),
+        )
+    }
+
+    @Test
+    fun theSourcesAlsoNeedWebMessageListener() {
+        supported = false
+
+        val codes = listOf(
+            plugin::pickFolder, plugin::pickDocument, plugin::requestMediaAccess,
+            plugin::getAllFilesAccess, plugin::openAllFilesAccessSettings,
+        ).map { method -> RecordingCall().also { method(it) }.code }
+
+        assertEquals(List(5) { "bridge_unsupported" } to 0, codes to pickers.size + settings.size)
+    }
+
+    /** Each alias asks for the media of its Android version, and with them for their location. */
+    @Test
+    fun declaresThePermissionsOfMediaOfEveryVersion() {
+        val declared = DeviceCloudBackupPlugin::class.java.getAnnotation(CapacitorPlugin::class.java)
+            ?.permissions.orEmpty()
+            .associate { permission -> permission.alias to permission.strings.map { it.substringAfterLast('.') }.toSet() }
+
+        assertEquals(
+            mapOf(
+                "mediaLegacy" to setOf("READ_EXTERNAL_STORAGE", "ACCESS_MEDIA_LOCATION"),
+                "media33" to setOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"),
+                "media34" to setOf(
+                    "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION",
+                ),
+            ),
+            declared,
+        )
+    }
+
     @Test
     fun exposesItsMethodsToCapacitor() = assertEquals(
         setOf(
             "getShellConfig", "configureServer", "openAuthorization", "refreshJobs", "getDeviceStatus", "link", "unlink",
             "runNow", "stopRun", "checkForUpdate", "downloadUpdate", "installUpdate",
+            "pickFolder", "pickDocument", "requestMediaAccess", "getAllFilesAccess", "openAllFilesAccessSettings",
         ),
         DeviceCloudBackupPlugin::class.java.declaredMethods
             .filter { it.isAnnotationPresent(PluginMethod::class.java) }

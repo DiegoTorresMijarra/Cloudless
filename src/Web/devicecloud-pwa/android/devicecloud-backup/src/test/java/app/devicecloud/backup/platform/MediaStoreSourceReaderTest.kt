@@ -18,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val PRIMARY = "external_primary"
-private const val SD = "1a2b-3c4d"
+private const val CARD = "1a2b-3c4d"
 
 /** What the contract suite does not cover: paths, dates and incomplete enumerations of MediaStore. */
 class MediaStoreSourceReaderTest {
@@ -59,19 +59,19 @@ class MediaStoreSourceReaderTest {
 
     @Test
     fun pathsCarryThePrefixOfTheirVolume() {
-        files.mount(SD)
+        files.mount(CARD)
         write("DCIM/Camera/1.jpg")
-        write("DCIM/Camera/1.jpg", SD)
+        write("DCIM/Camera/1.jpg", CARD)
         write("root.jpg")
         write("Music/song.mp3")
         write("Documents/report.pdf")
 
         assertEquals(
-            setOf("interno/DCIM/Camera/1.jpg", "sd-$SD/DCIM/Camera/1.jpg", "interno/root.jpg"),
+            setOf("interno/DCIM/Camera/1.jpg", "sd-$CARD/DCIM/Camera/1.jpg", "interno/root.jpg"),
             paths(),
         )
         assertEquals(
-            setOf(PRIMARY, SD),
+            setOf(PRIMARY, CARD),
             entries().map { it.volume }.toSet(),
         )
     }
@@ -89,19 +89,19 @@ class MediaStoreSourceReaderTest {
 
     @Test
     fun aVolumeThatWasRemovedIsAbsentAndTheRestIsListed() {
-        files.mount(SD)
+        files.mount(CARD)
         write("DCIM/a.jpg")
-        write("DCIM/b.jpg", SD)
+        write("DCIM/b.jpg", CARD)
         val baseline = identity()
-        files.unmount(SD)
+        files.unmount(CARD)
 
-        assertEquals(setOf(SD), ok(baseline).absentVolumes)
+        assertEquals(setOf(CARD), ok(baseline).absentVolumes)
         assertEquals(setOf("interno/DCIM/a.jpg"), paths())
     }
 
     @Test
     fun aNewGlobalVersionOfApi29ChangesEveryVolume() {
-        files.mount(SD)
+        files.mount(CARD)
         platform.globalVersion = "V1"
         val baseline = identity()
         platform.globalVersion = "V2"
@@ -109,7 +109,7 @@ class MediaStoreSourceReaderTest {
         val probe = probe(baseline)
 
         assertTrue("$probe", probe is SourceProbe.Changed)
-        assertEquals(setOf(PRIMARY, SD), baseline.volumes.filterValues { it == "V1" }.keys)
+        assertEquals(setOf(PRIMARY, CARD), baseline.volumes.filterValues { it == "V1" }.keys)
     }
 
     @Test
@@ -160,10 +160,10 @@ class MediaStoreSourceReaderTest {
 
     @Test
     fun aVolumeRemovedDuringTheListingIsIncomplete() {
-        files.mount(SD)
-        write("DCIM/a.jpg", SD)
-        write("DCIM/b.jpg", SD)
-        platform.afterRows = 1 to { files.unmount(SD) }
+        files.mount(CARD)
+        write("DCIM/a.jpg", CARD)
+        write("DCIM/b.jpg", CARD)
+        platform.afterRows = 1 to { files.unmount(CARD) }
 
         val found = entries()
 
@@ -260,11 +260,11 @@ class MediaStoreSourceReaderTest {
 
     @Test
     fun openReadUsesTheItemOfItsVolume() {
-        files.mount(SD)
+        files.mount(CARD)
         write("DCIM/a.jpg")
-        files.write(SD, "DCIM/a.jpg", "from the card".toByteArray(), mtime)
+        files.write(CARD, "DCIM/a.jpg", "from the card".toByteArray(), mtime)
 
-        val content = runBlocking { reader.openRead(source, "sd-$SD/DCIM/a.jpg") }.use { it.stream.readBytes() }
+        val content = runBlocking { reader.openRead(source, "sd-$CARD/DCIM/a.jpg") }.use { it.stream.readBytes() }
 
         assertEquals("from the card", String(content))
     }

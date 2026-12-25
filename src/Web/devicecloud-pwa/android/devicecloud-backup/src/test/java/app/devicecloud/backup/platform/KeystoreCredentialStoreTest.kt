@@ -392,6 +392,15 @@ class KeystoreCredentialStoreTest {
         assertTrue("$failure", failure.exceptionOrNull() is InvalidKeyException)
     }
 
+    @Test
+    fun folderCreatedByAnotherInstanceMeanwhileIsUsed() {
+        val raced = LosingTheCreation(directory.path)
+
+        runBlocking { KeystoreCredentialStore(raced, keys, {}).save(first) }
+
+        assertEquals(first, load())
+    }
+
     private class SimulatedProcessDeath : Error()
 
     private fun decrypt(bytes: ByteArray, key: SecretKey): ByteArray {

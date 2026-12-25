@@ -114,6 +114,14 @@ class SqliteEngineStateStoreTest {
         assertTrue("no copy of the damaged base", setAside().any { it == "state.db.corrupt-20260304T050607Z" })
     }
 
+    /** Two instances opening at once: the one that loses the creation still has its folder. */
+    @Test
+    fun folderCreatedByAnotherInstanceMeanwhileIsUsed() {
+        val raced = LosingTheCreation(File(folder.root, "raced").path)
+
+        assertEquals(emptyList<Any>(), open(raced).tx { pendingUserRuns() })
+    }
+
     @Test
     fun theDatabaseLivesInNoBackupAndIsConfiguredAsSpecified() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

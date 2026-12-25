@@ -66,7 +66,8 @@ class KeystoreCredentialStore internal constructor(
 
     override suspend fun save(credential: StoredCredential) = locked {
         val sealed = seal(serialize(credential))
-        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Cannot create the credential folder")
+        // Another thread may create it meanwhile, which is not a failure.
+        Files.createDirectories(directory.toPath())
         // Every time: an earlier save may have created the folder and failed to sync its entry.
         syncFolder(directory.parentFile!!)
         FileOutputStream(temporary).use {

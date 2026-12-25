@@ -134,7 +134,11 @@ internal class AndroidMediaPlatform(private val context: Context) : MediaPlatfor
     }
 
     override fun open(volume: String, id: Long): OpenedMedia {
-        val descriptor = resolver.openFileDescriptor(ContentUris.withAppendedId(collection(volume), id), "r")
+        // The original or nothing: without ACCESS_MEDIA_LOCATION MediaStore would hand out a copy with the location
+        // blanked, and refuses instead when asked this way. It refuses every item it does not know to be exempt,
+        // whether or not the item has a location.
+        val item = MediaStore.setRequireOriginal(ContentUris.withAppendedId(collection(volume), id))
+        val descriptor = resolver.openFileDescriptor(item, "r")
             ?: throw IOException("MediaStore gave no descriptor")
         // statSize is the fstat of the descriptor that will be read.
         val size = descriptor.statSize.takeIf { it >= 0 }

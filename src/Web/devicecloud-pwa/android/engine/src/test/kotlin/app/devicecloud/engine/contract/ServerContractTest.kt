@@ -162,7 +162,8 @@ class ServerContractTest {
         val outcome = uploader().upload(planned.request, source(planned.content, opened))
 
         assertEquals(UploadResult.CREATED, confirmed(outcome).result)
-        assertEquals(listOf(0L, CHUNK, 2 * CHUNK), opened)
+        // The first one only checks that the file can be opened, before the upload is created.
+        assertEquals(listOf(0L, 0L, CHUNK, 2 * CHUNK), opened)
         val status = protocol.getUpload(planned.request.uploadId)
         assertEquals("committed", status.state)
         // Repeating it after a lost answer creates nothing new.

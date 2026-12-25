@@ -83,6 +83,7 @@ abstract class EngineStateStoreContract {
         fullVerifyRequired = false,
         lastProbe = LastProbe.Ok,
         indexGeneration = 3,
+        indexIdentity = RootIdentity("primary:7", mapOf("external" to "v1")),
     )
 
     private fun anEntry(jobId: String, source: String, path: String) = IndexEntry(

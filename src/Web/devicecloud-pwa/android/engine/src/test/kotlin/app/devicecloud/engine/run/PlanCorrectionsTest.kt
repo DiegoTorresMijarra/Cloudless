@@ -1,5 +1,6 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.JobCopy
@@ -132,6 +133,45 @@ class PlanCorrectionsTest {
         server.received.clear()
         replaceRoot()
         scan.write("a", "bbbb")
+
+        ready()
+
+        assertEquals(listOf("sha256:" + sha("bbbb".toByteArray())), sent().map { it.sha256.toString() })
+    }
+
+    // 2
+    @Test
+    fun aReplacedRootIsNoticedAlsoWhenTheSourceNeverHadABaseline() {
+        world.write("a", "sub/x")
+        scan.write("a", "aaaa")
+        scan.files.failListing("primary", "Docs/sub")
+        server.result = { FileEntryResults.UNCHANGED }
+        ready()
+        world.complete()
+        assertEquals(BaselineState.None, state().baseline)
+        scan.clock.advance(Duration.ofDays(1))
+        server.received.clear()
+        replaceRoot()
+        scan.write("a", "bbbb")
+
+        ready()
+
+        assertEquals(listOf("sha256:" + sha("bbbb".toByteArray())), sent().map { it.sha256.toString() })
+    }
+
+    // 2
+    @Test
+    fun aReplacedRootIsNoticedAlsoWhenTheDeviceGetsAnotherRootNode() {
+        world.write("a")
+        scan.write("a", "aaaa")
+        server.result = { FileEntryResults.UNCHANGED }
+        ready()
+        world.complete()
+        scan.clock.advance(Duration.ofDays(1))
+        server.received.clear()
+        replaceRoot()
+        scan.write("a", "bbbb")
+        world.job = world.job.copy(deviceRootNodeId = "node-2")
 
         ready()
 

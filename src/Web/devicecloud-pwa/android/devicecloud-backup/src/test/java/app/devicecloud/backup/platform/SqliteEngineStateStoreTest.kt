@@ -165,7 +165,7 @@ class SqliteEngineStateStoreTest {
         assertEquals("2", store.value("PRAGMA synchronous"))
         assertEquals("1", store.value("PRAGMA foreign_keys"))
         assertEquals("1", store.value("PRAGMA secure_delete"))
-        assertEquals("2", store.value("PRAGMA user_version"))
+        assertEquals("3", store.value("PRAGMA user_version"))
     }
 
     @Test
@@ -387,7 +387,7 @@ class SqliteEngineStateStoreTest {
         val upgraded = open(migrations = STATE_MIGRATIONS + next)
 
         upgraded.tx { assertEquals(3, indexEntries("job", "photos", null, 10).size) }
-        assertEquals("3", upgraded.value("PRAGMA user_version"))
+        assertEquals("4", upgraded.value("PRAGMA user_version"))
         assertEquals("0", upgraded.value("SELECT COUNT(*) FROM Extra"))
         assertEquals(emptyList<String>(), setAside())
     }
@@ -410,7 +410,7 @@ class SqliteEngineStateStoreTest {
             File(directory, "state.db.corrupt-20260304T050607Z").path, null, SQLiteDatabase.OPEN_READWRITE,
         )
         old.use {
-            assertEquals(2, it.version)
+            assertEquals(3, it.version)
             it.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE name = 'Half'", null).use { c ->
                 c.moveToFirst()
                 assertEquals(0, c.getInt(0))

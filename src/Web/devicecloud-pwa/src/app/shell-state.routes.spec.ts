@@ -1,9 +1,14 @@
-import { Component } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
 import { appRoutes, routes } from './app.routes';
-import { BROWSER_SHELL, SHELL, ShellState } from './shared/native/shell';
+import { AuthService } from './core/auth/auth.service';
+import { NativeSignIn } from './core/auth/native-sign-in';
+import { SetupStatusService } from './core/auth/setup-status.service';
+import { BROWSER_SHELL, DEVICE_CLOUD_BACKUP, SHELL, ShellState } from './shared/native/shell';
 
 const native: ShellState = { ...BROWSER_SHELL, native: true, apiBaseUrl: 'https://nas.local' };
 
@@ -38,4 +43,26 @@ describe('routes of the start (issue 0244)', () => {
     expect(element.querySelector('router-outlet')).toBeNull();
     expect(element.textContent).toContain('Android System WebView');
   });
+
+  it('reach the server screen from the login of the configured app', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(appRoutes(native)),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SHELL, useValue: { ...native, serverUrls: ['https://nas.local'] } },
+        { provide: DEVICE_CLOUD_BACKUP, useValue: {} },
+        { provide: AuthService, useValue: {} },
+        { provide: NativeSignIn, useValue: {} },
+        { provide: SetupStatusService, useValue: { setupRequired: async () => false } },
+      ],
+    });
+    const harness = await RouterTestingHarness.create('/login');
+    const element = harness.fixture.nativeElement as HTMLElement;
+    element.querySelector<HTMLAnchorElement>('a[href="/setup/server"]')!.click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/setup/server');
+    expect(element.querySelector('#server-url, input[formControlName=url]')).not.toBeNull();
+  });
 });
+

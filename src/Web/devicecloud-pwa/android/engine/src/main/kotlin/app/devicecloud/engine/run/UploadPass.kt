@@ -207,9 +207,9 @@ internal class UploadPass(
         try {
             send(queued, source, reader) { latest = it }
         } catch (_: UploadSourceException) {
-            clientError(latest, ClientIssueCodes.UNREADABLE)
+            unreadable(source, reader, latest)
         } catch (_: SecurityException) {
-            clientError(latest, ClientIssueCodes.UNREADABLE)
+            unreadable(source, reader, latest)
         } catch (e: ProtocolException) {
             refused(latest, e)
         } catch (e: IOException) {
@@ -219,9 +219,20 @@ internal class UploadPass(
         }
     }
 
-    /** A source that cannot be listed whole is not uploaded either: what the reader answers cannot be trusted. */
-    private suspend fun readable(source: AgentJobSource, reader: SourceReader): Boolean = turn.withLock {
-        sources[source.name] ?: run {
+    /**
+     * The source is asked again: if it has gone away (an SD card taken out), the failure is not the file's and the entry
+     * waits as it is, with the resource it may have.
+     */
+    private suspend fun unreadable(source: AgentJobSource, reader: SourceReader, entry: LocalRunEntry) {
+        if (readable(source, reader, again = true)) clientError(entry, ClientIssueCodes.UNREADABLE)
+    }
+
+    /**
+     * A source that cannot be listed whole is not uploaded either: what the reader answers cannot be trusted. A source
+     * found lost stays so for the rest of the pass.
+     */
+    private suspend fun readable(source: AgentJobSource, reader: SourceReader, again: Boolean = false): Boolean = turn.withLock {
+        sources[source.name]?.takeIf { !it || !again } ?: run {
             val code = try {
                 when (withContext(Dispatchers.IO) { reader.probe(SourceRef(source.clientPath), null) }) {
                     SourceProbe.AccessLost -> ClientIssueCodes.CLIENT_SOURCE_ACCESS_LOST
@@ -500,10 +511,17 @@ internal class UploadPass(
         gate.transaction(permit) { issue(entry.sourceName, entry.relativePath, code) }
     }
 
+    /** What the run already says, read once: only this pass adds to it while it lasts. */
+    private var noted: HashSet<Triple<String, String?, String>>? = null
+    private var nextIssue = 0L
+
     private fun StateTransaction.issue(source: String, path: String?, code: String) {
-        val issues = runIssues(run.id)
-        if (issues.any { it.sourceName == source && it.relativePath == path && it.code == code }) return
-        putRunIssue(LocalRunIssue(run.id, (issues.maxOfOrNull { it.seq } ?: -1) + 1, source, path, code))
+        val known = noted ?: runIssues(run.id).let { issues ->
+            nextIssue = (issues.maxOfOrNull { it.seq } ?: -1) + 1
+            issues.mapTo(HashSet()) { Triple(it.sourceName, it.relativePath, it.code) }
+        }.also { noted = it }
+        if (!known.add(Triple(source, path, code))) return
+        putRunIssue(LocalRunIssue(run.id, nextIssue++, source, path, code))
     }
 
     private fun Instant.millis(): Instant = truncatedTo(ChronoUnit.MILLIS)

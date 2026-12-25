@@ -41,7 +41,7 @@ collect() {
     adb exec-out cat /data/local/tmp/dc-ui.xml 2>/dev/null | redact > "$artifacts/end.xml" || true
     adb shell dumpsys window windows 2>/dev/null | redact > "$artifacts/end.windows.txt" || true
   fi
-  adb logcat -d -t 20000 2>/dev/null | redact > "$artifacts/logcat.txt" || true
+  adb logcat -d -t 200000 2>/dev/null | redact > "$artifacts/logcat.txt" || true
   docker logs "$E2E_SERVER_CONTAINER" 2>&1 | redact > "$artifacts/server.log" || true
 }
 
@@ -63,7 +63,8 @@ phone() {
 settle() {
   local launcher anrs focus seen="" calm=0 deadline=$((SECONDS + 300))
   phone shell settings put global hide_error_dialogs 1
-  phone logcat -G 16M
+  # Room for the whole of a failed case, with the noise of the system.
+  phone logcat -G 32M
   adb wait-for-device
   timeout 240 adb shell am wait-for-broadcast-idle > /dev/null || true
   launcher="$(phone shell cmd package resolve-activity --brief -a android.intent.action.MAIN \

@@ -5,7 +5,7 @@ import { publish } from './catalog';
 import { documentsFolder, write } from './media';
 import * as server from './server';
 import { content, story } from './story';
-import { confirmDialog, tap, waitNode } from './ui';
+import { confirmDialog, press } from './ui';
 
 // Issue 0254, «actualización a un APK de prueba» (app-android.md §11): an APK of another key is refused before the
 // installer; one of the same key is installed by the system, and the phone keeps its state and its credential.
@@ -50,7 +50,7 @@ test('installs an APK signed with its key and keeps the state and the credential
   await button('Instalar').click();
   await confirmDialog('Instalar actualización');
   // The dialog of the installer of the system, in the English of the emulator.
-  await tap(await waitNode('the installer to ask', (node) => node.id === 'android:id/button1' && /^(update|install)$/i.test(node.text), 60_000));
+  await press('the installer to ask', (node) => node.id === 'android:id/button1' && /^(update|install)$/i.test(node.text), { timeoutMs: 60_000 });
   await until('the new version installed', async () => (await installedVersion()) === '0.1.2', 120_000);
 
   // The update killed the app and its WebView with it.

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
 import { appFailures, newAppFailures } from './crashes';
 import { inFront, mainPid } from './retry';
-import { confirmDialog, dump, dumpXml, fill, tap, waitNode } from './ui';
+import { confirmDialog, dump, dumpXml, fill, press } from './ui';
 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
 export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
@@ -142,7 +142,8 @@ export class App {
       until('the sign-in form', async () => (await dump()).filter((n) => n.className === 'android.widget.EditText')[index], 60_000);
     await fill(() => fields(0), userName);
     await fill(() => fields(1), password, { secret: true });
-    await tap(await waitNode('«Entrar»', (node) => node.text === 'Entrar' || node.description === 'Entrar'));
+    // A slow server takes a while to leave the form: not sent again right away.
+    await press('«Entrar»', (node) => node.text === 'Entrar' || node.description === 'Entrar', { everyMs: 15_000 });
     await this.page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 60_000 });
   }
 
@@ -240,6 +241,19 @@ export async function watchAppFailures(): Promise<() => Promise<string[]>> {
   };
 }
 
+/** The log of this moment: by the end of the run that of a failed case may be gone. Redacted as `run.sh` does with its own. */
+async function keepLogcat(title: string): Promise<void> {
+  const folder = join(__dirname, '..', '.android', 'artifacts');
+  try {
+    await mkdir(folder, { recursive: true });
+    const log = await adb('logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash', '-t', '150000');
+    const redacted = execFileSync('bash', ['-c', 'source "$1"; redact', 'bash', join(__dirname, 'redact.sh')], { input: log, maxBuffer: 64 * 1024 * 1024 });
+    await writeFile(join(folder, `${title}.logcat.txt`), redacted);
+  } catch (error) {
+    console.warn(`no logcat of ${title}: ${String(error)}`);
+  }
+}
+
 export async function keepEvidence(title: string): Promise<void> {
   const folder = join(__dirname, '..', '.android', 'artifacts');
   const name = title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80);
@@ -254,17 +268,5 @@ export async function keepEvidence(title: string): Promise<void> {
   await keep(`${name}.png`, () => adb('exec-out', 'screencap', '-p'));
   await keep(`${name}.xml`, dumpXml);
   await keep(`${name}.windows.txt`, () => shell('dumpsys window windows'));
-}
-
-/** The log of this moment, for a case that goes on writing while it tidies up. Redacted as `run.sh` does with its own. */
-export async function keepLogcat(title: string): Promise<void> {
-  const folder = join(__dirname, '..', '.android', 'artifacts');
-  try {
-    await mkdir(folder, { recursive: true });
-    const log = await adb('logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash', '-t', '20000');
-    const redacted = execFileSync('bash', ['-c', 'source "$1"; redact', 'bash', join(__dirname, 'redact.sh')], { input: log, maxBuffer: 64 * 1024 * 1024 });
-    await writeFile(join(folder, `${title}.logcat.txt`), redacted);
-  } catch (error) {
-    console.warn(`no logcat of ${title}: ${String(error)}`);
-  }
+  await keepLogcat(name);
 }

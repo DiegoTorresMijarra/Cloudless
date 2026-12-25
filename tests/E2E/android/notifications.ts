@@ -1,5 +1,5 @@
 import { shell, until } from './adb';
-import { tap, waitNode } from './ui';
+import { press } from './ui';
 
 /** The local alerts of the app (app-android.md §10), read from the system and touched in its shade. */
 
@@ -10,5 +10,5 @@ export async function notified(title: string): Promise<void> {
 
 export async function tapNotification(title: string): Promise<void> {
   await shell('cmd statusbar expand-notifications');
-  await tap(await waitNode(`'${title}' in the shade`, (node) => node.text.includes(title)));
+  await press(`'${title}' in the shade`, (node) => node.app === 'com.android.systemui' && node.text.includes(title));
 }

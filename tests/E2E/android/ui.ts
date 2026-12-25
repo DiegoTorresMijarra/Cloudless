@@ -58,9 +58,13 @@ export async function waitNode(what: string, match: (node: UiNode) => boolean, t
   try {
     return await until(what, probe, timeoutMs);
   } catch (error) {
-    const focus = await shell('dumpsys window | grep mCurrentFocus || true').catch(String);
-    throw new Error(`${(error as Error).message}\nlast screen read: ${screen}\n${focus}`);
+    throw await withScreen((error as Error).message, screen);
   }
+}
+
+async function withScreen(message: string, screen: string): Promise<Error> {
+  const focus = await shell('dumpsys window | grep mCurrentFocus || true').catch(String);
+  return new Error(`${message}\nlast screen read: ${screen}\n${focus}`);
 }
 
 /** The apps and texts on screen, for a failure message. Never what a field holds. */
@@ -74,9 +78,38 @@ export async function tap(node: UiNode): Promise<void> {
   await shell(`input tap ${node.x} ${node.y}`);
 }
 
-/** Touches what `match` finds and ends when nothing matches any more. */
+const TOUCHES = 4;
+
+/**
+ * Touches what `match` finds and ends when nothing matches any more: a loaded emulator loses touches. Only if it is still
+ * there after `everyMs` is it touched again, where it is then.
+ */
 export async function press(what: string, match: (node: UiNode, screen: UiNode[]) => boolean, { timeoutMs = 30_000, everyMs = 5_000 } = {}): Promise<void> {
-  await tap(await until(what, async () => (await dump()).find((node, _, screen) => node.enabled && match(node, screen)), timeoutMs));
+  const act = atMostEvery(everyMs);
+  let touches = 0;
+  let screen = 'never read';
+  const probe = async () => {
+    const nodes = await dump();
+    screen = describe(nodes);
+    const found = nodes.filter((node) => match(node, nodes));
+    if (touches > 0 && found.length === 0) return true;
+    const target = found.find((node) => node.enabled);
+    if (target) {
+      await act(what, async () => {
+        // The last touch has had its time too.
+        if (touches === TOUCHES) throw new Error(`${what}: still on screen after ${TOUCHES} touches`);
+        await tap(target);
+        touches++;
+      });
+    }
+    return false;
+  };
+  try {
+    await until(what, probe, timeoutMs + TOUCHES * everyMs);
+  } catch (error) {
+    const stuck = touches === TOUCHES ? `${what}: still on screen after ${TOUCHES} touches` : (error as Error).message;
+    throw await withScreen(stuck, screen);
+  }
 }
 
 /** Types in the focused field; only the characters of the test users and passwords. */
@@ -115,8 +148,7 @@ export async function fill(field: () => Promise<UiNode>, value: string, { secret
 
 /** The positive button of the native dialog that asks `question` (a part of its title or message). */
 export async function confirmDialog(question: string): Promise<void> {
-  await waitNode(`the confirmation '${question}'`, (node) => node.text.includes(question));
-  await tap(await waitNode('its positive button', (node) => node.id === 'android:id/button1'));
+  await press(`the positive button of '${question}'`, (node, screen) => node.id === 'android:id/button1' && screen.some((other) => other.text.includes(question)));
 }
 
 /**
@@ -146,6 +178,7 @@ export async function chooseFolder(path: string[], file: string): Promise<void> 
     },
     90_000,
   );
-  await tap(await waitNode('«Use this folder»', (node) => node.id === 'android:id/button1'));
-  await tap(await waitNode('«Allow»', (node) => node.id === 'android:id/button1' && /allow/i.test(node.text)));
+  // «Allow» is the same button of the next dialog.
+  await press('«Use this folder»', (node) => node.id === 'android:id/button1' && !/^allow$/i.test(node.text));
+  await press('«Allow»', (node) => node.id === 'android:id/button1' && /allow/i.test(node.text));
 }

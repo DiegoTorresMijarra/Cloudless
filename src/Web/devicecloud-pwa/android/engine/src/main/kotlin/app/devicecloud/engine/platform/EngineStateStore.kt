@@ -1,5 +1,8 @@
 package app.devicecloud.engine.platform
 
+import java.time.Duration
+import java.time.Instant
+
 /** Local state (app-android.md §5.2). The plugin implements it on the framework SQLite. */
 interface EngineStateStore {
     /**
@@ -40,6 +43,16 @@ interface StateTransaction {
     fun run(id: String): LocalRun?
     /** Every run of the Job, newest `startedAt` first. */
     fun runs(jobId: String): List<LocalRun>
+    /** A page of [runs], in the same order. */
+    fun runs(jobId: String, offset: Int, limit: Int): List<LocalRun>
+    /** The newest `startedAt` among the runs of the Job, or among those not after [notAfter]; without reading them. */
+    fun lastRunStart(jobId: String, notAfter: Instant? = null): Instant?
+    /**
+     * Retention (agente-pc.md §3.2), for every good answer of Jobs: finished runs lose their entries and batches,
+     * each Job keeps its last [StateRetention.RUNS_PER_JOB] runs, and a Job absent from [listedJobIds] for
+     * [StateRetention.AGE], and with no unfinished run, loses its sources, index, runs, plan and request.
+     */
+    fun prune(listedJobIds: Set<String>, now: Instant)
     /** Runs whose phase is not final, oldest first. */
     fun unfinishedRuns(): List<LocalRun>
     fun putRun(run: LocalRun)
@@ -88,4 +101,11 @@ interface StateTransaction {
 
     /** Empties every table but the lease: its run may be alive, and it frees itself otherwise. */
     fun deleteAll()
+}
+
+object StateRetention {
+    const val RUNS_PER_JOB = 100
+    val AGE: Duration = Duration.ofDays(30)
+    /** `AgentConfig`: since when the server has not listed the Job. */
+    const val ABSENT_SINCE = "jobAbsentSince:"
 }

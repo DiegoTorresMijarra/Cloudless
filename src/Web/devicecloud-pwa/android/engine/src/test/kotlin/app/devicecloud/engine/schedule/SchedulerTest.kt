@@ -1,11 +1,14 @@
 package app.devicecloud.engine.schedule
 
+import app.devicecloud.engine.platform.PlanItemKind
+import app.devicecloud.engine.platform.LocalRunEntry
 import app.devicecloud.engine.platform.ConditionState
 import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
 import app.devicecloud.engine.platform.AccessState
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.LocalRun
 import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.RunPhase
 import app.devicecloud.engine.platform.RunRequest
 import app.devicecloud.engine.platform.RunRequestReason
@@ -101,6 +104,33 @@ class SchedulerTest {
         }
 
         assertNull(runBlocking { store.transaction { config("scheduler.queryHold") } })
+    }
+
+    @Test
+    fun `the retention runs after every good answer of Jobs, also an unchanged one, and never after a failed one`() {
+        fun finishedEntry(run: String) = runBlocking {
+            store.transaction {
+                putRun(LocalRun(run, "job", 1, null, "schedule", RunKind.Normal, RunPhase.Done, "s", clock.wallNow(), null, null, null))
+                putRunEntry(LocalRunEntry(run, 1, "d", "a", PlanItemKind.File, 1, clock.wallNow(), null, null, null, null, null, 0))
+            }
+        }
+        fun entries(run: String) = runBlocking { store.transaction { runEntries(run, null, 10).size } }
+        serve(job())
+
+        finishedEntry("first")
+        tick()
+        assertEquals(0, entries("first"))
+
+        finishedEntry("second")
+        tick()
+        assertEquals(2, asked.size)
+        assertEquals(etag, asked.last())
+        assertEquals(0, entries("second"))
+
+        finishedEntry("third")
+        failure = IOException("offline")
+        tick()
+        assertEquals(1, entries("third"))
     }
 
     private fun tick() = runBlocking { scheduler().tick() }
@@ -529,7 +559,7 @@ class SchedulerTest {
         background.runs.clear()
         asked.clear()
 
-        listOf(SessionState.RelinkRequired, SessionState.ProtocolUnsupported, SessionState.None, SessionState.LinkPendingConfirmation)
+        listOf(SessionState.RelinkRequired, SessionState.None, SessionState.LinkPendingConfirmation)
             .forEach {
                 state = it
                 assertEquals(TickResult.Done, tick())
@@ -562,7 +592,7 @@ class SchedulerTest {
     }
 
     @Test
-    fun aServerThatNoLongerAcceptsTheAppIsNotAskedOnEveryTick() {
+    fun aServerThatNoLongerAcceptsTheAppIsAskedOnceOnEachTick() {
         serve(job())
         ranAgo(61)
         tick()
@@ -570,22 +600,23 @@ class SchedulerTest {
         asked.clear()
         failure = ProtocolException(426, "protocol_unsupported")
         tick()
+        state = SessionState.ProtocolUnsupported
+        minutes(15)
+        assertEquals(TickResult.Done, tick())
+        assertEquals(2, asked.size)
         minutes(15)
         tick()
-        assertEquals(1, asked.size)
+        assertEquals(3, asked.size)
         assertEquals(emptyList<RunRequest>(), background.runs)
 
-        // The app can ask, a day later the tick asks again, and an update asks at once.
-        runBlocking { scheduler().refresh() }
-        assertEquals(2, asked.size)
-        clock.advance(Duration.ofDays(1))
-        tick()
-        assertEquals(3, asked.size)
-        appVersion = "1.1"
+        // The server takes this app again: the next tick runs what is due, without a restart or an update.
         failure = null
+        minutes(15)
         tick()
+
         assertEquals(4, asked.size)
         assertEquals(1, background.runs.size)
+        assertEquals(false, runBlocking { store.transaction { statusNotes().any { it.key == "protocolUnsupported" } } })
     }
 
     @Test
@@ -671,5 +702,19 @@ class SchedulerTest {
         tick()
 
         assertEquals(listOf("clockSkew"), runBlocking { store.transaction { statusNotes().map { it.key } } })
+    }
+
+    @Test
+    fun `a copy now that is still pending is enqueued by the tick, without conditions, until it is done`() {
+        serve(job(wifiOnly = true))
+        ranAgo(1)
+        runBlocking { store.transaction { putPendingUserRun(PendingUserRun("job", clock.wallNow())) } }
+
+        tick()
+        assertEquals(listOf(request(reason = RunRequestReason.RunRequested)), background.runs)
+
+        runBlocking { store.transaction { deletePendingUserRun("job") } }
+        tick()
+        assertEquals(1, background.runs.size)
     }
 }

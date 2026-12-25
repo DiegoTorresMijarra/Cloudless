@@ -69,8 +69,19 @@ class AlertRules(
         }
     }
 
+    /** Page by page: what is looked for is nearly always among the newest. */
+    private fun StateTransaction.newestRun(jobId: String, matches: (LocalRun) -> Boolean): LocalRun? {
+        var offset = 0
+        do {
+            val page = runs(jobId, offset, RUNS_PAGE)
+            page.firstOrNull(matches)?.let { return it }
+            offset += page.size
+        } while (page.size == RUNS_PAGE)
+        return null
+    }
+
     private fun StateTransaction.failedRun(jobId: String, jobName: String, shown: Shown) {
-        val latest = runs(jobId).firstOrNull { it.phase.isFinal && !it.wasStopped() } ?: return
+        val latest = newestRun(jobId) { it.phase.isFinal && !it.wasStopped() } ?: return
         val seen = "$SEEN_RUN$jobId"
         if (config(seen) == latest.id) return
         putConfig(seen, latest.id)
@@ -94,7 +105,7 @@ class AlertRules(
 
     private fun StateTransaction.pendingDeletions(jobId: String, jobName: String, shown: Shown) {
         // Only a run that closed its plan knows how many are waiting.
-        val closed = runs(jobId).firstOrNull { it.stats()?.has(PENDING_DELETIONS) == true } ?: return
+        val closed = newestRun(jobId) { it.stats()?.has(PENDING_DELETIONS) == true } ?: return
         val count = closed.stats()?.optInt(PENDING_DELETIONS) ?: 0
         shown.takeBack { kind, key ->
             kind == AlertKind.MassDeletionPending && run(key)?.jobId == jobId && (key != closed.id || count == 0)
@@ -166,6 +177,7 @@ class AlertRules(
     }
 
     internal companion object {
+        private const val RUNS_PAGE = 5
         private const val SHOWN = "alert.shown"
         private const val SEEN_RUN = "alert.seenRun:"
         private const val DEVICE = "device"

@@ -50,6 +50,8 @@ class DeviceLinker(
     private val cancelOpenRuns: suspend () -> Unit = {},
     /** Linked or unlinked: the alerts of before may be over. */
     private val linkChanged: suspend () -> Unit = {},
+    /** Takes back the «Copy now» the system holds and has not started: there is no link to run them with. */
+    private val cancelWaitingCopies: () -> Unit = {},
 ) {
     /**
      * Exchanges [code], asks the user about the account the server answered with and confirms or revokes the link. A link
@@ -57,9 +59,23 @@ class DeviceLinker(
      * Returns the `deviceId` of the confirmed link.
      */
     suspend fun link(code: String, deviceName: String): String = exclusively { server ->
+        val status = server.session.status()
+        // Linking over a link that was there can forget what a live Run works with: it leaves first, before the code is spent.
+        val overALink = status.state == SessionState.RelinkRequired || status.state == SessionState.LinkPendingConfirmation
+        var deviceId = ""
+        val make: suspend () -> Unit = {
+            val pending = status.account?.takeIf { status.state == SessionState.LinkPendingConfirmation }
+            deviceId = makeLink(server, pending, code, deviceName)
+        }
+        if (overALink) withoutRuns(make) else make()
+        // The link is made: what is left to schedule comes back with the next start of the app.
+        optional { startWork() }
+        optional { linkChanged() }
+        deviceId
+    }
+
+    private suspend fun makeLink(server: ServerSession, pending: LinkedAccount?, code: String, deviceName: String): String {
         val session = server.session
-        val status = session.status()
-        val pending = status.account?.takeIf { status.state == SessionState.LinkPendingConfirmation }
         val account: LinkedAccount
         val name: String
         if (pending != null) {
@@ -73,19 +89,18 @@ class DeviceLinker(
             optional { store.transaction { putConfig(DEVICE_NAME, name) } }
         }
         if (!ask(LinkQuestion.Link(name, label(account), server.shownHost()))) {
+            val existing = session.linkIsOfKnownDevice()
             val revoked = session.rejectLink()
-            optional { store.transaction { putConfig(DEVICE_NAME, null) } }
-            throw BridgeError("link_rejected", JSObject().put("revoked", revoked))
+            // A Device that keeps waiting to be relinked keeps the name the phone knows it by.
+            if (!existing) optional { store.transaction { putConfig(DEVICE_NAME, null) } }
+            throw BridgeError("link_rejected", JSObject().put("revoked", revoked).put("existingDevice", existing))
         }
         try {
-            session.confirmLink(account.deviceId)
+            Scheduler.withoutPassWrites { session.confirmLink(account.deviceId) }
         } catch (_: CredentialNotPersisted) {
             throw BridgeError("credential_not_persisted")
         }
-        // The link is made: what is left to schedule comes back with the next start of the app.
-        optional { startWork() }
-        optional { linkChanged() }
-        account.deviceId
+        return account.deviceId
     }
 
     /**
@@ -111,6 +126,7 @@ class DeviceLinker(
                         throw BridgeError("network")
                     }
                     unlinked = true
+                    optional { cancelWaitingCopies() }
                     store.transaction { putConfig(DEVICE_NAME, null) }
                 }
             }

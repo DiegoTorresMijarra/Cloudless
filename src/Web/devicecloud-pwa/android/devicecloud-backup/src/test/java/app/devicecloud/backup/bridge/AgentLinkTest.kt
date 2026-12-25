@@ -1,6 +1,7 @@
 package app.devicecloud.backup.bridge
 
 import android.app.NotificationManager
+import android.app.job.JobScheduler
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -293,6 +294,46 @@ class AgentLinkTest {
 
         assertEquals("A Run started during the unlink", 0, slices)
         assertEquals(emptyList<Any>(), graph.store.transaction { pendingUserRuns() })
+    }
+
+    @Test
+    fun anUnlinkTakesBackTheCopiesTheSystemHasNotStarted() = runBlocking {
+        graph.background.enqueueUserInitiatedRun(RunRequest("job", RunRequestReason.UserInitiated, true, true))
+        assertEquals(1, waitingCopies())
+
+        linker().unlink(UnlinkMode.Local)
+
+        assertEquals(0, waitingCopies())
+    }
+
+    private fun waitingCopies() = context.getSystemService(JobScheduler::class.java).allPendingJobs
+        .count { it.service.className == CopyNowJobService::class.java.name }
+
+    @Test
+    fun linkingAgainWaitsForTheLiveRunBeforeSpendingTheCode() = runBlocking {
+        graph.store.transaction { putConfig("session.phase", "relink_required") }
+        vault.delete()
+        graph.unlinkWait = SHORT_WAIT
+        val told = CompletableDeferred<StopReason>()
+        val leave = CompletableDeferred<Unit>()
+        val copy = liveCopy(told, leave)
+
+        val refused = runCatching { linker().link("CODE-B", "Phone") }.exceptionOrNull()
+
+        assertEquals("run_in_progress", (refused as? BridgeError)?.code)
+        assertNull("The code was spent under a live Run", stored())
+        assertEquals(StopReason.Unlinked, told.await())
+
+        // Again, and this time the Run leaves.
+        graph.unlinkWait = Duration.ofSeconds(UNLINK_LIMIT.seconds)
+        val linking = launch(Dispatchers.Default) { linker().link("CODE-B", "Phone") }
+        assertNull("Linked with the Run still there", withTimeoutOrNull(SETTLE.toMillis()) { linking.join() })
+        assertNull(stored())
+        leave.complete(Unit)
+        linking.join()
+        copy.join()
+
+        assertEquals(DEVICE_B to true, stored())
     }
 
     private fun linker() = graph.linker({ true }, "Phone")

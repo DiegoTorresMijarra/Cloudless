@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.SourceEntry
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import android.content.Context
+import android.content.Intent
+import android.os.BatteryManager
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.CountDownLatch
 import app.devicecloud.engine.session.UnlinkMode
@@ -124,6 +127,63 @@ class BackupSliceTest {
 
         listening.cancelAndJoin()
         assertEquals(1 to 2, closed to changes.size)
+    }
+
+    @Test
+    fun aCopyAskedForRightAfterStoppingIsDoneOnceTheStoppedOneHasLeft() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        graph.sourceReaders = { listOf(PausedScan(InMemorySourceReader(files), reached, release)) }
+        val stopped = launch(Dispatchers.IO) { graph.copyNow(JOB, context, graph.runControl.open()) }
+        reached.await()
+
+        graph.stopByUser().join()
+        // The stopped copy has not left yet: this one only leaves its order.
+        graph.copyNow(JOB, context, graph.runControl.open())
+        release.complete(Unit)
+        stopped.join()
+        assertEquals("completed before the continuation", emptyList<String>(), server.completed)
+
+        runTheWork()
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(emptyList<PendingUserRun>(), graph.store.transaction { pendingUserRuns() })
+    }
+
+    @Test
+    fun aCopyNowTheSystemNeverStartedIsDoneByTheNextTick() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+
+        // Asked for, and lost before anything ran it: a restart of the phone with the order still waiting.
+        AgentRunCommands(graph).runNow(JOB)
+        startTheTick()
+        await(WorkManagerScheduler.TICK) { it.state == WorkInfo.State.ENQUEUED && server.requests.count { r -> "jobs" in r } > 1 }
+        runTheWork()
+
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(emptyList<PendingUserRun>(), graph.store.transaction { pendingUserRuns() })
+    }
+
+    @Test
+    fun aCopyNowTheServerRefusesAlertsAndIsNotAskedForAgain() = runBlocking {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        server.override = { request ->
+            val opens = request.method == "POST" && request.requestUrl!!.encodedPath == "/api/backup/runs"
+            if (opens) server.problem(409, "job_target_unavailable") else null
+        }
+
+        copyNow(JOB)
+
+        assertTrue("No alert: ${server.requests}", alert(AlertKind.RunFailed, JOB) != null)
+        assertEquals(emptyList<PendingUserRun>(), graph.store.transaction { pendingUserRuns() })
+        // The continuation: the order is spent and the pauta is not yet due.
+        val opened = server.requests.count { it == "POST /api/backup/runs" }
+        startTheTick()
+        assertEquals(emptyList<Any>(), workManager.getWorkInfosForUniqueWork(WorkManagerScheduler.RUN).get())
+        assertEquals(opened, server.requests.count { it == "POST /api/backup/runs" })
     }
 
     @Test
@@ -334,6 +394,27 @@ class BackupSliceTest {
         val next = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
         assertEquals(true, next.constraints.requiredNetworkRequest?.hasCapability(NET_CAPABILITY_NOT_METERED))
         assertTrue(next.initialDelayMillis > 0)
+    }
+
+    @Test
+    fun jobsThatWaitForDifferentThingsWaitForThoseOfOneOfThem() {
+        server.jobs = listOf(
+            server.job(JOB, PHOTOS, wifiOnly = true),
+            server.job(OTHER, PHOTOS, chargingOnly = true),
+            server.job("job-asked", PHOTOS),
+        )
+        makeDue(JOB, OTHER)
+        workManager.cancelAllWork().result.get()
+        @Suppress("DEPRECATION")
+        context.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, 0))
+
+        copyNow("job-asked")
+
+        assertEquals(listOf("job-asked"), server.completed)
+        // Never for nothing, which neither of them could use; Wi-Fi before being plugged in (§7.1).
+        val next = await(WorkManagerScheduler.RUN) { it.state == WorkInfo.State.ENQUEUED }
+        assertEquals(true, next.constraints.requiredNetworkRequest?.hasCapability(NET_CAPABILITY_NOT_METERED))
+        assertEquals(false, next.constraints.requiresCharging())
     }
 
     @Test
@@ -604,6 +685,42 @@ class BackupSliceTest {
         assertEquals(emptyList<String>(), server.violations)
         assertEquals(false, protocolRefused())
         assertEquals(null, alert(AlertKind.ProtocolUnsupported, version))
+    }
+
+    @Test
+    fun theSameProcessGoesOnCopyingOnceTheServerTakesTheAppAgain() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        var refusing = true
+        server.override = { request ->
+            val protocol = request.requestUrl!!.encodedPath.startsWith("/api/backup/")
+            if (refusing && protocol) server.problem(426, "protocol_unsupported") else null
+        }
+        val version = graph.environment.appVersion
+        copyNow(JOB)
+        assertTrue("No alert: ${server.requests}", alert(AlertKind.ProtocolUnsupported, version) != null)
+
+        // Still refused: each tick asks for the Jobs once, and nothing else.
+        repeat(2) {
+            val before = server.requests.size
+            runBlocking { graph.jobs.tick() }
+            assertEquals(
+                listOf("GET /api/backup/device/jobs"),
+                server.requests.drop(before).filterNot { "/connect/token" in it },
+            )
+        }
+
+        refusing = false
+        // Asked for from the web meanwhile: the tick that finds the server again has something to run.
+        server.jobs = listOf(server.job(JOB, PHOTOS, revision = 2).copy(runRequested = true))
+        runBlocking { graph.jobs.tick() }
+
+        assertEquals(false, protocolRefused())
+        assertEquals(null, alert(AlertKind.ProtocolUnsupported, version))
+        runTheWork()
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(setOf("a.jpg", "b.jpg"), server.uploaded.toSet())
+        assertEquals(emptyList<String>(), server.violations)
     }
 
     @Test

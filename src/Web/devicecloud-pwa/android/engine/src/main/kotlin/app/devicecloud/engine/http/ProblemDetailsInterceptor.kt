@@ -12,7 +12,8 @@ internal class ProblemDetailsInterceptor(private val state: ChannelState, privat
         val response = chain.proceed(chain.request())
         if (response.code < 400) {
             // A redirection or a portal on the way is not the server taking the request.
-            if (response.isSuccessful) state.answered(route)
+            // A `304` is an answer of the server to the query of Jobs.
+            if (response.isSuccessful || response.code == 304) state.answered(route)
             return response
         }
 

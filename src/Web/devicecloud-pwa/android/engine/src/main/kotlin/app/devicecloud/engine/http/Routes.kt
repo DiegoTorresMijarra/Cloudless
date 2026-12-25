@@ -16,6 +16,9 @@ internal data class Route(val method: String, val path: String) {
 
     val isCatalog get() = path == "api/agent-releases" || path.startsWith("api/agent-releases/")
 
+    /** The query of the Jobs of the Device: the one of the protocol that probes a server that refused the app (§11). */
+    val isJobsQuery get() = method == "GET" && path == "api/backup/device/jobs"
+
     /** Never repeated by the channel, not even on another URL: the server may or may not have done it. */
     val isNeverRepeated
         get() = (isTus && (method == "POST" || method == "PATCH")) || path.startsWith("connect/") || path == "api/devices/me/unlink"

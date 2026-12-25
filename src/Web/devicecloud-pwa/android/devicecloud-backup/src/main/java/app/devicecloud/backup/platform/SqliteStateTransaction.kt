@@ -1,5 +1,6 @@
 package app.devicecloud.backup.platform
 
+import app.devicecloud.engine.platform.StateRetention
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import app.devicecloud.engine.platform.AccessState
@@ -213,6 +214,60 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
     override fun run(id: String) = runsWhere("WHERE Id = ?", id).firstOrNull()
 
     override fun runs(jobId: String) = runsWhere("WHERE JobId = ? ORDER BY StartedAt DESC", jobId)
+
+    override fun runs(jobId: String, offset: Int, limit: Int) =
+        runsWhere("WHERE JobId = ? ORDER BY StartedAt DESC LIMIT ? OFFSET ?", jobId, limit, offset)
+
+    override fun lastRunStart(jobId: String, notAfter: Instant?): Instant? {
+        val upTo = if (notAfter == null) "" else " AND StartedAt <= ?"
+        val args = listOfNotNull<Any>(jobId, notAfter)
+        return query(
+            "SELECT StartedAt FROM LocalRun WHERE JobId = ?$upTo ORDER BY StartedAt DESC LIMIT 1",
+            *args.toTypedArray(),
+        ) { instant("StartedAt") }.firstOrNull()
+    }
+
+    override fun prune(listedJobIds: Set<String>, now: Instant) {
+        val finished = RunPhase.entries.filter { it.isFinal }.joinToString { "'${it.name}'" }
+        listOf("LocalRunEntry", "LocalRunBatch").forEach {
+            write("DELETE FROM $it WHERE LocalRunId IN (SELECT Id FROM LocalRun WHERE Phase IN ($finished))")
+        }
+        // Without window functions: the SQLite of API 29 has none. Neither query reads what a run says.
+        // In the text: a bound argument arrives as TEXT, which a count is never greater than.
+        val crowded = query("SELECT JobId FROM LocalRun GROUP BY JobId HAVING COUNT(*) > ${StateRetention.RUNS_PER_JOB}") { text("JobId") }
+        crowded.forEach { jobId ->
+            query(
+                "SELECT Id, Phase FROM LocalRun WHERE JobId = ? ORDER BY StartedAt DESC, rowid DESC " +
+                    "LIMIT -1 OFFSET ${StateRetention.RUNS_PER_JOB}",
+                jobId,
+            ) { text("Id") to enum<RunPhase>("Phase") }
+                .filter { (_, phase) -> phase.isFinal }
+                .forEach { (id, _) -> deleteRun(id) }
+        }
+        forgetAbsentJobs(listedJobIds, now)
+    }
+
+    private fun forgetAbsentJobs(listed: Set<String>, now: Instant) {
+        listed.forEach { putConfig(StateRetention.ABSENT_SINCE + it, null) }
+        // IndexEntry is large and its key starts with the Job: it is walked from one Job to the next, not read whole.
+        val withState = query(
+            "WITH RECURSIVE Indexed(Id) AS (SELECT MIN(JobId) FROM IndexEntry UNION ALL " +
+                "SELECT (SELECT MIN(JobId) FROM IndexEntry WHERE JobId > Indexed.Id) FROM Indexed WHERE Id IS NOT NULL) " +
+                "SELECT Id AS JobId FROM Indexed WHERE Id IS NOT NULL UNION SELECT JobId FROM SourceState " +
+                "UNION SELECT JobId FROM LocalRun UNION SELECT JobId FROM LocalPendingPlan",
+        ) { text("JobId") }
+        val unfinished = unfinishedRuns().mapTo(HashSet()) { it.jobId }
+        (withState - listed).forEach { jobId ->
+            val key = StateRetention.ABSENT_SINCE + jobId
+            val since = config(key)?.let(Instant::parse)
+            if (since == null) {
+                putConfig(key, now.toString())
+            } else if (jobId !in unfinished && Duration.between(since, now) >= StateRetention.AGE) {
+                deleteJobData(jobId)
+                putConfig(key, null)
+            }
+        }
+    }
 
     override fun unfinishedRuns(): List<LocalRun> {
         val open = RunPhase.entries.filterNot { it.isFinal }.joinToString { "'${it.name}'" }

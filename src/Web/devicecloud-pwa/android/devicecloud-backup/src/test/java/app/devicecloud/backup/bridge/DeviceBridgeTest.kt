@@ -243,8 +243,25 @@ class DeviceBridgeTest {
         val call = link()
 
         assertEquals("link_rejected" to true, call.code to call.errorData?.opt("revoked"))
+        assertEquals(false, call.errorData?.opt("existingDevice"))
         assertTrue("\"revoke\":true" in requests.first { it.first.endsWith("unlink") }.second)
         assertNull(stored())
+    }
+
+    @Test
+    fun tellsThePageThatARejectedRelinkLeftTheDeviceWaiting() {
+        link()
+        // What a refused refresh leaves behind.
+        runBlocking { store.transaction { putConfig("session.phase", "relink_required") } }
+        answer = { false }
+
+        val call = link()
+
+        assertEquals("link_rejected", call.code)
+        assertEquals(true to false, call.errorData?.opt("existingDevice") to call.errorData?.opt("revoked"))
+        assertTrue("\"revoke\":false" in requests.first { it.first.endsWith("unlink") }.second)
+        assertNull(stored())
+        assertEquals("relink_required", status().opt("credentialState"))
     }
 
     @Test

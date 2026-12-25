@@ -21,6 +21,8 @@ class CopyNowStarter(
     private val context: Context,
     private val jobService: Class<out JobService>,
     private val foregroundService: Class<out Service>,
+    /** The jobs asked to stop: the system still lists them, and they take no more orders. */
+    private val stopping: () -> Set<Int> = { emptySet() },
     private val now: () -> Instant = Instant::now,
 ) {
     fun start(jobId: String) {
@@ -32,8 +34,11 @@ class CopyNowStarter(
     private fun scheduled(jobId: String): Boolean = try {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         val pending = scheduler.allPendingJobs
+        val stopped = stopping()
         // Scheduling it again would kill the copy in progress: the one there is does it.
-        pending.any { it.service.className == jobService.name && it.extras.getString(EXTRA_JOB_ID) == jobId } ||
+        pending.any {
+            it.service.className == jobService.name && it.extras.getString(EXTRA_JOB_ID) == jobId && it.id !in stopped
+        } ||
             scheduler.schedule(userInitiated(jobId, freeId(pending))) == JobScheduler.RESULT_SUCCESS
     } catch (e: RuntimeException) {
         Log.w("CopyNow", "The user-initiated job was refused", e)

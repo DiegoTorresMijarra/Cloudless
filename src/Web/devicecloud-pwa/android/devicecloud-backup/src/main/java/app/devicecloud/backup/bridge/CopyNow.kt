@@ -112,7 +112,7 @@ class CopyNowJobService : JobService() {
         }
         val stop = graph.runControl.open()
         running[params.jobId] = stop
-        graph.systemCopies += params.jobId
+        graph.systemCopies[params.jobId] = stop
         copies.launch {
             val copy = launch { graph.copyNow(jobId, applicationContext, stop, orderedAt) }
             copy.joinOrLetGo(stop, graph.stopBudget)
@@ -128,10 +128,11 @@ class CopyNowJobService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else 0
         val why = jobStopReason(reason)
-        running.remove(params.jobId)?.stop(why)
         val graph = AgentGraph.of(this)
-        graph.systemCopies -= params.jobId
+        // Before the slice hears of it, so that it knows which orders came before the stop.
         if (why == StopReason.UserStopped) graph.stopByUser()
+        running.remove(params.jobId)?.stop(why)
+        graph.systemCopies -= params.jobId
         // What is left is enqueued as work by the run itself.
         return false
     }

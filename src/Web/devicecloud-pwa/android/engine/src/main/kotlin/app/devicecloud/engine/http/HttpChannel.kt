@@ -56,7 +56,7 @@ class HttpChannel(
         .addNetworkInterceptor(::onNetwork)
         .build()
 
-    /** Set by the first `426`: from then on only the version catalog is asked. */
+    /** Set by a `426`: until a query of Jobs is accepted, only it and the version catalog are asked. */
     val protocolUnsupported: ProtocolException? get() = state.unsupported
 
     /** True when the alternative server answered last, false for the primary one, null while neither has. */

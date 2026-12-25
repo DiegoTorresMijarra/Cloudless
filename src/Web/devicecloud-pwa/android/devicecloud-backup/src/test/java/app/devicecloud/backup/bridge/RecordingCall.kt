@@ -26,6 +26,13 @@ class RecordingCall(data: JSObject = JSObject()) : PluginCall(null, "DeviceCloud
         done.countDown()
     }
 
+    /** What the plugin answers to an error it did not expect. */
+    override fun reject(msg: String) {
+        ended++
+        code = msg
+        done.countDown()
+    }
+
     override fun reject(msg: String, code: String) {
         ended++
         this.code = code

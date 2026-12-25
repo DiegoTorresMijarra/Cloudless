@@ -1,5 +1,8 @@
 package app.devicecloud.engine.platform.fakes
 
+import java.time.Duration
+import app.devicecloud.engine.platform.StateRetention
+import java.time.Instant
 import app.devicecloud.engine.platform.AlertKind
 import app.devicecloud.engine.platform.AlertState
 import app.devicecloud.engine.platform.EngineStateStore
@@ -105,6 +108,39 @@ class InMemoryEngineStateStore : EngineStateStore {
 
         override fun runs(jobId: String) =
             runs.values.filter { it.jobId == jobId }.sortedByDescending { it.startedAt }
+
+        override fun runs(jobId: String, offset: Int, limit: Int) = runs(jobId).drop(offset).take(limit)
+
+        override fun lastRunStart(jobId: String, notAfter: Instant?) =
+            runs(jobId).firstOrNull { notAfter == null || it.startedAt <= notAfter }?.startedAt
+
+        override fun prune(listedJobIds: Set<String>, now: Instant) {
+            val finished = runs.values.filter { it.phase.isFinal }.mapTo(HashSet()) { it.id }
+            batches.keys.removeAll { it.first in finished }
+            entries.keys.removeAll { it.first in finished }
+            runs.values.map { it.jobId }.distinct()
+                .flatMap { runs(it).drop(StateRetention.RUNS_PER_JOB) }
+                .filter { it.phase.isFinal }
+                .forEach { deleteRun(it.id) }
+            listedJobIds.forEach { config.remove(StateRetention.ABSENT_SINCE + it) }
+            val withState = buildSet {
+                sources.keys.forEach { add(it.first) }
+                index.keys.forEach { add(it.first) }
+                runs.values.forEach { add(it.jobId) }
+                plan.keys.forEach { add(it.first) }
+            }
+            val unfinished = unfinishedRuns().mapTo(HashSet()) { it.jobId }
+            (withState - listedJobIds).forEach { jobId ->
+                val key = StateRetention.ABSENT_SINCE + jobId
+                val since = config[key]?.let(Instant::parse)
+                if (since == null) {
+                    config[key] = now.toString()
+                } else if (jobId !in unfinished && Duration.between(since, now) >= StateRetention.AGE) {
+                    deleteJobData(jobId)
+                    config.remove(key)
+                }
+            }
+        }
 
         override fun unfinishedRuns() = runs.values.filterNot { it.phase.isFinal }.sortedBy { it.startedAt }
 

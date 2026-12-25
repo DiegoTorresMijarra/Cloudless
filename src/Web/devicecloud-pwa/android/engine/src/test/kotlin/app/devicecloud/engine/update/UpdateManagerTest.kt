@@ -41,12 +41,15 @@ class UpdateManagerTest {
         contentOf = { hashOf(File(it.path).readBytes()) }
     }
     private val alerts = mutableListOf<EngineAlert>()
+    private val cleared = mutableListOf<Pair<AlertKind, String>>()
     private val notifier = object : Notifier {
         override fun alert(alert: EngineAlert) {
             alerts += alert
         }
 
-        override fun clear(kind: AlertKind, key: String) = Unit
+        override fun clear(kind: AlertKind, key: String) {
+            cleared += kind to key
+        }
     }
     private val log = mutableListOf<String>()
     private var installedVersion = "1.0.0"
@@ -179,6 +182,33 @@ class UpdateManagerTest {
         assertNull(status.available)
         assertEquals(emptyList<String>(), files())
         assertEquals(emptyList<StatusNote>(), notes())
+    }
+
+    @Test
+    fun theNotificationOfAnUpdateIsTakenBackOnceTheAppHasIt() {
+        run { check() }
+
+        installedVersion = "1.1.0"
+        installedCode = 10100
+        run { check() }
+
+        assertEquals(listOf(AlertKind.UpdateAvailable to "1.1.0"), cleared.distinct())
+        assertEquals(emptyList<StatusNote>(), notes())
+    }
+
+    @Test
+    fun theNotificationOfAReleaseThatIsReplacedOrWithdrawnIsTakenBack() {
+        run { check() }
+        run { check(force = true) }
+        assertEquals(emptyList<Pair<AlertKind, String>>(), cleared)
+
+        published = catalog("1.2.0")
+        run { check(force = true) }
+        assertEquals(listOf(AlertKind.UpdateAvailable to "1.1.0"), cleared)
+
+        published = AgentReleaseCatalog(null, null, null, emptyList(), null)
+        run { check(force = true) }
+        assertEquals(AlertKind.UpdateAvailable to "1.2.0", cleared.last())
     }
 
     @Test

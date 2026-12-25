@@ -1,5 +1,7 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.StopSignal
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withTimeoutOrNull
 import app.devicecloud.engine.protocol.v1.CancelRunRequest
@@ -150,7 +152,7 @@ class AgentGraph private constructor(private val context: Context, private val v
             conditions,
             clock,
             jobs::jobInfo,
-            userStopped = { store.holdStoppedRuns(clock) },
+            userStopped = ::holdWhatWasStopped,
             foregroundTimedOut = { store.foregroundTimedOut(clock) },
             onProgress = {
                 runProgress.tryEmit(it)
@@ -163,20 +165,39 @@ class AgentGraph private constructor(private val context: Context, private val v
         )
     }
 
-    /** The ids of the user-initiated jobs that are running: the rest of ours are still waiting for the system. */
-    internal val systemCopies: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    /**
+     * The user-initiated jobs that are running, each with its stop: the rest of ours are still waiting for the
+     * system, and one asked to stop takes no more orders.
+     */
+    internal val systemCopies: MutableMap<Int, StopSignal> = ConcurrentHashMap()
 
-    private val copyNowStarter = CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java) { clock.wallNow() }
+    private val copyNowStarter = CopyNowStarter(
+        context,
+        CopyNowJobService::class.java,
+        CopyNowService::class.java,
+        stopping = { systemCopies.filterValues { it.requested().value != null }.keys },
+    ) { clock.wallNow() }
+
+    /** When the user last stopped the runs: what was asked for before does not start by itself later. */
+    @Volatile
+    private var userStoppedAt: Instant? = null
 
     /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
     internal fun stopByUser(): Job {
+        userStoppedAt = clock.wallNow()
         runControl.stop(StopReason.UserStopped)
-        copyNowStarter.cancelWaiting(systemCopies)
+        copyNowStarter.cancelWaiting(systemCopies.keys)
         return processScope.launch {
-            store.holdStoppedRuns(clock)
-            // What was still waiting for its turn is not to start by itself later.
-            store.transaction { pendingUserRuns().forEach { deletePendingUserRun(it.jobId) } }
+            holdWhatWasStopped()
             statusChanges.tryEmit(Unit)
+        }
+    }
+
+    private suspend fun holdWhatWasStopped() {
+        store.holdStoppedRuns(clock)
+        val stoppedAt = userStoppedAt ?: return
+        store.transaction {
+            pendingUserRuns().filter { it.requestedAt <= stoppedAt }.forEach { deletePendingUserRun(it.jobId) }
         }
     }
 
@@ -253,6 +274,7 @@ class AgentGraph private constructor(private val context: Context, private val v
             showAlerts()
             statusChanges.tryEmit(Unit)
         },
+        cancelWaitingCopies = { copyNowStarter.cancelWaiting(systemCopies.keys) },
     )
 
     fun statusReport() = DeviceStatusReport(

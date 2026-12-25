@@ -587,6 +587,31 @@ class RunPlatformTest {
     }
 
     @Test
+    @Config(sdk = [36])
+    fun copyNowAfterStoppingDoesNotLeaveTheOrderToTheCopyThatIsStopping() {
+        jobsOfTheDevice()
+        val system = context.getSystemService(JobScheduler::class.java)
+        runBlocking { AgentRunCommands(graph).runNow("job") }
+        val running = system.allPendingJobs.single()
+        val left = CompletableDeferred<Unit>()
+        graph.runSlice = RunSlice { _, _ ->
+            left.await()
+            SliceOutcome.Done
+        }
+        val service = Robolectric.buildService(CopyNowJobService::class.java).create().get()
+        service.onStartJob(jobParameters(running.id, "job"))
+
+        runBlocking {
+            AgentRunCommands(graph).stop()
+            AgentRunCommands(graph).runNow("job")
+        }
+
+        val pending = system.allPendingJobs.filter { it.extras.getString(CopyNowStarter.EXTRA_JOB_ID) == "job" }
+        left.complete(Unit)
+        assertEquals("the one that is stopping and the new one", 2, pending.size)
+    }
+
+    @Test
     fun handsTheProgressOfASliceToTheShell() {
         val reported = RunProgress("job", RunPhase.Uploading, 2, 5, 20, 50)
         val heard = mutableListOf<RunProgress>()

@@ -28,21 +28,31 @@ class CopyNowStarter(
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun scheduled(jobId: String): Boolean = try {
-        // WorkManager numbers its jobs from zero: this range stays clear of them.
-        val job = JobInfo.Builder(FIRST_JOB_ID + (jobId.hashCode() and ID_MASK), ComponentName(context, jobService))
-            .setUserInitiated(true)
-            .setRequiredNetwork(serverNetwork(unmeteredOnly = false))
-            .setExtras(PersistableBundle().apply { putString(EXTRA_JOB_ID, jobId) })
-            .build()
-        context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val pending = scheduler.allPendingJobs
+        // Scheduling it again would kill the copy in progress: the one there is does it.
+        pending.any { it.service.className == jobService.name && it.extras.getString(EXTRA_JOB_ID) == jobId } ||
+            scheduler.schedule(userInitiated(jobId, freeId(pending))) == JobScheduler.RESULT_SUCCESS
     } catch (e: RuntimeException) {
         Log.w("CopyNow", "The user-initiated job was refused", e)
         false
     }
 
+    /** WorkManager numbers its jobs from zero: this range stays clear of them. */
+    private fun freeId(pending: List<JobInfo>): Int {
+        val taken = pending.mapTo(mutableSetOf()) { it.id }
+        return generateSequence(FIRST_JOB_ID) { it + 1 }.first { it !in taken }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun userInitiated(jobId: String, id: Int) = JobInfo.Builder(id, ComponentName(context, jobService))
+        .setUserInitiated(true)
+        .setRequiredNetwork(serverNetwork(unmeteredOnly = false))
+        .setExtras(PersistableBundle().apply { putString(EXTRA_JOB_ID, jobId) })
+        .build()
+
     companion object {
         const val EXTRA_JOB_ID = "jobId"
         private const val FIRST_JOB_ID = 0x0DC00000
-        private const val ID_MASK = 0xFFFF
     }
 }

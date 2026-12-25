@@ -117,10 +117,10 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       ]);
     const radios = (fixture: Parameters<typeof host>[0]) => [...host(fixture).querySelectorAll<HTMLInputElement>('input[type="radio"]')];
 
-    it('lists only the active Android Devices, marks the probable one and chooses none', async () => {
+    it('lists the active and relink-pending Android Devices, marks the probable one and chooses none', async () => {
       const fixture = await render(LinkDevicePage, lost());
-      expect(radios(fixture).map((r) => r.value)).toEqual(['old', 'new']);
-      expect(radios(fixture).map((r) => r.closest('label')!.textContent!.includes('Probable'))).toEqual([false, true]);
+      expect(radios(fixture).map((r) => r.value)).toEqual(['old', 'new', 'wait']);
+      expect(radios(fixture).map((r) => r.closest('label')!.textContent!.includes('Probable'))).toEqual([false, true, false]);
       expect(radios(fixture).some((r) => r.checked)).toBe(false);
       expect(button(fixture, 'Terminar la vinculación')!.disabled).toBe(true);
     });
@@ -155,6 +155,17 @@ describe('«Vincular este móvil» (issue 0247)', () => {
       await choose(fixture, 'new');
       await click(fixture, 'Terminar la vinculación');
       expect(fake.bridge.link).toHaveBeenCalled();
+    });
+
+    it('asks only for the relink code of a Device already pending of relink', async () => {
+      const fake = lost();
+      const fixture = await render(LinkDevicePage, fake);
+      await choose(fixture, 'wait');
+      await click(fixture, 'Terminar la vinculación');
+      expect(fake.api.forceRelink).not.toHaveBeenCalled();
+      expect(fake.api.issueLinkCode).toHaveBeenCalledWith('wait');
+      expect(fake.bridge.link).toHaveBeenCalledWith({ code: 'CODE-1', deviceName: 'Otro' });
+      expect(content(fixture)).toContain('El móvil está vinculado');
     });
 
     it('can link as a new Device when it is none of them', async () => {

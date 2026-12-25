@@ -27,7 +27,7 @@ class ShellHost(
     val allowLoopbackHttp: Boolean = false,
     val launchSignIn: (PluginCall, Intent) -> Unit = { _, _ -> },
     val ensureTick: () -> Unit = {},
-    val refreshJobs: suspend () -> Unit = {},
+    val askForJobs: suspend () -> Unit = {},
 )
 
 private const val SIGN_IN_REQUEST = 0x0a17
@@ -37,6 +37,10 @@ private const val SIGN_IN_REQUEST = 0x0a17
 class DeviceCloudBackupPlugin : Plugin() {
     var shell: ShellHost? = null
     private val signIn = AtomicReference<PluginCall?>()
+
+    override fun load() {
+        (shell ?: createHost().also { shell = it }).ensureTick()
+    }
 
     @PluginMethod
     fun getShellConfig(call: PluginCall) = answer(call) { host ->
@@ -50,7 +54,10 @@ class DeviceCloudBackupPlugin : Plugin() {
 
     /** Asks for the Jobs now: the PWA calls it after saving one or pressing «Ejecutar ahora». */
     @PluginMethod
-    fun refreshJobs(call: PluginCall) = Unit
+    fun refreshJobs(call: PluginCall) = answer(call) { host ->
+        host.askForJobs()
+        JSObject()
+    }
 
     @PluginMethod
     fun configureServer(call: PluginCall) = answer(call) { host ->
@@ -137,6 +144,9 @@ class DeviceCloudBackupPlugin : Plugin() {
             application.packageName,
             graph.allowLoopbackHttp,
             { call, intent -> startActivityForResult(call, intent, SIGN_IN_REQUEST) },
+            graph::ensurePeriodicTick,
+            // A failure of the network is left to the periodic tick.
+            { graph.jobs.refresh() },
         )
     }
 }

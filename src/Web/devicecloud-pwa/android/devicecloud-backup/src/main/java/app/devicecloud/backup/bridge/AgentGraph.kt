@@ -3,12 +3,15 @@ package app.devicecloud.backup.bridge
 import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import androidx.work.WorkManager
 import app.devicecloud.backup.platform.AndroidAppEnvironment
 import app.devicecloud.backup.platform.AndroidDeviceConditions
 import app.devicecloud.backup.platform.AndroidEngineClock
 import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.KeystoreCredentialStore
 import app.devicecloud.backup.platform.SqliteEngineStateStore
+import app.devicecloud.backup.platform.WorkManagerScheduler
+import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.CredentialStore
 import app.devicecloud.engine.platform.CredentialUnreadable
@@ -37,6 +40,17 @@ class AgentGraph private constructor(context: Context) {
     val linkLock = Mutex()
     val serverUrlCache = ServerUrlCache()
 
+    val background: WorkManagerScheduler by lazy {
+        WorkManagerScheduler(WorkManager.getInstance(context), TickWorker::class.java, RunWorker::class.java)
+    }
+    val runGate by lazy { RunGate(store, clock, environment.processBootId) }
+    internal val jobs by lazy {
+        JobTicks(vault, store, clock, environment, ::serverUrls, { background }, allowLoopbackHttp)
+    }
+
+    /** The shell asks on every start: a forced stop cancels the works (§7.4). */
+    fun ensurePeriodicTick() = background.ensurePeriodicTick(TICK_MINUTES)
+
     fun configurator(confirmation: ServerConfirmation) = ShellConfigurator(
         store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache,
     )
@@ -51,6 +65,9 @@ class AgentGraph private constructor(context: Context) {
     }
 
     companion object {
+        /** `TickInterval` (§15). */
+        private const val TICK_MINUTES = 15
+
         @Volatile
         private var instance: AgentGraph? = null
 

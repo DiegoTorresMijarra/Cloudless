@@ -29,7 +29,7 @@ class DeviceCloudBackupPluginTest {
             CoroutineScope(Dispatchers.Unconfined),
             launchSignIn = { _, intent -> launched.add(intent) },
             ensureTick = { ticksEnsured++ },
-            refreshJobs = { refreshed++ },
+            askForJobs = { refreshed++ },
         )
     }
 

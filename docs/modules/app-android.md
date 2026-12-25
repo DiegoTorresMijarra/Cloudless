@@ -407,6 +407,9 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 - **`runRequested`** (botón «Ejecutar ahora» de la PWA): abre una Ejecución `manual` en el siguiente tick (como mucho unos 15 min, o al momento si la app está abierta, porque la PWA llama a `refreshJobs()`), y **salta** las condiciones como en E6.
 - **«Copiar ahora» en la app** (`runNow` del puente): Ejecución `manual` **iniciada por el usuario** (§7.3), que también salta las condiciones.
 - La reconciliación semanal vence como cualquier Ejecución de la pauta.
+- **Un solo `devicecloud-run` para todos los Jobs vencidos**: se encola con las condiciones menos exigentes (red no medida solo si todos la piden; cargando solo si todos la piden), y como `manual` si alguno tiene `runRequested`. Por eso el trabajo de la Ejecución comprueba las condiciones de cada Job antes de abrir su Ejecución. Si ya hay uno en espera, **toma las condiciones de la petición más reciente** (`updateWork`, mismo identificador): así ningún Job espera las condiciones más duras de otro que venció antes.
+- **Sin respuesta del servidor no se encola nada**: un fallo de red hace que el tick pida reintento (exponencial desde 30 s). Sin Dispositivo enlazado, o con la sesión en `RelinkRequired`, no hay peticiones; en `ProtocolUnsupported` solo se vuelve a preguntar con `refreshJobs()`, tras actualizar la app o pasado un día. Ante `run_limit_exceeded` u otra espera del servidor se respeta `Retry-After` (medido con `elapsedRealtime`; 1 h si no viene, 24 h como mucho).
+- La concha asegura el tick al cargar el plugin.
 
 ### 7.2 Condiciones
 

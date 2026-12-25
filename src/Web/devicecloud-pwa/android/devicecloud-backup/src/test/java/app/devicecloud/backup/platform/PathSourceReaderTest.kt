@@ -1,5 +1,6 @@
 package app.devicecloud.backup.platform
 
+import app.devicecloud.engine.platform.contract.ListingFailure
 import app.devicecloud.engine.platform.EntryType
 import app.devicecloud.engine.platform.MissingCheck
 import app.devicecloud.engine.platform.ProbeCache
@@ -56,6 +57,25 @@ class PathSourceReaderTest {
         assertTrue(reader.accepts("/storage/emulated/0/Documents"))
         assertTrue(!reader.accepts("Documents"))
         assertTrue(!reader.accepts("content://media/external/file"))
+    }
+
+    @Test
+    fun aRefusedFolderIsNeitherListedNorExamined() {
+        world.write("Android/data/x/a.bin")
+        world.write("Android/obb/b.bin")
+        world.write("Android/media/c.jpg")
+        var listedRefused = false
+        access.failListings[world.file("Android/data").path] = ListingFailure.NullFileList
+        access.afterNextListing(world.file("Android/data").path) { listedRefused = true }
+        access.failStat = setOf(world.file("Android/obb").path)
+        val refused = setOf("Android/data", "Android/obb")
+
+        val found = runBlocking { reader.enumerate(source) { it !in refused }.toList() }
+
+        // Nothing is unreadable, so the scan of the whole storage is complete.
+        assertEquals("$found", listOf("Android/media/c.jpg"), found.map { it.relativePath })
+        assertEquals(EntryType.File, found.single().type)
+        assertTrue("a refused folder was listed", !listedRefused)
     }
 
     @Test

@@ -4,6 +4,8 @@ const plugin = vi.hoisted(() => ({
   names: [] as string[],
   getShellConfig: vi.fn(async () => ({ configured: false, serverUrls: [], appVersion: '1.0.0', versionCode: 1 })),
   configureServer: vi.fn(async () => undefined),
+  openAuthorization: vi.fn(async () => undefined),
+  addListener: vi.fn(async () => ({ remove: async () => undefined })),
 }));
 
 vi.mock('@capacitor/core', () => ({
@@ -21,8 +23,16 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
     expect(plugin.names).toEqual(['DeviceCloudBackup']);
   });
 
+  it('forwards the sign in and its event (issue 0245)', async () => {
+    const listener = vi.fn();
+    await deviceCloudBackup.addListener('authCallback', listener);
+    await deviceCloudBackup.openAuthorization({ url: 'https://nas.local/connect/authorize?state=s' });
+    expect(plugin.addListener).toHaveBeenCalledWith('authCallback', listener);
+    expect(plugin.openAuthorization).toHaveBeenCalledWith({ url: 'https://nas.local/connect/authorize?state=s' });
+  });
+
   it('is a plain object: Angular must not find hooks or `then` on the plugin proxy', () => {
     expect(Object.getPrototypeOf(deviceCloudBackup)).toBe(Object.prototype);
-    expect(Object.keys(deviceCloudBackup).sort()).toEqual(['configureServer', 'getShellConfig']);
+    expect(Object.keys(deviceCloudBackup).sort()).toEqual(['addListener', 'configureServer', 'getShellConfig', 'openAuthorization']);
   });
 });

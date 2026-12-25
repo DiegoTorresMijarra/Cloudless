@@ -15,10 +15,26 @@ export interface ServerUrls {
   readonly altUrl?: string;
 }
 
+/** Event `authCallback`: the redirect the sign-in screen captured. */
+export interface AuthCallbackEvent {
+  readonly url: string;
+}
+
+export interface ListenerHandle {
+  remove(): Promise<void>;
+}
+
 export interface DeviceCloudBackup {
   getShellConfig(): Promise<ShellConfig>;
   /** The app asks for a native confirmation before saving; then the PWA is loaded again. */
   configureServer(servers: ServerUrls): Promise<void>;
+  /**
+   * Opens the isolated sign-in screen; resolves once the redirect is captured, after `authCallback` was emitted.
+   * Rejects with `bridge_unsupported`, `not_configured`, `invalid_server_url` or `cancelled_by_user`.
+   */
+  openAuthorization(options: { readonly url: string }): Promise<void>;
+  /** The event is retained until a listener takes it. */
+  addListener(event: 'authCallback', listener: (event: AuthCallbackEvent) => void): Promise<ListenerHandle>;
 }
 
 export interface NativePlatform {

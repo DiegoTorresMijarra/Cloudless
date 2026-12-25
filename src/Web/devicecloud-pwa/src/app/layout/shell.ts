@@ -8,6 +8,7 @@ import { Button } from '../shared/ui/button';
 import { closeDialogsOnSignOut } from '../shared/ui/close-dialogs-on-sign-out';
 import { Notice } from '../shared/ui/notice';
 import { AppVersionNotice } from './app-version-notice';
+import { SHELL } from '../shared/native/shell';
 import { SecurityNotices } from './security-notices';
 import { UploadPanel } from './upload-panel';
 
@@ -27,7 +28,7 @@ import { UploadPanel } from './upload-panel';
         <a i18n routerLink="/files" class="dc-touch font-semibold text-gray-900 no-underline dark:text-gray-100">Device Cloud</a>
         <div class="flex items-center gap-3">
           <span data-testid="user-display-name">{{ user()?.displayName }}</span>
-          <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="!online()" (click)="logout()">Cerrar sesión</button>
+          <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="!online() && !native" (click)="logout()">Cerrar sesión</button>
         </div>
       </div>
     </header>
@@ -99,6 +100,8 @@ export class Shell {
   protected readonly isAdmin = this.auth.isAdmin;
   protected readonly updateAvailable = this.update.available;
   protected readonly online = inject(ConnectivityService).online;
+  /** The Android app keeps tokens on the device: signing out must work without network. */
+  protected readonly native = inject(SHELL).native;
   protected readonly adminEntries = computed(() => adminMenu(this.user()?.role));
 
   constructor() {

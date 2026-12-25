@@ -24,6 +24,8 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
     override fun accepts(clientPath: String): Boolean =
         clientPath.startsWith(TREE) || clientPath.startsWith(DOCUMENT)
 
+    override fun isSingleDocument(source: SourceRef): Boolean = source.clientPath.startsWith(DOCUMENT)
+
     override suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe {
         if (failProbe) throw IOException("Injected probe failure")
         val location = locate(source) ?: return SourceProbe.Unsupported

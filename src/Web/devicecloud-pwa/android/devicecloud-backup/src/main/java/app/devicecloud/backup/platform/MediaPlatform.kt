@@ -54,5 +54,11 @@ internal interface MediaPlatform {
 
     fun isDirectory(volume: String, path: String): Boolean
 
+    /**
+     * What the file system says about this exact path, not what the index shows: false only if nothing has
+     * that name, null for any other answer than "it is there".
+     */
+    fun exists(volume: String, path: String): Boolean?
+
     fun open(volume: String, id: Long): OpenedMedia
 }

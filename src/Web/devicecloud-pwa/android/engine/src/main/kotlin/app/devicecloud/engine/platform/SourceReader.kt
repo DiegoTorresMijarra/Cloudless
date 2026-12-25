@@ -115,6 +115,12 @@ interface SourceReader {
 
     fun accepts(clientPath: String): Boolean
 
+    /** Storage volume that holds [relativePath]; null when the source is not split by volume. */
+    fun volumeOf(relativePath: String): String? = null
+
+    /** A single document cannot list its parent: its absence never proves a deletion (§4.5). */
+    fun isSingleDocument(source: SourceRef): Boolean = false
+
     /** Throws [IOException] when the root cannot be examined: that is never [SourceProbe.Ok]. */
     suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe
 
@@ -129,7 +135,11 @@ interface SourceReader {
     fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean): Flow<SourceEntry> =
         enumerate(source).filter { entry ->
             val path = entry.relativePath
-            val folder = if (entry.type == EntryType.UnreadableDirectory) "$path/" else path
+            // These two name a folder, so the folder itself is asked about too.
+            val folder = when (entry.type) {
+                EntryType.UnreadableDirectory, EntryType.UndecodableName -> "$path/"
+                EntryType.File, EntryType.Symlink -> path
+            }
             folder.indices.none { folder[it] == '/' && !descend(folder.substring(0, it)) }
         }
 

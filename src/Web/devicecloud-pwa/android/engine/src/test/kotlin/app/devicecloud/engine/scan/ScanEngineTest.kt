@@ -1,5 +1,7 @@
 package app.devicecloud.engine.scan
 
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.asFlow
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.EntryType
 import app.devicecloud.engine.platform.IndexState
@@ -506,6 +508,62 @@ class ScanEngineTest {
         assertEquals(1, candidates)
         assertEquals(100_000L, result.entriesFound)
         assertTrue("listed $listedAtFirstCandidate", listedAtFirstCandidate in 1..500)
+    }
+
+    private fun undecodableIn(folder: String) = PathReader(listOf("undecodable", "a.txt")) {
+        if (it.relativePath == "undecodable") SourceEntry(folder, null, null, type = EntryType.UndecodableName) else it
+    }
+
+    @Test
+    fun aNameThatCannotBeDecodedIsAnInvalidNameAndNotAFileOfItsFolder() {
+        sourceState(complete = false)
+        val reader = undecodableIn("sub")
+
+        val (_, sink) = world.scan(reader = reader)
+
+        assertEquals(listOf(issue("sub", ClientIssueCodes.INVALID_NAME)), sink.issues)
+        assertEquals(setOf("a.txt"), sink.paths)
+        assertEquals("only a.txt is read", 1, reader.reads)
+        assertTrue(state().lastScanComplete)
+    }
+
+    @Test
+    fun aNameThatCannotBeDecodedInTheRootHasNoPath() {
+        sourceState(complete = false)
+
+        val (_, sink) = world.scan(reader = undecodableIn(""))
+
+        assertEquals(listOf(issue(null, ClientIssueCodes.INVALID_NAME)), sink.issues)
+        assertTrue(state().lastScanComplete)
+    }
+
+    @Test
+    fun aNameThatCannotBeDecodedInAnExcludedFolderSaysNothing() {
+        world.filters = AgentFilters(emptyList(), listOf("sub"), null, false)
+
+        val (_, sink) = world.scan(reader = undecodableIn("sub"))
+
+        assertEquals(emptyList<ScanIssue>(), sink.issues)
+    }
+
+    @Test
+    fun theDefaultListingHidesWhatARefusedFolderHolds() {
+        val names = listOf(
+            SourceEntry("sub", null, null, type = EntryType.UndecodableName),
+            SourceEntry("sub", null, null, type = EntryType.UnreadableDirectory),
+            SourceEntry("sub", 1, world.t0),
+        )
+        val reader = object : SourceReader by world.memory {
+            override fun enumerate(source: SourceRef): Flow<SourceEntry> = names.asFlow()
+
+            override fun enumerate(source: SourceRef, descend: (String) -> Boolean): Flow<SourceEntry> =
+                super<SourceReader>.enumerate(source, descend)
+        }
+
+        val found = runBlocking { reader.enumerate(InMemorySourceReader.folder("primary", "Docs")) { it != "sub" }.toList() }
+
+        // Only the file called `sub` is left: it is not inside the refused folder.
+        assertEquals(listOf(names.last()), found)
     }
 
     private fun sourceState(complete: Boolean) = runBlocking {

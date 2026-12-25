@@ -105,6 +105,9 @@ private class DeviceUnderTest(private val real: MediaPlatform, private val folde
     override fun isDirectory(volume: String, path: String) =
         if (volume == PRIMARY) real.isDirectory(volume, path) else card.isDirectory(volume, path)
 
+    override fun exists(volume: String, path: String) =
+        if (volume == PRIMARY) real.exists(volume, path) else card.exists(volume, path)
+
     override fun open(volume: String, id: Long) =
         if (volume == PRIMARY) real.open(volume, id) else card.open(volume, id)
 

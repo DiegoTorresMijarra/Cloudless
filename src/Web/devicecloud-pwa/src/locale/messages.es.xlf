@@ -1296,6 +1296,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3460897305319945139" datatype="html">
         <source>La huella y la clave de firma las sirve este mismo servidor: compáralas con las de la documentación antes de fiarte de ellas.</source>
       </trans-unit>
+      <trans-unit id="3462562439847134157" datatype="html">
+        <source>Hay una copia en marcha que no termina de parar. Espera un minuto y vuelve a intentarlo.</source>
+      </trans-unit>
       <trans-unit id="3467712791154025164" datatype="html">
         <source>Copiar la clave</source>
       </trans-unit>
@@ -1452,6 +1455,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3718539672966667613" datatype="html">
         <source>El Dispositivo no existe</source>
       </trans-unit>
+      <trans-unit id="3730168430776235538" datatype="html">
+        <source>Se ha pedido la copia: empezará cuando vuelva la conexión.</source>
+      </trans-unit>
       <trans-unit id="3737090945159841789" datatype="html">
         <source>Desactivar</source>
       </trans-unit>
@@ -1598,6 +1604,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4002144749096366359" datatype="html">
         <source>No se pudo conectar con el servidor</source>
+      </trans-unit>
+      <trans-unit id="4011002944979854147" datatype="html">
+        <source>La copia pedida todavía no ha empezado: Android decide el momento.</source>
       </trans-unit>
       <trans-unit id="4015045459810087597" datatype="html">
         <source>La caducidad es obligatoria y tiene que ser posterior a ahora</source>

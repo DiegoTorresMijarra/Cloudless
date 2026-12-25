@@ -136,7 +136,7 @@ interface EngineClock { fun wallNow(): Instant; fun elapsedRealtime(): Duration 
 | `EngineStateStore` | SQLite del *framework* (`SQLiteDatabase`, sin Room) en `noBackupFilesDir/engine/state.db` (§5) |
 | `DeviceConditions` | `ConnectivityManager` (`NET_CAPABILITY_NOT_METERED` de la red por defecto), `BatteryManager`/`ACTION_BATTERY_CHANGED` (`EXTRA_PLUGGED`), `PowerManager.isIgnoringBatteryOptimizations`, `isDeviceIdleMode` y `isPowerSaveMode` |
 | `BackgroundScheduler`, `ExecutionContext` | WorkManager (`CoroutineWorker`, `setForeground` con tipo `dataSync`) y `JobScheduler` con `setUserInitiated(true)` para UIDT en API 34+ (§7.3) |
-| `Notifier` | `NotificationManagerCompat` con los canales de §10 |
+| `Notifier` | `NotificationManager` del *framework* con los canales de §10 (con API 29 como mínimo, `NotificationManagerCompat` no aporta nada) |
 | `UpdateInstaller` | `PackageManager.getPackageArchiveInfo(…, GET_SIGNING_CERTIFICATES)` y `PackageInstaller` (sesión) |
 | `AppEnvironment`, `EngineClock` | `BuildConfig`, `Build.SUPPORTED_ABIS`, `SystemClock.elapsedRealtime()` |
 
@@ -151,7 +151,7 @@ Ningún ADR enumera las dependencias de la app. Lista mínima aceptada por el us
 | `com.squareup.okhttp3:okhttp` | `:engine` | `HttpURLConnection` no admite `PATCH`, que tus necesita; OkHttp es JVM puro y respeta la configuración de seguridad de red de Android |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | `:engine` | El motor usa corrutinas (`Flow`, `Mutex`, `NonCancellable`) y, al ser JVM, tiene que declararla de forma explícita (decisión del usuario U4, 2026-11-10) |
 | `org.json:json` | `:engine`, como `compileOnly` y `testImplementation` | JSON de los DTOs. En el APK se usa la copia de `org.json` que ya trae Android (el artefacto no entra en el APK, para no duplicar clases de la plataforma); en los tests JVM, el artefacto (decisión del usuario U4, 2026-11-10) |
-| `androidx.webkit` | `:app` | Ya la trae Capacitor; se usa para comprobar `WEB_MESSAGE_LISTENER` (§3.5) |
+| `androidx.webkit` | `:app`, `:devicecloud-backup` | Ya la trae Capacitor; se usa para comprobar `WEB_MESSAGE_LISTENER` (§3.5) |
 | Tests: JUnit 4, Robolectric, AndroidX Test (`runner`, `core`, `ext-junit`), UI Automator, `okhttp3:mockwebserver` | Solo tests | Decisión del usuario (Robolectric, emulador); UI Automator para los selectores del sistema en el emulador |
 
 **Sin dependencia** (conservador): JSON con `org.json` (sin kotlinx.serialization ni Moshi), SQLite del *framework* (sin Room), cliente tus propio (como Q95 en E6), glob propio (§6.2), inicio de sesión sin AppAuth ni `@capacitor/browser`/`@capacitor/app` (un WebView propio de la concha, §3.3), sin `androidx.browser` (Custom Tabs). El emulador de la CI se lanza con el SDK de Android y un *script* propio, sin acciones de terceros. Las versiones se fijan en el catálogo de versiones de Gradle (`libs.versions.toml`) y en `package-lock.json`.
@@ -198,7 +198,7 @@ Decisión del usuario U1 (2026-11-10, revisión del PR #16; [ADR-0034](../adr/00
 
 ### 3.4 URL del servidor y certificados (Q107)
 
-- **Primera vez**: la PWA muestra «Conectar con tu servidor» y llama a `configureServer({url, altUrl?})`. El plugin valida `https` (o `http` solo a *loopback* en compilaciones de depuración), sin credenciales ni fragmento (si no, `invalid_server_url`); comprueba que responde `/.well-known/openid-configuration` (si no, `server_not_reachable`) y muestra una **confirmación nativa** con el host. Lo implementa el issue 0246 (auditoría de coherencia, 2026-11-24, I5). Las URL se guardan en el estado del plugin (no son secretas) y la concha recarga la PWA con la CSP nueva. Implementación (0244): la URL es solo el origen (sin ruta, salvo `/`; los literales IPv6 se rechazan porque la CSP no los expresa), basta con que responda una de las dos, la comprobación no sigue redirecciones y una segunda llamada mientras hay otra en curso se rechaza con `cancelled_by_user`.
+- **Primera vez**: la PWA muestra «Conectar con tu servidor» y llama a `configureServer({url, altUrl?})`. El plugin valida `https` (o `http` solo a *loopback* en compilaciones de depuración), sin credenciales ni fragmento (si no, `invalid_server_url`); comprueba que responde `/.well-known/openid-configuration` (si no, `server_not_reachable`) y muestra una **confirmación nativa** con el host. Lo implementa el issue 0244. Las URL se guardan en el estado del plugin (no son secretas) y la concha recarga la PWA con la CSP nueva. Implementación (0244): la URL es solo el origen (sin ruta, salvo `/`; los literales IPv6 se rechazan porque la CSP no los expresa), basta con que responda una de las dos, la comprobación no sigue redirecciones y una segunda llamada mientras hay otra en curso se rechaza con `cancelled_by_user`.
 - Cambiar de servidor con un Dispositivo vinculado exige desvincular antes (§8.5): el plugin lo rechaza con `server_change_requires_unlink`.
 - **Varias URL** (ADR-0018): la principal y una alternativa. El motor prueba la principal y, ante error de red (no HTTP), la alternativa, como E6. La PWA usa la que respondió al arrancar **(decisión local)**.
 - **Certificados** ([Q107](../research/05-preguntas-resueltas.md#q107), resuelta el 2026-11-10): `network_security_config.xml` confía en las CA del **sistema** y en las **instaladas por el usuario** (`<certificates src="user"/>`), con `cleartextTrafficPermitted="false"`. Así el perfil LAN con CA propia (mkcert) funciona instalando la CA en Ajustes de Android. No hay forma de desactivar la validación ni de aceptar errores TLS en el WebView (`onReceivedSslError` siempre cancela). Las compilaciones de depuración añaden en `<debug-overrides>` la CA de pruebas de la CI (§16).
@@ -409,7 +409,7 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 
 ### 7.2 Condiciones
 
-Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
+Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto y con `NET_CAPABILITY_VALIDATED`; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
 
 ### 7.3 Tramos, servicio en primer plano y UIDT
 

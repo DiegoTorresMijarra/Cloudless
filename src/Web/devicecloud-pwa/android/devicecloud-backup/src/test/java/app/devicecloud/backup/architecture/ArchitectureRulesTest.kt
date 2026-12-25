@@ -110,7 +110,7 @@ class ArchitectureRulesTest {
 
     /** Every compiled class of the bridge package, from the directory or jar that holds the plugin. */
     private fun bridgeTypes(): List<Class<*>> {
-        val location = File(DeviceCloudBackupPlugin::class.java.protectionDomain.codeSource.location.toURI())
+        val location = File(DeviceCloudBackupPlugin::class.java.protectionDomain!!.codeSource.location.toURI())
         val prefix = "app/devicecloud/backup/bridge/"
         val entries = if (location.isDirectory) {
             location.walkTopDown().map { it.relativeTo(location).invariantSeparatorsPath }.toList()

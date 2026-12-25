@@ -116,6 +116,8 @@ class DeviceCloudBackupPlugin : Plugin() {
         }
     }
 
+    // The replacement is an androidx.activity result launcher, and this module does not declare that library.
+    @Suppress("DEPRECATION")
     private fun createHost(): ShellHost {
         val application = context.applicationContext
         val info = application.packageManager.getPackageInfo(application.packageName, 0)

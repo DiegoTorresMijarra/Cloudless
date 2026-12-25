@@ -3,10 +3,17 @@ package app.devicecloud.backup.bridge
 import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import app.devicecloud.backup.platform.AndroidAppEnvironment
+import app.devicecloud.backup.platform.AndroidDeviceConditions
+import app.devicecloud.backup.platform.AndroidEngineClock
+import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.KeystoreCredentialStore
 import app.devicecloud.backup.platform.SqliteEngineStateStore
+import app.devicecloud.engine.platform.AppEnvironment
 import app.devicecloud.engine.platform.CredentialStore
 import app.devicecloud.engine.platform.CredentialUnreadable
+import app.devicecloud.engine.platform.DeviceConditions
+import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
 
 /**
@@ -17,6 +24,13 @@ class AgentGraph private constructor(context: Context) {
     private val vault: CredentialStore = KeystoreCredentialStore(context)
     val store: EngineStateStore = SqliteEngineStateStore(context, vault)
     val allowLoopbackHttp: Boolean = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    val conditions: DeviceConditions = AndroidDeviceConditions(context)
+    val environment: AppEnvironment = AndroidAppEnvironment(context)
+    val clock: EngineClock = AndroidEngineClock()
+
+    /** Creates the notification channels on first use. */
+    val notifier: AndroidNotifier by lazy { AndroidNotifier(context) }
 
     fun configurator(confirmation: ServerConfirmation) =
         ShellConfigurator(store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp)

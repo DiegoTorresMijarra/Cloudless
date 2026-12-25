@@ -1,5 +1,8 @@
 package app.devicecloud.engine.tus
 
+import java.io.EOFException
+import java.io.FileNotFoundException
+import org.junit.Assert.assertNull
 import app.devicecloud.engine.http.ChannelClock
 import app.devicecloud.engine.http.ChannelHarness
 import app.devicecloud.engine.platform.StopController
@@ -137,9 +140,19 @@ class TusUploaderTest {
         val failure = uploader(chunk = 256L * KIB).failureOf<UploadSourceException>(hashed, source = sourceOf(hashed.copyOf(300 * KIB)))
 
         assertTrue(failure.message!!.contains("shorter"))
+        assertTrue("a file that shrank", failure.shrunk)
         assertEquals("receiving", tus.state)
         assertTrue(tus.stored.size() <= 256 * KIB)
         assertTrue("nothing is retried", tus.methods.count { it == "PATCH" } == 2 || tus.methods.count { it == "PATCH" } == 1)
+    }
+
+    @Test
+    fun `a file shorter than what was already sent is changing`() {
+        tus
+
+        val failure = uploader().failureOf<UploadSourceException>(content(100), source = { throw EOFException("shorter") })
+
+        assertTrue("a file that shrank", failure.shrunk)
     }
 
     @Test
@@ -148,7 +161,7 @@ class TusUploaderTest {
 
         uploader().failureOf<UploadSourceException>(content(100), source = { throw IOException("gone") })
 
-        assertEquals(1, tus.methods.count { it == "POST" })
+        assertEquals(0, tus.methods.count { it == "POST" })
         assertTrue(harness.clock.sleeps.isEmpty())
     }
 
@@ -546,5 +559,48 @@ class TusUploaderTest {
 
         assertEquals(UploadOutcome.Confirmed(UploadResult.CREATED, "v1"), outcome)
         assertEquals(listOf("POST", "GET"), tus.methods)
+    }
+
+    @Test
+    fun `a file that cannot be opened creates no upload`() {
+        val bytes = content(KIB)
+        tus
+
+        uploader().failureOf<UploadSourceException>(bytes, source = { throw FileNotFoundException("gone") })
+
+        assertEquals(emptyList<String>(), tus.methods)
+    }
+
+    @Test
+    fun `an abandoned upload is deleted at its resource`() {
+        val bytes = content(KIB)
+        tus.create(bytes.size.toLong(), hashOf(bytes).toString())
+
+        uploader().abandon(request(bytes, "uploads/r1"), StopController())
+
+        assertEquals(listOf("DELETE"), tus.methods)
+        assertEquals("1.0.0", tus.requests.single().getHeader("Tus-Resumable"))
+        assertNull(tus.resource)
+    }
+
+    @Test
+    fun `an abandoned upload whose resource is not known is asked for and deleted`() {
+        val bytes = content(KIB)
+        tus.create(bytes.size.toLong(), hashOf(bytes).toString())
+        tus.override = { if (it.method == "POST") problem(409, "upload_in_progress", "Location" to "/uploads/r1") else null }
+
+        uploader().abandon(request(bytes), StopController())
+
+        assertEquals(listOf("GET", "POST", "DELETE"), tus.methods)
+        assertNull(tus.resource)
+    }
+
+    @Test
+    fun `an abandoned upload that holds no resource only asks`() {
+        tus.state = "ready"
+
+        uploader().abandon(request(content(KIB)), StopController())
+
+        assertEquals(listOf("GET"), tus.methods)
     }
 }

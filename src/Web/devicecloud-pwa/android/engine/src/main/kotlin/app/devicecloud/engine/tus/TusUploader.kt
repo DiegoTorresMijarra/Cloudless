@@ -19,6 +19,8 @@ import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolHeaders
 import app.devicecloud.engine.protocol.v1.TusMetadataKeys
 import app.devicecloud.engine.protocol.v1.UploadStatus
+import app.devicecloud.engine.run.FileUploader
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -55,6 +57,9 @@ private const val MAX_BLOCK = 64 * 1024
 
 private val OFFSET_TYPE = "application/offset+octet-stream".toMediaType()
 
+/** The states of an upload whose resource counts against the open uploads of the Device. */
+private val OPEN_STATES = setOf("receiving", "received", "pending_retry")
+
 private val DENIED = setOf(
     ProtocolErrorCodes.QUOTA_EXCEEDED,
     ManifestEntryErrorCodes.NAME_CONFLICT,
@@ -74,18 +79,29 @@ class TusUploader(
     private val limiter: BandwidthLimiter = BandwidthLimiter(),
     private val chunkMaxBytes: Long = CHUNK_MAX_BYTES,
     private val clock: ChannelClock = SystemChannelClock,
-) {
+) : FileUploader {
+    fun upload(request: UploadRequest, source: UploadSource, stop: StopSignal = StopController()): UploadOutcome =
+        upload(request, source, stop) {}
+
     /** Blocks until the upload is over. [onLocation] gets the resource as soon as it is known, to resume it later. */
-    fun upload(
+    override fun upload(
         request: UploadRequest,
         source: UploadSource,
-        stop: StopSignal = StopController(),
-        onLocation: (String) -> Unit = {},
+        stop: StopSignal,
+        onLocation: (String) -> Unit,
     ): UploadOutcome = try {
         Transfer(request, source, stop, onLocation).run()
     } catch (e: IOException) {
         if (e is UploadSourceException || !stop.isStopped) throw e
         UploadOutcome.Stopped
+    }
+
+    /**
+     * `DELETE` of the resource of the upload. The one of an adopted upload is not known: the server says it in the answer to
+     * the `POST`, which it refuses before looking at the metadata while the resource is open.
+     */
+    override fun abandon(request: UploadRequest, stop: StopSignal) {
+        Transfer(request, { throw IOException("An abandoned upload is not read.") }, stop) {}.abandon()
     }
 
     private inner class Transfer(
@@ -103,11 +119,29 @@ class TusUploader(
         private var busyWaits = 0
         private var polls = 0
 
+        fun abandon() {
+            if (location == null) locate()
+            val resource = location ?: return
+            execute(tus(channel.url(resource)).delete().build()) { }
+        }
+
+        private fun locate() {
+            if (status().state !in OPEN_STATES) return
+            try {
+                create()
+            } catch (e: ProtocolException) {
+                val open = e.location
+                if (e.code != ProtocolErrorCodes.UPLOAD_IN_PROGRESS || open == null) throw e
+                follow(open, channel.url("uploads"))
+            }
+        }
+
         fun run(): UploadOutcome {
             while (!stop.isStopped) {
                 try {
                     val outcome = when (step) {
-                        Step.CREATE -> create()
+                        // A file that cannot be opened leaves no resource behind: a Device has few open uploads.
+                        Step.CREATE -> open(0).close().let { create() }
                         Step.HEAD -> head()
                         Step.SEND -> send()
                         Step.STATUS -> settle(status(), finalized = false)
@@ -302,7 +336,7 @@ class TusUploader(
         private fun open(offset: Long): InputStream = try {
             source.open(offset)
         } catch (e: Exception) {
-            throw UploadSourceException("The file cannot be opened.", e)
+            throw UploadSourceException("The file cannot be opened.", e, shrunk = e is EOFException)
         }
 
         private fun tus(url: HttpUrl) = Request.Builder().url(url).header("Tus-Resumable", "1.0.0")
@@ -380,7 +414,7 @@ class TusUploader(
                     throw UploadSourceException("The file cannot be read.", e).also { failure = it }
                 }
                 if (read < 0) {
-                    throw UploadSourceException("The file is shorter than its size in the plan.").also { failure = it }
+                    throw UploadSourceException("The file is shorter than its size in the plan.", shrunk = true).also { failure = it }
                 }
                 limiter.acquire(read) { stop.isStopped }
                 sink.write(buffer, 0, read)

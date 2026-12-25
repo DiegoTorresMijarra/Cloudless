@@ -1,5 +1,7 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.protocol.BackupProtocolClient
+import app.devicecloud.engine.tus.UploadSourceException
 import app.devicecloud.engine.platform.ConditionState
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.LocalRunEntry
@@ -21,6 +23,7 @@ import app.devicecloud.engine.protocol.v1.PendingUpload
 import app.devicecloud.engine.protocol.v1.ContentHash
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ReplanResponse
+import app.devicecloud.engine.protocol.v1.ReplanRequest
 import app.devicecloud.engine.protocol.v1.RunDto
 import app.devicecloud.engine.protocol.v1.RunIssue
 import app.devicecloud.engine.protocol.v1.RunState
@@ -49,7 +52,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A tus server as strict as the real one: it hashes what it receives and holds what it has committed. */
-private class UploadWorld {
+internal class UploadWorld {
     val world = PlanWorld()
     val server get() = world.server
     val scan get() = world.scan
@@ -64,6 +67,25 @@ private class UploadWorld {
     /** Runs before the content is read; a non null answer is the answer of the upload. */
     var intercept: (UploadRequest, app.devicecloud.engine.platform.StopSignal) -> UploadOutcome? = { _, _ -> null }
 
+    /** Runs once the upload has a resource. */
+    var located: (UploadRequest) -> Unit = {}
+    val abandoned = CopyOnWriteArrayList<UploadRequest>()
+    var abandonError: IOException? = null
+
+    private val files = object : FileUploader {
+        override fun upload(
+            request: UploadRequest,
+            source: UploadSource,
+            stop: app.devicecloud.engine.platform.StopSignal,
+            onLocation: (String) -> Unit,
+        ) = this@UploadWorld.upload(request, source, stop, onLocation)
+
+        override fun abandon(request: UploadRequest, stop: app.devicecloud.engine.platform.StopSignal) {
+            abandoned += request
+            abandonError?.let { throw it }
+        }
+    }
+
     private fun upload(
         request: UploadRequest,
         source: UploadSource,
@@ -76,6 +98,7 @@ private class UploadWorld {
             if (request.uploadId in server.committed) return UploadOutcome.Confirmed(UploadResult.CREATED)
             intercept(request, stop)?.let { return it }
             onLocation("/tus/${request.uploadId}")
+            located(request)
             val bytes = source.open(0).use { it.readNBytes(request.size.toInt()) }
             if (ContentHash.PREFIX + sha(bytes) != request.sha256.toString()) {
                 server.mismatched += "e-" + request.nodePath.removePrefix("docs/")
@@ -89,8 +112,11 @@ private class UploadWorld {
         }
     }
 
+    var protocol: app.devicecloud.engine.protocol.BackupProtocolClient = server.client
+    var pause: suspend (kotlin.time.Duration) -> Unit = { world.pauses += it }
+
     fun executor() = RunExecutor(
-        server.client,
+        protocol,
         scan.gate,
         app.devicecloud.engine.scan.SourceScanner(scan.gate, scan.clock, scan.engine(), scan.settings),
         app.devicecloud.engine.scan.DeletionDetector(scan.gate, scan.settings),
@@ -99,11 +125,11 @@ private class UploadWorld {
         scan.stop,
         { world.reader },
         conditions,
-        ::upload,
+        files,
         limiter,
         scan.settings,
         { "id-${ids.incrementAndGet()}" },
-        { world.pauses += it },
+        { pause(it) },
         { recheck.receive() },
     )
 
@@ -182,6 +208,40 @@ class RunExecutorTest {
         assertEquals(5, u.server.replans.size)
         assertEquals("skipped", u.entry("log").result)
         assertNotEquals(IndexState.Confirmed, u.state("log"))
+    }
+
+    @Test
+    fun `a source that goes away in the middle of the uploads keeps its files pending`() {
+        u.world.write("a", "b", "c")
+        u.intercept = { _, _ ->
+            u.scan.files.unmount("primary")
+            throw UploadSourceException("The file cannot be read.")
+        }
+
+        completed(u.run())
+
+        assertEquals(1, u.requests.size)
+        assertEquals(listOf("upload", "upload", "upload"), u.entries().map { it.result })
+        assertEquals(listOf(null), u.issues().map { it.relativePath })
+        assertTrue(u.abandoned.isEmpty())
+    }
+
+    @Test
+    fun `the issues of a run are not read again for every file that cannot be uploaded`() {
+        val paths = (0 until 40).map { "f$it" }.toTypedArray()
+        u.world.write(*paths)
+        var before: Int? = null
+        u.intercept = { _, _ ->
+            if (before == null) before = u.scan.store.issueReads
+            throw UploadSourceException("The file cannot be read.")
+        }
+
+        completed(u.run())
+
+        assertEquals(40, u.issues().count { it.code == ClientIssueCodes.UNREADABLE })
+        // Once to know what is there and once to complete (the assertion above reads them too).
+        val reads = u.scan.store.issueReads - before!! - 1
+        assertTrue("the issues were read $reads times", reads <= 3)
     }
 
     @Test
@@ -289,7 +349,7 @@ class RunExecutorTest {
     }
 
     @Test
-    fun `an exhausted quota ends the Run and stops the other uploads`() {
+    fun `a quota refusal of a Run that the server has ended stops the other uploads`() {
         u.world.write("a", "b", "c")
         u.intercept = { _, _ ->
             u.server.getRunAnswer = { u.server.run!!.copy(state = RunState.FAILED, endReason = "quota_exceeded") }
@@ -303,6 +363,257 @@ class RunExecutorTest {
         assertEquals(RunPhase.Failed, u.world.lastRun().phase)
         assertTrue(u.world.note("quota_exceeded:job-1") != null)
         listOf("a", "b", "c").forEach { assertNotEquals(IndexState.Confirmed, u.state(it)) }
+    }
+
+    @Test
+    fun `a quota refusal of one upload leaves the Run alive and the others go on`() {
+        u.world.write("a", "b", "c")
+        u.intercept = { request, _ ->
+            if (request.nodePath == "docs/a") UploadOutcome.Denied(ProtocolException(507, "quota_exceeded")) else null
+        }
+
+        val outcome = u.run()
+
+        assertTrue("$outcome", outcome is RunOutcome.Completed)
+        assertEquals(listOf("a", "b", "c"), u.requests.map { it.nodePath.substringAfter("/") }.sorted())
+        assertNotEquals(IndexState.Confirmed, u.state("a"))
+        listOf("b", "c").forEach { assertEquals(it, IndexState.Confirmed, u.state(it)) }
+    }
+
+    /** Counts the listings and may lose a replan, with or without the server having applied it. */
+    private class Flaky(private val real: BackupProtocolClient) : BackupProtocolClient by real {
+        var listings = 0
+        var loseReplan = false
+        var replanArrives = true
+        var cutListingAfter: Int? = null
+        var unlisted: String? = null
+
+        override fun listPendingUploads(runId: String): Sequence<PendingUpload> {
+            listings++
+            val cut = cutListingAfter.also { cutListingAfter = null }
+            val listed = real.listPendingUploads(runId).filter { it.entryId != unlisted }
+            return if (cut == null) listed else sequence {
+                yieldAll(listed.take(cut))
+                throw IOException("the listing is cut")
+            }
+        }
+
+        override fun replan(runId: String, request: ReplanRequest): ReplanResponse {
+            if (!loseReplan) return real.replan(runId, request)
+            loseReplan = false
+            if (replanArrives) real.replan(runId, request)
+            throw IOException("the answer of the replan is lost")
+        }
+    }
+
+    private fun flaky() = Flaky(u.server.client).also { u.protocol = it }
+
+    @Test
+    fun `the slices of a run that the device planned do not list the pending uploads again`() {
+        val protocol = flaky()
+        u.world.write("a", "b")
+        var cut = true
+        u.intercept = { _, _ -> if (cut) throw IOException("no network").also { cut = false } else null }
+
+        val first = u.run()
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        completed(u.run())
+
+        assertEquals("listings of pending uploads", 0, protocol.listings)
+    }
+
+    @Test
+    fun `an adoption cut in the middle is done again in the next slice`() {
+        val protocol = flaky()
+        u.world.write("x", "y")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+        u.server.pendingUploads += adoptable("y")
+        protocol.cutListingAfter = 1
+
+        val first = u.run()
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        completed(u.run())
+
+        assertEquals(IndexState.Confirmed, u.state("x"))
+        assertEquals(IndexState.Confirmed, u.state("y"))
+        assertEquals(2, protocol.listings)
+    }
+
+    @Test
+    fun `a replan whose answer was lost is recovered from the pending uploads`() = lostReplan(arrives = true)
+
+    @Test
+    fun `a replan that never arrived is asked again`() = lostReplan(arrives = false)
+
+    @Test
+    fun `a replan that never arrived is asked again when the server does not list the entry`() =
+        lostReplan(arrives = false, unlisted = true)
+
+    private fun lostReplan(arrives: Boolean, unlisted: Boolean = false) {
+        val protocol = flaky()
+        protocol.loseReplan = true
+        protocol.replanArrives = arrives
+        if (unlisted) protocol.unlisted = "e-photo"
+        u.world.write("photo")
+        var edit = true
+        u.intercept = { _, _ -> if (edit) u.scan.write("photo", "edited!").also { edit = false }; null }
+
+        val first = u.run()
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        completed(u.run())
+
+        assertEquals("edited!", u.contents.getValue("docs/photo").toString(Charsets.UTF_8))
+        assertEquals(IndexState.Confirmed, u.state("photo"))
+    }
+
+    @Test
+    fun `a file that shrank while it was sent is changing, not unreadable`() {
+        u.world.write("a", "b")
+        u.intercept = { request, _ ->
+            if (request.nodePath == "docs/a") {
+                u.located(request)
+                throw UploadSourceException("The file is shorter than its size in the plan.", shrunk = true)
+            }
+            null
+        }
+
+        completed(u.run())
+
+        assertEquals(listOf(ClientIssueCodes.FILE_CHANGING), u.issues().map { it.code })
+        assertNotEquals(IndexState.Confirmed, u.state("a"))
+        assertEquals(IndexState.Confirmed, u.state("b"))
+    }
+
+    @Test
+    fun `no link is confirmed from a report that may have left issues out`() {
+        u.world.write("a")
+        u.server.result = { FileEntryResults.LINK }
+        u.server.report = { id -> aReport(id, issues = List(1000) { RunIssue("docs/other$it", "not_uploaded", IssueSeverity.ERROR) }) }
+
+        completed(u.run())
+
+        assertEquals(IndexState.Pending, u.state("a"))
+    }
+
+    @Test
+    fun `the index keeps the date of the scan and not the one that travelled`() {
+        u.world.write("photo")
+        var edit = true
+        u.intercept = { _, _ -> if (edit) u.scan.write("photo", "edited!").also { edit = false }; null }
+
+        completed(u.run())
+
+        assertNotEquals("the content changed under the same date", u.scan.t0, u.requests.last().mtime)
+        assertEquals(u.scan.t0, u.scan.entry("photo")!!.mtimeUtc)
+    }
+
+    @Test
+    fun `completing a run sends at most a thousand client issues`() {
+        u.world.write(*Array(1001) { "f$it" })
+        u.intercept = { _, _ -> throw UploadSourceException("The file cannot be read.") }
+
+        completed(u.run())
+
+        assertEquals(1000, u.server.completes.single().clientIssues.size)
+    }
+
+    private fun adoptable(path: String) = PendingUpload(
+        "e-$path", "docs", path, 1, ContentHash.parse(ContentHash.PREFIX + sha(path.toByteArray())), "u-$path",
+    )
+
+    private fun runOpenInTheServer() {
+        u.server.run = RunDto("run-9", "job-1", RunState.UPLOADING, null, 1, u.scan.clock.wallNow(), 0, 0)
+    }
+
+    @Test
+    fun `pending uploads that only the server knows do not start without the conditions`() {
+        u.world.job = u.world.job.copy(schedule = u.world.job.schedule.copy(wifiOnly = true))
+        u.conditions.network = ConditionState.NotMet
+        u.world.write("x")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+
+        assertEquals(RunOutcome.Paused, u.run())
+
+        assertTrue("uploaded over a metered network: ${u.requests}", u.requests.isEmpty())
+    }
+
+    @Test
+    fun `the adopted upload of a file that is gone is abandoned, and a failure to do so changes nothing else`() {
+        u.world.write("x")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("gone")
+        u.server.pendingUploads += adoptable("x")
+        u.abandonError = IOException("no answer")
+
+        completed(u.run())
+
+        assertEquals(listOf("u-gone"), u.abandoned.map { it.uploadId })
+        assertEquals("client_error", u.entry("gone").result)
+        assertEquals(IndexState.Confirmed, u.state("x"))
+    }
+
+    @Test
+    fun `an adopted upload that was committed does not confirm a file that has another content now`() {
+        u.world.write("x")
+        u.scan.write("x", "other", u.scan.t0.plusSeconds(60))
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+        // Committed between the list of pending uploads and this one.
+        u.intercept = { request, _ ->
+            u.server.committed += request.uploadId
+            UploadOutcome.Confirmed(UploadResult.CREATED)
+        }
+
+        completed(u.run())
+
+        assertEquals(IndexState.Pending, u.state("x"))
+        assertNull(u.scan.entry("x")!!.confirmedAt)
+    }
+
+    @Test
+    fun `an adopted upload of a content changed under the same date is planned again with the moment it was seen`() {
+        u.scan.write("x", "y")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+
+        completed(u.run())
+
+        assertEquals(u.scan.clock.wallNow(), u.server.replans.single().mtime)
+        assertEquals(IndexState.Confirmed, u.state("x"))
+        assertEquals(sha("y".toByteArray()), u.scan.entry("x")!!.sha256)
+    }
+
+    @Test
+    fun `an adopted upload of a file that does not stop changing is skipped and abandoned`() {
+        u.world.write("x")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+        val real = u.world.reader
+        var reads = 0L
+        u.world.reader = object : SourceReader by real {
+            override suspend fun openRead(source: SourceRef, path: String) =
+                u.scan.write(path, path, u.scan.t0.plusSeconds(++reads)).let { real.openRead(source, path) }
+        }
+
+        completed(u.run())
+
+        assertTrue(u.requests.isEmpty())
+        assertEquals("skipped", u.entry("x").result)
+        assertTrue(u.issues().any { it.code == ClientIssueCodes.FILE_CHANGING })
+        assertEquals(listOf("u-x"), u.abandoned.map { it.uploadId })
+    }
+
+    @Test
+    fun `an upload refused for good is abandoned at its resource`() {
+        u.world.write("a", "b")
+        u.located = { if (it.nodePath == "docs/a") throw ProtocolException(400, "upload_metadata_mismatch") }
+
+        completed(u.run())
+
+        assertEquals("upload_failed", u.entry("a").result)
+        assertEquals(listOf("/tus/${u.entry("a").uploadId}"), u.abandoned.map { it.location })
     }
 
     @Test

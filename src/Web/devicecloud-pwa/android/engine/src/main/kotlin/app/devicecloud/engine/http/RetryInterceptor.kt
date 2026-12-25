@@ -36,6 +36,9 @@ internal fun Response.retryAfter(clock: ChannelClock): Duration? {
  * Retries network errors, `429` and `503`, only for the closed list of [Route.isRetryable]. It never waits more than five minutes:
  * an answer asking for more goes to the caller, which schedules it.
  */
+/** A request that whoever sends it repeats later by itself: the channel does not. */
+internal object SingleAttempt
+
 internal class RetryInterceptor(
     private val state: ChannelState,
     private val clock: ChannelClock,
@@ -43,7 +46,8 @@ internal class RetryInterceptor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (state.route(request)?.isRetryable != true || request.body?.isOneShot() == true) return chain.proceed(request)
+        val single = request.tag(SingleAttempt::class.java) != null
+        if (single || state.route(request)?.isRetryable != true || request.body?.isOneShot() == true) return chain.proceed(request)
 
         val sessionFailed = SessionFailed()
         val attempted = request.newBuilder().tag(SessionFailed::class.java, sessionFailed).build()

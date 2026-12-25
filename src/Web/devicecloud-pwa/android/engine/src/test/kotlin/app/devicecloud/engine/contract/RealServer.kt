@@ -61,6 +61,14 @@ object RealServer {
             .put("deleteMode", "propagate"),
     ).getString("id")
 
+    /** The quota of the owner account; null lifts it. */
+    fun setOwnerQuota(bytes: Long?) {
+        userToken
+        val owner = JSONObject(send(authorized("api/me").build())).getString("id")
+        val body = JSONObject().put("quotaBytes", bytes ?: JSONObject.NULL).toString().toRequestBody("application/json".toMediaType())
+        send(authorized("api/admin/users/$owner/quota").put(body).build())
+    }
+
     /** A link code of the owner account; with [deviceId], to link that Device again (identity.md §6.6). */
     fun linkCode(deviceId: String? = null): String =
         post("api/devices/link-codes", JSONObject().put("deviceId", deviceId ?: JSONObject.NULL)).getString("code")

@@ -5,6 +5,10 @@ import app.devicecloud.engine.http.HttpChannel
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.StopController
+import app.devicecloud.engine.tus.UploadRequest
+import app.devicecloud.engine.tus.UploadOutcome
+import app.devicecloud.engine.run.FileUploader
+import app.devicecloud.engine.platform.StopSignal
 import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
 import app.devicecloud.engine.platform.fakes.InMemorySourceReader
 import app.devicecloud.engine.platform.fakes.RecordingBackgroundScheduler
@@ -27,6 +31,7 @@ import app.devicecloud.engine.tus.BandwidthLimiter
 import app.devicecloud.engine.tus.TusUploader
 import app.devicecloud.engine.tus.UploadSource
 import java.io.FilterInputStream
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -45,12 +50,17 @@ class RunContractTest {
         RealServer.session,
     )
     private val protocol = HttpBackupProtocolClient(channel)
-    private val world = ScanWorld()
+    private var world = ScanWorld()
     private val limiter = BandwidthLimiter()
     private val tus = TusUploader(channel, limiter, chunkMaxBytes = RUN_CHUNK.toLong())
 
     /** The path and the offset of every read of content, in order. */
     private val reads = mutableListOf<Pair<String, Long>>()
+
+    private val requests = mutableListOf<UploadRequest>()
+
+    /** Runs before each upload. */
+    private var beforeUpload: () -> Unit = {}
 
     /** Asks to stop while the second chunk of this path is being read. */
     private var stopIn: String? = null
@@ -102,10 +112,112 @@ class RunContractTest {
         val third = completed(run(job, limits))
 
         assertEquals(RunState.COMPLETED, third.report.state)
-        assertEquals(listOf("d"), reads.map { it.first })
+        assertEquals(listOf("d"), reads.map { it.first }.distinct())
         assertEquals(null, state(jobId, sourceName, "c"))
         assertEquals(IndexState.Confirmed, state(jobId, sourceName, "d"))
     }
+
+    private fun newJob(): Pair<AgentJob, String> {
+        val sourceName = "docs-${UUID.randomUUID()}"
+        val jobId = RealServer.createJob("run-$sourceName", sourceName)
+        val served = (protocol.getJobs(null) as JobsResult.Modified).value.jobs.single { it.id == jobId }
+        val folder = InMemorySourceReader.folder("primary", world.folder)
+        return served.copy(sources = listOf(AgentJobSource(sourceName, folder.clientPath, null))) to sourceName
+    }
+
+    private fun oneAtATime() = protocol.getProtocol().limits.copy(maxConcurrentUploads = 1)
+
+    @Test
+    fun `a quota that refuses one upload does not stop the Run`() {
+        val (job, sourceName) = newJob()
+        listOf("a", "b", "c").forEach { world.write(it, "$it-${UUID.randomUUID()}") }
+        val planned = "a-".length + 36L
+        // The reservation of the plan covers what was planned whatever the quota: "a" grows before it is sent, so that its
+        // new content, asked for again, is the one the quota refuses.
+        beforeUpload = {
+            val request = requests.last()
+            if (request.nodePath == "$sourceName/a") {
+                if (request.size == planned) {
+                    world.write("a", "a-${UUID.randomUUID()}-${UUID.randomUUID()}", world.t0.plusSeconds(60))
+                } else {
+                    RealServer.setOwnerQuota(1)
+                }
+            } else {
+                RealServer.setOwnerQuota(null)
+            }
+        }
+
+        val outcome = try {
+            run(job, oneAtATime())
+        } finally {
+            RealServer.setOwnerQuota(null)
+        }
+
+        completed(outcome)
+        assertEquals(listOf("b", "c"), listOf("a", "b", "c").filter { state(job.id, sourceName, it) == IndexState.Confirmed })
+    }
+
+    @Test
+    fun `files gone after the plan leave no upload open behind`() {
+        val (job, sourceName) = newJob()
+        val names = List(20) { "f%02d".format(it) }
+        names.forEach { world.write(it, "$it-${UUID.randomUUID()}") }
+        beforeUpload = {
+            beforeUpload = {}
+            names.take(8).forEach { world.files.delete("primary", "${world.folder}/$it") }
+        }
+
+        var outcome = run(job, oneAtATime())
+        repeat(2) { if (outcome !is RunOutcome.Completed) outcome = run(job, oneAtATime()) }
+
+        assertEquals(
+            emptyList<String>(),
+            names.drop(8).filter { state(job.id, sourceName, it) != IndexState.Confirmed },
+        )
+        completed(outcome)
+    }
+
+    @Test
+    fun `an abandoned upload is no longer open in the server`() {
+        val (job, _) = newJob()
+        world.write("big", "${UUID.randomUUID()}".repeat(3 * RUN_CHUNK / 36))
+        stopIn = "big"
+        assertEquals(RunOutcome.Stopped, run(job, oneAtATime()))
+        val request = requests.single()
+        assertEquals("receiving", protocol.getUpload(request.uploadId).state)
+
+        // Without its location, as an adopted upload.
+        tus.abandon(request.copy(location = null), StopController())
+
+        assertEquals("ready", protocol.getUpload(request.uploadId).state)
+    }
+
+    @Test
+    fun `an adopted upload committed meanwhile does not confirm the content the file has now`() {
+        val (job, sourceName) = newJob()
+        val original = "${UUID.randomUUID()}"
+        world.write("doc", original)
+        beforeUpload = { throw IOException("the network is lost") }
+        val first = run(job, oneAtATime())
+        assertTrue("$first", first is RunOutcome.Interrupted)
+
+        // The local Run is lost, and the file is not the one that was planned any more.
+        world = ScanWorld()
+        world.write("doc", "${UUID.randomUUID()}", world.t0.plusSeconds(60))
+        beforeUpload = {
+            beforeUpload = {}
+            // Committed between the list of pending uploads and this one.
+            tus.upload(requests.last().copy(mtime = world.t0), bytes(original.toByteArray()))
+        }
+        completed(run(job, oneAtATime()))
+
+        assertEquals(IndexState.Pending, state(job.id, sourceName, "doc"))
+        completed(run(job, oneAtATime()))
+        assertEquals(IndexState.Confirmed, state(job.id, sourceName, "doc"))
+    }
+
+    private fun bytes(content: ByteArray) =
+        UploadSource { offset -> content.inputStream().apply { skip(offset) } }
 
     private fun run(job: AgentJob, limits: ProtocolLimits): RunOutcome {
         val executor = RunExecutor(
@@ -125,8 +237,19 @@ class RunContractTest {
             world.stop,
             { world.reader },
             FakeDeviceConditions(),
-            { request, source, stop, onLocation ->
-                tus.upload(request, watched(request.nodePath.substringAfter('/'), source), stop, onLocation)
+            object : FileUploader {
+                override fun upload(
+                    request: UploadRequest,
+                    source: UploadSource,
+                    stop: StopSignal,
+                    onLocation: (String) -> Unit,
+                ): UploadOutcome {
+                    requests += request
+                    beforeUpload()
+                    return tus.upload(request, watched(request.nodePath.substringAfter('/'), source), stop, onLocation)
+                }
+
+                override fun abandon(request: UploadRequest, stop: StopSignal) = tus.abandon(request, stop)
             },
             limiter,
             world.settings,

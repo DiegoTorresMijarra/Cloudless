@@ -246,6 +246,27 @@ class SliceRunnerTest {
     }
 
     @Test
+    fun aSliceThatLosesItsLeaseIsStopped() {
+        var reason: StopReason? = null
+
+        runBlocking {
+            withTimeout(10.seconds) {
+                runner({ _, context ->
+                    beaten.receive()
+                    // Asleep for longer than the lease lasts, and somebody else took it.
+                    clock.advance(RunGate.EXPIRY.plusSeconds(1))
+                    checkNotNull(RunGate(store, clock, "boot").tryAcquire(LeaseKind.Worker))
+                    beats.send(Unit)
+                    reason = withTimeoutOrNull(2.seconds) { context.stopped() }
+                    SliceOutcome.Continue
+                }).run(permit(), host, stop, 8.minutes)
+            }
+        }
+
+        assertEquals(StopReason.SystemStopped, reason)
+    }
+
+    @Test
     fun aRequestPendingForTheGateRunsAfterTheSlice() {
         val requests = mutableListOf<String?>()
         val end = run { permit, _ ->

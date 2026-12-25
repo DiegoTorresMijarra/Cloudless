@@ -2,6 +2,7 @@ package app.devicecloud.android
 
 import android.os.Bundle
 import app.devicecloud.backup.bridge.DeviceCloudBackupPlugin
+import app.devicecloud.backup.bridge.LockedSystemBarsPlugin
 import app.devicecloud.backup.bridge.LockedWebViewPlugin
 import app.devicecloud.backup.bridge.WebViewBasePath
 import com.getcapacitor.BridgeActivity
@@ -11,6 +12,7 @@ class MainActivity : BridgeActivity() {
         WebViewBasePath.clear(this)
         registerPlugin(DeviceCloudBackupPlugin::class.java)
         registerPlugin(LockedWebViewPlugin::class.java)
+        registerPlugin(LockedSystemBarsPlugin::class.java)
         super.onCreate(savedInstanceState)
     }
 

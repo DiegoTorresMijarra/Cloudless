@@ -12,10 +12,10 @@
   },
   "plugins": {
     "CapacitorHttp": {
-      "enabled": false
+      "disabled": true
     },
     "CapacitorCookies": {
-      "enabled": false
+      "disabled": true
     }
   }
 }

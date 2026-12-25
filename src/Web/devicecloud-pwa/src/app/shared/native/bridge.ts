@@ -1,6 +1,6 @@
 /**
  * Typed contract of the native bridge of the Android app (docs/modules/app-android.md section 9). No import of
- * Capacitor here: the browser bundle uses these types too. Only the methods the PWA calls today.
+ * Capacitor here: the browser bundle uses these types too.
  */
 export interface ShellConfig {
   readonly configured: boolean;
@@ -20,6 +20,82 @@ export interface AuthCallbackEvent {
   readonly url: string;
 }
 
+export type CredentialState =
+  | 'none'
+  | 'link_pending_confirmation'
+  | 'active'
+  | 'relink_required'
+  | 'link_outcome_unknown'
+  | 'credential_unreadable'
+  | 'protocol_unsupported'
+  | 'credential_not_persisted';
+
+/** What Android still has to grant so that a source can be read (app-android.md section 9). */
+export type MissingPermission = 'media' | 'media_partial' | 'media_location' | 'all_files' | 'folder_access';
+
+export interface SourceStatus {
+  readonly name: string;
+  readonly kind?: string;
+  readonly probe?: string;
+  readonly access?: string;
+  readonly missingPermissions: readonly MissingPermission[];
+}
+
+export interface RunStatus {
+  readonly startedAt: string;
+  readonly finishedAt?: string;
+  readonly phase: string;
+  readonly endReason?: string;
+}
+
+export interface JobStatus {
+  readonly jobId: string;
+  readonly name: string;
+  readonly enabled: boolean;
+  /** An estimate: Android decides when the work really runs. */
+  readonly nextRunAt?: string;
+  readonly lastRun?: RunStatus;
+  readonly sources: readonly SourceStatus[];
+}
+
+export interface StatusNotice {
+  readonly key: string;
+  readonly severity: 'info' | 'warning' | 'error';
+  readonly at: string;
+}
+
+/** `getDeviceStatus()`: never a token, a credential or a path of the device. */
+export interface DeviceStatus {
+  /** Absent while the app cannot read its credential yet (locked phone). */
+  readonly credentialState?: CredentialState;
+  readonly deviceId?: string;
+  readonly deviceName?: string;
+  readonly ownerUserName?: string;
+  readonly ownerDisplayName?: string;
+  readonly jobs: readonly JobStatus[];
+  readonly notices: readonly StatusNotice[];
+  readonly battery: { readonly optimizationExempt: boolean; readonly powerSaveOrIdle: boolean };
+  readonly notificationsAllowed: boolean;
+}
+
+export type UnlinkMode = 'relink' | 'revoke' | 'local';
+
+/** Event `runProgress`. */
+export interface RunProgressEvent {
+  readonly jobId: string;
+  readonly phase: string;
+  readonly files: number;
+  readonly bytes: number;
+}
+
+export type ShellRoute = 'device-status' | 'job-runs' | 'pending-deletions' | 'relink' | 'update';
+
+/** Event `navigate`: a route of the closed list of app-android.md section 3.5. */
+export interface NavigateEvent {
+  readonly route: ShellRoute;
+  readonly params: { readonly jobId?: string; readonly runId?: string };
+}
+
 export interface ListenerHandle {
   remove(): Promise<void>;
 }
@@ -33,8 +109,24 @@ export interface DeviceCloudBackup {
    * Rejects with `bridge_unsupported`, `not_configured`, `invalid_server_url` or `cancelled_by_user`.
    */
   openAuthorization(options: { readonly url: string }): Promise<void>;
+  /** Also answers when the bridge is disabled (`bridge_unsupported`). */
+  getDeviceStatus(): Promise<DeviceStatus>;
+  /**
+   * Exchanges the code and then asks, natively, to confirm the owner account. Rejects with `not_configured`,
+   * `invalid_grant`, `network`, `link_outcome_unknown`, `credential_not_persisted`, `cancelled_by_user` (another
+   * dialog is open) or `link_rejected` (see `linkRejectionRevoked`).
+   */
+  link(options: { readonly code: string; readonly deviceName: string }): Promise<{ readonly deviceId: string }>;
+  /** Native confirmation first. `relink` when no mode is given. */
+  unlink(options?: { readonly mode?: UnlinkMode }): Promise<void>;
+  refreshJobs(): Promise<void>;
+  runNow(options?: { readonly jobId?: string }): Promise<void>;
+  stopRun(): Promise<void>;
   /** The event is retained until a listener takes it. */
   addListener(event: 'authCallback', listener: (event: AuthCallbackEvent) => void): Promise<ListenerHandle>;
+  addListener(event: 'statusChanged', listener: () => void): Promise<ListenerHandle>;
+  addListener(event: 'runProgress', listener: (event: RunProgressEvent) => void): Promise<ListenerHandle>;
+  addListener(event: 'navigate', listener: (event: NavigateEvent) => void): Promise<ListenerHandle>;
 }
 
 export interface NativePlatform {
@@ -46,4 +138,19 @@ export interface NativePlatform {
 export function bridgeErrorCode(error: unknown): string | null {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? code : null;
+}
+
+/** The `data` of a rejected bridge call (only `link` and `unlink` send it). */
+export function bridgeErrorData(error: unknown): { readonly revoked?: boolean; readonly credentialState?: CredentialState } | null {
+  const data = (error as { data?: unknown } | null)?.data;
+  return typeof data === 'object' && data !== null ? data : null;
+}
+
+/**
+ * After `link_rejected`: false when the server could not be told, so the Device is still there and has to be
+ * revoked from the web; null when the error does not say.
+ */
+export function linkRejectionRevoked(error: unknown): boolean | null {
+  const revoked = bridgeErrorData(error)?.revoked;
+  return typeof revoked === 'boolean' ? revoked : null;
 }

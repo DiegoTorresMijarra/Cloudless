@@ -11,5 +11,12 @@ export const deviceCloudBackup: DeviceCloudBackup = {
   getShellConfig: () => plugin.getShellConfig(),
   configureServer: (servers) => plugin.configureServer(servers),
   openAuthorization: (options) => plugin.openAuthorization(options),
-  addListener: (event, listener) => plugin.addListener(event, listener),
+  getDeviceStatus: () => plugin.getDeviceStatus(),
+  link: (options) => plugin.link(options),
+  unlink: (options) => plugin.unlink(options),
+  refreshJobs: () => plugin.refreshJobs(),
+  runNow: (options) => plugin.runNow(options),
+  stopRun: () => plugin.stopRun(),
+  // The wrapper only forwards: the overloads of the contract give each event its type.
+  addListener: ((event: never, listener: never) => plugin.addListener(event, listener)) as DeviceCloudBackup['addListener'],
 };

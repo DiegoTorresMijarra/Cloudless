@@ -11,7 +11,18 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
   let location: { assign: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
 
   async function render(serverUrls: string[] = []) {
-    bridge = { getShellConfig: vi.fn(), configureServer: vi.fn(async () => undefined), openAuthorization: vi.fn(), addListener: vi.fn() };
+    bridge = {
+      getShellConfig: vi.fn(),
+      configureServer: vi.fn(async () => undefined),
+      openAuthorization: vi.fn(),
+      addListener: vi.fn(),
+      getDeviceStatus: vi.fn(),
+      link: vi.fn(),
+      unlink: vi.fn(),
+      refreshJobs: vi.fn(),
+      runNow: vi.fn(),
+      stopRun: vi.fn(),
+    };
     location = { assign: vi.fn(), reload: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
@@ -71,7 +82,7 @@ describe('«Conectar con tu servidor» (issue 0244)', () => {
     ['invalid_server_url', 'La dirección no es válida'],
     ['server_not_reachable', 'No se pudo conectar con el servidor'],
     ['server_change_requires_unlink', 'desvincula antes este dispositivo'],
-    ['cancelled_by_user', 'No se ha cambiado el servidor'],
+    ['cancelled_by_user', 'Cancelado: no se ha cambiado nada'],
     ['bridge_unsupported', 'Android System WebView'],
   ])('shows a text for %s and stays', async (code, expected) => {
     const fixture = await render();

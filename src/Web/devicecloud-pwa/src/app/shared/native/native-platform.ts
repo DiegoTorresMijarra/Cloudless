@@ -12,6 +12,12 @@ export const NATIVE_PLATFORM: NativePlatform = {
     getShellConfig: notAvailable,
     configureServer: notAvailable,
     openAuthorization: notAvailable,
+    getDeviceStatus: notAvailable,
+    link: notAvailable,
+    unlink: notAvailable,
+    refreshJobs: notAvailable,
+    runNow: notAvailable,
+    stopRun: notAvailable,
     addListener: notAvailable,
   },
 };

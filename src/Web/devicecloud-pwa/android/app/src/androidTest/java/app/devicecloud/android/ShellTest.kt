@@ -75,6 +75,15 @@ class ShellTest {
     }
 
     @Test
+    fun theBridgeReportsTheStatusOfTheDevice() {
+        assumeTrue(NEEDS_LISTENER, WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+
+        val status = shell.await("Capacitor.Plugins.DeviceCloudBackup.getDeviceStatus().then(JSON.stringify)")
+
+        assertTrue(status, "\"jobs\":" in status && "\"notificationsAllowed\":" in status)
+    }
+
+    @Test
     fun aReloadOfANestedRoutePaintsTheApp() {
         shell.evaluate("window.__before = true; history.pushState(null, '', '/setup/server'); location.reload(); 0")
 

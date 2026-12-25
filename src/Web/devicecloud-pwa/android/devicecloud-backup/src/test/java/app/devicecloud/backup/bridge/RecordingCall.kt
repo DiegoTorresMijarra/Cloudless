@@ -9,24 +9,39 @@ class RecordingCall(data: JSObject = JSObject()) : PluginCall(null, "DeviceCloud
     var code: String? = null
     var ended = 0
     var notImplemented = false
+    var errorData: JSObject? = null
+    private val done = java.util.concurrent.CountDownLatch(1)
+
+    fun await() = apply { check(done.await(20, java.util.concurrent.TimeUnit.SECONDS)) { "The call never ended." } }
 
     override fun resolve(data: JSObject) {
         ended++
         resolved = data
+        done.countDown()
     }
 
     override fun resolve() {
         ended++
         resolved = JSObject()
+        done.countDown()
     }
 
     override fun reject(msg: String, code: String) {
         ended++
         this.code = code
+        done.countDown()
+    }
+
+    override fun reject(msg: String, code: String?, data: JSObject) {
+        ended++
+        this.code = code
+        errorData = data
+        done.countDown()
     }
 
     override fun unimplemented() {
         ended++
         notImplemented = true
+        done.countDown()
     }
 }

@@ -523,7 +523,7 @@ Envoltorio tipado en `src/app/shared/native/device-cloud-backup.ts` (`registerPl
 | `getShellConfig()` | `{configured, serverUrls, appVersion, versionCode}` | - |
 | `configureServer({url, altUrl?})` | §3.4 | Sí |
 | `openAuthorization({url})` | §3.3: abre `AuthActivity` (ADR-0034); evento `authCallback` | - |
-| `getDeviceStatus()` | Estado sin secretos: `credentialState` (`none`, `link_pending_confirmation`, `active`, `relink_required`, `link_outcome_unknown`, `credential_unreadable`, `protocol_unsupported`), `deviceId`, `deviceName`, Jobs con próxima y última Ejecución, orígenes con su sonda y permiso, avisos (`StatusNote`), batería, permiso de notificaciones, actualización disponible | - |
+| `getDeviceStatus()` | Estado sin secretos: `credentialState` (`none`, `link_pending_confirmation`, `active`, `relink_required`, `link_outcome_unknown`, `credential_unreadable`, `protocol_unsupported`, `credential_not_persisted`), `deviceId`, `deviceName`, Jobs con próxima y última Ejecución, orígenes con su sonda y permiso, avisos (`StatusNote`), batería, permiso de notificaciones, actualización disponible | - |
 | `link({code, deviceName})` | §8.1: canje y, después, confirmación con la cuenta dueña (si se rechaza, `revoke`) | Sí, tras el canje |
 | `unlink({mode})` | §8.5 | Sí |
 | `refreshJobs()` | Consulta de Jobs ahora (tras guardar un Job en la PWA o pulsar «Ejecutar ahora») | - |
@@ -534,6 +534,14 @@ Envoltorio tipado en `src/app/shared/native/device-cloud-backup.ts` (`registerPl
 | `checkForUpdate()`, `downloadUpdate()`, `installUpdate()` | §11 | Sí (instalar) |
 
 Eventos: `statusChanged`, `runProgress {jobId, phase, files, bytes}`, `authCallback {url}`, `navigate {route, params}`. Errores con `code` estable (`bridge_unsupported`, `not_configured`, `invalid_server_url` y `server_not_reachable` (de `configureServer`, issue 0246), `server_change_requires_unlink`, `invalid_grant`, `link_outcome_unknown`, `network`, `cancelled_by_user`, `link_rejected` (el usuario rechazó la cuenta dueña y se revocó), `credential_not_persisted` (`link` canjeó el código pero el plugin no pudo guardar la credencial en el Keystore: no se hace ninguna petición más, el Dispositivo queda sin vincular en el motor y la PWA ofrece repetir la vinculación con un código nuevo; §8.3, «persistir antes de usar»), `permission_denied`, `unsupported_provider`, `regrant_mismatch`, `update_signature_mismatch`, `update_hash_mismatch`, `unknown_sources_not_allowed`) que la PWA traduce.
+
+Concreciones del puente (0246):
+
+- **`getDeviceStatus`** responde también con el puente apagado (`bridge_unsupported`, §3.5) y solo lee estado local. Forma: `{credentialState?, deviceId?, deviceName?, ownerUserName?, ownerDisplayName?, jobs: [{jobId, name, enabled, nextRunAt?, lastRun?: {startedAt, finishedAt?, phase, endReason?}, sources: [{name, kind?, probe?, access?, missingPermissions}]}], notices: [{key, severity, at}], battery: {optimizationExempt, powerSaveOrIdle}, notificationsAllowed}`. Sin `clientPath` ni el detalle de los avisos. `credentialState` se omite si la credencial no se puede leer en ese momento. `missingPermissions` son los permisos que le faltan a cada origen: `media`, `media_partial`, `media_location` (ubicación de las fotos, §4.3), `all_files`, `folder_access`. `nextRunAt` sigue la pauta de §7.1 sin sus esperas ni condiciones. «Actualización disponible» se añadirá con §11.
+- **`link`**: una sola operación de vincular o desvincular a la vez (la segunda, `cancelled_by_user`). El nombre del dispositivo, la cuenta y el host del diálogo salen saneados (sin saltos de línea, controles ni caracteres bidireccionales, 60 caracteres por nombre). `link_rejected` lleva `data.revoked`: con `false` el servidor no se enteró y el Dispositivo hay que revocarlo desde la web. Si el proceso muere con el diálogo abierto, el estado queda `link_pending_confirmation` (sin copias) y la siguiente llamada a `link` vuelve a preguntar sin canjear ningún código.
+- **`unlink`**: `mode` es `relink` (por defecto), `revoke` o `local`. Con la credencial muerta, `revoke` falla sin preguntar, sin `code` y con `data.credentialState = relink_required`. Si el servidor no responde (`network`), el vínculo y el trabajo periódico siguen.
+- `navigate` solo se emite para las rutas de `ShellRoute` con identificadores UUID, una vez por intent.
+- `runNow`, `stopRun` y `runProgress` están tipados y sin mecánica hasta 0242 (`unimplemented`).
 
 ## 10. Notificaciones
 

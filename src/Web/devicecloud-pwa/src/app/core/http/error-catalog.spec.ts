@@ -59,6 +59,18 @@ describe('error catalog (pwa.md section 6)', () => {
     expect(describeBridgeError('update_signature_mismatch')).toBe('El APK descargado no está firmado con la misma clave que esta app: no se instala');
   });
 
+  it('does not speak of the server address when another action fails or is cancelled (issue 0246)', () => {
+    expect(describeBridgeError('cancelled_by_user')).toBe('Cancelado: no se ha cambiado nada');
+    expect(describeBridgeError(null)).toBe('No se pudo completar la operación en el móvil');
+  });
+
+  it('asks to revoke from the web when the server could not be told of a rejected link (issue 0246)', () => {
+    expect(describeBridgeError('link_rejected', { revoked: true })).toBe('Has rechazado la cuenta: el dispositivo no se ha vinculado');
+    expect(describeBridgeError('link_rejected', { revoked: false })).toBe(
+      'Has rechazado la cuenta, pero no se pudo avisar al servidor: revoca el dispositivo desde «Dispositivos» en la web',
+    );
+  });
+
   it('shows the generic text with the code for an unknown code', () => {
     expect(text(error(400, 'algo_nuevo'))).toBe('Algo ha fallado (algo_nuevo)');
   });

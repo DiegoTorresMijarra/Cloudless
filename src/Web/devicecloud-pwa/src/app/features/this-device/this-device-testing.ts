@@ -50,6 +50,9 @@ export interface Fakes {
     link: ReturnType<typeof vi.fn>;
     unlink: ReturnType<typeof vi.fn>;
     addListener: ReturnType<typeof vi.fn>;
+    checkForUpdate: ReturnType<typeof vi.fn>;
+    downloadUpdate: ReturnType<typeof vi.fn>;
+    installUpdate: ReturnType<typeof vi.fn>;
   };
   readonly api: { list: ReturnType<typeof vi.fn>; issueLinkCode: ReturnType<typeof vi.fn>; forceRelink: ReturnType<typeof vi.fn> };
   /** Fires `statusChanged`. */
@@ -69,6 +72,9 @@ export function fakes(status: DeviceStatus = phone(), devices: DeviceSummary[] =
     bridge: {
       getDeviceStatus: vi.fn(async () => status),
       link: vi.fn(async () => ({ deviceId: 'd1' })),
+      checkForUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
+      downloadUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
+      installUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
       unlink: vi.fn(async () => undefined),
       addListener: vi.fn(async (_event: string, listener: () => void) => {
         listeners.push(listener);

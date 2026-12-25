@@ -19,4 +19,31 @@
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
+    <!-- The run in the foreground and «Copiar ahora» (§7.3); the exemption is offered by the status of the Device
+         (§7.4). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
+
+    <application>
+        <service
+            android:name="app.devicecloud.backup.bridge.CopyNowService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name="app.devicecloud.backup.bridge.CopyNowJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- The service that carries a promoted work needs its type (Android 14). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <receiver
+            android:name="app.devicecloud.backup.bridge.StopRunReceiver"
+            android:exported="false" />
+    </application>
 </manifest>

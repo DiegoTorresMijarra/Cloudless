@@ -419,7 +419,7 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 - **`runRequested`** (botón «Ejecutar ahora» de la PWA): abre una Ejecución `manual` en el siguiente tick (como mucho unos 15 min, o al momento si la app está abierta, porque la PWA llama a `refreshJobs()`), y **salta** las condiciones como en E6.
 - **«Copiar ahora» en la app** (`runNow` del puente): Ejecución `manual` **iniciada por el usuario** (§7.3), que también salta las condiciones.
 - La reconciliación semanal vence como cualquier Ejecución de la pauta.
-- **Un solo `devicecloud-run` para todos los Jobs vencidos**: se encola con las condiciones menos exigentes (red no medida solo si todos la piden; cargando solo si todos la piden), y como `manual` si alguno tiene `runRequested`. Por eso el trabajo de la Ejecución comprueba las condiciones de cada Job antes de abrir su Ejecución. Si ya hay uno en espera, **toma las condiciones de la petición más reciente** (`updateWork`, mismo identificador): así ningún Job espera las condiciones más duras de otro que venció antes.
+- **Un solo `devicecloud-run` para todos los Jobs vencidos**: se encola con las condiciones **de uno de ellos**, nunca una mezcla: de las que no incluyen a otras, unas que el móvil cumpla ahora y, a igualdad, las que no piden estar enchufado (con un Job «solo Wi-Fi» y otro «solo cargando» no queda un trabajo sin restricciones), y como `manual` si alguno tiene `runRequested`. Por eso el trabajo de la Ejecución comprueba las condiciones de cada Job antes de abrir su Ejecución. Si ya hay uno en espera, **toma las condiciones de la petición más reciente** (`updateWork`, mismo identificador): así ningún Job espera las condiciones más duras de otro que venció antes.
 - **Sin respuesta del servidor no se encola nada**: un fallo de red hace que el tick pida reintento (exponencial desde 30 s). Sin Dispositivo enlazado, o con la sesión en `RelinkRequired`, no hay peticiones; en `ProtocolUnsupported` solo se vuelve a preguntar con `refreshJobs()`, tras actualizar la app o pasado un día. Ante `run_limit_exceeded` u otra espera del servidor se respeta `Retry-After` (medido con `elapsedRealtime`; 1 h si no viene, 24 h como mucho).
 - La concha asegura el tick al cargar el plugin.
 
@@ -444,6 +444,12 @@ Limitaciones conocidas:
 - **Punto seguro**: entre dos trozos tus (el `PATCH` en curso se cancela; al reanudar, `HEAD`), entre dos lotes ya guardados, o tras una transacción del índice. Nunca a mitad de una rotación del refresh (§8.3), que corre en un contexto no cancelable con su propio tiempo máximo.
 - **Promoción a primer plano denegada** (Android 12+ no deja arrancar un servicio en primer plano desde segundo plano sin exención): `promoteToForeground` devuelve `false` y el tramo sigue limitado a 8 min.
 
+Concretado al implementar la plataforma (0242):
+- El tramo se intenta promover solo con la app exenta de la optimización de batería o visible; si `setForeground` lanza `IllegalStateException`, sigue limitado. «Detener» y `unlink` llegan por el mismo control a todos los tramos en curso, y la concesión se libera siempre, también si el tramo lanza.
+- La orden de «copiar ahora» (`PendingUserRun`) se borra (`userRunDone`) cuando su Job termina, al pulsar «Detener», al desenlazar o si el tramo lanza; una parada del sistema, una continuación, una espera o las condiciones la conservan.
+- Encolado siguiente según el resultado del tramo: `Continue` sigue en el mismo trabajo si no tiene límite (promovido, servicio o UIDT) y si no, encola la continuación; `Wait` con plazo encola la continuación con ese retraso; `Wait` sin plazo devuelve `Result.retry()` en un trabajo limitado; condiciones incumplidas, continuación con 60 s de retraso. La continuación lleva las condiciones del Job en curso.
+- UIDT: identificadores de `JobScheduler` a partir de `0x0DC00000`, fuera del rango de WorkManager. Si `schedule` lo rechaza, se usa el servicio `dataSync`.
+
 ### 7.4 Doze, cuotas y exención de batería
 
 - En **Doze** y con el móvil en reposo, WorkManager difiere los trabajos a las ventanas de mantenimiento y la red no está disponible para la app salvo en un servicio en primer plano. El backup avanza a ese ritmo; el estado del móvil muestra «Optimización de batería activa: las copias pueden retrasarse» con la fecha de la última Ejecución correcta.
@@ -453,7 +459,7 @@ Limitaciones conocidas:
 
 ### 7.5 Cancelación de WorkManager y señales de parada
 
-`onStopped` de WorkManager (restricciones perdidas, cuota agotada, la app actualizada), `onTimeout`, la acción «Detener» de la notificación y `unlink` llegan al motor como la misma `StopSignal`. El motor termina en un punto seguro y **no** cancela la Ejecución en el servidor (salvo `unlink`, que la cancela con `user_stopped`): la siguiente apertura recibe `resumed: true` y continúa. Si el servidor la abandona por inactividad (6 h), la siguiente Ejecución sigue donde estaba (lo subido sale `unchanged`).
+`onStopped` de WorkManager (restricciones perdidas, cuota agotada, la app actualizada; el motivo es `ForegroundTimeout` si es el límite del primer plano y `SystemStopped` en los demás, y `STOP_REASON_USER` del UIDT es `UserStopped`), `onTimeout`, la acción «Detener» de la notificación y `unlink` llegan al motor como la misma `StopSignal`. El motor termina en un punto seguro y **no** cancela la Ejecución en el servidor (salvo `unlink`, que la cancela con `user_stopped`): la siguiente apertura recibe `resumed: true` y continúa. Si el servidor la abandona por inactividad (6 h), la siguiente Ejecución sigue donde estaba (lo subido sale `unchanged`).
 
 ### 7.6 Una sola Ejecución a la vez
 

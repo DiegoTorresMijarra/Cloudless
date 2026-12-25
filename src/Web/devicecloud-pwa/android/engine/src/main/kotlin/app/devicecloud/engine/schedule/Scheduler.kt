@@ -2,6 +2,7 @@ package app.devicecloud.engine.schedule
 
 import app.devicecloud.engine.platform.BackgroundScheduler
 import app.devicecloud.engine.platform.CredentialUnreadable
+import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
 import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.JobCopy
@@ -44,7 +45,15 @@ data class DueJob(
     val kind: RunKind,
     val dueAt: Instant,
     val resume: LocalRun? = null,
-)
+) {
+    /** What has to hold to open or go on with this run; a requested or manual one skips the conditions. */
+    val conditions: RunConditions
+        get() = if (trigger == RunTrigger.MANUAL) {
+            RunConditions.NONE
+        } else {
+            RunConditions(job.schedule.wifiOnly, job.schedule.chargingOnly)
+        }
+}
 
 enum class TickResult {
     Done,
@@ -63,6 +72,7 @@ class Scheduler(
     private val sessionState: suspend () -> SessionState,
     private val background: BackgroundScheduler,
     private val appVersion: String,
+    private val device: DeviceConditions? = null,
 ) {
     /** One pass of the periodic tick. */
     suspend fun tick(): TickResult = pass(asked = false)
@@ -187,22 +197,34 @@ class Scheduler(
     }
 
     /**
-     * One work for all the due Jobs, with the conditions of the least demanding one: the work picks the Jobs and
-     * checks the conditions of each. A requested or manual run skips them.
+     * One work for all the due Jobs, with the conditions of one of them: the work picks the Jobs and checks the
+     * conditions of each. A requested or manual run skips them.
      */
     private suspend fun enqueue() {
         if (store.transaction { held(RUN_HOLD) }) return
         val due = due()
         if (due.isEmpty()) return
         val skips = due.any { it.trigger == RunTrigger.MANUAL }
+        val conditions = conditionsOfTheWork(due)
         background.enqueueRun(
             RunRequest(
                 jobId = null,
                 reason = if (skips) RunRequestReason.RunRequested else RunRequestReason.Schedule,
-                requiresUnmeteredNetwork = due.all { it.trigger != RunTrigger.MANUAL && it.job.schedule.wifiOnly },
-                requiresCharging = due.all { it.trigger != RunTrigger.MANUAL && it.job.schedule.chargingOnly },
+                requiresUnmeteredNetwork = conditions.unmeteredNetwork,
+                requiresCharging = conditions.charging,
             ),
         )
+    }
+
+    /**
+     * The least demanding conditions that are really those of a Job: a mix of two Jobs would let the work run when
+     * neither may copy. Of those that do not include one another, one the Device meets now goes first.
+     */
+    private fun conditionsOfTheWork(due: List<DueJob>): RunConditions {
+        val all = due.map { it.conditions }.distinct()
+        // Waiting for Wi-Fi goes before waiting to be plugged in.
+        val least = all.filter { set -> all.none { it != set && set.includes(it) } }.sortedBy { it.charging }
+        return least.firstOrNull { device != null && it.metBy(device) } ?: least.first()
     }
 
     private fun StateTransaction.evaluate(copy: JobCopy, now: Instant): DueJob? {

@@ -1,5 +1,7 @@
 package app.devicecloud.engine.schedule
 
+import app.devicecloud.engine.platform.ConditionState
+import app.devicecloud.engine.platform.fakes.FakeDeviceConditions
 import app.devicecloud.engine.platform.AccessState
 import app.devicecloud.engine.platform.BaselineState
 import app.devicecloud.engine.platform.LocalRun
@@ -45,6 +47,7 @@ class SchedulerTest {
     private var appVersion = "1.0"
     private val asked = mutableListOf<String?>()
     private var serverTime: Instant? = null
+    private val conditionsNow = FakeDeviceConditions()
 
     private fun scheduler() = Scheduler(
         store,
@@ -58,6 +61,7 @@ class SchedulerTest {
         { if (notLoaded) throw CredentialNotLoaded(IOException()) else state },
         background,
         appVersion,
+        conditionsNow,
     )
 
     private fun tick() = runBlocking { scheduler().tick() }
@@ -240,6 +244,59 @@ class SchedulerTest {
         tick()
 
         assertEquals(listOf(request(unmetered = true)), background.runs)
+    }
+
+    private fun twoJobsWithDifferentConditions() {
+        serve(job("wifi", wifiOnly = true), job("charging", chargingOnly = true))
+        ranAgo(61, "wifi")
+        ranAgo(61, "charging")
+    }
+
+    @Test
+    fun incompatibleConditionsNeverLeaveTheWorkWithoutThem() {
+        twoJobsWithDifferentConditions()
+
+        tick()
+
+        assertEquals(listOf(request(unmetered = true)), background.runs)
+    }
+
+    @Test
+    fun theWorkTakesTheConditionsOfTheDueJobThatCanRunNow() {
+        twoJobsWithDifferentConditions()
+        conditionsNow.network = ConditionState.NotMet
+
+        tick()
+
+        assertEquals(listOf(request(charging = true)), background.runs)
+    }
+
+    @Test
+    fun aDueJobCarriesItsConditionsUnlessTheyAreSkipped() {
+        serve(job("a", wifiOnly = true, chargingOnly = true), job("b", wifiOnly = true, runRequested = true))
+        ranAgo(61, "a")
+        tick()
+
+        assertEquals(
+            mapOf("a" to RunConditions(unmeteredNetwork = true, charging = true), "b" to RunConditions.NONE),
+            due().associate { it.job.id to it.conditions },
+        )
+    }
+
+    @Test
+    fun aConditionIsOnlyUnmetWhenItIsKnownToBe() {
+        val both = RunConditions(unmeteredNetwork = true, charging = true)
+        fun metWith(network: ConditionState, power: ConditionState) =
+            both.metBy(FakeDeviceConditions().also { it.network = network; it.power = power })
+
+        assertEquals(
+            listOf(true, false, false),
+            listOf(
+                metWith(ConditionState.Unknown, ConditionState.Unknown),
+                metWith(ConditionState.NotMet, ConditionState.Met),
+                metWith(ConditionState.Met, ConditionState.NotMet),
+            ),
+        )
     }
 
     @Test

@@ -74,7 +74,7 @@ class AuthorizationTest {
 
     @After
     fun stop() {
-        scenario.close()
+        if (::scenario.isInitialized) scenario.close()
         server.shutdown()
     }
 

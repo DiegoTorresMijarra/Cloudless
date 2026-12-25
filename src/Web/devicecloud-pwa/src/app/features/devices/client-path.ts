@@ -26,3 +26,10 @@ export function clientPathProblem(path: string, platform: string): ClientPathPro
   if (platform === 'windows' && isNetworkPath(path)) return 'network_path_not_supported';
   return isWellFormed(path, platform) ? null : 'invalid_format';
 }
+
+export const GALLERY_URI = 'content://media/external/file';
+
+/** A source of the phone in words; a path typed by hand or chosen as a path is its own label. */
+export function sourceLabel(clientPath: string): string {
+  return clientPath;
+}

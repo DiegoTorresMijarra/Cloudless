@@ -81,6 +81,8 @@ export interface FakeServer {
   /** Jobs and Runs as the backup API answers them. */
   jobs: object[];
   runs: object[];
+  /** Bodies of the Jobs saved with `PUT`. */
+  readonly savedJobs: { sources: object[]; deleteMode: string }[];
 }
 
 export interface FakeDevice {
@@ -114,6 +116,13 @@ export interface FakePhone {
     battery?: { optimizationExempt: boolean; powerSaveOrIdle: boolean };
     notificationsAllowed?: boolean;
   };
+  /** What the system selectors and permission dialogs answer; a `code` is a rejection. */
+  pickers: {
+    folder: { clientPath: string; displayName: string; local: boolean } | { code: string };
+    document: { clientPath: string; displayName: string } | { code: string };
+    media: { missingPermissions: string[]; blocked: boolean };
+    allFiles: { granted: boolean; available: boolean };
+  };
   /** The answer of the person to the system dialog of the battery. */
   battery: 'accept' | 'reject';
   /** `accept`/`reject` the native confirmation, or lose the response of the exchange. */
@@ -138,8 +147,15 @@ export interface FakePhone {
 export async function launch(page: Page, bridge: Bridge) {
   const requests: { url: string; headers: Record<string, string> }[] = [];
   const calls: { method: string; options: unknown }[] = [];
-  const server: FakeServer = { screen: 'approve', user: 'ana', offline: false, tokenRequests: [], devices: [], jobs: [], runs: [] };
-  const phone: FakePhone = { status: { credentialState: 'none' }, battery: 'accept', link: 'accept', update: { downloaded: false, installs: 0 } };
+  const server: FakeServer = { screen: 'approve', user: 'ana', offline: false, tokenRequests: [], devices: [], jobs: [], runs: [], savedJobs: [] };
+  const phone: FakePhone = { status: { credentialState: 'none' }, battery: 'accept', link: 'accept', update: { downloaded: false, installs: 0 },
+    pickers: {
+      folder: { code: 'cancelled_by_user' },
+      document: { code: 'cancelled_by_user' },
+      media: { missingPermissions: [], blocked: false },
+      allFiles: { granted: false, available: true },
+    },
+  };
   /** Link codes issued and not used: the Device to relink, or null for a new one. */
   const linkCodes = new Map<string, string | null>();
   let linked = 0;
@@ -232,6 +248,18 @@ export async function launch(page: Page, bridge: Bridge) {
       }
       case '/api/backup/jobs':
         return json(server.jobs);
+      case '/api/backup/jobs/j1': {
+        const body = route.request().postDataJSON();
+        server.savedJobs.push(body);
+        server.jobs = [{ ...(server.jobs[0] as object), ...body }];
+        return json(server.jobs[0]);
+      }
+      case '/api/backup/devices/d1/status':
+        return json({ lastContactAt: null, jobs: [], agent: null, protocolRejectedAt: null, latestAgentVersion: null, updateAvailable: false });
+      case '/api/backup/devices/d1/settings':
+        return json({ uploadBandwidthLimitBytesPerSecond: null, version: 1 });
+      case '/api/backup/devices/d1/pending-deletions':
+        return json([]);
       case '/api/me':
         return json(USERS[server.user]);
       case '/api/auth/logout':
@@ -276,6 +304,12 @@ export async function launch(page: Page, bridge: Bridge) {
       if (phone.battery === 'accept') phone.status.battery = { optimizationExempt: true, powerSaveOrIdle: false };
       return { value: {} };
     }
+    const picked =
+      method === 'pickFolder' ? phone.pickers.folder : method === 'pickDocument' ? phone.pickers.document : undefined;
+    if (picked) return 'code' in picked ? { error: picked } : { value: picked };
+    if (method === 'requestMediaAccess') return { value: phone.pickers.media };
+    if (method === 'getAllFilesAccess') return { value: phone.pickers.allFiles };
+    if (method === 'openAllFilesAccessSettings' || method === 'refreshJobs') return { value: {} };
     return updatePhone(method);
   });
   /** The isolated screen: the callback URL it would capture, or null if the user closes it. */
@@ -311,6 +345,10 @@ export async function launch(page: Page, bridge: Bridge) {
               rtype: 'promise',
             })),
             ...(fake.withoutUpdates ? [] : ['checkForUpdate', 'downloadUpdate', 'installUpdate']).map((name) => ({ name, rtype: 'promise' })),
+            ...['refreshJobs', 'pickFolder', 'pickDocument', 'requestMediaAccess', 'getAllFilesAccess', 'openAllFilesAccessSettings'].map((name) => ({
+              name,
+              rtype: 'promise',
+            })),
             { name: 'addListener', rtype: 'callback' },
             { name: 'removeListener', rtype: 'promise' },
           ],
@@ -338,6 +376,11 @@ export async function launch(page: Page, bridge: Bridge) {
         if (method === 'getDeviceStatus' || method === 'link' || method === 'unlink' || method === 'requestBatteryExemption') {
           const result = await w['runPhone'](method, options);
           if (method !== 'getDeviceStatus') setTimeout(() => emit('statusChanged', {}));
+          if (result.error) throw Object.assign(new Error(result.error.code), result.error);
+          return result.value;
+        }
+        if (['refreshJobs', 'pickFolder', 'pickDocument', 'requestMediaAccess', 'getAllFilesAccess', 'openAllFilesAccessSettings'].includes(method)) {
+          const result = await w['runPhone'](method, options);
           if (result.error) throw Object.assign(new Error(result.error.code), result.error);
           return result.value;
         }

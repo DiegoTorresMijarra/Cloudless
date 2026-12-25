@@ -1,3 +1,4 @@
+import { SHELL } from '../../shared/native/shell';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -40,6 +41,7 @@ const RETURN_URL_KEY = 'dc.auth.returnUrl';
 export class AuthService {
   private readonly oidc = inject(OidcSecurityService);
   private readonly http = inject(HttpClient);
+  private readonly shell = inject(SHELL);
   private readonly storage = inject(DeviceCloudSecurityStorage);
   private readonly api = inject(IdentityApi);
   private readonly router = inject(Router);
@@ -163,7 +165,9 @@ export class AuthService {
     const refreshToken = this.storage.refreshToken();
     if (!refreshToken) return false;
     const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: PWA_CLIENT_ID, refresh_token: refreshToken });
-    const headers = new HttpHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'ngsw-bypass': 'true' });
+    let headers = new HttpHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' });
+    // Past the service worker. The Android app has none, and the CORS of the server does not allow the header.
+    if (!this.shell.native) headers = headers.set('ngsw-bypass', 'true');
     const response = await firstValueFrom(this.http.post<TokenResponse>('/connect/token', body.toString(), { headers }));
     if (typeof response?.access_token !== 'string' || typeof response.expires_in !== 'number') return false;
     this.storage.storeTokenResponse(response);

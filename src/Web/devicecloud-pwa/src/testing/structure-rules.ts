@@ -74,7 +74,15 @@ function templateRules(file: SourceFile): string[] {
 /** `aria-describedby` and class lists such as `'name-hint name-error'` are not interface text. */
 const isIdList = (quoted: string) => quoted.slice(1, -1).split(' ').every((word) => word === '' || word.includes('-'));
 
+const mediaElements = new Set(['img', 'video', 'audio']);
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** The Android app loads content from another origin and has no `iframe` (app-android.md section 3.1). */
+function mediaRules(node: any, found: string[]): void {
+  if (node.name === 'iframe') found.push('has an iframe (the Android app has none, app-android.md §3.1)');
+  if (mediaElements.has(node.name) && !node.attributes.some((a: any) => a.name === 'crossorigin' && a.value === 'anonymous'))
+    found.push(`<${node.name}> without crossorigin="anonymous"`);
+}
 function walk(nodes: readonly any[], translated: boolean, found: string[]): void {
   for (const node of nodes) {
     const inside = translated || !!node.i18n?.nodes;
@@ -82,6 +90,7 @@ function walk(nodes: readonly any[], translated: boolean, found: string[]): void
     const text: unknown = node.value?.ast?.strings?.join(' ') ?? (typeof node.value === 'string' && !node.name ? node.value : null);
     if (!inside && typeof text === 'string' && hasLetters(text))
       found.push(`text "${text.trim()}" without i18n`);
+    mediaRules(node, found);
     for (const attribute of node.attributes ?? []) {
       if (translatableAttributes.has(attribute.name) && !attribute.i18n && hasLetters(attribute.value))
         found.push(`attribute ${attribute.name}="${attribute.value}" without i18n-${attribute.name}`);

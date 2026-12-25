@@ -44,6 +44,9 @@
       <trans-unit id="1103329610972625273" datatype="html">
         <source>Algún filtro no es válido</source>
       </trans-unit>
+      <trans-unit id="1104125696474982854" datatype="html">
+        <source>Escribe la dirección de tu servidor de Device Cloud. Tiene que empezar por https://.</source>
+      </trans-unit>
       <trans-unit id="1109382725120693154" datatype="html">
         <source>Token emitido</source>
       </trans-unit>
@@ -52,6 +55,9 @@
       </trans-unit>
       <trans-unit id="1117818264385860413" datatype="html">
         <source>Número de ficheros borrados a partir del cual un backup se considera un borrado masivo.</source>
+      </trans-unit>
+      <trans-unit id="1147716134807159068" datatype="html">
+        <source>App Android</source>
       </trans-unit>
       <trans-unit id="1151446452520754203" datatype="html">
         <source>Comprueba que la carpeta sigue existiendo y, si está en un disco extraíble, que está conectado.</source>
@@ -95,6 +101,9 @@
       <trans-unit id="1221538233352461805" datatype="html">
         <source>Comprueba la firma antes de instalar</source>
       </trans-unit>
+      <trans-unit id="1222475221563603912" datatype="html">
+        <source>No se pudo leer la configuración de la app. Ciérrala y vuelve a abrirla.</source>
+      </trans-unit>
       <trans-unit id="1223029244620518754" datatype="html">
         <source>Solo mientras se carga</source>
       </trans-unit>
@@ -136,6 +145,12 @@
       </trans-unit>
       <trans-unit id="1294390259244223882" datatype="html">
         <source>Cerrar sesión</source>
+      </trans-unit>
+      <trans-unit id="130909633852702443" datatype="html">
+        <source>Dirección principal</source>
+      </trans-unit>
+      <trans-unit id="1331768700114207961" datatype="html">
+        <source>No se pudo guardar la dirección del servidor</source>
       </trans-unit>
       <trans-unit id="1338318432041036057" datatype="html">
         <source>El Dispositivo pasará a pendiente de revincular y podrás generar un código para revincularlo. Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules.</source>
@@ -196,6 +211,9 @@
       </trans-unit>
       <trans-unit id="1519954996184640001" datatype="html">
         <source>Error</source>
+      </trans-unit>
+      <trans-unit id="1535272609690665616" datatype="html">
+        <source>Actualiza «Android System WebView» (o Chrome) en este dispositivo y vuelve a abrir la app.</source>
       </trans-unit>
       <trans-unit id="153928274277610229" datatype="html">
         <source>Archivos</source>
@@ -295,6 +313,9 @@
       </trans-unit>
       <trans-unit id="1788703001361642422" datatype="html">
         <source>El tipo de Token no es válido</source>
+      </trans-unit>
+      <trans-unit id="1789686900992290879" datatype="html">
+        <source>Conectar</source>
       </trans-unit>
       <trans-unit id="1796193215741516004" datatype="html">
         <source>Token copiado</source>
@@ -767,6 +788,9 @@
       <trans-unit id="2839363979085356674" datatype="html">
         <source>El valor debe estar entre <x id="min" equiv-text="show(min)"/> y <x id="max" equiv-text="show(max)"/></source>
       </trans-unit>
+      <trans-unit id="2856230007940625931" datatype="html">
+        <source>Conectar con tu servidor · Device Cloud</source>
+      </trans-unit>
       <trans-unit id="2859516965164935202" datatype="html">
         <source>El Dispositivo no está activo</source>
       </trans-unit>
@@ -802,6 +826,9 @@
       </trans-unit>
       <trans-unit id="2914159635685559851" datatype="html">
         <source>Mis asignaciones · Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="291537122954207769" datatype="html">
+        <source>No se pudo conectar con el servidor. Revisa la dirección, la red y el certificado</source>
       </trans-unit>
       <trans-unit id="2925024432862373855" datatype="html">
         <source>La instalación ya está configurada</source>
@@ -953,6 +980,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3212175848739936360" datatype="html">
         <source>Entiendo que se enviarán <x id="count" equiv-text="count"/> ficheros a la papelera</source>
+      </trans-unit>
+      <trans-unit id="3213115028597617140" datatype="html">
+        <source>Escribe la dirección principal del servidor</source>
       </trans-unit>
       <trans-unit id="3215161148573465406" datatype="html">
         <source><x id="count" equiv-text="affectedVersions"/> Versiones anteriores</source>
@@ -1548,6 +1578,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4381508395332549138" datatype="html">
         <source>Contraseña nueva</source>
       </trans-unit>
+      <trans-unit id="4392628903144634337" datatype="html">
+        <source>Dirección alternativa (opcional)</source>
+      </trans-unit>
       <trans-unit id="4420404145624969395" datatype="html">
         <source>Deniega: <x id="INTERPOLATION" equiv-text="{{ list(entry.deny) }}"/></source>
       </trans-unit>
@@ -1667,6 +1700,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4638993800113893910" datatype="html">
         <source>Afecta a <x id="trashed" equiv-text="trashed"/>.</source>
+      </trans-unit>
+      <trans-unit id="4645920927426554725" datatype="html">
+        <source> Si tu servidor usa un certificado de tu autoridad (perfil de red local), instala antes en el móvil el certificado de la autoridad: Ajustes, Seguridad, Cifrado y credenciales, Instalar un certificado, Certificado de CA. </source>
       </trans-unit>
       <trans-unit id="4648100581864910341" datatype="html">
         <source>Sin versionado: cada subida reemplaza a la anterior</source>
@@ -2070,6 +2106,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5353801078920828179" datatype="html">
         <source>Según la expresión cron «<x id="cron" equiv-text="schedule.cron"/>» (<x id="zone" equiv-text="schedule.timeZone"/>)</source>
       </trans-unit>
+      <trans-unit id="5354522664296243719" datatype="html">
+        <source>Conectar con tu servidor</source>
+      </trans-unit>
       <trans-unit id="5355767009952973770" datatype="html">
         <source>sin cuota suficiente</source>
       </trans-unit>
@@ -2108,6 +2147,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5434878712464648114" datatype="html">
         <source>Una carpeta de Dispositivo no puede estar dentro de otra</source>
+      </trans-unit>
+      <trans-unit id="5437137868566555680" datatype="html">
+        <source>El servidor tiene una versión anterior: algunas funciones pueden fallar</source>
       </trans-unit>
       <trans-unit id="5443223791507179771" datatype="html">
         <source>Solo puedes añadir a los usuarios que tienes asignados.</source>
@@ -2186,6 +2228,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5606256235604787064" datatype="html">
         <source>Estado desconocido</source>
+      </trans-unit>
+      <trans-unit id="5610579582207554638" datatype="html">
+        <source>No se pudo iniciar la app</source>
       </trans-unit>
       <trans-unit id="5610966451939495744" datatype="html">
         <source>Última actividad: <x id="INTERPOLATION" equiv-text="{{ item.lastActivityAt | dcDate }}"/></source>
@@ -2603,6 +2648,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="655807684160086231" datatype="html">
         <source>Ese elemento no es una carpeta</source>
+      </trans-unit>
+      <trans-unit id="656760376224562544" datatype="html">
+        <source>La dirección no es válida: escribe una dirección que empiece por https://</source>
       </trans-unit>
       <trans-unit id="6587498165541656044" datatype="html">
         <source>¿«<x id="PH" equiv-text="device.name"/>» no llegó a conectarse?</source>
@@ -3057,6 +3105,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7536368245838332811" datatype="html">
         <source>Política propia, también para las subcarpetas</source>
       </trans-unit>
+      <trans-unit id="7540297019898475162" datatype="html">
+        <source>Se usa cuando la principal no responde; por ejemplo, desde fuera de casa.</source>
+      </trans-unit>
       <trans-unit id="7544074929899528217" datatype="html">
         <source>Por el grupo <x id="name" equiv-text="item.via.name"/></source>
       </trans-unit>
@@ -3257,6 +3308,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7960018787209181925" datatype="html">
         <source>En curso</source>
+      </trans-unit>
+      <trans-unit id="7973254708270156735" datatype="html">
+        <source>Actualiza la app</source>
       </trans-unit>
       <trans-unit id="798524065920291929" datatype="html">
         <source>Cinco campos. Se guarda tal cual si no la cambias.</source>
@@ -3498,6 +3552,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8472677144253107821" datatype="html">
         <source>En cola</source>
       </trans-unit>
+      <trans-unit id="8479836241830804612" datatype="html">
+        <source>No se ha cambiado el servidor</source>
+      </trans-unit>
       <trans-unit id="8483083550527828723" datatype="html">
         <source>Ver el historial</source>
       </trans-unit>
@@ -3729,6 +3786,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="9005077704511367572" datatype="html">
         <source>Por ejemplo /storage/emulated/0/DCIM o una dirección content://.</source>
       </trans-unit>
+      <trans-unit id="9006367875211771144" datatype="html">
+        <source>Para cambiar de servidor, desvincula antes este dispositivo</source>
+      </trans-unit>
       <trans-unit id="9007826885641196511" datatype="html">
         <source>Por ejemplo Europe/Madrid.</source>
       </trans-unit>
@@ -3758,6 +3818,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="9054009730033011700" datatype="html">
         <source>El grupo no existe</source>
+      </trans-unit>
+      <trans-unit id="9055304591715260239" datatype="html">
+        <source>Por ejemplo, la dirección de tu red de casa.</source>
       </trans-unit>
       <trans-unit id="9057142105862238719" datatype="html">
         <source>Retiene <x id="INTERPOLATION" equiv-text="{{ item.remainingBytes | dcBytes }}"/>. Caduca el <x id="INTERPOLATION_1" equiv-text="{{ item.expiresAt | dcDate }}"/>.</source>

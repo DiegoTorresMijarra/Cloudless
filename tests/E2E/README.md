@@ -77,6 +77,12 @@ Variables (todas opcionales):
 - `support/uploads.ts`: `uploadFiles(bearer, parentNodeId, [{ path, content }], concurrency)` registra el lote en `POST /api/uploads/interactive` y sube cada fichero por tus; respeta `Retry-After`. Con `concurrency` 4 no supera los límites por usuario de PATCH simultáneos.
 - El entorno sube `Ingest__InteractiveTusRequestsPerMinute` a 60000 (por defecto 600) para preparar la carpeta de 2000 ficheros.
 
+## App Android (sin stack)
+
+`npm run test:native` sirve el build `android` de la PWA en `https://localhost` con un puente nativo simulado y un servidor
+simulado (0244). Antes: `npx ng build --configuration android` en `src/Web/devicecloud-pwa`. Sin ese build, los tests se saltan.
+No sustituye a la prueba en un móvil: ni la CSP de la concha ni el plugin Kotlin intervienen.
+
 ## Trampas
 
 - `stack.sh` no tiene permiso de ejecución: lánzalo con `bash ./stack.sh`.

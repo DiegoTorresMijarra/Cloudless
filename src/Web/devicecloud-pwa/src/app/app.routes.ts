@@ -1,9 +1,17 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, setupGuard, setupPageGuard, superadminGuard } from './core/auth/guards';
 import { DEV_ROUTES } from './dev/dev.routes';
+import { ShellState } from './shared/native/shell';
 
 /** Page of the administration that a later issue builds (0163-0168, 0038). */
 const pendingPage = () => import('./features/admin/pending-page').then((m) => m.PendingPage);
+
+/** Only in the Android app (pwa.md section 15.2). */
+const serverRoute = {
+  path: 'setup/server',
+  title: $localize`Conectar con tu servidor · Device Cloud`,
+  loadComponent: () => import('./features/setup-server/server-page').then((m) => m.ServerPage),
+};
 
 /** Routes of the application; pwa.md section 3. */
 export const routes: Routes = [
@@ -191,3 +199,11 @@ export const routes: Routes = [
   },
   { path: '**', redirectTo: '' },
 ];
+
+/** The routes of this start: the Android app without a server only shows «Conectar con tu servidor». */
+export function appRoutes(shell: ShellState): Routes {
+  if (!shell.native) return routes;
+  // Nothing to route: the root component shows the error instead of the outlet.
+  if (shell.failure) return [{ path: '**', children: [] }];
+  return shell.configured ? [serverRoute, ...routes] : [serverRoute, { path: '**', redirectTo: serverRoute.path }];
+}

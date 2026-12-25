@@ -10,6 +10,7 @@
     "stack:up": "bash ./stack.sh up",
     "stack:down": "bash ./stack.sh down",
     "test:unit": "playwright test --config playwright.unit.config.ts",
+    "test:native": "playwright test --config playwright.native.config.ts",
     "test": "playwright test"
   },
   "devDependencies": {

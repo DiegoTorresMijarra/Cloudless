@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
+import { API_BASE_URL, serverUrl } from './api-base-url';
 
 /** A download ticket (storage.md section 12.4). Its `url` is a credential: never log or store it. */
 export interface ContentTicket {
@@ -41,11 +42,13 @@ const versionsUrl = (nodeId: string): string => `/api/nodes/${encodeURIComponent
 @Injectable({ providedIn: 'root' })
 export class ContentApi {
   private readonly http = inject(HttpClient);
+  private readonly baseUrl = inject(API_BASE_URL);
 
   /** Without `versionId`, of the current Version (`read`); an older one needs `history`. */
   ticket(nodeId: string, disposition: 'inline' | 'attachment', versionId?: string): Observable<ContentTicket> {
     const body = versionId ? { versionId, disposition } : { disposition };
-    return this.http.post<ContentTicket>(`/api/nodes/${encodeURIComponent(nodeId)}/content-tickets`, body);
+    const request = this.http.post<ContentTicket>(`/api/nodes/${encodeURIComponent(nodeId)}/content-tickets`, body);
+    return request.pipe(map((ticket) => this.atServer(ticket)));
   }
 
   versions(nodeId: string): Observable<Version[]> {
@@ -63,11 +66,17 @@ export class ContentApi {
   }
 
   zipTicket(nodeId: string): Observable<ZipTicket> {
-    return this.http.post<ZipTicket>(`/api/nodes/${encodeURIComponent(nodeId)}/zip-tickets`, {});
+    const request = this.http.post<ZipTicket>(`/api/nodes/${encodeURIComponent(nodeId)}/zip-tickets`, {});
+    return request.pipe(map((ticket) => this.atServer(ticket)));
   }
 
   /** `HEAD` of a ticket URL: does not consume it, and tells an expired ticket from content that cannot be played. */
   probe(url: string): Observable<unknown> {
     return this.http.head(url, { responseType: 'blob' });
+  }
+
+  /** The URL of a ticket is relative to the server, not to the page. */
+  private atServer<T extends { readonly url: string }>(ticket: T): T {
+    return { ...ticket, url: serverUrl(this.baseUrl, ticket.url) };
   }
 }

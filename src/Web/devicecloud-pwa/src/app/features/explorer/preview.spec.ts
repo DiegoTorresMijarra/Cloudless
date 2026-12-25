@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { AuthService } from '../../core/auth/auth.service';
+import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
 import { settle } from '../form-testing';
 import { previewKind } from './preview-kind';
 import { PreviewData, PreviewPanel } from './preview-panel';
@@ -42,12 +43,13 @@ describe('preview panel (issue 0157)', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  async function open(data: PreviewData): Promise<void> {
+  async function open(data: PreviewData, shell = BROWSER_SHELL): Promise<void> {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user: () => ({ id: 'me' }) } },
+        { provide: SHELL, useValue: shell },
         { provide: DIALOG_DATA, useValue: data },
         { provide: DialogRef, useValue: { close: () => undefined } },
       ],
@@ -177,6 +179,30 @@ describe('preview panel (issue 0157)', () => {
     const link = element<HTMLAnchorElement>('preview-pdf');
     expect(link?.getAttribute('href')).toBe('/api/content/t-p');
     expect([link?.target, link?.rel]).toEqual(['_blank', 'noopener']);
+  });
+
+  it.each([
+    ['image/jpeg', 'preview-image'],
+    ['video/mp4', 'preview-video'],
+    ['audio/mpeg', 'preview-audio'],
+  ])('loads %s with crossorigin="anonymous" (issue 0244)', async (type, testid) => {
+    await open({ items: [item('a', 'a')], id: 'a' });
+    await serve({ a: type });
+    expect(element(testid)?.getAttribute('crossorigin')).toBe('anonymous');
+  });
+
+  it('in the Android app sends a PDF to the system browser, whatever the WebView says (issue 0244)', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, value: false });
+    try {
+      await open({ items: [item('p', 'informe')], id: 'p' }, { ...BROWSER_SHELL, native: true, apiBaseUrl: 'https://nas.local' });
+      await serve({ p: 'application/pdf' });
+
+      const link = element<HTMLAnchorElement>('preview-pdf');
+      expect(link?.getAttribute('href')).toBe('https://nas.local/api/content/t-p');
+      expect(link?.target).toBe('_blank');
+    } finally {
+      delete (navigator as { pdfViewerEnabled?: boolean }).pdfViewerEnabled;
+    }
   });
 
   it('offers the download of a PDF when the browser has no viewer', async () => {

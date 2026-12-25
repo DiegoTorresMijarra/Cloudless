@@ -5,6 +5,7 @@ import { describeBridgeError } from '../../core/http/error-messages';
 import { UpdateFailure, UpdateStatus, bridgeErrorCode, bridgeErrorData } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP, SHELL } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
+import { injectFocus } from '../../shared/ui/focus';
 import { formatBytes } from '../../shared/ui/format';
 
 /** The bridge code each `failure` of a resolved status stands for; `disk_full` has no code. */
@@ -30,7 +31,7 @@ const FAILURE_CODES: Record<Exclude<UpdateFailure, 'disk_full'>, string> = {
   imports: [Button],
   template: `
     <section class="dc-card mt-6" aria-labelledby="app-update-title">
-      <h2 i18n id="app-update-title" class="text-lg font-semibold">Versión de la app</h2>
+      <h2 i18n id="app-update-title" tabindex="-1" class="text-lg font-semibold">Versión de la app</h2>
       @if (installed(); as version) {
         <p class="dc-hint mt-1"><ng-container i18n>Versión instalada:</ng-container> {{ version }}</p>
       }
@@ -44,7 +45,7 @@ const FAILURE_CODES: Record<Exclude<UpdateFailure, 'disk_full'>, string> = {
           @if (s.available; as offer) {
             <p class="mt-3"><ng-container i18n>Hay una versión nueva:</ng-container> {{ offer.version }} ({{ size() }})</p>
             @if (s.downloaded) {
-              <p i18n class="dc-hint mt-1">La actualización está descargada y comprobada.</p>
+              <p i18n class="dc-hint mt-1" tabindex="-1" data-focus="downloaded">La actualización está descargada y comprobada.</p>
             }
           } @else if (!s.failure && !error() && !announced()) {
             <p i18n class="mt-3">La app está al día.</p>
@@ -88,6 +89,7 @@ const FAILURE_CODES: Record<Exclude<UpdateFailure, 'disk_full'>, string> = {
 export class AppUpdate {
   private readonly bridge = inject(DEVICE_CLOUD_BACKUP);
   private readonly shell = inject(SHELL);
+  private readonly focus = injectFocus();
   /** The status of the phone carries the notice of a new version. */
   readonly announced = input(false);
   protected readonly online = inject(ConnectivityService).online;
@@ -127,8 +129,10 @@ export class AppUpdate {
     return this.run('checking', () => this.bridge.checkForUpdate());
   }
 
-  protected download(): Promise<void> {
-    return this.run('downloading', () => this.bridge.downloadUpdate());
+  protected async download(): Promise<void> {
+    await this.run('downloading', () => this.bridge.downloadUpdate());
+    // «Descargar» was disabled meanwhile and may be gone: the result, or the title of the section.
+    this.focus(this.status()?.downloaded ? '[data-focus="downloaded"]' : '#app-update-title');
   }
 
   protected install(): Promise<void> {

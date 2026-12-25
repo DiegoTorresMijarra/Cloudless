@@ -4,6 +4,7 @@ import { UnlinkMode } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { FormError } from '../../shared/ui/form-error';
+import { injectFocus } from '../../shared/ui/focus';
 import { PhoneUnavailable } from './phone-unavailable';
 import { ThisPhone } from './this-phone';
 
@@ -28,7 +29,7 @@ const MODES: readonly { readonly value: UnlinkMode; readonly label: string; read
   imports: [RouterLink, Button, FormError, PhoneUnavailable],
   providers: [ThisPhone],
   template: `
-    <h1 i18n>Desvincular este móvil</h1>
+    <h1 i18n tabindex="-1">Desvincular este móvil</h1>
     <div role="status">
       @if (done(); as done) {
         <p i18n class="mt-4">Este móvil ya no está vinculado.</p>
@@ -107,6 +108,11 @@ export class UnlinkDevicePage {
   });
 
   constructor() {
+    const focus = injectFocus();
+    // The form goes away with what was pressed in it.
+    effect(() => {
+      if (this.done()) focus('h1');
+    });
     effect(() => {
       this.phone.session();
       untracked(() => {

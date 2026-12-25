@@ -11,6 +11,7 @@ import { bridgeErrorCode } from '../../shared/native/bridge';
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { FormError } from '../../shared/ui/form-error';
+import { injectFocus } from '../../shared/ui/focus';
 import { PhoneUnavailable } from './phone-unavailable';
 import { proposedDeviceName } from './proposed-device-name';
 import { ThisPhone } from './this-phone';
@@ -25,7 +26,7 @@ const PROBABLE_WINDOW_MS = 15 * 60_000;
   imports: [DatePipe, RouterLink, Button, FormError, PhoneUnavailable],
   providers: [ThisPhone],
   template: `
-    <h1 i18n>Vincular este móvil</h1>
+    <h1 i18n tabindex="-1">Vincular este móvil</h1>
     <div role="status">
       @if (done(); as done) {
         <p class="mt-4">
@@ -163,6 +164,11 @@ export class LinkDevicePage {
   protected readonly disabled = computed(() => this.phone.busy() || !this.phone.online());
 
   constructor() {
+    const focus = injectFocus();
+    // The form goes away with what was pressed in it.
+    effect(() => {
+      if (this.done()) focus('h1');
+    });
     // Nothing typed, chosen or achieved in a Session is shown in the next one.
     effect(() => {
       this.phone.session();

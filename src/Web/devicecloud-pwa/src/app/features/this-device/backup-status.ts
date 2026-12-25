@@ -6,6 +6,7 @@ import { DeviceStatus, JobStatus, RunProgressEvent } from '../../shared/native/b
 import { DEVICE_CLOUD_BACKUP } from '../../shared/native/shell';
 import { Button } from '../../shared/ui/button';
 import { endReasonText } from '../../shared/ui/end-reason';
+import { injectFocus } from '../../shared/ui/focus';
 import { formatBytes, formatDateTime } from '../../shared/ui/format';
 import { RegrantSource } from '../../shared/native/regrant-source';
 import { actionError } from '../../shared/native/action-error';
@@ -36,7 +37,7 @@ interface Heard {
   imports: [RouterLink, Button, RegrantSource],
   template: `
     <section class="dc-card mt-6" aria-labelledby="backup-status-title">
-      <h2 i18n id="backup-status-title" class="text-lg font-semibold">Copias</h2>
+      <h2 i18n id="backup-status-title" tabindex="-1" class="text-lg font-semibold">Copias</h2>
       @for (notice of notices(); track $index) {
         <p class="mt-2 break-words" [class]="notice.severity === 'error' ? 'dc-alert' : notice.severity === 'warning' ? 'dc-warning' : 'dc-hint'">
           {{ notice.text }}
@@ -120,6 +121,7 @@ export class BackupStatus {
   private readonly api = inject(BackupApi);
   private readonly phone = inject(ThisPhone);
   private readonly pending = inject(PendingTasks);
+  private readonly focus = injectFocus();
 
   readonly status = input.required<DeviceStatus>();
 
@@ -222,6 +224,8 @@ export class BackupStatus {
 
   protected regranted(): void {
     this.granted.set($localize`Permiso concedido de nuevo.`);
+    // The button goes away with the missing permission.
+    this.focus('#backup-status-title');
     void this.phone.refresh();
   }
 

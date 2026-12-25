@@ -35,7 +35,15 @@ redact() {
 }
 
 collect() {
+  local status=$?
   mkdir -p "$artifacts"
+  # Whatever failed, a hook included: what is on the screen at the end.
+  if (( status != 0 )); then
+    adb exec-out screencap -p > "$artifacts/end.png" 2>/dev/null || true
+    adb shell 'rm -f /sdcard/dc-ui.xml; uiautomator dump /sdcard/dc-ui.xml' > /dev/null 2>&1 || true
+    adb exec-out cat /sdcard/dc-ui.xml 2>/dev/null | redact > "$artifacts/end.xml" || true
+    adb shell dumpsys window windows 2>/dev/null | redact > "$artifacts/end.windows.txt" || true
+  fi
   adb logcat -d -t 20000 2>/dev/null | redact > "$artifacts/logcat.txt" || true
   docker logs "$E2E_SERVER_CONTAINER" 2>&1 | redact > "$artifacts/server.log" || true
 }
@@ -62,6 +70,23 @@ case "${1:-}" in
     fi
     : "${ANDROID_SERIAL:?run it inside emulator-tests.sh, or set the serial of an emulator}"
     adb install -r -t "$apk"
+    # The welcome screen of the tips app of the image shows up on its own, over whatever is there.
+    adb shell pm disable-user --user 0 com.google.android.apps.tips > /dev/null 2>&1 || true
+    # With a WebView older than the app asks for, it shows a notice instead of its web: nothing else can run.
+    minimum="$(sed -n 's/.*const val MINIMUM_VERSION = \([0-9]*\).*/\1/p' \
+      "$android/devicecloud-backup/src/main/java/app/devicecloud/backup/bridge/WebViewNotice.kt")"
+    webview="$(adb shell dumpsys webviewupdate | tr -d '\r' |
+      sed -n 's/.*Current WebView package (name, version): ([^,]*, \([0-9]*\)\..*/\1/p')"
+    [[ -n "$minimum" && -n "$webview" ]] || { echo "cannot read the WebView versions: '$webview' / '$minimum'" >&2; exit 1; }
+    sdk="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+    echo "API $sdk, WebView $webview, the app asks for $minimum"
+    if (( webview < minimum )); then
+      # Only Android 10 may get away with the notice: on the others the whole run is the point.
+      (( sdk == 29 )) || { echo "the WebView of API $sdk is too old for the run" >&2; exit 1; }
+      echo "only the notice of the old WebView is checked"
+      export E2E_OLD_WEBVIEW=1
+      spec=(webview-notice.spec.ts)
+    fi
     adb reverse "tcp:$port" "tcp:$port"
     adb logcat -c || true
     trap collect EXIT

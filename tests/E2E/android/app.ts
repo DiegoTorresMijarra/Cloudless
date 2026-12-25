@@ -7,6 +7,11 @@ import { confirmDialog, dump, dumpXml, hideKeyboard, tap, type, waitNode } from 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
 export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
 
+/** By its component: `am start -p` fails on the API 36 image. */
+export async function launch(): Promise<void> {
+  await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${appId}/.MainActivity`);
+}
+
 export class App {
   private constructor(
     private readonly device: AndroidDevice,
@@ -15,12 +20,21 @@ export class App {
 
   /** Cleared and started, with the permissions that are not part of what the specs test. */
   static async startClean(): Promise<App> {
+    try {
+      return await App.start();
+    } catch (error) {
+      await keepEvidence('start');
+      throw error;
+    }
+  }
+
+  private static async start(): Promise<App> {
     await shell(`pm clear ${appId}`);
     const sdk = Number(await shell('getprop ro.build.version.sdk'));
     const media = sdk >= 33 ? ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'POST_NOTIFICATIONS'] : ['READ_EXTERNAL_STORAGE'];
     for (const permission of [...media, 'ACCESS_MEDIA_LOCATION']) await shell(`pm grant ${appId} android.permission.${permission}`);
     await shell(`dumpsys deviceidle whitelist +${appId}`);
-    await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${appId}`);
+    await launch();
 
     const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === serial());
     if (!device) throw new Error(`Playwright does not see ${serial()}`);
@@ -97,11 +111,19 @@ export class App {
   }
 }
 
-/** Screenshot and window tree of the emulator, when a step fails. */
+/** Screenshot and window tree of the emulator, when a step fails. Never hides the failure with one of its own. */
 export async function keepEvidence(title: string): Promise<void> {
   const folder = join(__dirname, '..', '.android', 'artifacts');
   const name = title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80);
   await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, `${name}.png`), await adb('exec-out', 'screencap', '-p'));
-  await writeFile(join(folder, `${name}.xml`), await dumpXml());
+  const keep = async (file: string, read: () => Promise<string | Buffer>) => {
+    try {
+      await writeFile(join(folder, file), await read());
+    } catch (error) {
+      console.warn(`no ${file}: ${String(error)}`);
+    }
+  };
+  await keep(`${name}.png`, () => adb('exec-out', 'screencap', '-p'));
+  await keep(`${name}.xml`, dumpXml);
+  await keep(`${name}.windows.txt`, () => shell('dumpsys window windows'));
 }

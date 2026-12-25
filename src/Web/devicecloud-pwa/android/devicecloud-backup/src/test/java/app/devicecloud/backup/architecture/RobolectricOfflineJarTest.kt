@@ -7,10 +7,10 @@ import org.robolectric.internal.dependency.DependencyJar
 import org.robolectric.internal.dependency.DependencyResolver
 import org.robolectric.plugins.DefaultSdkProvider
 
-/** The tests run offline, with the jar that Gradle resolved: it has to be the one Robolectric asks for. */
+/** The tests run offline, with the jars that Gradle resolved: they have to be the ones Robolectric asks for. */
 class RobolectricOfflineJarTest {
     @Test
-    fun theResolvedAndroidJarIsTheOneThatRobolectricAsksFor() {
+    fun theResolvedAndroidJarsAreTheOnesThatRobolectricAsksFor() {
         val asked = mutableListOf<DependencyJar>()
         // Robolectric checks that the resolved file exists; any file does.
         val anyJar = File.createTempFile("android-all", ".jar").apply { deleteOnExit() }
@@ -20,14 +20,16 @@ class RobolectricOfflineJarTest {
                 anyJar.toURI().toURL()
             },
         )
-        // The level of src/test/resources/robolectric.properties.
-        provider.sdks.single { it.apiLevel == 36 }.jarPath
-        val wanted = asked.single().version
+        val resolved = checkNotNull(System.getProperty("devicecloud.robolectric.android-all")).split(",")
+            .associate { it.substringBefore('=').toInt() to it.substringAfter('=') }
 
-        assertEquals(
-            "Set robolectricAndroidAll = \"$wanted\" in gradle/libs.versions.toml",
-            wanted,
-            System.getProperty("devicecloud.robolectric.android-all"),
-        )
+        // The level of src/test/resources/robolectric.properties and those of the @Config of the tests.
+        assertEquals(setOf(29, 32, 33, 36), resolved.keys)
+        resolved.forEach { (level, version) ->
+            asked.clear()
+            provider.sdks.single { it.apiLevel == level }.jarPath
+            val wanted = asked.single().version
+            assertEquals("Set robolectricAndroidAllSdk$level = \"$wanted\" in gradle/libs.versions.toml", wanted, version)
+        }
     }
 }

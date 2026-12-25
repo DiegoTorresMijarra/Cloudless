@@ -34,14 +34,23 @@ kotlin {
     compilerOptions { jvmTarget = JvmTarget.JVM_21 }
 }
 
-// Robolectric would download its Android jar while the tests run (and Maven Central answers 429 in CI):
-// Gradle resolves and caches it like any other artifact, and the tests run offline.
-val robolectricAndroidAll: Configuration by configurations.creating {
-    isTransitive = false
-    isCanBeConsumed = false
+// Robolectric would download its Android jars while the tests run (and Maven Central answers 429 in CI):
+// Gradle resolves and caches them like any other artifact, and the tests run offline. One configuration
+// per API level: they are versions of one module, and a single one would keep only the highest.
+val robolectricAndroidAll = mapOf(
+    29 to libs.robolectric.android.all.sdk29,
+    32 to libs.robolectric.android.all.sdk32,
+    33 to libs.robolectric.android.all.sdk33,
+    36 to libs.robolectric.android.all.sdk36,
+)
+val robolectricConfigurations = robolectricAndroidAll.keys.associateWith { level ->
+    configurations.create("robolectricAndroidAllSdk$level") {
+        isTransitive = false
+        isCanBeConsumed = false
+    }
 }
 val robolectricJars = tasks.register<Sync>("robolectricJars") {
-    from(robolectricAndroidAll)
+    from(robolectricConfigurations.values)
     into(layout.buildDirectory.dir("robolectric"))
 }
 
@@ -52,11 +61,14 @@ tasks.withType<Test>().configureEach {
     environment("LC_ALL", "C.UTF-8")
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.path)
-    systemProperty("devicecloud.robolectric.android-all", libs.versions.robolectricAndroidAll.get())
+    systemProperty(
+        "devicecloud.robolectric.android-all",
+        robolectricAndroidAll.entries.joinToString(",") { (level, jar) -> "$level=${jar.get().versionConstraint.requiredVersion}" },
+    )
 }
 
 dependencies {
-    robolectricAndroidAll(libs.robolectric.android.all)
+    robolectricAndroidAll.forEach { (level, jar) -> add(robolectricConfigurations.getValue(level).name, jar) }
 
     api(project(":engine"))
     api(project(":capacitor-android"))

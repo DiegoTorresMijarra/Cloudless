@@ -12,8 +12,12 @@ appcompat = "1.7.1"
 webkit = "1.14.0"
 junit = "4.13.2"
 robolectric = "4.16.1"
-# The Android jar that Robolectric asks for with sdk=36; RobolectricOfflineJarTest says which one after an upgrade.
-robolectricAndroidAll = "16-robolectric-13921718-i7"
+# The Android jar that Robolectric asks for at each API level the tests run on; RobolectricOfflineJarTest
+# says which one after an upgrade.
+robolectricAndroidAllSdk29 = "10-robolectric-5803371-i7"
+robolectricAndroidAllSdk32 = "12.1-robolectric-8229987-i7"
+robolectricAndroidAllSdk33 = "13-robolectric-9030017-i7"
+robolectricAndroidAllSdk36 = "16-robolectric-13921718-i7"
 androidxTestCore = "1.7.0"
 androidxTestRunner = "1.7.0"
 androidxTestExtJunit = "1.3.0"
@@ -29,7 +33,10 @@ androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "a
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
-robolectric-android-all = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll" }
+robolectric-android-all-sdk29 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAllSdk29" }
+robolectric-android-all-sdk32 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAllSdk32" }
+robolectric-android-all-sdk33 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAllSdk33" }
+robolectric-android-all-sdk36 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAllSdk36" }
 mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }

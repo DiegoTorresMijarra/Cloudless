@@ -34,7 +34,9 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
         return if (baseline != null && baseline != identity) SourceProbe.Changed(identity) else SourceProbe.Ok(identity)
     }
 
-    override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
+    override fun enumerate(source: SourceRef): Flow<SourceEntry> = enumerate(source) { true }
+
+    override fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean): Flow<SourceEntry> = flow {
         val location = locate(source) ?: return@flow
         val root = root(location).takeIf { accessGranted }
         if (root == null) {
@@ -42,7 +44,7 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
         } else if (location.document) {
             emit(SourceEntry(root.name, root.size, root.mtime, root.name.startsWith("."), volume = location.volume))
         } else {
-            walk(files, root, "", location.volume, hidden = false, { accessGranted }) { true }
+            walk(files, root, "", location.volume, hidden = false, { accessGranted }, descend) { true }
         }
     }
 

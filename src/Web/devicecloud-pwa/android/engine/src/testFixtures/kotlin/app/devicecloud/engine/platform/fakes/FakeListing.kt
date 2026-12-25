@@ -25,6 +25,7 @@ internal suspend fun FlowCollector<SourceEntry>.walk(
     volume: String,
     hidden: Boolean,
     granted: () -> Boolean,
+    descend: (String) -> Boolean = { true },
     include: (FakeFileSystem.Node) -> Boolean,
 ): Boolean {
     val children = try {
@@ -45,7 +46,8 @@ internal suspend fun FlowCollector<SourceEntry>.walk(
     for (child in children) {
         val childHidden = hidden || child.name.startsWith(".")
         if (child.isDirectory) {
-            if (!walk(files, child, "$prefix${child.name}/", volume, childHidden, granted, include)) return false
+            val path = "$prefix${child.name}"
+            if (descend(path) && !walk(files, child, "$path/", volume, childHidden, granted, descend, include)) return false
         } else if (include(child)) {
             emit(SourceEntry(prefix + child.name, child.size, child.mtime, childHidden, volume = volume))
             if (!granted()) {

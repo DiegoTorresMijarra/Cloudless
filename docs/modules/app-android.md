@@ -331,7 +331,7 @@ Todo en el almacenamiento interno de la app, en `noBackupFilesDir` (excluido de 
 
 ### 5.2 Tablas
 
-Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}` y `AccessState{Ok|Lost|Partial}`, y su `RootIdentity` guarda la identidad de la raíz y, en MediaStore, las de los volúmenes (`volumes`: versión por volumen, o la global en la API 29; en `:engine`, `RootIdentity(root, volumes)`); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); y se añaden:
+Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}` y `AccessState{Ok|Lost|Partial}`, y su `RootIdentity` guarda la identidad de la raíz y, en MediaStore, las de los volúmenes (`volumes`: versión por volumen, o la global en la API 29; en `:engine`, `RootIdentity(root, volumes)`); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); `LocalRunEntry` y `LocalPendingPlan` ganan `SourceMtimeUtc?` y `ChangeSeenAtUtc?`, para que la confirmación deje en el índice lo que vio el escaneo (versión 2 del esquema); y se añaden:
 
 ```
 RunLease(Id PK = 1, OwnerId, OwnerBootId, Kind{Worker|UserInitiated|Foreground}, AcquiredAt, HeartbeatAt)
@@ -365,7 +365,7 @@ En Android **(decisión local)**:
 
 ### 6.1 Ciclo de una Ejecución
 
-El de [agente-pc.md §4.1](agente-pc.md#41-ciclo-de-una-ejecución): pauta o «copiar ahora» → condiciones → sonda y escaneo de cada origen → candidatos y borrados → apertura → lotes → cierre (repetir mientras `202`) → subidas tus con `replan` tras `460` → `complete` con las incidencias `client_*`. Un Job a la vez por Dispositivo. Cada paso guarda su progreso en `LocalRun*` antes de hablar con el servidor, para que el siguiente **tramo** (§7.3) continúe.
+El de [agente-pc.md §4.1](agente-pc.md#41-ciclo-de-una-ejecución): pauta o «copiar ahora» → condiciones → apertura → sonda y escaneo de cada origen → candidatos y borrados → lotes → cierre (repetir mientras `202`) → subidas tus con `replan` tras `460` → `complete` con las incidencias `client_*`. Un Job a la vez por Dispositivo. Cada paso guarda su progreso en `LocalRun*` antes de hablar con el servidor, para que el siguiente **tramo** (§7.3) continúe.
 
 ### 6.2 Escaneo y filtros
 
@@ -383,7 +383,7 @@ Las reglas de [agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvaguardas-de-lo
 
 ### 6.5 Plan, cierre y subidas
 
-Como [agente-pc.md §4.8](agente-pc.md#48-plan-cierre-y-subidas) (lotes con `batchId` guardado antes de enviarlo, plan demasiado grande con `LocalPendingPlan` y continuación, cierre con `202`, `409 plan_incomplete`, `507`, subidas, `460` y `replan`, errores de tus, `abandoned` por `max_duration`). Cifras propias de Android (**propuesta local, a revisar con S3**): como mucho **2** subidas a la vez (`MaxParallelUploads`) y trozos de `min(limits.maxPatchBytes, 8 MiB, límite de ancho de banda × 60 s)`, con un mínimo de 256 KiB. El **límite de subida por Dispositivo** de E6 ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) se aplica igual, con un limitador de cubo de fichas.
+Como [agente-pc.md §4.8](agente-pc.md#48-plan-cierre-y-subidas) (lotes con `batchId` guardado antes de enviarlo, plan demasiado grande con `LocalPendingPlan` y continuación, cierre con `202`, `409 plan_incomplete`, `507`, subidas, `460` y `replan`, errores de tus, `abandoned` por `max_duration`). Cifras propias de Android (**propuesta local, a revisar con S3**): como mucho **2** subidas a la vez (`MaxParallelUploads`) y trozos de `min(limits.maxPatchBytes, 8 MiB, límite de ancho de banda × 60 s)`, con un mínimo de 256 KiB. En el plan **(decisión local)**: los candidatos de un escaneo incompleto, una entrada de borrado que la comprobación final ya no da por `Missing`, o un lote que el servidor no aceptó al cerrarse el plan, quedan en `LocalRunEntry` con el resultado local `withdrawn` y no se suben ni confirman nada. El **límite de subida por Dispositivo** de E6 ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) se aplica igual, con un limitador de cubo de fichas.
 
 ### 6.6 Actualización del índice
 

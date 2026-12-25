@@ -48,6 +48,13 @@ internal class FakePathAccess(private val volumeRoot: File) :
     PathAccess(ApplicationProvider.getApplicationContext()) {
     var granted = true
     var mounted = true
+
+    /** What `getStorageVolume` says: `primary` or the UUID of a card. */
+    var volumeId = "primary"
+
+    /** Added to every inode and device number, as a new mount of a FAT volume does. */
+    var inodeShift = 0L
+    var deviceShift = 0L
     var failStat = emptySet<String>()
     var aliases = emptyMap<String, String>()
     val failListings = HashMap<String, ListingFailure>()
@@ -65,7 +72,7 @@ internal class FakePathAccess(private val volumeRoot: File) :
     override fun canRead() = granted
 
     override fun volume(path: String): String? =
-        "primary".takeIf { mounted && (path == volumeRoot.path || path.startsWith(volumeRoot.path + "/")) }
+        volumeId.takeIf { mounted && (path == volumeRoot.path || path.startsWith(volumeRoot.path + "/")) }
 
     override fun canonical(path: String): String {
         val alias = aliases.entries.firstOrNull { path == it.key || path.startsWith(it.key + "/") }
@@ -95,8 +102,8 @@ internal class FakePathAccess(private val volumeRoot: File) :
         }
         return PathStat(
             kind,
-            values["dev"] as Long,
-            values["ino"] as Long,
+            values["dev"] as Long + deviceShift,
+            values["ino"] as Long + inodeShift,
             values["size"] as Long,
             Instant.ofEpochMilli((values["lastModifiedTime"] as FileTime).toMillis()),
         )

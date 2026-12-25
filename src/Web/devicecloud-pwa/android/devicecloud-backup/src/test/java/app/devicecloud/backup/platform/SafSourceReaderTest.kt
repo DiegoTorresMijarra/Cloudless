@@ -305,6 +305,49 @@ class SafSourceReaderTest {
     }
 
     @Test
+    fun aFolderThatTheProviderListsEmptyGivesNoDeletion() {
+        val source = world.tree("primary:DCIM")
+        world.write("primary:DCIM/sub/a")
+        val cache = cache(source)
+        provider.silentlyEmpty += "primary:DCIM/sub"
+
+        assertEquals(MissingCheck.Unknown, check(source, "sub", "a", cache))
+    }
+
+    @Test
+    fun aFolderEmptiedButNotDeletedGivesNoDeletion() {
+        val source = world.tree("primary:DCIM")
+        world.write("primary:DCIM/sub/a")
+        world.write("primary:DCIM/other")
+        val cache = cache(source)
+        world.delete("primary:DCIM/sub/a")
+
+        assertEquals(MissingCheck.Unknown, check(source, "sub", "a", cache))
+    }
+
+    @Test
+    fun anAncestorThatListsEmptyIsNoEvidenceThatTheFolderIsGone() {
+        val source = world.tree("primary:DCIM")
+        world.write("primary:DCIM/top/sub/a")
+        world.write("primary:DCIM/other")
+        val cache = cache(source)
+        provider.silentlyEmpty += "primary:DCIM/top"
+
+        assertEquals(MissingCheck.Unknown, check(source, "top/sub", "a", cache))
+    }
+
+    @Test
+    fun aDeletedFolderIsMissingWhenItsAncestorListsSomethingElse() {
+        val source = world.tree("primary:DCIM")
+        world.write("primary:DCIM/top/sub/a")
+        world.write("primary:DCIM/top/other")
+        val cache = cache(source)
+        world.delete("primary:DCIM/top/sub")
+
+        assertEquals(MissingCheck.Missing, check(source, "top/sub", "a", cache))
+    }
+
+    @Test
     fun aPickedDocumentIsASingleDocumentAndAFolderIsNot() {
         assertTrue(reader.isSingleDocument(world.document("primary:Documents/a.pdf")))
         assertFalse(reader.isSingleDocument(world.tree("primary:DCIM")))

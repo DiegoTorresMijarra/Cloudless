@@ -108,6 +108,11 @@ private class DeviceUnderTest(private val real: MediaPlatform, private val folde
     override fun exists(volume: String, path: String) =
         if (volume == PRIMARY) real.exists(volume, path) else card.exists(volume, path)
 
+    override fun row(volume: String, id: Long): MediaRows? {
+        if (volume != PRIMARY) return card.row(volume, id)
+        return real.row(volume, id)?.let { rows -> listed(rows) { true } }
+    }
+
     override fun open(volume: String, id: Long) =
         if (volume == PRIMARY) real.open(volume, id) else card.open(volume, id)
 

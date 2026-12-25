@@ -189,6 +189,117 @@ class PathSourceReaderTest {
         assertTrue(probe(baseline) is SourceProbe.Changed)
     }
 
+    private fun card() {
+        access.volumeId = CARD
+    }
+
+    /** `sub` is moved away and another folder, with these files, takes its name. */
+    private fun replaceSub(vararg names: String) {
+        check(world.file("sub").renameTo(File(world.volumeRoot, "old-${System.nanoTime()}")))
+        check(world.file("sub").mkdir())
+        names.forEach { world.write("sub/$it") }
+    }
+
+    @Test
+    fun theIdentityOfACardIsItsVolumeAndTheTypeOfTheRoot() {
+        card()
+        val baseline = identity()
+
+        access.inodeShift += 1000
+
+        assertEquals("$CARD|folder", baseline.root)
+        assertEquals(SourceProbe.Ok(baseline), probe(baseline = baseline))
+    }
+
+    @Test
+    fun anIdentityOfACardWithAnInodeIsChangedOnlyOnce() {
+        card()
+
+        val first = probe(baseline = RootIdentity("$CARD|folder|999"))
+        access.inodeShift += 1000
+
+        assertEquals(SourceProbe.Changed(RootIdentity("$CARD|folder")), first)
+        assertTrue(probe(baseline = (first as SourceProbe.Changed).identity) is SourceProbe.Ok)
+    }
+
+    @Test
+    fun aDeletionBetweenTwoMountsOfACardIsDetected() {
+        card()
+        world.write("a.txt")
+        val cache = cache()
+
+        check(world.file("a.txt").delete())
+        access.inodeShift += 1000
+
+        assertEquals(MissingCheck.Missing, missing(source, "", "a.txt", cache))
+    }
+
+    @Test
+    fun aFolderOfACardWhoseInodeChangesDuringTheScanIsStillListed() {
+        card()
+        world.write("sub/a.txt")
+        access.afterNextListing(world.root.path) { access.inodeShift += 1000 }
+
+        val found = entries()
+
+        assertEquals("$found", listOf("sub/a.txt"), found.map { it.relativePath })
+        assertEquals("$found", listOf(EntryType.File), found.map { it.type })
+    }
+
+    @Test
+    fun aFolderOfACardThatIsInAnotherMountAfterItsListingIsNotTheFolder() {
+        card()
+        world.write("sub/a.txt")
+        access.afterNextListing(world.file("sub").path) { access.deviceShift += 1 }
+
+        assertEquals(setOf("sub"), paths(type = EntryType.UnreadableDirectory))
+    }
+
+    @Test
+    fun aFolderOfACardTurnedIntoALinkWhileItIsListedIsNotTheTree() {
+        card()
+        world.write("sub/a.txt")
+        val outside = outside()
+        access.afterNextListing(world.file("sub").path) {
+            check(world.file("sub").deleteRecursively())
+            link("sub", outside)
+        }
+
+        val found = entries()
+
+        assertEquals("$found", listOf("sub"), found.map { it.relativePath })
+        assertEquals("$found", listOf(EntryType.UnreadableDirectory), found.map { it.type })
+        assertNotReadable("sub/secret.txt")
+    }
+
+    @Test
+    fun aFolderOfACardReplacedWhileItIsCheckedGivesNoDeletion() {
+        card()
+        world.write("sub/b.txt")
+        val cache = cache()
+        access.afterNextListing(world.file("sub").path) { replaceSub("a.txt") }
+
+        assertEquals(MissingCheck.Unknown, missing(source, "sub", "a.txt", cache))
+    }
+
+    @Test
+    fun aFolderOfACardThatAppearsWhileItsParentIsCheckedGivesNoDeletion() {
+        card()
+        val cache = cache()
+        access.afterNextListing(world.root.path) { world.write("sub/a.txt") }
+
+        assertEquals(MissingCheck.Unknown, missing(source, "sub", "a.txt", cache))
+    }
+
+    @Test
+    fun aCardEjectedWhileAFolderIsCheckedGivesNoDeletion() {
+        card()
+        val cache = cache()
+        access.afterNextListing(world.root.path) { access.mounted = false }
+
+        assertEquals(MissingCheck.Unknown, missing(source, "", "a.txt", cache))
+    }
+
     @Test
     fun aSingleFileIsItsOwnRoot() {
         world.write("report.pdf", "pdf".toByteArray())
@@ -244,5 +355,9 @@ class PathSourceReaderTest {
         assertTrue(PathAccess.grantsAccess(29, allFiles = false, legacy = true, readPermission = true))
         assertTrue(!PathAccess.grantsAccess(29, allFiles = false, legacy = false, readPermission = true))
         assertTrue(!PathAccess.grantsAccess(29, allFiles = false, legacy = true, readPermission = false))
+    }
+
+    private companion object {
+        const val CARD = "1A2B-3C4D"
     }
 }

@@ -94,6 +94,27 @@ class ShellTest {
     )
 
     @Test
+    fun capacitorHttpAndCookiesAreNotImplemented() = assertEquals(
+        listOf("error:UNIMPLEMENTED", "error:UNIMPLEMENTED"),
+        listOf(
+            "Capacitor.registerPlugin('CapacitorHttp').request({ url: 'https://localhost/x', method: 'GET' })",
+            "Capacitor.registerPlugin('CapacitorCookies').getCookies()",
+        ).map { shell.await(it) },
+    )
+
+    @Test
+    fun onlyTheShellPluginsReachTheBridge() = assertEquals(
+        "DeviceCloudBackup,SystemBars,WebView",
+        shell.evaluate("Capacitor.PluginHeaders.map((header) => header.name).sort().join()"),
+    )
+
+    @Test
+    fun capacitorsSystemBarsPluginIsReplaced() = assertEquals(
+        "error:UNIMPLEMENTED",
+        shell.await("Capacitor.Plugins.SystemBars.hide({})"),
+    )
+
+    @Test
     fun nothingOfTheAppCanBeBackedUp() {
         val application = instrumentation.targetContext.applicationInfo
 

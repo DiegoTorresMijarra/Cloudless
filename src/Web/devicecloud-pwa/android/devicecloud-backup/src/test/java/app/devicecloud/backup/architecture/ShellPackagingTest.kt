@@ -1,6 +1,9 @@
 package app.devicecloud.backup.architecture
 
+import app.devicecloud.backup.bridge.LockedSystemBarsPlugin
+import app.devicecloud.backup.bridge.LockedWebViewPlugin
 import app.devicecloud.backup.platform.ShellRoute
+import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONObject
@@ -126,6 +129,37 @@ class ShellPackagingTest {
             xml("main/AndroidManifest.xml").all("activity").count {
                 "app.devicecloud.android" + it.getAttributeNS(android, "name") == ShellRoute.SHELL_ACTIVITY
             },
+        )
+    }
+
+    private fun packagedCapacitorConfig() = JSONObject(File("../app/src/main/assets/capacitor.config.json").readText())
+
+    @Test
+    fun capacitorHttpAndCookiesAreDisabledInThePackagedConfiguration() {
+        val plugins = packagedCapacitorConfig().getJSONObject("plugins")
+
+        assertEquals(
+            listOf(true, true),
+            listOf("CapacitorHttp", "CapacitorCookies").map { plugins.getJSONObject(it).optBoolean("disabled") },
+        )
+    }
+
+    /** Capacitor registers its own plugins in code: a new one in an upgrade has to be looked at here. */
+    @Test
+    fun everyCorePluginLeftIsReplacedByALockedOne() {
+        val bridge = File("../../node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java")
+        val core = Regex("registerPlugin\\(com\\.getcapacitor\\.plugin\\.(\\w+)\\.class\\)")
+            .findAll(bridge.readText()).map { it.groupValues[1] }.toSet()
+        val plugins = packagedCapacitorConfig().getJSONObject("plugins")
+        val left = core.filterNot { plugins.optJSONObject(it)?.optBoolean("disabled") == true }.toSet()
+
+        assertEquals(setOf("CapacitorCookies", "CapacitorHttp", "SystemBars", "WebView"), core)
+        assertEquals(setOf("SystemBars", "WebView"), left)
+        assertEquals(
+            left,
+            listOf(LockedSystemBarsPlugin::class.java, LockedWebViewPlugin::class.java)
+                .mapNotNull { it.getAnnotation(CapacitorPlugin::class.java)?.name }
+                .toSet(),
         )
     }
 }

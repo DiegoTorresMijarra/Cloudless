@@ -2,23 +2,28 @@
 # Runs the instrumented tests in a throwaway emulator, with the SDK tools only (app-android.md §2.5, Q105).
 #
 #   android/emulator-tests.sh [--api 36|29] [--task <gradle task>] [-- <more gradle arguments>]
+#   android/emulator-tests.sh [--api 36|29] --exec -- <command> [<argument>...]
 #
+# With --exec it runs that command in the booted emulator instead of Gradle (tests/E2E/android/run.sh): ANDROID_SERIAL
+# names the emulator and adb is in the PATH.
 # Needs ANDROID_HOME, a JDK 21, `npm ci` in the PWA folder and KVM. It creates its own AVD, starts its own emulator,
 # and stops only that one. Logs go to android/build/emulator/.
 #
 # EMULATOR_PORT (5580), BOOT_TIMEOUT in seconds (600) and EMULATOR_ACCEL (on; "off" runs without KVM, very slow).
 set -euo pipefail
 
-usage() { sed -n '2,9p' "$0" >&2; exit 2; }
+usage() { sed -n '2,13p' "$0" >&2; exit 2; }
 fail() { echo "emulator-tests: $1" >&2; exit 1; }
 
 api=36
 plugin_tests=":devicecloud-backup:connectedDebugAndroidTest"
 task="$plugin_tests"
+exec_command=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --api) api="${2:-}"; shift 2 ;;
     --task) task="${2:-}"; shift 2 ;;
+    --exec) exec_command=yes; shift ;;
     --) shift; break ;;
     *) usage ;;
   esac
@@ -115,6 +120,11 @@ shell wm dismiss-keyguard
 
 cd "$here"
 export ANDROID_SERIAL="$serial"
+if [ "$exec_command" = yes ]; then
+  [ $# -gt 0 ] || usage
+  PATH="$sdk/platform-tools:$PATH" "$@"
+  exit
+fi
 if [ "$task" != "$plugin_tests" ]; then
   ./gradlew "$task" "$@"
   exit

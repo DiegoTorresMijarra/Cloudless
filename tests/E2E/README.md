@@ -89,3 +89,15 @@ No sustituye a la prueba en un móvil: ni el WebView de Android ni el plugin Kot
 - La PWA va dentro de la imagen del servidor: tras cambiar la PWA, vuelve a ejecutar `bash ./stack.sh up` para reconstruir la imagen.
 - Los contenedores no sobreviven a un reinicio de la máquina si el certificado de `EXTRA_CA_DIR` era temporal. Haz `down` y después `up`.
 - El certificado del anillo de Data Protection se genera en `tests/E2E/.secrets/` (ignorado por git) y se conserva mientras exista la pila, para que un contenedor reiniciado lo encuentre; `down` lo borra junto con los volúmenes. No lo borres a mano con la pila levantada: el anillo del volumen está cifrado con él.
+
+## App Android (issue 0254)
+
+Recorrido de la app en un emulador contra la pila, con TLS. Antes, la APK de depuración (`ng build --configuration android`, `cap sync android`, `./gradlew assembleDebug`) y `npm ci` aquí.
+
+```bash
+bash android/run.sh up
+../../src/Web/devicecloud-pwa/android/emulator-tests.sh --exec -- bash "$PWD/android/run.sh" test copy   # KVM y ANDROID_HOME
+bash android/run.sh down
+```
+
+Los escenarios borran las fotos y los documentos del emulador: solo aceptan un serie `emulator-*`.

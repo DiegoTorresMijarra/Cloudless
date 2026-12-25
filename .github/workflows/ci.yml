@@ -4,6 +4,9 @@ on:
   push:
     branches: [master, main]
   pull_request:
+  # Daily: only the end-to-end test of the Android app, on the minimum API level (issue 0254).
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       use_dind:
@@ -19,9 +22,18 @@ on:
         type: boolean
         default: false
       only_android:
-        description: "Solo los jobs de Android (android y android-instrumented)"
+        description: "Solo los jobs de Android (android, android-instrumented y android-e2e)"
         type: boolean
         default: false
+      only_android_e2e:
+        description: "Solo la prueba de extremo a extremo de la app (job android-e2e)"
+        type: boolean
+        default: false
+      android_e2e_group:
+        description: "Grupo de escenarios de android-e2e"
+        type: choice
+        options: [all, copy]
+        default: all
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
     inputs:
@@ -32,7 +44,8 @@ on:
         default: false
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The daily run shares the ref of the default branch: it must not cancel a run of a push, nor be cancelled by it.
+  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -44,7 +57,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +87,7 @@ jobs:
 
   # Compose files render for every profile (issue 0012). Uses a generated test .env; starts no containers.
   compose-config:
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +96,7 @@ jobs:
 
   # Workflow lint (issue 0013). Pinned image version.
   actionlint:
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +105,7 @@ jobs:
 
   # Fast unit tests of the E2E support code (issue 0014): no stack, no browser.
   e2e-unit:
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -109,7 +122,7 @@ jobs:
 
   # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
   release-checks:
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -160,7 +173,7 @@ jobs:
   # The release without publishing (issues 0209 and 0252): signs the test builds and the unsigned APK of the android job with
   # disposable keys (never stored nor printed), puts them in the server image and checks that its catalogue is the manifest.
   agent-release-rehearsal:
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     needs: [release-checks, windows-msi, android]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -250,7 +263,7 @@ jobs:
   # The published Linux agent against the server image, as two real processes (issue 0212).
   agent-e2e:
     needs: integration
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -411,7 +424,7 @@ jobs:
           path: "**/TestResults/*.trx"
 
   frontend:
-    if: ${{ !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -439,7 +452,7 @@ jobs:
   # Android app (issue 0224): PWA in its android configuration, then check (compilation, JVM and Robolectric tests,
   # dependency allowlist) and the debug APK. No third-party actions (Q105): the SDK and JDK of the runner.
   android:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -500,7 +513,7 @@ jobs:
   # actions (Q105). Not on pull requests, for the cost in minutes; API 29 as well on manual runs.
   android-instrumented:
     name: android-instrumented (API ${{ matrix.api }})
-    if: ${{ !inputs.only_msi && !inputs.only_windows && ((github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && ((github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -551,6 +564,73 @@ jobs:
             src/Web/devicecloud-pwa/android/app/build/reports
             src/Web/devicecloud-pwa/android/app/build/outputs/androidTest-results
             src/Web/devicecloud-pwa/android/app/build/outputs/connected_android_test_additional_output
+          if-no-files-found: ignore
+
+  # The app in an emulator against the real server (issue 0254): API 36 on every PR, API 29 in the daily run, both on a
+  # manual run, which can also choose one group of scenarios.
+  android-e2e:
+    name: android-e2e (API ${{ matrix.api }})
+    if: ${{ !inputs.only_msi && !inputs.only_windows && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[36, 29]' || (github.event_name == 'schedule' && '[29]' || '[36]')) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            src/Web/devicecloud-pwa/package-lock.json
+            tests/E2E/package-lock.json
+      - name: Gradle caches (dependencies and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-e2e-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-e2e-${{ runner.os }}-
+      - name: JDK 21 of the runner
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Let the runner user use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+      - name: Build the debug app
+        working-directory: src/Web/devicecloud-pwa
+        run: |
+          npm ci
+          npx ng build --configuration android
+          npx cap sync android
+          cd android && ./gradlew assembleDebug
+      # Only the test runner: the app is driven through its WebView and adb, no browser is needed.
+      - name: Install the test dependencies
+        working-directory: tests/E2E
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+      - name: Start the server with TLS
+        run: bash tests/E2E/android/run.sh up
+      - name: Scenarios in an emulator
+        env:
+          GROUP: ${{ inputs.android_e2e_group || 'all' }}
+        run: src/Web/devicecloud-pwa/android/emulator-tests.sh --api ${{ matrix.api }} --exec -- bash "$GITHUB_WORKSPACE/tests/E2E/android/run.sh" test "$GROUP"
+      # Screenshots, window trees, and the logcat and server log without tokens or passwords (run.sh). The raw logcat of
+      # emulator-tests.sh is left out on purpose.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !success() }}
+        with:
+          name: android-e2e-api${{ matrix.api }}
+          path: |
+            tests/E2E/.android/artifacts
+            src/Web/devicecloud-pwa/android/build/emulator/emulator.log
+          include-hidden-files: true
           if-no-files-found: ignore
 
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS
@@ -604,7 +684,7 @@ jobs:
         run: npm run stack:down
 
   windows-msi:
-    if: ${{ !inputs.only_windows && !inputs.only_android }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_windows && !inputs.only_android }}
     # The MSI is installed, upgraded and uninstalled by a standard user (issues 0207 and 0213).
     runs-on: windows-latest
     timeout-minutes: 30

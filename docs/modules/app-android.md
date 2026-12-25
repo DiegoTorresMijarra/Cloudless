@@ -625,7 +625,7 @@ Además de la tabla de [agente-pc.md §12](agente-pc.md#12-recuperación-tras-fa
 | Fallo | Qué pasa |
 |---|---|
 | Android mata el proceso a mitad de un tramo (memoria, batería, el usuario la quita de recientes) | WorkManager relanza el trabajo; el tramo continúa por su `LocalRun` (lotes con el mismo `batchId`, `HEAD` de la subida guardada); la concesión de §7.6 de un proceso que murió (otro `OwnerBootId`) queda **libre en el acto**; los 90 s solo se aplican a un trabajo colgado dentro del mismo arranque (§7.6) |
-| … y la Ejecución se cancela desde la PWA mientras el proceso está muerto | Al reanudar, el motor lee la Ejecución (`GET`): si está `cancelled`, cierra la `LocalRun` y **no abre otra** hasta la siguiente pauta del Job; una orden de «copiar ahora» dada después de empezar esa Ejecución sí copia (**decisión local**) |
+| … y la Ejecución se cancela desde la PWA mientras el proceso está muerto | Al reanudar, el motor lee la Ejecución (`GET`): si está `cancelled`, cierra la `LocalRun` y **no abre otra** hasta la siguiente pauta del Job; una orden de «copiar ahora» dada después de empezar esa Ejecución sí copia; el trabajo UIDT guarda en sus extras la hora de la orden, así que relanzado por el sistema no cuenta como una orden nueva (**decisión local**) |
 | … entre recibir y guardar el refresh rotado | §8.3: gracia o `relink_required` |
 | `onTimeout` del servicio `dataSync` | §7.3: punto seguro en menos de 5 s y continuación como trabajo normal |
 | WorkManager para el trabajo (`onStopped`) | §7.5: punto seguro, sin cancelar la Ejecución en el servidor |

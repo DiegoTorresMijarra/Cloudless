@@ -23,6 +23,7 @@ import app.devicecloud.engine.platform.StopReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Instant
 
 /** The one notification of the run, of a promoted work, of the service or of the job (§10). */
 internal fun AgentGraph.runNotification(context: Context, progress: RunProgress?, jobName: String?): Notification {
@@ -54,10 +55,15 @@ internal class ForegroundHost(private val graph: AgentGraph, private val context
  * The run the user asked for (§7.3): without time limit. With the gate taken it only leaves the order to its owner.
  * What is left for later goes on as ordinary work.
  */
-internal suspend fun AgentGraph.copyNow(jobId: String, context: Context, stop: StopController) {
+internal suspend fun AgentGraph.copyNow(
+    jobId: String,
+    context: Context,
+    stop: StopController,
+    orderedAt: Instant? = null,
+) {
     try {
         var end = SliceEnd()
-        runSlice(runGate, LeaseKind.UserInitiated, jobId) { permit ->
+        runSlice(runGate, LeaseKind.UserInitiated, jobId, orderedAt) { permit ->
             end = sliceRunner().run(permit, ForegroundHost(this, context), stop, limit = null)
         }
         end.next?.let { withContext(Dispatchers.IO) { background.enqueueRun(it) } }

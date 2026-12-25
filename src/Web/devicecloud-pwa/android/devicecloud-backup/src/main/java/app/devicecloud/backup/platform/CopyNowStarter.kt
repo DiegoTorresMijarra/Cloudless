@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.util.Log
 import androidx.annotation.RequiresApi
+import java.time.Instant
 
 /**
  * Starts «copy now» the way each API allows (§7.3): a user-initiated data transfer job from API 34, a foreground
@@ -20,6 +21,7 @@ class CopyNowStarter(
     private val context: Context,
     private val jobService: Class<out JobService>,
     private val foregroundService: Class<out Service>,
+    private val now: () -> Instant = Instant::now,
 ) {
     fun start(jobId: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && scheduled(jobId)) return
@@ -57,7 +59,12 @@ class CopyNowStarter(
     private fun userInitiated(jobId: String, id: Int) = JobInfo.Builder(id, ComponentName(context, jobService))
         .setUserInitiated(true)
         .setRequiredNetwork(serverNetwork(unmeteredOnly = false))
-        .setExtras(PersistableBundle().apply { putString(EXTRA_JOB_ID, jobId) })
+        .setExtras(
+            PersistableBundle().apply {
+                putString(EXTRA_JOB_ID, jobId)
+                putLong(EXTRA_ORDERED_AT, now().toEpochMilli())
+            },
+        )
         .build()
 
     companion object {

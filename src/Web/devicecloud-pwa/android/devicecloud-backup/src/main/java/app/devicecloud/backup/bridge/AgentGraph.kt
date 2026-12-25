@@ -165,7 +165,7 @@ class AgentGraph private constructor(private val context: Context, private val v
     /** The ids of the user-initiated jobs that are running: the rest of ours are still waiting for the system. */
     internal val systemCopies: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
-    private val copyNowStarter = CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java)
+    private val copyNowStarter = CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java) { clock.wallNow() }
 
     /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
     internal fun stopByUser(): Job {

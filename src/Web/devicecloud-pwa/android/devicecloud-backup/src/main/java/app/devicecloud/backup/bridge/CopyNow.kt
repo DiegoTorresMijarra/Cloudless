@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 private const val WAKE_TAG = "devicecloud:copy-now"
 
@@ -99,6 +100,7 @@ class CopyNowJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val jobId = params.extras.getString(CopyNowStarter.EXTRA_JOB_ID) ?: return false
+        val orderedAt = params.extras.getLong(CopyNowStarter.EXTRA_ORDERED_AT).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
         val graph = AgentGraph.of(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             setNotification(
@@ -112,7 +114,7 @@ class CopyNowJobService : JobService() {
         running[params.jobId] = stop
         graph.systemCopies += params.jobId
         copies.launch {
-            val copy = launch { graph.copyNow(jobId, applicationContext, stop) }
+            val copy = launch { graph.copyNow(jobId, applicationContext, stop, orderedAt) }
             copy.joinOrLetGo(stop, graph.stopBudget)
             main.post {
                 if (!running.remove(params.jobId, stop)) return@post

@@ -41,13 +41,14 @@ class RunGate(
     /**
      * A "copy now" ([userJobId]) is noted before anything else and stays until [userRunDone]: a run
      * that dies or is rejected leaves it to the next owner. Null when another run holds the gate;
-     * a caller cancelled meanwhile does not keep it either.
+     * a caller cancelled meanwhile does not keep it either. [orderedAt] is when the user asked for it, for
+     * an order carried by something the system may start again; it never replaces a newer one of the Job.
      */
     suspend fun tryAcquire(kind: LeaseKind, userJobId: String? = null, orderedAt: Instant? = null): RunPermit? {
         val permit = transaction {
             if (shut) return@transaction null
             val now = clock.wallNow()
-            val request = userJobId?.let { PendingUserRun(it, now) }?.also { putPendingUserRun(it) }
+            val request = userJobId?.let { noteOrder(it, orderedAt, now) }
             val lease = runLease()
             if (lease != null && !free(lease)) return@transaction null
             val permit = RunPermit(newOwnerId(), kind, request)
@@ -114,6 +115,12 @@ class RunGate(
     /** Left behind by another boot of the process, or without a heartbeat for [EXPIRY]. */
     private fun free(lease: RunLease): Boolean =
         lease.ownerBootId != bootId || clock.elapsedRealtime() - lease.heartbeatElapsed >= EXPIRY
+
+    private fun StateTransaction.noteOrder(jobId: String, orderedAt: Instant?, now: Instant): PendingUserRun {
+        val noted = pendingUserRuns().firstOrNull { it.jobId == jobId }
+        if (orderedAt != null && noted != null && noted.requestedAt > orderedAt) return noted
+        return PendingUserRun(jobId, orderedAt ?: now).also(::putPendingUserRun)
+    }
 
     private fun StateTransaction.heartbeat(permit: RunPermit): Boolean {
         val lease = runLease()

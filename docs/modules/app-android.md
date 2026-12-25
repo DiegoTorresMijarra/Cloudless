@@ -80,7 +80,7 @@ interface SourceReader {
     fun volumeOf(relativePath: String): String?                  // volumen de una entrada del índice; null fuera de MediaStore
     fun isSingleDocument(source: SourceRef): Boolean             // un documento suelto: su ausencia nunca se confirma
     suspend fun confirmMissing(source: SourceRef, folder: String, names: Set<String>,
-                               probe: ProbeCache): Map<String, MissingCheck>          // por carpeta padre; Missing | Present | Unknown; regla B2 de §4.5
+                               probe: ProbeCache): Map<String, MissingCheck>          // por carpeta padre; Missing | Present | Unknown | EmptyFolder; regla B2 de §4.5
     suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle        // InputStream con tamaño y mtime al abrir
 }
 
@@ -297,7 +297,7 @@ Cómo se aplica **(mecanismo: decisión local)**:
 - Los nombres se comparan en **NFC y sin distinguir mayúsculas** (`sameName`), el del fichero y los de las carpetas padre.
 - Si el nombre lo ocupa ahora una carpeta, o un padre es ahora un fichero, la respuesta es `Unknown`. En MediaStore, un `.pending-<n>-<nombre>` en el disco da `Unknown`.
 - Cualquier fallo del listado (excepción, `SecurityException`, cursor nulo, `File.list()` nulo, `EXTRA_ERROR` o `EXTRA_LOADING`) da `Unknown`; en `enumerate`, una entrada `UnreadableDirectory`.
-- **En SAF, un listado vacío no es evidencia de ausencia** (decisión del usuario, 2026-12-25): el proveedor de almacenamiento local devuelve un cursor vacío, sin `EXTRA_ERROR`, cuando no ha podido leer la carpeta. Si el listado que probaría la ausencia (la carpeta padre o, si esta ya no está, el antepasado más cercano) viene vacío, la respuesta es `Unknown`. Una carpeta eliminada sigue dando `Missing` si ese antepasado lista algo. Consecuencia aceptada: vaciar una carpeta sin eliminarla (o eliminar la única entrada de su antepasado) no propaga esos borrados. La incidencia visible de esa carpeta está pendiente: `confirmMissing` no tiene todavía cómo informarla.
+- **En SAF, un listado vacío no es evidencia de ausencia** (decisión del usuario, 2026-12-25): el proveedor de almacenamiento local devuelve un cursor vacío, sin `EXTRA_ERROR`, cuando no ha podido leer la carpeta. Si el listado que probaría la ausencia (la carpeta padre o, si esta ya no está, el antepasado más cercano) viene vacío, la respuesta es `Unknown`. Una carpeta eliminada sigue dando `Missing` si ese antepasado lista algo. Consecuencia aceptada: vaciar una carpeta sin eliminarla (o eliminar la única entrada de su antepasado) no propaga esos borrados. `SafSourceReader` responde en ese caso `EmptyFolder`, que se trata como `Unknown` a todos los efectos y además deja **una** incidencia `client_source_suspicious_empty` por carpeta y Ejecución (Q147): `relativePath` es la carpeta padre por la que se preguntó (vacío para la raíz), aunque la que venga vacía sea un antepasado.
 - Si al enumerar no hay permiso, o se pierde a mitad, o falta la raíz (SAF y ruta), `enumerate` emite `UnreadableDirectory` con ruta `""`: una fuente sin acceso nunca parece una carpeta vacía.
 - La suite de contrato solo deja omitir a un adaptador las capacidades que su tipo de origen no tiene.
 

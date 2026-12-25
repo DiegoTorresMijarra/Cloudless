@@ -24,6 +24,7 @@ import app.devicecloud.engine.scan.ScanIssue
 import app.devicecloud.engine.scan.ScanRequest
 import app.devicecloud.engine.scan.ScanSettings
 import app.devicecloud.engine.scan.ScanSink
+import app.devicecloud.engine.scan.reportEmptyFolders
 import app.devicecloud.engine.scan.SourceScanner
 import app.devicecloud.engine.schedule.Scheduler
 
@@ -109,6 +110,7 @@ internal class PlanBuilder(
             do {
                 val batch = detector.nextBatch(scope, permit, after)
                 batch.paths.forEach { entries.add(deletion(run.id, scope.sourceName, it)) }
+                gate.transaction(permit) { reportEmptyFolders(run.id, scope.sourceName, batch.emptyFolders) }
                 after = batch.next
             } while (after != null)
         }

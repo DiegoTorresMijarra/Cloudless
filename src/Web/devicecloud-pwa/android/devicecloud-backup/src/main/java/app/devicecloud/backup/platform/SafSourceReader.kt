@@ -237,8 +237,9 @@ class SafSourceReader internal constructor(private val access: DocumentsAccess) 
         }
         // The local provider answers a folder it could not read with an empty listing and no error, so an
         // empty listing is no evidence that anything is gone.
-        if (listing.isEmpty()) return null
+        val empty = listing.isEmpty()
         val result = names.associateWith { name ->
+            if (empty) return@associateWith MissingCheck.EmptyFolder
             val matches = if (folderIsGone) emptyList() else listing.filter { sameName(it.name, name) }
             when {
                 matches.isEmpty() -> MissingCheck.Missing

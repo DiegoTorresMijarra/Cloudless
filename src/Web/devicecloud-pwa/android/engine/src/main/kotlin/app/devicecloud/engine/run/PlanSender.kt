@@ -36,6 +36,7 @@ import app.devicecloud.engine.protocol.v1.ManifestFileEntry
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ProtocolLimits
 import app.devicecloud.engine.scan.DeletionDetector
+import app.devicecloud.engine.scan.reportEmptyFolders
 import app.devicecloud.engine.scan.ScanSettings
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -175,11 +176,14 @@ internal class PlanSender(
 
     /** The entries without the deletions that are not certainly missing right now. */
     private suspend fun stillDeleted(job: AgentJob, entries: List<LocalRunEntry>, permit: RunPermit): List<LocalRunEntry> {
+        val runId = entries.firstOrNull()?.localRunId ?: return entries
         val gone = entries.filter { it.kind == PlanItemKind.Deletion }.groupBy { it.sourceName }
             .flatMap { (name, deletions) ->
                 val source = job.sources.firstOrNull { it.name == name } ?: return@flatMap emptyList()
                 val paths = deletions.map { it.relativePath }
-                detector.stillMissing(job, source, readers(source), paths, permit).map { name to it }
+                val check = detector.stillMissing(job, source, readers(source), paths, permit)
+                gate.transaction(permit) { reportEmptyFolders(runId, name, check.emptyFolders) }
+                check.paths.map { name to it }
             }
             .toSet()
         return entries.filter { it.kind == PlanItemKind.File || (it.sourceName to it.relativePath) in gone }

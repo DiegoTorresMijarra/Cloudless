@@ -405,7 +405,7 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 
 ### 7.1 Pauta con WorkManager
 
-- Un **trabajo periódico único** (`devicecloud-tick`, `ExistingPeriodicWorkPolicy.KEEP`) cada `TickInterval` (15 min, el mínimo de WorkManager, ADR-0010) con red conectada. En cada tick: consulta de Jobs con `If-None-Match` (como `JobsPollInterval` de E6), cálculo de vencimientos con la pauta y, si hay un Job vencido, `enqueueRun`. WorkManager vuelve a programar el tick tras un reinicio del móvil o una actualización de la app.
+- Un **trabajo periódico único** (`devicecloud-tick`, `ExistingPeriodicWorkPolicy.KEEP`) cada `TickInterval` (15 min, el mínimo de WorkManager, ADR-0010) con cualquier red (§7.2). En cada tick: consulta de Jobs con `If-None-Match` (como `JobsPollInterval` de E6), cálculo de vencimientos con la pauta y, si hay un Job vencido, `enqueueRun`. WorkManager vuelve a programar el tick tras un reinicio del móvil o una actualización de la app.
 - **Pauta `interval` y `cron`**: el cálculo de [agente-pc.md §5](agente-pc.md#5-pauta-y-condiciones) (reloj de pared; disparos perdidos recuperados una sola vez; salto de reloj detectado con `elapsedRealtime`, que cuenta el tiempo dormido). Una pauta más frecuente que 15 min se aplica como 15 min.
 - **`runRequested`** (botón «Ejecutar ahora» de la PWA): abre una Ejecución `manual` en el siguiente tick (como mucho unos 15 min, o al momento si la app está abierta, porque la PWA llama a `refreshJobs()`), y **salta** las condiciones como en E6.
 - **«Copiar ahora» en la app** (`runNow` del puente): Ejecución `manual` **iniciada por el usuario** (§7.3), que también salta las condiciones.
@@ -416,7 +416,12 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 
 ### 7.2 Condiciones
 
-Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
+Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`, en la red por defecto; sin red activa no se cumple); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`setRequiredNetworkRequest` y `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. El servidor está en casa, así que también vale una Wi-Fi sin salida a internet ([Q147](../research/05-preguntas-resueltas.md#q147)): la petición de red **no** exige `INTERNET` ni `VALIDATED`, ni `NOT_VPN`, y con «solo Wi-Fi» pide `NOT_METERED`. El tick usa la misma petición sin `NOT_METERED`. Se declara además el `NetworkType` equivalente (`UNMETERED` o `CONNECTED`), que WorkManager 2.11 solo usa por debajo de la API 28, donde no admite la petición (la app pide la 29).
+
+Limitaciones conocidas:
+- JobScheduler solo mira la red **por defecto**: una Wi-Fi sin internet sirve cuando es la red por defecto. Con los datos móviles activos, Android suele preferir los datos y la Ejecución espera (o, sin «solo Wi-Fi», va por los datos, desde donde un servidor de la red local no responde).
+- En la API 29 el seguimiento propio de WorkManager da por cumplida la petición con **cualquier** red que la cumpla, no solo la red por defecto. No se gastan datos por ello: antes de abrir cada Ejecución la condición del Job se comprueba en la red por defecto.
+ Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
 
 ### 7.3 Tramos, servicio en primer plano y UIDT
 

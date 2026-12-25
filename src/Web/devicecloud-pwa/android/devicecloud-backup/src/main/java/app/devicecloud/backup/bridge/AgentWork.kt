@@ -180,7 +180,11 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
     private inner class WorkHost(private val graph: AgentGraph) : SliceHost {
         /** Only an exempt or visible app may start a foreground service from here (Android 12+). */
         override suspend fun promote(progress: RunProgress, jobName: String?): Boolean {
-            if (!graph.conditions.batteryOptimizationExempt() && !graph.appVisible()) return false
+            if (graph.appVisible()) {
+                graph.store.forgetForegroundTimeout()
+            } else if (!graph.conditions.batteryOptimizationExempt() || graph.store.foregroundQuotaSpent(graph.clock)) {
+                return false
+            }
             val notification = graph.runNotification(applicationContext, progress, jobName)
             return try {
                 setForeground(

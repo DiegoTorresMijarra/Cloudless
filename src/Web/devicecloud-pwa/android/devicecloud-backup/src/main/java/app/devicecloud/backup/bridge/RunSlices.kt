@@ -8,6 +8,7 @@ import androidx.work.WorkInfo
 import app.devicecloud.engine.platform.Deadline
 import app.devicecloud.engine.platform.DeviceConditions
 import app.devicecloud.engine.platform.EngineClock
+import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.PendingUserRun
 import app.devicecloud.engine.platform.RunProgress
@@ -16,6 +17,7 @@ import app.devicecloud.engine.platform.RunRequestReason
 import app.devicecloud.engine.platform.StopController
 import app.devicecloud.engine.platform.StopReason
 import app.devicecloud.engine.schedule.RunConditions
+import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -55,10 +57,31 @@ internal object SliceLimits {
 
     val SliceMaxDuration = 8.minutes
     val OnTimeoutStopBudget = 5.seconds
+
+    /** The window of the daily quota of `dataSync` (API 35+). */
+    val ForegroundQuotaWindow = 24.hours
     val ConditionRecheckInterval = 60.seconds
 
     /** A network failure without a time limit has no backoff of WorkManager to wait for. */
     val UnlimitedRetryDelay = 30.seconds
+}
+
+private const val TIMED_OUT_AT = "foreground.timedOutAt"
+
+/**
+ * The daily quota of `dataSync` (§7.3). WorkManager swallows the refusal of a foreground service once it is spent,
+ * so the timeout is what tells, until a day later or until the app is on screen, which gives the quota back.
+ */
+internal suspend fun EngineStateStore.foregroundTimedOut(clock: EngineClock) =
+    transaction { putConfig(TIMED_OUT_AT, clock.wallNow().toString()) }
+
+internal suspend fun EngineStateStore.forgetForegroundTimeout() = transaction { putConfig(TIMED_OUT_AT, null) }
+
+internal suspend fun EngineStateStore.foregroundQuotaSpent(clock: EngineClock): Boolean {
+    val at = transaction { config(TIMED_OUT_AT) } ?: return false
+    // Both ways: a clock set back must not hold the foreground for longer than a day.
+    val since = java.time.Duration.between(Instant.parse(at), clock.wallNow()).abs()
+    return since < SliceLimits.ForegroundQuotaWindow.toJavaDuration()
 }
 
 /** The stops of the slices in progress, for «Detener» and `unlink`, which come from outside them (§7.5). */
@@ -129,6 +152,7 @@ internal class SliceRunner(
             if (!currentCoroutineContext().isActive) {
                 stop.stop(cancelReason())
                 withContext(NonCancellable) {
+                    if (stop.requested().value == StopReason.ForegroundTimeout) foregroundTimedOut()
                     if (withTimeoutOrNull(stopBudget) { running.join() } == null) running.cancelAndJoin()
                 }
             }

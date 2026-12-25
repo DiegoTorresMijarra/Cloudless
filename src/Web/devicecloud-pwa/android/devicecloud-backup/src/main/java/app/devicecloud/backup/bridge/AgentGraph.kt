@@ -96,8 +96,15 @@ class AgentGraph private constructor(private val context: Context, private val v
         agentUpdates(context, environment, store, notifier, clock, jobs::channel)
     }
 
-    internal fun sliceRunner() =
-        SliceRunner(runGate, runSlice, conditions, clock, jobs::jobInfo, userStopped = { store.holdStoppedRuns(clock) })
+    internal fun sliceRunner() = SliceRunner(
+        runGate,
+        runSlice,
+        conditions,
+        clock,
+        jobs::jobInfo,
+        userStopped = { store.holdStoppedRuns(clock) },
+        foregroundTimedOut = { store.foregroundTimedOut(clock) },
+    )
 
     /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
     internal fun stopByUser(): Job {
@@ -106,7 +113,11 @@ class AgentGraph private constructor(private val context: Context, private val v
     }
 
     /** The shell asks on every start: a forced stop cancels the works (§7.4). */
-    fun ensurePeriodicTick() = background.ensurePeriodicTick(TICK_MINUTES)
+    fun ensurePeriodicTick() {
+        background.ensurePeriodicTick(TICK_MINUTES)
+        // The shell is on screen, which gives the quota of the foreground back.
+        processScope.launch { store.forgetForegroundTimeout() }
+    }
 
     fun configurator(confirmation: ServerConfirmation) = ShellConfigurator(
         store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache,

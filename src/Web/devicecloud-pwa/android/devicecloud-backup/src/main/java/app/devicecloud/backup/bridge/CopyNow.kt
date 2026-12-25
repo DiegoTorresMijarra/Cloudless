@@ -75,6 +75,8 @@ class CopyNowService : Service() {
     /** API 35+: the service stops inside this call, and the engine ends out of the foreground (§7.3). */
     override fun onTimeout(startId: Int, fgsType: Int) {
         running.forEach { it.stop(StopReason.ForegroundTimeout) }
+        val graph = AgentGraph.of(this)
+        graph.processScope.launch { graph.store.foregroundTimedOut(graph.clock) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

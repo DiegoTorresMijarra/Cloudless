@@ -149,6 +149,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 - [Q142](#q142) — un export que termina `Interrupted` sí se avisa con `export.run_failed`, como ya decía… — PR 2: replication.md §12.4 e issue 0387
 - [Q143](#q143) — el listado por ACL se optimiza en un issue aparte (0451), sin caché global, y la búsqueda exige que el índice trigram sea utilizable, no que PostgreSQL lo elija — E3 (0451), E5 (0176)
 - [Q147](#q147) — app Android: ubicación de las fotos, Wi-Fi sin internet, carpeta SAF vacía, `base-uri` y dos dependencias — ADR-0010, E7
+- [Q148](#q148) — app Android: recorrido completo solo en API 36, desvincular en local sin Sesión y cancelar la confirmación al revincular — E7
 
 ## Preguntas
 
@@ -1019,3 +1020,13 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 6. **Carpeta SAF que aparece vacía**. Android muestra igual una carpeta vacía que una que no se puede leer: no se borra nada en el servidor y se avisa. A cambio, vaciar una carpeta sin eliminarla no propaga los borrados.
 
 **Dónde impacta**: ADR-0010, [app-android.md](../modules/app-android.md) §2.5, §3.2, §4.3, §4.5 y §7.2, E7 (0233, 0234, 0241, 0244)
+
+### Q148
+
+**Resuelta** (2026-12-25, decisión del usuario durante la implementación de E7; las tres propuestas del PM, aprobadas):
+
+1. **Matriz de la prueba de extremo a extremo**. La imagen del emulador de API 29 trae WebView 74 y la app exige 119, así que el recorrido completo de 0254 se prueba solo en **API 36**. En API 29 se comprueba el aviso de WebView antiguo y siguen los tests instrumentados; Android 10 se añade a las pruebas manuales.
+2. **Desvincular sin Sesión**. «Solo en este móvil» (`unlink({mode: 'local'})`) se permite sin iniciar sesión, con su confirmación nativa: si el servidor anterior ya no existe, es la única forma de cambiar de servidor. «Revincular más tarde» y «Revocar» siguen exigiendo Sesión en la PWA.
+3. **Rechazar la confirmación al revincular**. Si el canje era de un Dispositivo que ya existía, rechazarla no lo revoca: queda en `relink_required`, como estaba. En una vinculación nueva se sigue revocando el Dispositivo recién creado.
+
+**Dónde impacta**: [app-android.md](../modules/app-android.md) §8.1, §8.4, §8.5 y §16, [pwa.md](../modules/pwa.md) §15, E7 (0229, 0246, 0247, 0254)

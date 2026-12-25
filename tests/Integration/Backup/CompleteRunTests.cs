@@ -310,4 +310,112 @@ public sealed class CompleteRunTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("invalid_request", (await JsonAsync(response)).GetProperty("code").GetString());
     }
+
+    // Issue 0249 (backup.md 7.1, Q78): the API exposes the last correct Run of each Job
+    private static async Task<Guid> JobIdAsync(World w) => (Guid)(await RawAsync(w, $"SELECT \"JobId\" FROM backup.backup_runs WHERE \"Id\" = '{w.Run}'"))!;
+
+    private static DateTimeOffset? LastSuccess(JsonElement job)
+    {
+        Assert.True(job.TryGetProperty("lastSuccessfulRunAt", out var value), job.ToString());
+        return value.ValueKind == JsonValueKind.Null ? null : value.GetDateTimeOffset();
+    }
+
+    /// <summary>The value as the three PWA reads give it (list, detail and Device status), which must agree.</summary>
+    private static async Task<DateTimeOffset?> ReadLastSuccessAsync(World w)
+    {
+        async Task<JsonElement> Get(string path)
+        {
+            var response = await SendAsync(w.Host, HttpMethod.Get, path, null, w.LuciaPwa);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await JsonAsync(response);
+        }
+        var job = await JobIdAsync(w);
+        var detail = LastSuccess(await Get($"/api/backup/jobs/{job}"));
+        Assert.Equal(detail, LastSuccess(Assert.Single((await Get("/api/backup/jobs")).EnumerateArray())));
+        Assert.Equal(detail, LastSuccess(Assert.Single((await Get($"/api/backup/devices/{w.Device}/status")).GetProperty("jobs").EnumerateArray())));
+        return detail;
+    }
+
+    private static async Task<DateTimeOffset> StoredLastSuccessAsync(World w) =>
+        new((DateTime)(await RawAsync(w, $"SELECT \"LastSuccessfulRunAt\" FROM backup.backup_jobs WHERE \"Id\" = '{await JobIdAsync(w)}'"))!);
+
+    [Fact]
+    public async Task A_Job_without_a_finished_Run_has_a_null_lastSuccessfulRunAt_and_the_Device_protocol_does_not_carry_it()
+    {
+        await using var w = await StartAsync();
+
+        Assert.Null(await ReadLastSuccessAsync(w));
+
+        var device = await DeviceAsync(w, HttpMethod.Get, "/api/backup/device/jobs", null);
+        Assert.Equal(HttpStatusCode.OK, device.StatusCode);
+        Assert.DoesNotContain("lastSuccessfulRunAt", await device.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_completed_Run_sets_lastSuccessfulRunAt()
+    {
+        await using var w = await StartAsync();
+        await PlanOneUploadAsync(w);
+        using var patch = await UploadAsync(w, await CurrentUploadIdAsync(w), Content, Content);
+        Assert.True(patch.IsSuccessStatusCode, patch.StatusCode.ToString());
+
+        Assert.Equal("completed", (await JsonAsync(await CompleteAsync(w))).GetProperty("state").GetString());
+
+        var seen = await ReadLastSuccessAsync(w);
+        Assert.Equal(await StoredLastSuccessAsync(w), seen!.Value, TimeSpan.FromMilliseconds(1)); // the protocol JSON keeps milliseconds
+    }
+
+    [Fact]
+    public async Task A_completed_with_errors_Run_with_one_confirmed_upload_counts()
+    {
+        await using var w = await StartAsync();
+        object Entry(string path) => new { source = "DCIM", path, size = Encoding.UTF8.GetByteCount(Content), mtime = Mtime(), sha256 = "sha256:" + Hex(Content) };
+        var batch = await DeviceAsync(w, HttpMethod.Post, $"/api/backup/runs/{w.Run}/manifest", new { batchId = Guid.NewGuid(), entries = new[] { Entry("a.jpg"), Entry("b.jpg") }, deletions = Array.Empty<object>() });
+        Assert.True(batch.IsSuccessStatusCode, (await JsonAsync(batch)).ToString());
+        Assert.Equal(HttpStatusCode.OK, (await DeviceAsync(w, HttpMethod.Post, $"/api/backup/runs/{w.Run}/plan/close", new { batchCount = 1, entryCount = 2, deletionCount = 0 })).StatusCode);
+        w.Entry = (Guid)(await RawAsync(w, $"SELECT \"EntryId\" FROM backup.backup_run_entries WHERE \"RunId\" = '{w.Run}' AND \"RelativePath\" = 'a.jpg'"))!;
+        using var patch = await UploadAsync(w, await CurrentUploadIdAsync(w), Content, Content);
+        Assert.True(patch.IsSuccessStatusCode, patch.StatusCode.ToString());
+
+        Assert.Equal("completed_with_errors", (await JsonAsync(await CompleteAsync(w))).GetProperty("state").GetString());
+
+        var seen = await ReadLastSuccessAsync(w);
+        Assert.Equal(await StoredLastSuccessAsync(w), seen!.Value, TimeSpan.FromMilliseconds(1)); // the protocol JSON keeps milliseconds
+    }
+
+    [Fact]
+    public async Task A_completed_with_errors_Run_with_every_upload_failed_does_not_count()
+    {
+        await using var w = await StartAsync();
+        await PlanOneUploadAsync(w);
+
+        Assert.Equal("completed_with_errors", (await JsonAsync(await CompleteAsync(w))).GetProperty("state").GetString());
+
+        Assert.Null(await ReadLastSuccessAsync(w));
+    }
+
+    [Fact]
+    public async Task A_user_without_access_never_reads_lastSuccessfulRunAt()
+    {
+        await using var w = await StartAsync();
+        await PlanOneUploadAsync(w);
+        using var patch = await UploadAsync(w, await CurrentUploadIdAsync(w), Content, Content);
+        Assert.Equal(HttpStatusCode.OK, (await CompleteAsync(w)).StatusCode);
+        Assert.NotNull(await ReadLastSuccessAsync(w));
+        await SeedUserAsync(w.Host, "marco", IdentityRole.User);
+        var marco = await LoginAsync(w.Host, "marco");
+
+        foreach (var (path, status) in new[]
+                 {
+                     ($"/api/backup/jobs/{await JobIdAsync(w)}", HttpStatusCode.NotFound),
+                     ($"/api/backup/jobs?userId={w.Lucia}", HttpStatusCode.Forbidden),
+                     ($"/api/backup/devices/{w.Device}/status", HttpStatusCode.NotFound),
+                     ("/api/backup/jobs", HttpStatusCode.OK),
+                 })
+        {
+            var response = await SendAsync(w.Host, HttpMethod.Get, path, null, marco);
+            Assert.Equal(status, response.StatusCode);
+            Assert.DoesNotContain("lastSuccessfulRunAt", await response.Content.ReadAsStringAsync());
+        }
+    }
 }

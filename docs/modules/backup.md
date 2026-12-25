@@ -574,7 +574,7 @@ DTOs en `DeviceCloud.Api` (Q9). Los usa E5.
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `GET /api/backup/jobs` | `?deviceId=&userId=` | `200 [Job]` con la última Ejecución de cada uno | `403 interactive_session_required`, `403 user_not_manageable` |
+| `GET /api/backup/jobs` | `?deviceId=&userId=` | `200 [Job]` con la última Ejecución de cada uno; cada `Job` (también en `GET`/`POST`/`PUT`) lleva `overdueSince?` y `lastSuccessfulRunAt?` (última Ejecución correcta según §6.9, Q78; `null` si no hay) | `403 interactive_session_required`, `403 user_not_manageable` |
 | `POST /api/backup/jobs` | `{deviceId, name, targetFolderId, sources: [{name, clientPath, filters?}], schedule: {kind, intervalMinutes?, cron?, timeZone, wifiOnly, chargingOnly}, filters?, deleteMode, enabled?}` | `201 Job` con `deviceRootNodeId`, `deviceRootPath`, `deviceRootReused` | `400 invalid_name`, `400 invalid_schedule`, `400 invalid_filter`, `400 too_many_sources`, `400 parent_not_folder`, `403 interactive_session_required`, `403 node_action_denied`, `404 device_not_found`, `404 node_not_found`, `409 device_not_active`, `409 job_name_taken`, `409 source_name_taken`, `409 job_limit_reached`, `409 device_root_in_trash` |
 | `GET /api/backup/jobs/{id}` | - | `200 Job` | `403`, `404 job_not_found` |
 | `PUT /api/backup/jobs/{id}` | `If-Match: "<revision>"`, mismo cuerpo | `200 Job` | los de `POST` + `412 revision_mismatch`, `428 revision_required` |
@@ -589,7 +589,7 @@ DTOs en `DeviceCloud.Api` (Q9). Los usa E5.
 | `GET /api/backup/pending-deletions/{id}` | `?offset=&limit=` | `200 {id, state, fileCount, createdAt, expiresAt, items: [{nodeId, source, path}]}` | `403`, `404 pending_deletion_not_found` |
 | `POST /api/backup/pending-deletions/{id}/confirm` | `{confirm: true}` | `200 {trashed, skipped: [{nodeId, reason}]}` | `403`, `404`, `409 pending_deletion_not_pending`, `409 confirmation_required` |
 | `POST /api/backup/pending-deletions/{id}/reject` | - | `204` | `403`, `404`, `409 pending_deletion_not_pending` |
-| `GET /api/backup/devices/{deviceId}/status` | - | `200 {lastContactAt, protocolVersion, jobs: [{id, name, lastRun, overdueSince}]}` | `403`, `404 device_not_found` |
+| `GET /api/backup/devices/{deviceId}/status` | - | `200 {lastContactAt, protocolVersion, jobs: [{id, name, lastRun, overdueSince, lastSuccessfulRunAt}]}` | `403`, `404 device_not_found` |
 
 **Implementado en el issue 0109** (`JobEndpoints` en `DeviceCloud.Api`; casos de uso `CreateJob`, `UpdateJob`, `ManageJob` y `QueryJobs` en `Backup.Application/Jobs`):
 - Todas las rutas exigen una Sesión `Pwa` del usuario (`RequireManageSession`): una Sesión `Device` recibe `403 session_kind_not_allowed`; un Token o una Sesión `OAuthClient`, `403 interactive_session_required`. Cada denegación se audita como `backup.access.denied` (`Denied`, con `reason` y `operation`). Un Device ajeno o inexistente es `404 device_not_found`; un Job ajeno, `404 job_not_found` (ni el superadmin ni el admin gestor lo alcanzan, Q74).

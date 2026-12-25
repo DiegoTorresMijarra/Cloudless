@@ -18,7 +18,7 @@ public sealed record RunIssueDetail(string Source, string Path, string Code, str
 
 public sealed record RunIssuesView(IReadOnlyList<RunIssueDetail> Items, bool Truncated);
 
-public sealed record DeviceStatusJob(Guid Id, string Name, LastRunSummary? LastRun, DateTimeOffset? OverdueSince);
+public sealed record DeviceStatusJob(Guid Id, string Name, LastRunSummary? LastRun, DateTimeOffset? OverdueSince, DateTimeOffset? LastSuccessfulRunAt);
 
 public sealed record DeviceStatusView(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJob> Jobs,
     DeviceBackupAgent? Agent = null, DateTimeOffset? ProtocolRejectedAt = null,
@@ -84,7 +84,7 @@ public sealed class QueryRuns(JobSupport support, IBackupJobRepository jobs, IBa
         {
             var last = (await runs.ListByJobAsync(job.Id, new RunQuery(Limit: 1), ct)).Items.FirstOrDefault();
             items.Add(new DeviceStatusJob(job.Id.Value, job.Name,
-                last is null ? null : new LastRunSummary(last.Id.Value, JobView.Snake(last.State), last.StartedAt, last.FinishedAt), job.OverdueSince));
+                last is null ? null : new LastRunSummary(last.Id.Value, JobView.Snake(last.State), last.StartedAt, last.FinishedAt), job.OverdueSince, job.LastSuccessfulRunAt));
         }
         var agent = state.Agent();
         var update = AgentUpdates.For(agent, await releases.GetAsync(ct));

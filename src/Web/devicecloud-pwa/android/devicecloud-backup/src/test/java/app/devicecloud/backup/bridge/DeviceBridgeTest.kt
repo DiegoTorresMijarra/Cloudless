@@ -14,6 +14,8 @@ import app.devicecloud.engine.session.DeviceSession
 import app.devicecloud.engine.session.UnlinkMode
 import com.getcapacitor.JSObject
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +41,7 @@ private const val CODE = "LINKCODE-SECRET"
 
 @RunWith(RobolectricTestRunner::class)
 class DeviceBridgeTest {
+    private val TEST = Any()
     private val requests = ConcurrentLinkedQueue<Pair<String, String>>()
     private var tokenAnswer: () -> MockResponse = ::tokens
     private var unlinkAnswer: () -> MockResponse = { MockResponse().setBody("{}") }
@@ -69,7 +72,17 @@ class DeviceBridgeTest {
     private val questions = ConcurrentLinkedQueue<LinkQuestion>()
     private var answer: suspend () -> Boolean = { true }
     private val events = ConcurrentLinkedQueue<String>()
-    private val linkLock = Mutex()
+    /** Says when somebody asks for the lock, the only sign from outside that a call waits for it. */
+    private class WatchedMutex(private val real: Mutex = Mutex()) : Mutex by real {
+        val wanted = CountDownLatch(1)
+
+        override suspend fun lock(owner: Any?) {
+            if (owner == null && real.isLocked) wanted.countDown()
+            real.lock(owner)
+        }
+    }
+
+    private val linkLock = WatchedMutex()
     private var configured = true
     private var supported = true
     private var missing = emptyMap<String, List<String>>()
@@ -262,14 +275,31 @@ class DeviceBridgeTest {
 
     @Test
     fun waitsForAConfigurationOfTheServer() {
-        runBlocking { linkLock.lock() }
+        runBlocking { linkLock.lock(TEST) }
 
         val call = startLink()
-        Thread.sleep(0)
 
+        assertTrue("link did not wait for the lock", linkLock.wanted.await(5, TimeUnit.SECONDS))
         assertEquals(0 to emptyList<String>(), call.ended to paths())
-        linkLock.unlock()
+        linkLock.unlock(TEST)
         assertEquals("device-1", call.await().resolved?.opt("deviceId"))
+    }
+
+    @Test
+    fun theAccountOfTheServerCannotWriteLinesInTheDialog() {
+        tokenAnswer = {
+            MockResponse().setBody(
+                JSONObject()
+                    .put("access_token", "access-secret").put("refresh_token", "refresh-secret")
+                    .put("expires_in", 3600).put("token_type", "Bearer").put("device_id", "device-1")
+                    .put("dc_owner_user_name", "lucia\u3164").put("dc_owner_display_name", "Lu\u202Ec\n\nServidor: otro")
+                    .toString(),
+            )
+        }
+
+        link()
+
+        assertEquals("Lu c Servidor: otro (lucia)", (questions.peek() as LinkQuestion.Link).account)
     }
 
     @Test

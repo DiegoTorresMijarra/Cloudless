@@ -3,10 +3,13 @@ package app.devicecloud.backup.bridge
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.devicecloud.engine.platform.CredentialStore
+import app.devicecloud.engine.platform.RunRequest
+import app.devicecloud.engine.platform.RunRequestReason
 import app.devicecloud.engine.platform.StoredCredential
 import app.devicecloud.engine.platform.fakes.InMemoryCredentialStore
 import app.devicecloud.engine.session.SessionState
@@ -185,6 +188,22 @@ class AgentLinkTest {
         assertEquals(emptyList<String>(), graph.store.transaction { jobs().map { it.jobId } })
         val runs = WorkManager.getInstance(context).getWorkInfosForUniqueWork(WorkManagerScheduler.RUN).get()
         assertEquals(emptyList<Any>(), runs.filterNot { it.state.isFinished })
+    }
+
+    @Test
+    fun anUnlinkCancelsTheWorks() = runBlocking {
+        graph.ensurePeriodicTick()
+        // Delayed, so that it is still waiting when the unlink comes.
+        graph.background.enqueueRun(
+            RunRequest(null, RunRequestReason.Continuation, false, false, Duration.ofHours(1)),
+        )
+
+        linker().unlink(UnlinkMode.Local)
+
+        val works = WorkManager.getInstance(context)
+        val states = listOf(WorkManagerScheduler.TICK, WorkManagerScheduler.RUN)
+            .flatMap { works.getWorkInfosForUniqueWork(it).get() }.map { it.state }
+        assertEquals(listOf(WorkInfo.State.CANCELLED, WorkInfo.State.CANCELLED), states)
     }
 
     private fun requestedJob() = AgentJob(

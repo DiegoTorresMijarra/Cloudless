@@ -4,7 +4,7 @@ import { documentsFolder, write } from './media';
 import { notified, tapNotification } from './notifications';
 import { startProxy, type Proxy } from './proxy';
 import * as server from './server';
-import { content, story } from './story';
+import { content, independent } from './story';
 
 /**
  * Group «protocol» (issue 0254): the server asks for protocol 2 and the app, which speaks 1, stops syncing and asks to be
@@ -21,7 +21,11 @@ test.beforeAll(async () => {
   await adb('reverse', `tcp:${tlsPort}`, `tcp:${proxy.port}`);
 });
 
-const phone = story(1, 3);
+const phone = independent(1, 3, async (current) => {
+  await current.link();
+  jobId = await current.documentsJob('keep');
+  await current.copy('Documentos', jobId);
+});
 
 test.afterAll(async () => {
   await adb('reverse', `tcp:${tlsPort}`, `tcp:${tlsPort}`);
@@ -31,9 +35,6 @@ test.afterAll(async () => {
 const engineRequests = () => proxy.requests.filter((r) => r.engine && !r.line.includes('/api/agent-releases'));
 
 test('links and copies through the proxy', async () => {
-  await phone.link();
-  jobId = await phone.documentsJob('keep');
-  await phone.copy('Documentos', jobId);
   expect(content(await phone.onServer('Documentos'))).toEqual(phone.phone.documents);
   // The proxy sees the engine: without this the silence checked next would mean nothing.
   expect(engineRequests().map((r) => r.line)).toContain('POST /api/backup/runs');

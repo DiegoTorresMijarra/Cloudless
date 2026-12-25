@@ -9,7 +9,7 @@ import { chooseFolder } from './ui';
 
 /**
  * What every group starts with: a clean app with its own user on the shared stack, and the steps they repeat.
- * The tests of a group are steps of one story over the same installation.
+ * The tests of a group are steps of one story over the same installation, or, with {@link independent}, separate cases.
  */
 export class Story {
   app!: App;
@@ -107,6 +107,54 @@ export class Story {
 export const content = (files: { name: string; sha256: string }[]) =>
   files.map(({ name, sha256 }) => ({ name, sha256 })).sort((a, b) => a.name.localeCompare(b.name));
 
+/**
+ * The hooks of a group whose cases do not depend on each other: a failure does not leave the rest unrun. Each worker
+ * prepares the installation in the `beforeEach` of its first case (a failed `beforeAll` would fail them all), and
+ * Playwright starts another worker after a failure, so the next case begins clean.
+ */
+export function independent(photos: number, documents: number, prepare: (current: Story) => Promise<void>): Story {
+  const current = new Story();
+  let since = '';
+  let ready = false;
+
+  test.beforeAll(async () => {
+    since = await deviceTime();
+  });
+
+  test.afterAll(async () => {
+    await current.app?.close();
+    if (since) await expectNoAppFailures(since);
+  });
+
+  test.beforeEach(async ({}, info) => {
+    if (ready) {
+      current.bearer = await current.user.bearer();
+      return;
+    }
+    // Installing, linking and the first copy take longer than a case.
+    info.setTimeout(info.timeout + 8 * 60_000);
+    await start(current, photos, documents);
+    current.bearer = await current.user.bearer();
+    await prepare(current);
+    ready = true;
+  });
+
+  keepEvidenceOfFailures();
+  return current;
+}
+
+async function start(current: Story, photos: number, documents: number): Promise<void> {
+  current.user = await server.newUser();
+  current.phone = await seed(photos, documents);
+  current.app = await App.startClean();
+}
+
+function keepEvidenceOfFailures(): void {
+  test.afterEach(async ({}, info) => {
+    if (info.status !== info.expectedStatus) await keepEvidence(info.title);
+  });
+}
+
 /** The hooks of a group, with a phone that has `photos` photos and `documents` documents. */
 export function story(photos: number, documents: number): Story {
   const current = new Story();
@@ -115,9 +163,7 @@ export function story(photos: number, documents: number): Story {
 
   test.beforeAll(async () => {
     since = await deviceTime();
-    current.user = await server.newUser();
-    current.phone = await seed(photos, documents);
-    current.app = await App.startClean();
+    await start(current, photos, documents);
   });
 
   test.afterAll(async () => {
@@ -129,10 +175,7 @@ export function story(photos: number, documents: number): Story {
     if (current.user) current.bearer = await current.user.bearer();
   });
 
-  test.afterEach(async ({}, info) => {
-    if (info.status !== info.expectedStatus) await keepEvidence(info.title);
-  });
-
+  keepEvidenceOfFailures();
   return current;
 }
 

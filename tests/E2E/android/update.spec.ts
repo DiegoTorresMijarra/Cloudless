@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { appId, shell, until } from './adb';
-import { App, keepEvidence } from './app';
+import { App, keepEvidence, settleInstall } from './app';
 import { publish } from './catalog';
 import { documentsFolder, write } from './media';
 import * as server from './server';
@@ -54,6 +54,7 @@ test('installs an APK signed with its key and keeps the state and the credential
   await until('the new version installed', async () => (await installedVersion()) === '0.1.2', 120_000);
 
   // The update killed the app and its WebView with it.
+  await settleInstall();
   await phone.app.close().catch(() => undefined);
   phone.app = await App.attach().catch(async (error) => {
     await keepEvidence('after-update');

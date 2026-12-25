@@ -283,6 +283,47 @@ class SliceRunnerTest {
     }
 
     @Test
+    fun anOrderNotedDuringASliceThatWaitsRunsAtOnce() {
+        val requests = mutableListOf<String?>()
+
+        val end = run { permit, _ ->
+            requests += permit.request?.jobId
+            if (requests.size > 1) return@run SliceOutcome.Done
+            gate.tryAcquire(LeaseKind.UserInitiated, "other")
+            SliceOutcome.ConditionsNotMet(jobs.getValue("wifi").conditions)
+        }
+
+        assertEquals(listOf(null, "other") to SliceEnd(), requests to end)
+        assertEquals(emptyList<String>() to true, pendingUserRuns() to runBlocking { leaseIsFree() })
+    }
+
+    @Test
+    fun anOrderNotedDuringAPausedSliceIsContinuedAtOnceAndWithoutConditions() {
+        device.network = ConditionState.NotMet
+
+        val end = run { _, context ->
+            context.reportProgress(progress())
+            gate.tryAcquire(LeaseKind.UserInitiated, "other")
+            SliceOutcome.Continue
+        }
+
+        assertEquals(SliceEnd(continuation()), end)
+        assertEquals(listOf("other") to true, pendingUserRuns() to runBlocking { leaseIsFree() })
+    }
+
+    @Test
+    fun theContinuationOfAnOrderDoesNotWaitForTheConditionsOfAJob() {
+        val end = runBlocking {
+            withTimeout(10.seconds) {
+                runner({ _, context -> context.reportProgress(progress()); SliceOutcome.Continue })
+                    .run(permit("other"), host, stop, 8.minutes)
+            }
+        }
+
+        assertEquals(SliceEnd(continuation()), end)
+    }
+
+    @Test
     fun aStopOfTheUserEndsTheRunAndForgetsItsRequest() {
         var reason: StopReason? = null
 

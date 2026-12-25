@@ -369,6 +369,42 @@ class SchedulerTest {
         assertEquals(listOf(request(reason = RunRequestReason.RunRequested)), background.runs)
     }
 
+    private fun stoppedRun(): String {
+        serve(job(chargingOnly = true))
+        ran("job", clock.wallNow(), RunPhase.Uploading, RunTrigger.MANUAL)
+        tick()
+        background.runs.clear()
+        runBlocking { store.holdStoppedRuns(clock) }
+        return "job-${clock.wallNow()}"
+    }
+
+    @Test
+    fun aRunStoppedByTheUserGoesOnAtTheNextPautaWithTheConditionsOfItsJob() {
+        val run = stoppedRun()
+        minutes(15)
+        tick()
+        assertEquals(emptyList<RunRequest>() to emptyList<String>(), background.runs to dueIds())
+
+        minutes(45)
+        tick()
+
+        assertEquals(listOf(request(charging = true)), background.runs)
+        assertEquals(listOf(RunTrigger.SCHEDULED to run), due().map { it.trigger to it.resume?.id })
+    }
+
+    @Test
+    fun copyNowOrARunRequestedGoesOnWithAStoppedRunAtOnce() {
+        val run = stoppedRun()
+        runBlocking { store.releaseStoppedRun("job") }
+        assertEquals(listOf(run), due().map { it.resume?.id })
+
+        runBlocking { store.holdStoppedRuns(clock) }
+        serve(job(runRequested = true))
+        tick()
+
+        assertEquals(listOf(RunTrigger.MANUAL to run), due().map { it.trigger to it.resume?.id })
+    }
+
     @Test
     fun aSourceNotVerifiedForAWeekIsDueAsAFullVerification() {
         serve(job(minutes = 100_000, sources = listOf(AgentJobSource("Camera", "media:images", null))))

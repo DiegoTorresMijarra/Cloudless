@@ -21,6 +21,8 @@
         tools:ignore="ScopedStorage" />
     <!-- The run in the foreground and «Copiar ahora» (§7.3); the exemption is offered by the status of the Device
          (§7.4). -->
+    <!-- The service of «copy now» up to API 33 holds a partial wake lock while it copies. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />

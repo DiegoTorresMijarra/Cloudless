@@ -1,5 +1,10 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.RunProgress
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlin.time.Duration.Companion.seconds
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
@@ -36,6 +41,9 @@ class ShellHost(
     /** Outlives the activity: a link that waits for its answer has to end confirmed or rejected. */
     val linkScope: CoroutineScope = scope,
     val runControl: RunCommands? = null,
+    val runProgress: Flow<RunProgress> = emptyFlow(),
+    /** Between two `runProgress` events (§9). */
+    val progressGap: suspend () -> Unit = { delay(1.seconds) },
 )
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
@@ -57,6 +65,7 @@ class DeviceCloudBackupPlugin : Plugin() {
         val host = shell ?: createHost().also { shell = it }
         host.ensureTick()
         host.scope.launch { host.updates()?.checkQuietly() }
+        host.scope.launch { tellProgress(host) }
         // The activity may have been opened by a notification.
         onNavigationIntent((bridge?.context as? Activity)?.intent)
     }
@@ -169,6 +178,17 @@ class DeviceCloudBackupPlugin : Plugin() {
         navigateEvent(intent)?.let { notifyListeners("navigate", it, true) }
     }
 
+    /** The latest report of each gap: the ones it replaces are not worth an event (§9). */
+    private suspend fun tellProgress(host: ShellHost) = host.runProgress.collect {
+        val event = JSObject()
+            .put("jobId", it.jobId)
+            .put("phase", it.phase.name.lowercase())
+            .put("files", it.filesDone)
+            .put("bytes", it.bytesDone)
+        notifyListeners("runProgress", event)
+        host.progressGap()
+    }
+
     private fun statusChanged() = notifyListeners("statusChanged", JSObject())
 
     /** In a scope that outlives the activity, so that a link never stays half way. */
@@ -247,6 +267,8 @@ class DeviceCloudBackupPlugin : Plugin() {
             linker = graph.linker(NativeLinkConfirmation { context as? Activity }, Build.MODEL.orEmpty()),
             status = graph.statusReport()::read,
             linkScope = graph.processScope,
+            runControl = AgentRunCommands(graph),
+            runProgress = graph.runProgress,
         )
     }
 }

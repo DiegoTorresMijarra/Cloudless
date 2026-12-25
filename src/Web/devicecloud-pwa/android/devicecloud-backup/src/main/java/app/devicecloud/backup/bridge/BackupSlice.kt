@@ -1,5 +1,8 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.tus.UploadOutcome
+import app.devicecloud.engine.tus.UploadRequest
+import app.devicecloud.engine.schedule.releaseStoppedRun
 import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.ExecutionContext
 import app.devicecloud.engine.platform.LocalRun
@@ -184,6 +187,7 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
             val asked = user?.let { id ->
                 val job = stored(id)
                 if (job == null) orderDone()
+                graph.store.releaseStoppedRun(id)
                 job?.let { Pending(it, RunTrigger.MANUAL, RunConditions.NONE) }
             }
             val due = link.scheduler.due().filter { it.job.id != user }
@@ -252,10 +256,19 @@ internal class BackupSlice(private val graph: AgentGraph) : RunSlice {
                 stop = stop,
                 readers = { source -> readers.firstOrNull { it.accepts(source.clientPath) } ?: NobodyReads },
                 conditions = graph.conditions,
-                files = FileUploader { request, source, signal, onLocation ->
-                    val count = AtomicLong()
-                    sent[request.uploadId] = count
-                    tus.upload(request, counted(source, count), signal, onLocation)
+                files = object : FileUploader {
+                    override fun upload(
+                        request: UploadRequest,
+                        source: UploadSource,
+                        stop: StopSignal,
+                        onLocation: (String) -> Unit,
+                    ): UploadOutcome {
+                        val count = AtomicLong()
+                        sent[request.uploadId] = count
+                        return tus.upload(request, counted(source, count), stop, onLocation)
+                    }
+
+                    override fun abandon(request: UploadRequest, stop: StopSignal) = tus.abandon(request, stop)
                 },
                 limiter = limiter,
             )

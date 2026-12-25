@@ -1,5 +1,10 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.RunProgress
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.Job
+import app.devicecloud.engine.schedule.holdStoppedRuns
 import android.app.ActivityManager
 import android.app.Application
 import android.app.NotificationManager
@@ -70,6 +75,13 @@ class AgentGraph private constructor(private val context: Context, private val v
     val runGate by lazy { RunGate(store, clock, environment.processBootId) }
     internal val runControl = RunControl()
 
+    /** What the slices report, for the shell. Nobody listening, nothing is kept. */
+    internal val runProgress =
+        MutableSharedFlow<RunProgress>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** How long a stopped run keeps its notification and its component (app-android.md §7.3). */
+    internal var stopBudget = SliceLimits.OnTimeoutStopBudget
+
     /** Whether an activity of the app is on screen, one of the cases that may start a foreground service. */
     internal var appVisible: () -> Boolean = ::processVisible
 
@@ -91,10 +103,33 @@ class AgentGraph private constructor(private val context: Context, private val v
         agentUpdates(context, environment, store, notifier, clock, jobs::channel)
     }
 
-    internal fun sliceRunner() = SliceRunner(runGate, runSlice, conditions, clock, jobs::jobInfo)
+    internal fun sliceRunner() = SliceRunner(
+        runGate,
+        runSlice,
+        conditions,
+        clock,
+        jobs::jobInfo,
+        userStopped = { store.holdStoppedRuns(clock) },
+        foregroundTimedOut = { store.foregroundTimedOut(clock) },
+        onProgress = { runProgress.tryEmit(it) },
+    )
+
+    /** «Detener» of the user (§7.5): written down at once, since the process may not outlive the slice. */
+    internal fun stopByUser(): Job {
+        runControl.stop(StopReason.UserStopped)
+        return processScope.launch {
+            store.holdStoppedRuns(clock)
+            // What was still waiting for its turn is not to start by itself later.
+            store.transaction { pendingUserRuns().forEach { deletePendingUserRun(it.jobId) } }
+        }
+    }
 
     /** The shell asks on every start: a forced stop cancels the works (§7.4). */
-    fun ensurePeriodicTick() = background.ensurePeriodicTick(TICK_MINUTES)
+    fun ensurePeriodicTick() {
+        background.ensurePeriodicTick(TICK_MINUTES)
+        // The shell is on screen, which gives the quota of the foreground back.
+        processScope.launch { store.forgetForegroundTimeout() }
+    }
 
     fun configurator(confirmation: ServerConfirmation) = ShellConfigurator(
         store, ::linkedServers, OpenIdProbe(), confirmation, allowLoopbackHttp, linkLock, serverUrlCache, dialogOpen,

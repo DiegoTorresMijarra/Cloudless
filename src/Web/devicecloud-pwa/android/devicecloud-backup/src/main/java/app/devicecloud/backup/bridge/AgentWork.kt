@@ -1,5 +1,10 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.StopController
+import kotlinx.coroutines.async
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
+import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -124,6 +129,19 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val graph = AgentGraph.of(applicationContext)
         val stop = graph.runControl.open()
+        // Apart from the work, which may end before an engine that is slow to stop.
+        val run = graph.processScope.async { slice(graph, stop) }
+        try {
+            run.joinOrLetGo(stop, graph.stopBudget)
+        } catch (e: CancellationException) {
+            run.cancel()
+            withContext(NonCancellable) { run.join() }
+            throw e
+        }
+        return if (run.isCompleted && run.await().retry) Result.retry() else Result.success()
+    }
+
+    private suspend fun slice(graph: AgentGraph, stop: StopController): SliceEnd {
         var end = SliceEnd()
         try {
             runSlice(graph.runGate) { permit ->
@@ -135,7 +153,7 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
             graph.runControl.close(stop)
         }
         end.next?.let { withContext(Dispatchers.IO) { graph.background.enqueueRun(it) } }
-        return if (end.retry) Result.retry() else Result.success()
+        return end
     }
 
     private fun cancelReason(): StopReason =
@@ -144,7 +162,11 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
     private inner class WorkHost(private val graph: AgentGraph) : SliceHost {
         /** Only an exempt or visible app may start a foreground service from here (Android 12+). */
         override suspend fun promote(progress: RunProgress, jobName: String?): Boolean {
-            if (!graph.conditions.batteryOptimizationExempt() && !graph.appVisible()) return false
+            if (graph.appVisible()) {
+                graph.store.forgetForegroundTimeout()
+            } else if (!graph.conditions.batteryOptimizationExempt() || graph.store.foregroundQuotaSpent(graph.clock)) {
+                return false
+            }
             val notification = graph.runNotification(applicationContext, progress, jobName)
             return try {
                 setForeground(
@@ -163,5 +185,8 @@ class RunWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
 
         override fun update(progress: RunProgress, jobName: String?) =
             graph.postRunNotification(applicationContext, progress, jobName)
+
+        override fun withdraw() = applicationContext.getSystemService(NotificationManager::class.java)
+            .cancel(AndroidNotifier.PROGRESS_NOTIFICATION_ID)
     }
 }

@@ -64,6 +64,22 @@ enum class TickResult {
 }
 
 /**
+ * «Detener» (§7.5): the unfinished runs stay open, and each goes on at the next pauta of its Job, with its
+ * conditions, or with «Copiar ahora».
+ */
+suspend fun EngineStateStore.holdStoppedRuns(clock: EngineClock) {
+    val now = clock.wallNow().toString()
+    transaction { unfinishedRuns().forEach { putConfig(STOPPED_AT + it.jobId, now) } }
+}
+
+/** The user asked for the Job again: its stopped run goes on at once. */
+suspend fun EngineStateStore.releaseStoppedRun(jobId: String) {
+    transaction { putConfig(STOPPED_AT + jobId, null) }
+}
+
+private const val STOPPED_AT = "scheduler.stoppedAt:"
+
+/**
  * When the Jobs of the Device run (app-android.md §7.1): asks for them, keeps the copy and enqueues the work of the
  * due ones. It opens no run. A process may be new on every tick, so everything it remembers is in the store.
  */
@@ -200,6 +216,7 @@ class Scheduler(
         (before - ids).forEach {
             putConfig(REGISTERED + it, null)
             putConfig(CLOCK_ANCHOR + it, null)
+            putConfig(STOPPED_AT + it, null)
         }
         replaceJobs(copies)
         putConfig(ETAG, result.etag)
@@ -256,7 +273,11 @@ class Scheduler(
         val runs = runs(job.id)
         runs.firstOrNull { !it.phase.isFinal }?.let { open ->
             val trigger = RunTrigger.entries.firstOrNull { it.wire == open.trigger } ?: RunTrigger.SCHEDULED
-            return DueJob(job, trigger, open.kind, open.startedAt, open)
+            val stopped = instant(config(STOPPED_AT + job.id))?.takeIf { it <= now + CLOCK_SKEW }
+            if (stopped == null || job.runRequested) return DueJob(job, trigger, open.kind, open.startedAt, open)
+            // Stopped by the user: it goes on as any run of the pauta, with the conditions of its Job.
+            val at = next(job.schedule, stopped)?.takeIf { it <= now } ?: return null
+            return DueJob(job, RunTrigger.SCHEDULED, open.kind, at, open)
         }
 
         val lastStart = runs.maxOfOrNull { it.startedAt }

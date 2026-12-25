@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import app.devicecloud.backup.platform.AndroidNotifier
 import app.devicecloud.backup.platform.CopyNowStarter
@@ -20,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+private const val WAKE_TAG = "devicecloud:copy-now"
 
 /** The runs of «copy now» outlive the component that started them until they reach a safe point. */
 private val copies = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -52,14 +55,18 @@ class CopyNowService : Service() {
         }
         val stop = graph.runControl.open()
         running += stop
+        // A foreground service does not keep the CPU awake by itself.
+        val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_TAG)
+        awake.setReferenceCounted(false)
+        awake.acquire(SliceLimits.CopyNowWakeLockLimit.inWholeMilliseconds)
         copies.launch {
-            try {
-                graph.copyNow(jobId, applicationContext, stop)
-            } finally {
-                main.post {
-                    running -= stop
-                    finish()
-                }
+            val copy = launch { graph.copyNow(jobId, applicationContext, stop) }
+            // Every way out of the copy, which may go on after the service has stopped.
+            copy.invokeOnCompletion { if (awake.isHeld) awake.release() }
+            copy.joinOrLetGo(stop, graph.stopBudget)
+            main.post {
+                running -= stop
+                finish()
             }
         }
         return START_NOT_STICKY
@@ -68,6 +75,8 @@ class CopyNowService : Service() {
     /** API 35+: the service stops inside this call, and the engine ends out of the foreground (§7.3). */
     override fun onTimeout(startId: Int, fgsType: Int) {
         running.forEach { it.stop(StopReason.ForegroundTimeout) }
+        val graph = AgentGraph.of(this)
+        graph.processScope.launch { graph.store.foregroundTimedOut(graph.clock) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -102,18 +111,18 @@ class CopyNowJobService : JobService() {
         val stop = graph.runControl.open()
         running[params.jobId] = stop
         copies.launch {
-            try {
-                graph.copyNow(jobId, applicationContext, stop)
-            } finally {
-                main.post { if (running.remove(params.jobId, stop)) jobFinished(params, false) }
-            }
+            val copy = launch { graph.copyNow(jobId, applicationContext, stop) }
+            copy.joinOrLetGo(stop, graph.stopBudget)
+            main.post { if (running.remove(params.jobId, stop)) jobFinished(params, false) }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
         val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else 0
-        running.remove(params.jobId)?.stop(jobStopReason(reason))
+        val why = jobStopReason(reason)
+        running.remove(params.jobId)?.stop(why)
+        if (why == StopReason.UserStopped) AgentGraph.of(this).stopByUser()
         // What is left is enqueued as work by the run itself.
         return false
     }
@@ -121,6 +130,9 @@ class CopyNowJobService : JobService() {
 
 /** «Detener» of the notification of the run. */
 class StopRunReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) =
-        AgentGraph.of(context).runControl.stop(StopReason.UserStopped)
+    override fun onReceive(context: Context, intent: Intent) {
+        // Null when nobody broadcast it.
+        val pending: PendingResult? = goAsync()
+        AgentGraph.of(context).stopByUser().invokeOnCompletion { pending?.finish() }
+    }
 }

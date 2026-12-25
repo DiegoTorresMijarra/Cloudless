@@ -1,5 +1,19 @@
 package app.devicecloud.backup.bridge
 
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import app.devicecloud.engine.platform.PendingUserRun
+import app.devicecloud.engine.platform.JobCopy
+import android.os.Build
+import java.time.Instant
+import app.devicecloud.engine.platform.RunKind
+import app.devicecloud.engine.platform.LocalRun
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.util.ReflectionHelpers
+import kotlin.time.Duration.Companion.milliseconds
+import android.os.PersistableBundle
 import android.app.Application
 import android.app.Notification
 import android.app.job.JobParameters
@@ -39,6 +53,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -83,6 +98,8 @@ class RunPlatformTest {
             override fun addListener(listener: Runnable, executor: Executor) = executor.execute(listener)
         }
     }
+
+    private val TIMED_OUT = "foreground.timedOutAt"
 
     private fun progress() = RunProgress("job", RunPhase.Uploading, 1, 10, 100, 1000)
 
@@ -138,6 +155,47 @@ class RunPlatformTest {
         assertEquals(false to true, promotion())
     }
 
+    private fun foregroundTimedOut(ago: Duration) = runBlocking {
+        graph.store.transaction { putConfig(TIMED_OUT, Instant.now().minus(ago).toString()) }
+    }
+
+    private fun timeoutRemembered() = runBlocking { graph.store.transaction { config(TIMED_OUT) } } != null
+
+    @Test
+    fun aSpentForegroundQuotaLeavesAShortSliceThoughTheAppIsExempt() {
+        exemptFromBatteryOptimization()
+        foregroundTimedOut(Duration.ofHours(23))
+
+        assertEquals(false to true, promotion())
+        assertEquals(emptyList<ForegroundInfo>(), foreground)
+    }
+
+    @Test
+    fun theForegroundQuotaIsBackADayLater() {
+        exemptFromBatteryOptimization()
+        foregroundTimedOut(Duration.ofHours(25))
+
+        assertEquals(true to false, promotion())
+    }
+
+    @Test
+    fun aVisibleAppPromotesAgainAfterTheTimeoutAndForgetsIt() {
+        graph.appVisible = { true }
+        foregroundTimedOut(Duration.ofHours(1))
+
+        assertEquals(true to false, promotion())
+        assertEquals(false, timeoutRemembered())
+    }
+
+    @Test
+    fun theShellStartingForgetsTheTimeoutOfTheForegroundService() {
+        foregroundTimedOut(Duration.ofHours(1))
+
+        graph.ensurePeriodicTick()
+
+        await("the timeout is forgotten") { !timeoutRemembered() }
+    }
+
     @Test
     fun theNotificationStopsTheRunAndHidesItsContentOnTheLockScreen() {
         exemptFromBatteryOptimization()
@@ -157,6 +215,21 @@ class RunPlatformTest {
         StopRunReceiver().onReceive(context, Intent(context, StopRunReceiver::class.java))
 
         assertEquals(StopReason.UserStopped, stop.requested().value)
+    }
+
+    @Test
+    fun stoppingFromTheNotificationIsRememberedForTheOpenRun() {
+        val open = LocalRun(
+            "run", "job", 1, null, "scheduled", RunKind.Normal, RunPhase.Uploading, "scan", Instant.now(),
+            null, null, null,
+        )
+        runBlocking { graph.store.transaction { putRun(open) } }
+
+        StopRunReceiver().onReceive(context, Intent(context, StopRunReceiver::class.java))
+
+        await("the stop is written down") {
+            runBlocking { graph.store.transaction { config("scheduler.stoppedAt:job") } } != null
+        }
     }
 
     @Test
@@ -205,6 +278,31 @@ class RunPlatformTest {
             ).map(network::hasCapability),
         )
         assertEquals(0, works().size)
+    }
+
+    private fun userInitiated(vararg jobIds: String) = jobIds.map { jobId ->
+        CopyNowStarter(context, CopyNowJobService::class.java, CopyNowService::class.java).start(jobId)
+        context.getSystemService(JobScheduler::class.java).allPendingJobs
+            .single { it.extras.getString(CopyNowStarter.EXTRA_JOB_ID) == jobId }
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun copyNowPressedTwiceDoesNotRescheduleTheJobInProgress() {
+        val (first, second) = userInitiated("job", "job")
+
+        assertSame(first, second)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun twoJobsNeverShareTheIdOfTheirUserInitiatedJob() {
+        // "Aa" and "BB" have the same hash code.
+        userInitiated("Aa", "BB")
+
+        val pending = context.getSystemService(JobScheduler::class.java).allPendingJobs
+
+        assertEquals(2 to 2, pending.size to pending.map { it.id }.toSet().size)
     }
 
     @Test
@@ -268,9 +366,208 @@ class RunPlatformTest {
         service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         val stopped = shadowOf(service).isForegroundStopped to shadowOf(service).isStoppedBySelf
         await("the engine is told") { reason.isCompleted }
+        await("the timeout is remembered") { timeoutRemembered() }
         release.complete(Unit)
 
         assertEquals(true to true, stopped)
         assertEquals(StopReason.ForegroundTimeout, runBlocking { reason.await() })
     }
+
+    /** A slice whose engine takes long to reach a safe point once stopped. */
+    private fun slowToStop(release: CompletableDeferred<Unit>, started: CompletableDeferred<Unit>) {
+        graph.stopBudget = 50.milliseconds
+        graph.runSlice = RunSlice { _, _ ->
+            started.complete(Unit)
+            release.await()
+            SliceOutcome.Done
+        }
+    }
+
+    private fun pressStop() = StopRunReceiver().onReceive(context, Intent(context, StopRunReceiver::class.java))
+
+    private fun leaseIsTaken(): Boolean = runBlocking {
+        graph.runGate.tryAcquire(LeaseKind.Worker)?.also { graph.runGate.release(it) } == null
+    }
+
+    @Test
+    fun theServiceStopsInTimeWhenTheEngineIsSlowToStop() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val service = startCopyNow()
+        await("the slice starts") { started.isCompleted }
+
+        pressStop()
+        await("the service stops while the engine goes on") { shadowOf(service).isStoppedBySelf }
+        val seen = shadowOf(service).isForegroundStopped to leaseIsTaken()
+        release.complete(Unit)
+
+        assertEquals(true to true, seen)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theJobIsFinishedInTimeWhenTheEngineIsSlowToStop() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val service = Robolectric.buildService(CopyNowJobService::class.java).create().get()
+        val params = jobParameters(7, "job")
+        service.onStartJob(params)
+        await("the slice starts") { started.isCompleted }
+
+        pressStop()
+        await("the job is finished while the engine goes on") { shadowOf(service).isJobFinished }
+        val taken = leaseIsTaken()
+        release.complete(Unit)
+
+        assertEquals(true, taken)
+    }
+
+    @Test
+    fun theWorkEndsInTimeWhenTheEngineIsSlowToStop() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val result = java.util.concurrent.CompletableFuture<ListenableWorker.Result>()
+        val worker = Thread { result.complete(work()) }.apply { start() }
+        await("the slice starts") { started.isCompleted }
+
+        pressStop()
+        val ended = runCatching { result.get(5, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+        val taken = leaseIsTaken()
+        release.complete(Unit)
+        worker.join()
+
+        assertEquals(ListenableWorker.Result.success() to true, ended to taken)
+    }
+
+    private fun wakeLockOfCopyNow(): PowerManager.WakeLock? =
+        ShadowPowerManager.getLatestWakeLock()?.takeIf { shadowOf(it).tag == "devicecloud:copy-now" }
+
+    @Test
+    fun theServiceOfCopyNowKeepsTheDeviceAwakeOnlyWhileItCopies() {
+        var held: Boolean? = null
+        graph.runSlice = RunSlice { _, _ ->
+            held = wakeLockOfCopyNow()?.isHeld
+            SliceOutcome.Done
+        }
+
+        val service = startCopyNow()
+        await("the service stops") { shadowOf(service).isStoppedBySelf }
+        await("the lock is released") { wakeLockOfCopyNow()?.isHeld != true }
+
+        assertEquals(true, held)
+    }
+
+    @Test
+    fun theWakeLockOfCopyNowExpiresThoughTheCopyNeverEnds() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        startCopyNow()
+        await("the slice starts") { started.isCompleted }
+
+        val before = wakeLockOfCopyNow()?.isHeld
+        ShadowSystemClock.advanceBy(Duration.ofHours(6).plusSeconds(1))
+        val after = wakeLockOfCopyNow()?.isHeld
+        release.complete(Unit)
+
+        assertEquals(true to false, before to after)
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun theWakeLockOfCopyNowOutlivesTheTimeoutOfTheServiceUntilTheEngineEnds() {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        slowToStop(release, started)
+        val service = startCopyNow()
+        await("the slice starts") { started.isCompleted }
+
+        service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        val writing = wakeLockOfCopyNow()?.isHeld
+        release.complete(Unit)
+        await("the lock is released") { wakeLockOfCopyNow()?.isHeld != true }
+
+        assertEquals(true, writing)
+    }
+
+    /** JobParameters has no public constructor: only the two fields the service reads are filled. */
+    private fun jobParameters(id: Int, jobId: String): JobParameters {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe")
+            .apply { isAccessible = true }.get(null)
+        val params = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+            .invoke(unsafe, JobParameters::class.java) as JobParameters
+        ReflectionHelpers.setField(params, "jobId", id)
+        ReflectionHelpers.setField(params, "extras", PersistableBundle().apply { putString(CopyNowStarter.EXTRA_JOB_ID, jobId) })
+        return params
+    }
+
+    /** The Jobs whose «copy now» has been asked of the system, by the job of API 34+ or by the service. */
+    private fun askedToCopy(): Set<String?> = if (Build.VERSION.SDK_INT >= 34) {
+        context.getSystemService(JobScheduler::class.java).allPendingJobs
+            .map { it.extras.getString(CopyNowStarter.EXTRA_JOB_ID) }.toSet()
+    } else {
+        generateSequence { shadowOf(context).nextStartedService }
+            .map { it.getStringExtra(CopyNowStarter.EXTRA_JOB_ID) }.toSet()
+    }
+
+    private fun jobsOfTheDevice() = runBlocking {
+        graph.store.transaction {
+            replaceJobs(
+                listOf("job" to true, "other" to true, "off" to false)
+                    .map { (id, enabled) -> JobCopy(id, 1, enabled, "{}", Instant.EPOCH) },
+            )
+        }
+    }
+
+    @Test
+    fun copiesNowTheJobThePageNames() {
+        jobsOfTheDevice()
+
+        runBlocking { AgentRunCommands(graph).runNow("other") }
+
+        assertEquals(setOf<String?>("other"), askedToCopy())
+    }
+
+    @Test
+    fun copiesNowEveryEnabledJobWhenThePageNamesNone() {
+        jobsOfTheDevice()
+
+        runBlocking { AgentRunCommands(graph).runNow(null) }
+
+        assertEquals(setOf<String?>("job", "other"), askedToCopy())
+    }
+
+    @Test
+    fun stopsWhatRunsAndWhatWasAskedForWhenThePageSaysSo() {
+        val stop = graph.runControl.open()
+        runBlocking { graph.store.transaction { putPendingUserRun(PendingUserRun("other", Instant.EPOCH)) } }
+
+        runBlocking { AgentRunCommands(graph).stop() }
+
+        assertEquals(StopReason.UserStopped, stop.requested().value)
+        assertEquals(emptyList<PendingUserRun>(), runBlocking { graph.store.transaction { pendingUserRuns() } })
+    }
+
+    @Test
+    fun handsTheProgressOfASliceToTheShell() {
+        val reported = RunProgress("job", RunPhase.Uploading, 2, 5, 20, 50)
+        val heard = mutableListOf<RunProgress>()
+        graph.runSlice = RunSlice { _, execution ->
+            execution.reportProgress(reported)
+            SliceOutcome.Done
+        }
+
+        runBlocking {
+            val listening = launch(Dispatchers.Unconfined) { graph.runProgress.collect { heard.add(it) } }
+            graph.copyNow("job", context, graph.runControl.open())
+            yield()
+            listening.cancel()
+        }
+
+        assertEquals(listOf(reported), heard)
+    }
 }
+

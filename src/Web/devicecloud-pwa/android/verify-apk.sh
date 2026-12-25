@@ -28,7 +28,7 @@ grep -qx "\(sdkVersion\|minSdkVersion\):'29'" "$work/badging" || fail "minSdk is
 grep -qx "targetSdkVersion:'36'" "$work/badging" || fail "targetSdk is not 36"
 grep -qx "uses-permission: name='android.permission.ACCESS_MEDIA_LOCATION'" "$work/badging" || fail "ACCESS_MEDIA_LOCATION is not declared"
 grep -q "Class descriptor  : 'Lapp/devicecloud/android/MainActivity;'" "$work/dex" || fail "dex dump has no MainActivity"
-for permission in FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC RUN_USER_INITIATED_JOBS REQUEST_IGNORE_BATTERY_OPTIMIZATIONS; do
+for permission in FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC RUN_USER_INITIATED_JOBS REQUEST_IGNORE_BATTERY_OPTIMIZATIONS WAKE_LOCK; do
   grep -qx "uses-permission: name='android.permission.$permission'" "$work/badging" || fail "$permission is not declared"
 done
 "$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > "$work/manifest"

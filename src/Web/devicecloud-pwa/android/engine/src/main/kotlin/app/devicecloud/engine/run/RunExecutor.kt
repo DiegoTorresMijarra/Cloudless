@@ -57,14 +57,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** One file through tus; `TusUploader::upload` is the real one. */
-fun interface FileUploader {
+interface FileUploader {
     fun upload(request: UploadRequest, source: UploadSource, stop: StopSignal, onLocation: (String) -> Unit): UploadOutcome
 
     /**
      * Gives up the upload of an entry that will not be sent: the resource it may hold counts against the open uploads of
      * the Device until the server drops it. It may fail with an `IOException`.
      */
-    fun abandon(request: UploadRequest, stop: StopSignal) {}
+    fun abandon(request: UploadRequest, stop: StopSignal)
 }
 
 sealed interface RunOutcome {
@@ -258,7 +258,13 @@ class RunExecutor(
         gate.transaction(permit) {
             if (report.issues.size < MAX_REPORT_ISSUES) confirmLinks(run, report)
             forgetDeletions(job)
-            deleteStatusNote("$QUOTA_EXCEEDED:${run.jobId}")
+            // With a file left out for the quota, the Device is still short of it: the accepted plan
+            // had removed the note, and one refused upload of a live Run writes none.
+            if (report.issues.any { it.code == QUOTA_EXCEEDED }) {
+                putStatusNote(quotaNote(run.jobId, null, clock.wallNow()))
+            } else {
+                deleteStatusNote("$QUOTA_EXCEEDED:${run.jobId}")
+            }
             putRun(done)
         }
         val more = gate.transaction(permit) { pendingPlan(run.jobId, null, 1).isNotEmpty() }

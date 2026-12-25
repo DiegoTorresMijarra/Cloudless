@@ -13,6 +13,9 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.storage.StorageManager
 import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.provider.MediaStore.Files.FileColumns
 import java.io.File
 import java.io.IOException
@@ -104,6 +107,16 @@ internal class AndroidMediaPlatform(private val context: Context) : MediaPlatfor
     override fun list(volume: String, folder: String): List<String>? = file(volume, folder)?.list()?.toList()
 
     override fun isDirectory(volume: String, path: String): Boolean = file(volume, path)?.isDirectory == true
+
+    override fun exists(volume: String, path: String): Boolean? {
+        val file = file(volume, path) ?: return null
+        return try {
+            Os.lstat(file.path)
+            true
+        } catch (failure: ErrnoException) {
+            if (failure.errno == OsConstants.ENOENT) false else null
+        }
+    }
 
     private fun file(volume: String, path: String): File? =
         root(volume)?.let { if (path.isEmpty()) it else File(it, path) }

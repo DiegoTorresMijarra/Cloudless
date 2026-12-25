@@ -229,6 +229,50 @@ class MediaStoreSourceReaderTest {
         assertEquals(mapOf("a.jpg" to MissingCheck.Missing), result)
     }
 
+    private fun confirm(folder: String, vararg names: String, cache: ProbeCache) =
+        runBlocking { reader.confirmMissing(source, folder, names.toSet(), cache) }
+
+    @Test
+    fun aFileThatTheIndexHidesIsStillPresent() {
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg")
+        val cache = ProbeCache(mapOf(source to identity()))
+        files.hideFromIndex(PRIMARY, "DCIM/a.jpg")
+        files.delete(PRIMARY, "DCIM/b.jpg")
+
+        assertEquals(
+            mapOf("a.jpg" to MissingCheck.Present, "b.jpg" to MissingCheck.Missing),
+            confirm("interno/DCIM", "a.jpg", "b.jpg", cache = cache),
+        )
+    }
+
+    @Test
+    fun aFileWhoseStatusCannotBeReadIsNotMissing() {
+        write("DCIM/a.jpg")
+        val cache = ProbeCache(mapOf(source to identity()))
+        files.delete(PRIMARY, "DCIM/a.jpg")
+        platform.unreadableStatus += PRIMARY to "DCIM/a.jpg"
+
+        assertEquals(mapOf("a.jpg" to MissingCheck.Unknown), confirm("interno/DCIM", "a.jpg", cache = cache))
+    }
+
+    @Test
+    fun aBaselineOfOnlyTheAbsentCardLeavesTheOtherVolumesUsable() {
+        files.mount(CARD)
+        val baseline = RootIdentity(volumes = mapOf(CARD to identity().volumes.getValue(CARD)))
+        files.unmount(CARD)
+
+        assertEquals(setOf(CARD), ok(baseline).absentVolumes)
+    }
+
+    @Test
+    fun withoutAnyMountedVolumeTheSourceIsNotFound() {
+        val baseline = identity()
+        files.unmount(PRIMARY)
+
+        assertEquals(SourceProbe.NotFound, probe(baseline))
+    }
+
     @Test
     fun theDateAddedStandsInForAMissingModificationDate() {
         val rows = listOf(MediaRow(1, "DCIM", "a.jpg", 1, null, 100, false), MediaRow(2, "DCIM", "b.jpg", 1, 0, null, false))
@@ -267,5 +311,17 @@ class MediaStoreSourceReaderTest {
         val content = runBlocking { reader.openRead(source, "sd-$CARD/DCIM/a.jpg") }.use { it.stream.readBytes() }
 
         assertEquals("from the card", String(content))
+    }
+
+    @Test
+    fun theVolumeOfAPathIsTheOneTheScanGivesItsEntries() {
+        files.mount(CARD)
+        write("DCIM/a.jpg")
+        write("DCIM/b.jpg", CARD)
+
+        val found = entries().filter { it.type == EntryType.File }
+
+        assertEquals(listOf(PRIMARY, CARD), found.map { reader.volumeOf(it.relativePath) })
+        assertEquals(found.map { it.volume }, found.map { reader.volumeOf(it.relativePath) })
     }
 }

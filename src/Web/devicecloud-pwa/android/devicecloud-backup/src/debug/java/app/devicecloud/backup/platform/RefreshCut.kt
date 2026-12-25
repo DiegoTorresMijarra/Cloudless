@@ -23,7 +23,17 @@ internal class DieBeforeSavingRefresh(
     },
 ) : CredentialStore by delegate {
     override suspend fun save(credential: StoredCredential) {
+        if (marker.exists() && isRotation(credential)) {
+            marker.delete()
+            die()
+        }
         delegate.save(credential)
+    }
+
+    /** The same Device with another refresh token; a first link or a relink is not. */
+    private suspend fun isRotation(credential: StoredCredential): Boolean {
+        val stored = delegate.load() ?: return false
+        return stored.deviceId == credential.deviceId && stored.refreshToken != credential.refreshToken
     }
 
     companion object {

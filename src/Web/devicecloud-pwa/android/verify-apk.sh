@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks the debug APK against issue 0224: minSdk 29, targetSdk 36 and no classes of the org.json artifact (U4).
+# Checks the debug APK against issue 0224: minSdk 29, targetSdk 36 and no classes of the org.json artifact (U4);
+# it must also carry the cut point of the end-to-end tests (issue 0255).
 # With --release, the APK a release signs (issue 0252): the same, its version, and nothing of debug builds.
 #
 #   verify-apk.sh [apk]
@@ -42,7 +43,15 @@ for service in app.devicecloud.backup.bridge.CopyNowService androidx.work.impl.f
   ' "$work/manifest" || fail "$service is not a dataSync foreground service"
 done
 if grep -q "Class descriptor  : 'Lorg/json/" "$work/dex"; then fail "the APK packages org.json classes"; fi
-if [ -n "$version_name" ]; then
+# The cut point of issue 0255 (kill the process before saving a refresh) is only in debug builds. Looking for its
+# marker in the debug APK too shows that the search would find it in the release one.
+unzip -p "$apk" 'classes*.dex' > "$work/classes"
+cut=absent
+if grep -aq 'die-before-saving-refresh' "$work/classes"; then cut=present; fi
+if [ -z "$version_name" ]; then
+  [ "$cut" = present ] || fail "the debug APK lacks the refresh cut point the end-to-end tests use"
+else
+  [ "$cut" = absent ] || fail "the APK carries the refresh cut point of debug builds"
   grep -q "^package: .* versionCode='$version_code' versionName='$version_name' " "$work/badging" || fail "unexpected version"
   if grep -q '^application-debuggable' "$work/badging"; then fail "the APK is debuggable"; fi
   "$build_tools/aapt2" dump resources "$apk" > "$work/resources"

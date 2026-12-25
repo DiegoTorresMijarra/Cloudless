@@ -1,5 +1,7 @@
 package app.devicecloud.engine.session
 
+import app.devicecloud.engine.platform.JobCopy
+import java.time.Instant
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.toJavaDuration
 import kotlinx.coroutines.runBlocking
@@ -111,5 +113,24 @@ class DeviceSessionUnlinkTest {
         assertGone(session)
         assertTrue(runCatching { session.accessToken() }.exceptionOrNull() is NotLinked)
         assertNull(h.store.refreshToken())
+    }
+
+    @Test
+    fun `nothing the scheduler waited for or counted survives the unlink`() {
+        val keys = listOf(
+            "scheduler.jobsEtag", "scheduler.uploadBandwidthLimit", "scheduler.deviceId",
+            "scheduler.queryHold", "scheduler.runHold", "scheduler.registeredAt:job", "scheduler.clockAnchor:job",
+        )
+        val session = linked()
+        runBlocking {
+            h.db.transaction {
+                replaceJobs(listOf(JobCopy("job", 1, true, "{}", Instant.parse("2026-03-04T05:06:07Z"))))
+                keys.forEach { putConfig(it, "account A") }
+            }
+        }
+
+        assertNull(unlink(session, UnlinkMode.Local))
+
+        assertEquals(emptyList<String>(), runBlocking { h.db.transaction { keys.filter { config(it) != null } } })
     }
 }

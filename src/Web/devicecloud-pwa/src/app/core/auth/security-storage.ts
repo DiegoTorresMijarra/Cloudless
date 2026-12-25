@@ -1,6 +1,16 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { AbstractSecurityStorage } from 'angular-auth-oidc-client';
+import { SHELL, ShellState } from '../../shared/native/shell';
 import { AuthTabChannel, AuthTabMessage, createBroadcastTabChannel } from './tab-channel';
+
+/** Origin of a server address, to compare addresses; the address itself when it is not a URL. */
+export function originOf(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
+  }
+}
 
 /** `configId` of the only OIDC configuration of the PWA. */
 export const AUTH_CONFIG_ID = 'dc';
@@ -62,7 +72,8 @@ export interface TokenResponse {
  */
 @Injectable({
   providedIn: 'root',
-  useFactory: () => new DeviceCloudSecurityStorage(window.localStorage, window.sessionStorage, createBroadcastTabChannel()),
+  useFactory: () =>
+    new DeviceCloudSecurityStorage(window.localStorage, window.sessionStorage, createBroadcastTabChannel(), serverOf(inject(SHELL))),
 })
 export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, RefreshState {
   private memory = new Map<string, Blob>();
@@ -76,6 +87,7 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     private readonly server: ServerAddresses | null = null,
   ) {
     channel.subscribe((message) => this.onMessage(message));
+    this.dropSessionOfAnotherServer();
   }
 
   read(key: string): string | null {
@@ -111,6 +123,7 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     const previous = this.accessTokenOf(key);
     this.store(this.local, key, shared);
     this.store(this.session, key, tab);
+    if (this.server && key === AUTH_CONFIG_ID && this.refreshToken()) this.local.setItem(SERVER_KEY, this.server.current);
     if (Object.keys(memory).length > 0) this.memory.set(key, memory);
     else this.memory.delete(key);
 
@@ -127,6 +140,7 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     this.local.removeItem(storageKey(key));
     this.session.removeItem(storageKey(key));
     this.memory.delete(key);
+    if (key === AUTH_CONFIG_ID) this.local.removeItem(SERVER_KEY);
   }
 
   clear(): void {
@@ -222,6 +236,16 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     }
   }
 
+  /**
+   * In the app, a refresh token is only for the server that issued it: a Session of a server that is not configured
+   * any more (or stored without saying which) is forgotten here, before anything can be sent.
+   */
+  private dropSessionOfAnotherServer(): void {
+    if (!this.server || !this.refreshToken()) return;
+    const stored = this.local.getItem(SERVER_KEY);
+    if (!stored || !this.server.configured.includes(stored)) this.remove(AUTH_CONFIG_ID);
+  }
+
   private adopt(accessToken: string, expiresAt: number): void {
     if (expiresAt <= Date.now()) return;
     const current = this.accessToken();
@@ -251,6 +275,15 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
     if (Object.keys(blob).length === 0) storage.removeItem(storageKey(key));
     else storage.setItem(storageKey(key), JSON.stringify(blob));
   }
+}
+
+/** Origin of the server that issued the stored Session (only in the app: a browser already stores per origin). */
+const SERVER_KEY = 'dc.auth.server';
+
+/** The server of the app, or null in the browser. */
+function serverOf(shell: ShellState): ServerAddresses | null {
+  if (!shell.native || !shell.apiBaseUrl) return null;
+  return { current: originOf(shell.apiBaseUrl), configured: shell.serverUrls.map(originOf) };
 }
 
 function storageKey(configId: string): string {

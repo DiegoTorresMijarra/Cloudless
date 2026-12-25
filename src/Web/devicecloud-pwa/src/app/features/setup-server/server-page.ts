@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { DeviceCloudSecurityStorage, originOf } from '../../core/auth/security-storage';
 import { BROWSER_LOCATION } from '../../core/browser';
 import { UserMessage } from '../../core/http/error-messages';
 import { bridgeErrorCode } from '../../shared/native/bridge';
@@ -12,7 +14,7 @@ import { describeBridgeError } from '../../core/http/error-messages';
 @Component({
   selector: 'app-server-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, AuthLayout, FormError],
+  imports: [ReactiveFormsModule, RouterLink, AuthLayout, FormError],
   template: `
     <app-auth-layout>
       <h1 i18n>Conectar con tu servidor</h1>
@@ -55,6 +57,10 @@ import { describeBridgeError } from '../../core/http/error-messages';
           de CA.
         </p>
         <app-form-error [message]="error()" />
+        @if (linked()) {
+          <p i18n>Este móvil está vinculado a tu servidor actual. Desvincúlalo antes de cambiar de servidor.</p>
+          <a i18n class="dc-touch underline" routerLink="/this-device/unlink">Desvincular este móvil</a>
+        }
         <button i18n class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Conectar</button>
       </form>
     </app-auth-layout>
@@ -64,6 +70,7 @@ export class ServerPage {
   private readonly bridge = inject(DEVICE_CLOUD_BACKUP);
   private readonly location = inject(BROWSER_LOCATION);
   private readonly current = inject(SHELL).serverUrls;
+  private readonly session = inject(DeviceCloudSecurityStorage);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     url: [this.current[0] ?? ''],
@@ -71,6 +78,8 @@ export class ServerPage {
   });
   protected readonly busy = signal(false);
   protected readonly error = signal<UserMessage | null>(null);
+  /** The app refused the change: the phone is linked. */
+  protected readonly linked = signal(false);
 
   protected async submit(): Promise<void> {
     if (this.busy()) return;
@@ -82,13 +91,19 @@ export class ServerPage {
       return;
     }
     this.error.set(null);
+    this.linked.set(false);
     this.busy.set(true);
     try {
       await this.bridge.configureServer(altUrl ? { url, altUrl } : { url });
+      const known = this.current.map(originOf);
+      // An address the app did not have may be another server: its Session is not sent there.
+      if (![url, ...(altUrl ? [altUrl] : [])].map(originOf).every((origin) => known.includes(origin))) this.session.clear();
       // The whole page: the server is read before the application starts.
       this.location.assign('/');
     } catch (failure) {
-      this.error.set({ text: describeBridgeError(bridgeErrorCode(failure)), details: [] });
+      const code = bridgeErrorCode(failure);
+      this.linked.set(code === 'server_change_requires_unlink');
+      this.error.set({ text: describeBridgeError(code), details: [] });
       this.busy.set(false);
     }
   }

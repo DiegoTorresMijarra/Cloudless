@@ -688,6 +688,40 @@ class BackupSliceTest {
     }
 
     @Test
+    fun theSameProcessGoesOnCopyingOnceTheServerTakesTheAppAgain() {
+        server.jobs = listOf(server.job(JOB, PHOTOS))
+        refresh()
+        var refusing = true
+        server.override = { request ->
+            val protocol = request.requestUrl!!.encodedPath.startsWith("/api/backup/")
+            if (refusing && protocol) server.problem(426, "protocol_unsupported") else null
+        }
+        val version = graph.environment.appVersion
+        copyNow(JOB)
+        assertTrue("No alert: ${server.requests}", alert(AlertKind.ProtocolUnsupported, version) != null)
+
+        // Still refused: each tick asks for the Jobs once, and nothing else.
+        repeat(2) {
+            val before = server.requests.size
+            runBlocking { graph.jobs.tick() }
+            assertEquals(
+                listOf("GET /api/backup/device/jobs"),
+                server.requests.drop(before).filterNot { "/connect/token" in it },
+            )
+        }
+
+        refusing = false
+        runBlocking { graph.jobs.tick() }
+
+        assertEquals(false, protocolRefused())
+        assertEquals(null, alert(AlertKind.ProtocolUnsupported, version))
+        runTheWork()
+        assertEquals(listOf(JOB), server.completed)
+        assertEquals(setOf("a.jpg", "b.jpg"), server.uploaded.toSet())
+        assertEquals(emptyList<String>(), server.violations)
+    }
+
+    @Test
     fun aRefusalOfAnOlderVersionOfTheAppIsForgotten() = runBlocking {
         graph.store.transaction {
             putStatusNote(StatusNote("protocolUnsupported", Severity.Error, """{"appVersion":"0.0.1"}""", Instant.now()))

@@ -559,7 +559,7 @@ class SchedulerTest {
         background.runs.clear()
         asked.clear()
 
-        listOf(SessionState.RelinkRequired, SessionState.ProtocolUnsupported, SessionState.None, SessionState.LinkPendingConfirmation)
+        listOf(SessionState.RelinkRequired, SessionState.None, SessionState.LinkPendingConfirmation)
             .forEach {
                 state = it
                 assertEquals(TickResult.Done, tick())
@@ -592,7 +592,7 @@ class SchedulerTest {
     }
 
     @Test
-    fun aServerThatNoLongerAcceptsTheAppIsNotAskedOnEveryTick() {
+    fun aServerThatNoLongerAcceptsTheAppIsAskedOnceOnEachTick() {
         serve(job())
         ranAgo(61)
         tick()
@@ -600,22 +600,23 @@ class SchedulerTest {
         asked.clear()
         failure = ProtocolException(426, "protocol_unsupported")
         tick()
+        state = SessionState.ProtocolUnsupported
+        minutes(15)
+        assertEquals(TickResult.Done, tick())
+        assertEquals(2, asked.size)
         minutes(15)
         tick()
-        assertEquals(1, asked.size)
+        assertEquals(3, asked.size)
         assertEquals(emptyList<RunRequest>(), background.runs)
 
-        // The app can ask, a day later the tick asks again, and an update asks at once.
-        runBlocking { scheduler().refresh() }
-        assertEquals(2, asked.size)
-        clock.advance(Duration.ofDays(1))
-        tick()
-        assertEquals(3, asked.size)
-        appVersion = "1.1"
+        // The server takes this app again: the next tick runs what is due, without a restart or an update.
         failure = null
+        minutes(15)
         tick()
+
         assertEquals(4, asked.size)
         assertEquals(1, background.runs.size)
+        assertEquals(false, runBlocking { store.transaction { statusNotes().any { it.key == "protocolUnsupported" } } })
     }
 
     @Test

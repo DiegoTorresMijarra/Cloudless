@@ -73,13 +73,51 @@ class ChannelSessionTest {
         assertEquals("protocol_unsupported", harness.channel.fails("GET", "api/backup/device/jobs").code)
 
         assertEquals("protocol_unsupported", harness.channel.protocolUnsupported?.code)
-        for (route in listOf("api/backup/device/jobs", "uploads/u1", "api/devices/me/unlink")) {
+        for (route in listOf("api/backup/runs", "uploads/u1", "api/devices/me/unlink")) {
             assertEquals(route, "protocol_unsupported", harness.channel.fails("GET", route).code)
         }
-        assertEquals("protocol_unsupported", harness.channel.fails("POST", "connect/token").code)
+        assertEquals("protocol_unsupported", harness.channel.fails("POST", "api/backup/device/jobs").code)
         assertEquals(1, arrivals.size)
         assertEquals(200, harness.channel.get("api/agent-releases"))
         assertEquals(200, harness.channel.get("api/agent-releases/packages/app.apk"))
         assertEquals(3, arrivals.size)
+    }
+
+    @Test
+    fun after_a_426_the_query_of_jobs_still_goes_out_and_another_426_keeps_the_rest_closed() {
+        harness.server.answer(426, """{"code":"protocol_unsupported"}""")
+        harness.channel.fails("GET", "api/backup/device/jobs")
+        harness.server.answer(426, """{"code":"protocol_unsupported"}""")
+
+        harness.channel.fails("GET", "api/backup/device/jobs")
+
+        assertEquals("The query reached the server again", 2, arrivals.size)
+        harness.channel.fails("GET", "uploads/u1")
+        assertEquals(2, arrivals.size)
+        assertEquals("protocol_unsupported", harness.channel.protocolUnsupported?.code)
+    }
+
+    @Test
+    fun the_token_the_query_needs_is_asked_on_a_closed_channel_and_says_nothing_of_the_protocol() {
+        harness.server.answer(426, """{"code":"protocol_unsupported"}""")
+        harness.channel.fails("GET", "api/backup/device/jobs")
+
+        assertEquals(200, harness.channel.outcome("POST", "connect/token"))
+
+        assertEquals("protocol_unsupported", harness.channel.protocolUnsupported?.code)
+    }
+
+    @Test
+    fun an_accepted_query_of_jobs_opens_the_channel_again() {
+        for (status in listOf(200, 304)) {
+            harness.server.answer(426, """{"code":"protocol_unsupported"}""")
+            harness.channel.fails("GET", "api/backup/device/jobs")
+            harness.server.answer(status, "")
+
+            assertEquals(status, harness.channel.outcome("GET", "api/backup/device/jobs"))
+
+            assertNull("After a $status", harness.channel.protocolUnsupported)
+            assertEquals(200, harness.channel.get("uploads/u1"))
+        }
     }
 }

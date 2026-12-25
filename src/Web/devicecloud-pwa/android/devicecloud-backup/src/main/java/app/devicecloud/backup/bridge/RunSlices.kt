@@ -157,7 +157,11 @@ internal class SliceRunner(
         }
 
         suspend fun slices(first: RunPermit): SliceEnd = coroutineScope {
-            val heartbeat = launch { gate.keepAlive(first, heartbeatWait) }
+            val heartbeat = launch {
+                gate.keepAlive(first, heartbeatWait)
+                // It only returns when the lease is another's, and two Executions must never run at once.
+                stop.stop(StopReason.SystemStopped)
+            }
             val conditions = launch {
                 while (true) {
                     recheckWait(SliceLimits.ConditionRecheckInterval)

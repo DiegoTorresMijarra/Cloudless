@@ -12,6 +12,12 @@ export const NATIVE_PLATFORM: NativePlatform = {
     getShellConfig: notAvailable,
     configureServer: notAvailable,
     openAuthorization: notAvailable,
+    getDeviceStatus: () => Promise.reject(new Error('not implemented')),
+    link: () => Promise.reject(new Error('not implemented')),
+    unlink: () => Promise.reject(new Error('not implemented')),
+    refreshJobs: () => Promise.reject(new Error('not implemented')),
+    runNow: () => Promise.reject(new Error('not implemented')),
+    stopRun: () => Promise.reject(new Error('not implemented')),
     addListener: notAvailable,
   },
 };

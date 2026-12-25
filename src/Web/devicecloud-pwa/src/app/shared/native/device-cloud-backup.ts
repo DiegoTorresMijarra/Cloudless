@@ -11,5 +11,11 @@ export const deviceCloudBackup: DeviceCloudBackup = {
   getShellConfig: () => plugin.getShellConfig(),
   configureServer: (servers) => plugin.configureServer(servers),
   openAuthorization: (options) => plugin.openAuthorization(options),
-  addListener: (event, listener) => plugin.addListener(event, listener),
+  getDeviceStatus: () => Promise.reject(new Error('not implemented')),
+  link: () => Promise.reject(new Error('not implemented')),
+  unlink: () => Promise.reject(new Error('not implemented')),
+  refreshJobs: () => Promise.reject(new Error('not implemented')),
+  runNow: () => Promise.reject(new Error('not implemented')),
+  stopRun: () => Promise.reject(new Error('not implemented')),
+  addListener: ((event: never, listener: never) => plugin.addListener(event, listener)) as DeviceCloudBackup['addListener'],
 };

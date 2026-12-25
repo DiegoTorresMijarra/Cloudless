@@ -1,10 +1,18 @@
+import { bridgeErrorData, linkRejectionRevoked } from './bridge';
 import { deviceCloudBackup } from './device-cloud-backup';
+import { NATIVE_PLATFORM } from './native-platform';
 
 const plugin = vi.hoisted(() => ({
   names: [] as string[],
   getShellConfig: vi.fn(async () => ({ configured: false, serverUrls: [], appVersion: '1.0.0', versionCode: 1 })),
   configureServer: vi.fn(async () => undefined),
   openAuthorization: vi.fn(async () => undefined),
+  getDeviceStatus: vi.fn(async () => ({ jobs: [] })),
+  link: vi.fn(async () => ({ deviceId: 'device-1' })),
+  unlink: vi.fn(async () => undefined),
+  refreshJobs: vi.fn(async () => undefined),
+  runNow: vi.fn(async () => undefined),
+  stopRun: vi.fn(async () => undefined),
   addListener: vi.fn(async () => ({ remove: async () => undefined })),
 }));
 
@@ -31,8 +39,49 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
     expect(plugin.openAuthorization).toHaveBeenCalledWith({ url: 'https://nas.local/connect/authorize?state=s' });
   });
 
+  it('forwards the engine methods (issue 0246)', async () => {
+    expect((await deviceCloudBackup.getDeviceStatus()).jobs).toEqual([]);
+    expect(await deviceCloudBackup.link({ code: 'code-1', deviceName: 'Pixel' })).toEqual({ deviceId: 'device-1' });
+    await deviceCloudBackup.unlink({ mode: 'revoke' });
+    await deviceCloudBackup.refreshJobs();
+    await deviceCloudBackup.runNow({ jobId: 'job-1' });
+    await deviceCloudBackup.stopRun();
+    expect(plugin.link).toHaveBeenCalledWith({ code: 'code-1', deviceName: 'Pixel' });
+    expect(plugin.unlink).toHaveBeenCalledWith({ mode: 'revoke' });
+    expect(plugin.refreshJobs).toHaveBeenCalled();
+    expect(plugin.runNow).toHaveBeenCalledWith({ jobId: 'job-1' });
+    expect(plugin.stopRun).toHaveBeenCalled();
+  });
+
   it('is a plain object: Angular must not find hooks or `then` on the plugin proxy', () => {
     expect(Object.getPrototypeOf(deviceCloudBackup)).toBe(Object.prototype);
-    expect(Object.keys(deviceCloudBackup).sort()).toEqual(['addListener', 'configureServer', 'getShellConfig', 'openAuthorization']);
+    expect(Object.keys(deviceCloudBackup).sort()).toEqual([
+      'addListener',
+      'configureServer',
+      'getDeviceStatus',
+      'getShellConfig',
+      'link',
+      'openAuthorization',
+      'refreshJobs',
+      'runNow',
+      'stopRun',
+      'unlink',
+    ]);
+  });
+});
+
+describe('the bridge in the browser (issue 0246)', () => {
+  it.each(['getDeviceStatus', 'link', 'unlink', 'refreshJobs', 'runNow', 'stopRun'] as const)('answers notAvailable to %s', async (method) => {
+    const call = NATIVE_PLATFORM.bridge[method] as (options: unknown) => Promise<unknown>;
+    await expect(call({})).rejects.toMatchObject({ code: 'notAvailable' });
+  });
+});
+
+describe('the data of a rejected call (issue 0246)', () => {
+  it('tells whether a rejected link was revoked in the server', () => {
+    expect(linkRejectionRevoked({ code: 'link_rejected', data: { revoked: false } })).toBe(false);
+    expect(linkRejectionRevoked({ code: 'link_rejected', data: { revoked: true } })).toBe(true);
+    expect(linkRejectionRevoked({ code: 'network' })).toBeNull();
+    expect(bridgeErrorData({ data: { credentialState: 'relink_required' } })).toEqual({ credentialState: 'relink_required' });
   });
 });

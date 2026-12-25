@@ -164,7 +164,7 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
   unknown_sources_not_allowed: $localize`Permite «instalar apps desconocidas» para esta app en los ajustes de Android y vuelve a intentarlo`,
 };
 
-export function describeBridgeError(code: string | null): string {
+export function describeBridgeError(code: string | null, _data?: { readonly revoked?: boolean } | null): string {
   return (code !== null ? BRIDGE_MESSAGES[code] : undefined) ?? $localize`No se pudo guardar la dirección del servidor`;
 }
 

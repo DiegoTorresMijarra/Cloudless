@@ -14,6 +14,7 @@ function android(getShellConfig: DeviceCloudBackup['getShellConfig']): NativePla
   return {
     native: true,
     bridge: {
+      ...NATIVE_PLATFORM.bridge,
       getShellConfig,
       configureServer: () => Promise.resolve(),
       openAuthorization: () => Promise.resolve(),
@@ -24,7 +25,7 @@ function android(getShellConfig: DeviceCloudBackup['getShellConfig']): NativePla
 
 describe('shell configuration read before the start (issue 0244)', () => {
   it('in the browser changes nothing and does not call the bridge', async () => {
-    const bridge = { getShellConfig: vi.fn(), configureServer: vi.fn(), openAuthorization: vi.fn(), addListener: vi.fn() };
+    const bridge = { ...NATIVE_PLATFORM.bridge, getShellConfig: vi.fn() };
     expect(await readShell({ native: false, bridge })).toEqual(BROWSER_SHELL);
     expect(bridge.getShellConfig).not.toHaveBeenCalled();
   });

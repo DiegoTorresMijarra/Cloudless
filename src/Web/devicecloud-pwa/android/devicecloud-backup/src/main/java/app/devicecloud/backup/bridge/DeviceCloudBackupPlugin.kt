@@ -1,5 +1,10 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.RunProgress
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlin.time.Duration.Companion.seconds
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
@@ -36,6 +41,9 @@ class ShellHost(
     /** Outlives the activity: a link that waits for its answer has to end confirmed or rejected. */
     val linkScope: CoroutineScope = scope,
     val runControl: RunCommands? = null,
+    val runProgress: Flow<RunProgress> = emptyFlow(),
+    /** Between two `runProgress` events (§9). */
+    val progressGap: suspend () -> Unit = { delay(1.seconds) },
 )
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */

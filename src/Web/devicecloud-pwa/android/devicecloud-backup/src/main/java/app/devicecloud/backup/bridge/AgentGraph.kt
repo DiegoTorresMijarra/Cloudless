@@ -1,5 +1,8 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.RunProgress
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.Job
 import app.devicecloud.engine.schedule.holdStoppedRuns
 import android.app.ActivityManager
@@ -71,6 +74,10 @@ class AgentGraph private constructor(private val context: Context, private val v
     }
     val runGate by lazy { RunGate(store, clock, environment.processBootId) }
     internal val runControl = RunControl()
+
+    /** What the slices report, for the shell. Nobody listening, nothing is kept. */
+    internal val runProgress =
+        MutableSharedFlow<RunProgress>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** How long a stopped run keeps its notification and its component (app-android.md §7.3). */
     internal var stopBudget = SliceLimits.OnTimeoutStopBudget

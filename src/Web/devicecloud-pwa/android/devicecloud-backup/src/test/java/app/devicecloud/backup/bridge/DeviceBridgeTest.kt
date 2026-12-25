@@ -1,5 +1,9 @@
 package app.devicecloud.backup.bridge
 
+import app.devicecloud.engine.platform.RunProgress
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import app.devicecloud.engine.http.AgentIdentity
 import app.devicecloud.engine.http.ServerAddresses
 import app.devicecloud.engine.platform.LocalRun
@@ -73,6 +77,8 @@ class DeviceBridgeTest {
     private var configured = true
     private var supported = true
     private var missing = emptyMap<String, List<String>>()
+    private val progress = MutableSharedFlow<RunProgress>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val gap = Channel<Unit>()
     private var runControl: RunCommands? = null
     private val plugin by lazy { plugin() }
 
@@ -100,6 +106,8 @@ class DeviceBridgeTest {
                 status = report::read,
                 linkScope = CoroutineScope(Dispatchers.Default),
                 runControl = runControl,
+                runProgress = progress,
+                progressGap = { gap.receive() },
             )
         }
     }
@@ -460,5 +468,23 @@ class DeviceBridgeTest {
         RecordingCall().also(plugin::stopRun).await()
 
         assertEquals(listOf("job-1", "stop"), asked)
+    }
+
+    @Test
+    fun tellsThePageTheProgressOfTheRunAtMostOncePerGap() {
+        val listener = RecordingCall(data("eventName" to "runProgress")).also(plugin::addListener)
+        plugin.load()
+        fun report(files: Long) = progress.tryEmit(RunProgress("job-1", RunPhase.Uploading, files, 9, files * 10, 90))
+
+        report(1)
+        val first = listener.resolved?.toString()
+        report(2)
+        report(3)
+        val withinTheGap = listener.ended
+        gap.trySend(Unit)
+
+        assertEquals("""{"jobId":"job-1","phase":"uploading","files":1,"bytes":10}""", first)
+        assertEquals("events within the gap", 1, withinTheGap)
+        assertEquals("""{"jobId":"job-1","phase":"uploading","files":3,"bytes":30}""", listener.resolved?.toString())
     }
 }

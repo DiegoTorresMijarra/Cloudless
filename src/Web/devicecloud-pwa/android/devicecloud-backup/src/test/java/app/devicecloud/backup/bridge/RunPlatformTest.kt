@@ -1,5 +1,11 @@
 package app.devicecloud.backup.bridge
 
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import app.devicecloud.engine.platform.PendingUserRun
+import app.devicecloud.engine.platform.JobCopy
+import android.os.Build
 import java.time.Instant
 import app.devicecloud.engine.platform.RunKind
 import app.devicecloud.engine.platform.LocalRun
@@ -497,4 +503,71 @@ class RunPlatformTest {
         ReflectionHelpers.setField(params, "extras", PersistableBundle().apply { putString(CopyNowStarter.EXTRA_JOB_ID, jobId) })
         return params
     }
+
+    /** The Jobs whose «copy now» has been asked of the system, by the job of API 34+ or by the service. */
+    private fun askedToCopy(): Set<String?> = if (Build.VERSION.SDK_INT >= 34) {
+        context.getSystemService(JobScheduler::class.java).allPendingJobs
+            .map { it.extras.getString(CopyNowStarter.EXTRA_JOB_ID) }.toSet()
+    } else {
+        generateSequence { shadowOf(context).nextStartedService }
+            .map { it.getStringExtra(CopyNowStarter.EXTRA_JOB_ID) }.toSet()
+    }
+
+    private fun jobsOfTheDevice() = runBlocking {
+        graph.store.transaction {
+            replaceJobs(
+                listOf("job" to true, "other" to true, "off" to false)
+                    .map { (id, enabled) -> JobCopy(id, 1, enabled, "{}", Instant.EPOCH) },
+            )
+        }
+    }
+
+    @Test
+    fun copiesNowTheJobThePageNames() {
+        jobsOfTheDevice()
+
+        runBlocking { AgentRunCommands(graph).runNow("other") }
+
+        assertEquals(setOf<String?>("other"), askedToCopy())
+    }
+
+    @Test
+    fun copiesNowEveryEnabledJobWhenThePageNamesNone() {
+        jobsOfTheDevice()
+
+        runBlocking { AgentRunCommands(graph).runNow(null) }
+
+        assertEquals(setOf<String?>("job", "other"), askedToCopy())
+    }
+
+    @Test
+    fun stopsWhatRunsAndWhatWasAskedForWhenThePageSaysSo() {
+        val stop = graph.runControl.open()
+        runBlocking { graph.store.transaction { putPendingUserRun(PendingUserRun("other", Instant.EPOCH)) } }
+
+        runBlocking { AgentRunCommands(graph).stop() }
+
+        assertEquals(StopReason.UserStopped, stop.requested().value)
+        assertEquals(emptyList<PendingUserRun>(), runBlocking { graph.store.transaction { pendingUserRuns() } })
+    }
+
+    @Test
+    fun handsTheProgressOfASliceToTheShell() {
+        val reported = RunProgress("job", RunPhase.Uploading, 2, 5, 20, 50)
+        val heard = mutableListOf<RunProgress>()
+        graph.runSlice = RunSlice { _, execution ->
+            execution.reportProgress(reported)
+            SliceOutcome.Done
+        }
+
+        runBlocking {
+            val listening = launch(Dispatchers.Unconfined) { graph.runProgress.collect { heard.add(it) } }
+            graph.copyNow("job", context, graph.runControl.open())
+            yield()
+            listening.cancel()
+        }
+
+        assertEquals(listOf(reported), heard)
+    }
 }
+

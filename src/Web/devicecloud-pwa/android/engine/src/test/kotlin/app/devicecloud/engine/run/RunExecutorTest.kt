@@ -1,5 +1,6 @@
 package app.devicecloud.engine.run
 
+import app.devicecloud.engine.protocol.BackupProtocolClient
 import app.devicecloud.engine.tus.UploadSourceException
 import app.devicecloud.engine.platform.ConditionState
 import app.devicecloud.engine.platform.IndexState
@@ -22,6 +23,7 @@ import app.devicecloud.engine.protocol.v1.PendingUpload
 import app.devicecloud.engine.protocol.v1.ContentHash
 import app.devicecloud.engine.protocol.v1.ProtocolException
 import app.devicecloud.engine.protocol.v1.ReplanResponse
+import app.devicecloud.engine.protocol.v1.ReplanRequest
 import app.devicecloud.engine.protocol.v1.RunDto
 import app.devicecloud.engine.protocol.v1.RunIssue
 import app.devicecloud.engine.protocol.v1.RunState
@@ -376,6 +378,93 @@ class RunExecutorTest {
         assertEquals(listOf("a", "b", "c"), u.requests.map { it.nodePath.substringAfter("/") }.sorted())
         assertNotEquals(IndexState.Confirmed, u.state("a"))
         listOf("b", "c").forEach { assertEquals(it, IndexState.Confirmed, u.state(it)) }
+    }
+
+    /** Counts the listings and may lose a replan, with or without the server having applied it. */
+    private class Flaky(private val real: BackupProtocolClient) : BackupProtocolClient by real {
+        var listings = 0
+        var loseReplan = false
+        var replanArrives = true
+        var cutListingAfter: Int? = null
+        var unlisted: String? = null
+
+        override fun listPendingUploads(runId: String): Sequence<PendingUpload> {
+            listings++
+            val cut = cutListingAfter.also { cutListingAfter = null }
+            val listed = real.listPendingUploads(runId).filter { it.entryId != unlisted }
+            return if (cut == null) listed else sequence {
+                yieldAll(listed.take(cut))
+                throw IOException("the listing is cut")
+            }
+        }
+
+        override fun replan(runId: String, request: ReplanRequest): ReplanResponse {
+            if (!loseReplan) return real.replan(runId, request)
+            loseReplan = false
+            if (replanArrives) real.replan(runId, request)
+            throw IOException("the answer of the replan is lost")
+        }
+    }
+
+    private fun flaky() = Flaky(u.server.client).also { u.protocol = it }
+
+    @Test
+    fun `the slices of a run that the device planned do not list the pending uploads again`() {
+        val protocol = flaky()
+        u.world.write("a", "b")
+        var cut = true
+        u.intercept = { _, _ -> if (cut) throw IOException("no network").also { cut = false } else null }
+
+        val first = u.run()
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        completed(u.run())
+
+        assertEquals("listings of pending uploads", 0, protocol.listings)
+    }
+
+    @Test
+    fun `an adoption cut in the middle is done again in the next slice`() {
+        val protocol = flaky()
+        u.world.write("x", "y")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+        u.server.pendingUploads += adoptable("y")
+        protocol.cutListingAfter = 1
+
+        val first = u.run()
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        completed(u.run())
+
+        assertEquals(IndexState.Confirmed, u.state("x"))
+        assertEquals(IndexState.Confirmed, u.state("y"))
+        assertEquals(2, protocol.listings)
+    }
+
+    @Test
+    fun `a replan whose answer was lost is recovered from the pending uploads`() = lostReplan(arrives = true)
+
+    @Test
+    fun `a replan that never arrived is asked again`() = lostReplan(arrives = false)
+
+    @Test
+    fun `a replan that never arrived is asked again when the server does not list the entry`() =
+        lostReplan(arrives = false, unlisted = true)
+
+    private fun lostReplan(arrives: Boolean, unlisted: Boolean = false) {
+        val protocol = flaky()
+        protocol.loseReplan = true
+        protocol.replanArrives = arrives
+        if (unlisted) protocol.unlisted = "e-photo"
+        u.world.write("photo")
+        var edit = true
+        u.intercept = { _, _ -> if (edit) u.scan.write("photo", "edited!").also { edit = false }; null }
+
+        val first = u.run()
+        assertTrue("$first", first is RunOutcome.Interrupted)
+        completed(u.run())
+
+        assertEquals("edited!", u.contents.getValue("docs/photo").toString(Charsets.UTF_8))
+        assertEquals(IndexState.Confirmed, u.state("photo"))
     }
 
     private fun adoptable(path: String) = PendingUpload(

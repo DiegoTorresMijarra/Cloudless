@@ -18,6 +18,8 @@ class DeviceCloudBackupPluginTest {
     private var supported = true
     private var asked = 0
     private val launched = mutableListOf<Intent>()
+    private var ticksEnsured = 0
+    private var refreshed = 0
     private val plugin = DeviceCloudBackupPlugin().apply {
         shell = ShellHost(
             { supported },
@@ -26,12 +28,28 @@ class DeviceCloudBackupPluginTest {
             1L,
             CoroutineScope(Dispatchers.Unconfined),
             launchSignIn = { _, intent -> launched.add(intent) },
+            ensureTick = { ticksEnsured++ },
+            askForJobs = { refreshed++ },
         )
     }
 
     private fun configure(url: String) = RecordingCall(JSObject().put("url", url)).also(plugin::configureServer)
 
     private fun shellConfig() = RecordingCall().also(plugin::getShellConfig)
+
+    @Test
+    fun openingTheShellSchedulesTheTickAgain() {
+        plugin.load()
+
+        assertEquals(1, ticksEnsured)
+    }
+
+    @Test
+    fun asksForTheJobsWhenThePwaRefreshesThem() {
+        val call = RecordingCall().also(plugin::refreshJobs)
+
+        assertEquals(listOf(1, 1, null), listOf(refreshed, call.ended, call.code))
+    }
 
     @Test
     fun isRegisteredAsDeviceCloudBackup() {
@@ -160,7 +178,7 @@ class DeviceCloudBackupPluginTest {
 
     @Test
     fun exposesItsMethodsToCapacitor() = assertEquals(
-        setOf("getShellConfig", "configureServer", "openAuthorization"),
+        setOf("getShellConfig", "configureServer", "openAuthorization", "refreshJobs"),
         DeviceCloudBackupPlugin::class.java.declaredMethods
             .filter { it.isAnnotationPresent(PluginMethod::class.java) }
             .map { it.name }

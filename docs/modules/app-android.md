@@ -409,6 +409,9 @@ Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servi
 - **`runRequested`** (botón «Ejecutar ahora» de la PWA): abre una Ejecución `manual` en el siguiente tick (como mucho unos 15 min, o al momento si la app está abierta, porque la PWA llama a `refreshJobs()`), y **salta** las condiciones como en E6.
 - **«Copiar ahora» en la app** (`runNow` del puente): Ejecución `manual` **iniciada por el usuario** (§7.3), que también salta las condiciones.
 - La reconciliación semanal vence como cualquier Ejecución de la pauta.
+- **Un solo `devicecloud-run` para todos los Jobs vencidos**: se encola con las condiciones menos exigentes (red no medida solo si todos la piden; cargando solo si todos la piden), y como `manual` si alguno tiene `runRequested`. Por eso el trabajo de la Ejecución comprueba las condiciones de cada Job antes de abrir su Ejecución. Si ya hay uno en espera, **toma las condiciones de la petición más reciente** (`updateWork`, mismo identificador): así ningún Job espera las condiciones más duras de otro que venció antes.
+- **Sin respuesta del servidor no se encola nada**: un fallo de red hace que el tick pida reintento (exponencial desde 30 s). Sin Dispositivo enlazado, o con la sesión en `RelinkRequired`, no hay peticiones; en `ProtocolUnsupported` solo se vuelve a preguntar con `refreshJobs()`, tras actualizar la app o pasado un día. Ante `run_limit_exceeded` u otra espera del servidor se respeta `Retry-After` (medido con `elapsedRealtime`; 1 h si no viene, 24 h como mucho).
+- La concha asegura el tick al cargar el plugin.
 
 ### 7.2 Condiciones
 
@@ -535,6 +538,8 @@ Decisión del usuario: el servidor publica el APK de la versión compatible (cat
 4. **Instalación** (al pulsar «Instalar», con confirmación nativa): si `canRequestPackageInstalls()` es `false`, se explica y se abre `ACTION_MANAGE_UNKNOWN_APP_SOURCES`; después se copia el fichero verificado a una sesión de `PackageInstaller` y se confirma; Android muestra su diálogo y vuelve a verificar la firma. Una actualización firmada con otra clave la rechaza también el sistema.
 - **`426 protocol_unsupported`**: el motor deja de sincronizar (como E6 §10), avisa y solo consulta el catálogo.
 - **minisign**: el APK se publica con su firma `.minisig` (decisión del usuario). La app no la verifica (Ed25519 no está en Android antes de la API 33, y la comprobación del certificado y el instalador ya garantizan la misma clave); minisign sirve para verificar la **primera instalación** en un PC, junto con la huella del certificado que muestran la PWA y la documentación ([pwa.md §15](pwa.md#15-ampliaciones-de-e7)) **(decisión del agente)**.
+
+**Publicación** (0252, [backup.md §16.3](backup.md#163-apk-en-la-release-y-en-la-imagen)): el APK de la release toma `versionName` de la etiqueta y `versionCode = major*10000 + minor*100 + patch` (`-Pdevicecloud.versionName`/`-Pdevicecloud.versionCode`; sin ellas, `0.1.0`/1), se firma con `apksigner` v2 y v3 tras `zipalign` y se comprueba contra la huella de `installers/android-signing-certificate.sha256` (`scripts/android-release.sh`). Claves y secretos: [release-signing.md](../setup/release-signing.md).
 
 ## 12. Ciclo de vida y recuperación tras fallos
 

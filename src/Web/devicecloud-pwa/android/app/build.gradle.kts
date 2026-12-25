@@ -7,6 +7,13 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+// A release gives the version of its tag to both (scripts/android-release.sh version-code, backup.md 16.3).
+val releaseVersionName = providers.gradleProperty("devicecloud.versionName")
+val releaseVersionCode = providers.gradleProperty("devicecloud.versionCode")
+require(releaseVersionName.isPresent == releaseVersionCode.isPresent) {
+    "devicecloud.versionName and devicecloud.versionCode go together"
+}
+
 android {
     namespace = "app.devicecloud.android"
     compileSdk = rootProject.extra["compileSdkVersion"] as Int
@@ -15,8 +22,8 @@ android {
         applicationId = "app.devicecloud.android"
         minSdk = rootProject.extra["minSdkVersion"] as Int
         targetSdk = rootProject.extra["targetSdkVersion"] as Int
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseVersionCode.orNull?.toInt() ?: 1
+        versionName = releaseVersionName.orNull ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

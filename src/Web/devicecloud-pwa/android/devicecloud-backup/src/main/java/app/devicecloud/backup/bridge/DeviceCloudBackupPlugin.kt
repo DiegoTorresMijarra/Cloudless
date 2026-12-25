@@ -1,14 +1,12 @@
 package app.devicecloud.backup.bridge
 
-import app.devicecloud.engine.platform.RunProgress
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlin.time.Duration.Companion.seconds
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import androidx.webkit.WebViewFeature
+import app.devicecloud.backup.platform.PathAccess
+import app.devicecloud.engine.platform.RunProgress
 import app.devicecloud.engine.session.UnlinkMode
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -16,15 +14,21 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /** What the plugin needs from the app; tests replace it. */
-class ShellHost(
+internal class ShellHost(
     val bridgeSupported: () -> Boolean,
     val configurator: ShellConfigurator,
     val appVersion: String,
@@ -44,6 +48,8 @@ class ShellHost(
     val runProgress: Flow<RunProgress> = emptyFlow(),
     /** Between two `runProgress` events (§9). */
     val progressGap: suspend () -> Unit = { delay(1.seconds) },
+    val sources: SourceDialogs? = null,
+    val startSettings: (Intent) -> Unit = {},
 )
 
 /** «Ejecutar ahora» and «Detener» (app-android.md §7.1 and §7.5). */
@@ -54,11 +60,38 @@ interface RunCommands {
 }
 
 private const val SIGN_IN_REQUEST = 0x0a17
+internal const val PICK_REQUEST = 0x0a18
 
 /** Bridge between the PWA and the engine (app-android.md §2.1). Methods arrive with later issues. */
-@CapacitorPlugin(name = "DeviceCloudBackup", requestCodes = [SIGN_IN_REQUEST])
+@CapacitorPlugin(
+    name = "DeviceCloudBackup",
+    requestCodes = [SIGN_IN_REQUEST, PICK_REQUEST],
+    permissions = [
+        Permission(
+            alias = "mediaLegacy",
+            strings = [Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION],
+        ),
+        Permission(
+            alias = "media33",
+            strings = [
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.ACCESS_MEDIA_LOCATION,
+            ],
+        ),
+        Permission(
+            alias = "media34",
+            strings = [
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                Manifest.permission.ACCESS_MEDIA_LOCATION,
+            ],
+        ),
+    ],
+)
 class DeviceCloudBackupPlugin : Plugin() {
-    var shell: ShellHost? = null
+    internal var shell: ShellHost? = null
     private val signIn = AtomicReference<PluginCall?>()
 
     override fun load() {
@@ -133,6 +166,30 @@ class DeviceCloudBackupPlugin : Plugin() {
     @PluginMethod
     fun stopRun(call: PluginCall) = controllingRuns(call) { runs -> runs.stop() }
 
+    /** The pickers and the permission dialog end their call when Android answers, not here. */
+    @PluginMethod
+    fun pickFolder(call: PluginCall) = choosingSources(call) { sources, _ -> sources.pick(call, PickKind.Folder) }
+
+    @PluginMethod
+    fun pickDocument(call: PluginCall) = choosingSources(call) { sources, _ -> sources.pick(call, PickKind.Document) }
+
+    @PluginMethod
+    fun requestMediaAccess(call: PluginCall) = choosingSources(call) { sources, _ -> sources.requestMedia(call) }
+
+    @PermissionCallback
+    fun onMediaPermissions(call: PluginCall) {
+        shell?.sources?.onMediaAnswered(call)
+    }
+
+    @PluginMethod
+    fun getAllFilesAccess(call: PluginCall) = choosingSources(call) { sources, _ -> call.resolve(sources.allFilesAccess()) }
+
+    @PluginMethod
+    fun openAllFilesAccessSettings(call: PluginCall) = choosingSources(call) { sources, host ->
+        sources.openAllFilesSettings(host.startSettings)
+        call.resolve()
+    }
+
     /** Resolves once the sign-in screen closes with an answer, which `authCallback` carries. */
     @PluginMethod
     fun openAuthorization(call: PluginCall) = guarded(call) { host ->
@@ -156,7 +213,12 @@ class DeviceCloudBackupPlugin : Plugin() {
     // The activity result API of Capacitor needs `androidx.activity`, which this module does not declare.
     @Suppress("OVERRIDE_DEPRECATION")
     override fun handleOnActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        onResult(requestCode, resultCode, data)
+    }
+
+    internal fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == SIGN_IN_REQUEST) onSignInResult(resultCode, data)
+        if (requestCode == PICK_REQUEST) shell?.sources?.onPicked(resultCode, data)
     }
 
     internal fun onSignInResult(resultCode: Int, data: Intent?) {
@@ -209,7 +271,13 @@ class DeviceCloudBackupPlugin : Plugin() {
         call.resolve()
     }
 
+    private fun choosingSources(call: PluginCall, action: (SourceDialogs, ShellHost) -> Unit) = guarded(call) { host ->
+        val sources = host.sources ?: return@guarded call.unimplemented()
+        action(sources, host)
+    }
+
     override fun handleOnDestroy() {
+        shell?.sources?.dispose()
         shell?.scope?.cancel()
         shell = null
     }
@@ -269,6 +337,15 @@ class DeviceCloudBackupPlugin : Plugin() {
             linkScope = graph.processScope,
             runControl = AgentRunCommands(graph),
             runProgress = graph.runProgress,
+            sources = SourceDialogs(
+                application,
+                PathAccess(application),
+                graph.dialogOpen,
+                { call, intent -> startActivityForResult(call, intent, PICK_REQUEST) },
+                { call, alias -> requestPermissionForAliases(arrayOf(alias), call, "onMediaPermissions") },
+                { permission -> (context as? Activity)?.shouldShowRequestPermissionRationale(permission) == false },
+            ),
+            startSettings = { (context as? Activity)?.startActivity(it) },
         )
     }
 }

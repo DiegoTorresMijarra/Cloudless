@@ -57,7 +57,8 @@ class AndroidSourceAccess(private val context: Context) : SourceAccess {
         it.isReadPermission && (uri == tree || uri.startsWith("$tree/"))
     }
 
-    private companion object {
+    companion object {
+        /** The `clientPath` of the media library of the phone (§4.3). */
         const val MEDIA_LIBRARY = "content://media/external/file"
     }
 }

@@ -53,6 +53,21 @@ internal open class PathAccess(private val context: Context) {
         return volume.uuid ?: "primary".takeIf { volume.isPrimary }
     }
 
+    /** The folder of the mounted volume [volumeId] (`primary`, `home` or a UUID), or null. */
+    open fun root(volumeId: String): String? {
+        val manager = context.getSystemService(StorageManager::class.java) ?: return null
+        val primary = volumeId == "primary" || volumeId == "home"
+        val volume = manager.storageVolumes.firstOrNull { if (primary) it.isPrimary else it.uuid == volumeId }
+            ?: return null
+        if (volume.state != Environment.MEDIA_MOUNTED && volume.state != Environment.MEDIA_MOUNTED_READ_ONLY) return null
+        val folder = when {
+            primary -> Environment.getExternalStorageDirectory().path
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> volume.directory?.path ?: return null
+            else -> "/storage/$volumeId"
+        }
+        return if (volumeId == "home") "$folder/Documents" else folder
+    }
+
     open fun canonical(path: String): String = File(path).canonicalPath
 
     /** `lstat`: null when the path does not exist; throws [IOException] when it cannot be examined. */

@@ -63,12 +63,14 @@ interface RunCommands {
 private const val SIGN_IN_REQUEST = 0x0a17
 internal const val PICK_REQUEST = 0x0a18
 internal const val PHONE_REQUEST = 0x0a19
+private const val NOTIFICATIONS = "notifications"
 
 /** Bridge between the PWA and the engine (app-android.md §2.1). Methods arrive with later issues. */
 @CapacitorPlugin(
     name = "DeviceCloudBackup",
-    requestCodes = [SIGN_IN_REQUEST, PICK_REQUEST],
+    requestCodes = [SIGN_IN_REQUEST, PICK_REQUEST, PHONE_REQUEST],
     permissions = [
+        Permission(alias = NOTIFICATIONS, strings = [Manifest.permission.POST_NOTIFICATIONS]),
         Permission(
             alias = "mediaLegacy",
             strings = [Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION],
@@ -193,16 +195,18 @@ class DeviceCloudBackupPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun requestBatteryExemption(call: PluginCall) = call.unimplemented()
+    fun requestBatteryExemption(call: PluginCall) = askingAboutThisPhone(call) { it.batteryExemption(call) }
 
     @PluginMethod
-    fun requestNotificationPermission(call: PluginCall) = call.unimplemented()
+    fun requestNotificationPermission(call: PluginCall) = askingAboutThisPhone(call) { it.notificationPermission(call) }
 
     @PluginMethod
-    fun openNotificationSettings(call: PluginCall) = call.unimplemented()
+    fun openNotificationSettings(call: PluginCall) = askingAboutThisPhone(call) { it.notificationSettings(call) }
 
     @PermissionCallback
-    fun onNotificationPermission(call: PluginCall) = Unit
+    fun onNotificationPermission(call: PluginCall) {
+        shell?.phone?.onClosed()
+    }
 
     /** Resolves once the sign-in screen closes with an answer, which `authCallback` carries. */
     @PluginMethod
@@ -233,6 +237,7 @@ class DeviceCloudBackupPlugin : Plugin() {
     internal fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == SIGN_IN_REQUEST) onSignInResult(resultCode, data)
         if (requestCode == PICK_REQUEST) shell?.sources?.onPicked(resultCode, data)
+        if (requestCode == PHONE_REQUEST) shell?.phone?.onClosed()
     }
 
     internal fun onSignInResult(resultCode: Int, data: Intent?) {
@@ -292,8 +297,14 @@ class DeviceCloudBackupPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         shell?.sources?.dispose()
+        shell?.phone?.dispose()
         shell?.scope?.cancel()
         shell = null
+    }
+
+    private fun askingAboutThisPhone(call: PluginCall, action: (PhoneDialogs) -> Unit) = guarded(call) { host ->
+        val phone = host.phone ?: return@guarded call.unimplemented()
+        action(phone)
     }
 
     private fun answer(call: PluginCall, action: suspend (ShellHost) -> JSObject) =
@@ -360,6 +371,12 @@ class DeviceCloudBackupPlugin : Plugin() {
                 { permission -> (context as? Activity)?.shouldShowRequestPermissionRationale(permission) == false },
             ),
             startSettings = { (context as? Activity)?.startActivity(it) },
+            phone = PhoneDialogs(
+                application,
+                graph.dialogOpen,
+                { call, intent -> startActivityForResult(call, intent, PHONE_REQUEST) },
+                { call -> requestPermissionForAliases(arrayOf(NOTIFICATIONS), call, "onNotificationPermission") },
+            ),
         )
     }
 }

@@ -63,7 +63,11 @@ interface Heard {
               <p class="dc-hint">{{ next }}</p>
             }
             @if (view.quota) {
-              <p i18n class="dc-alert mt-1">No cabe: no hay cuota suficiente en el destino.</p>
+              @if (view.missing; as missing) {
+                <p i18n class="dc-alert mt-1">No cabe: faltan {{ missing }} en el destino.</p>
+              } @else {
+                <p i18n class="dc-alert mt-1">No cabe: no hay cuota suficiente en el destino.</p>
+              }
               <a class="dc-touch underline" [routerLink]="['/jobs', view.job.jobId]" i18n>Ver la copia «{{ view.job.name }}»</a>
             }
             @if (view.overdue) {
@@ -132,6 +136,7 @@ export class BackupStatus {
       const progress = current(this.live().get(job.jobId), job)?.event ?? null;
       const run = job.lastRun;
       const unfinished = !!run && !run.finishedAt && !isTerminalPhase(run.phase) && !this.stopped().has(run.startedAt);
+      const quota = status.notices.find((n) => n.key === `quota_exceeded:${job.jobId}`);
       return {
         job,
         progress,
@@ -140,7 +145,8 @@ export class BackupStatus {
         lastSuccess: server ? successText(server.lastSuccess.get(job.jobId), job) : null,
         endReason: run?.endReason ? endReasonText(run.endReason) : null,
         next: job.enabled && job.nextRunAt ? $localize`Próxima copia prevista hacia el ${formatDateTime(job.nextRunAt)}:date: (aproximada: Android decide el momento)` : null,
-        quota: run?.endReason === 'quota_exceeded' || status.notices.some((n) => n.key === `quota_exceeded:${job.jobId}`),
+        quota: run?.endReason === 'quota_exceeded' || !!quota,
+        missing: quota?.missingBytes ? formatBytes(quota.missingBytes) : null,
         overdue: !exempt && !!server?.overdue.has(job.jobId),
         sources: job.sources.map(sourceView),
       };

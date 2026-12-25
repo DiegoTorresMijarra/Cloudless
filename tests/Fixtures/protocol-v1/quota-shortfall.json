@@ -1,0 +1,8 @@
+[
+  {
+    "scope": "space",
+    "requiredBytes": 5000000000,
+    "availableBytes": 1000000000,
+    "missingBytes": 4000000000
+  }
+]

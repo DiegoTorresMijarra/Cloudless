@@ -77,7 +77,7 @@ Errores: `404 job_not_found`, `409 job_disabled`, `409 job_target_unavailable`, 
 Al reanudar, el agente pregunta `GET /api/backup/runs/{id}` y continúa por la fase en que esté: con `planPhase: "open"` vuelve a enviar sus lotes (los ya aceptados devuelven la respuesta guardada).
 
 ### 4.4 `GET /api/backup/runs/{id}`
-Estado, fase (`open`, `closing`, `linking`, `done`), contadores, `endReason` y fechas.
+Estado, fase (`planPhase`: `open`, `closing`, `linking`), contadores, `endReason` y fechas. Al terminar la Ejecución viaja `planPhase: null`.
 
 ### 4.5 `POST /api/backup/runs/{id}/manifest`
 Cuerpo ≤ 1 MiB, ≤ 1000 entradas entre `entries` y `deletions`:
@@ -151,6 +151,8 @@ Tras un `460`, el agente vuelve a calcular el hash del fichero y envía `{ "entr
 | `upload_not_ready` | 409 | Esperar a que el cierre devuelva `200` |
 | `upload_in_progress` | 409 | Reanudar en la `Location` devuelta |
 | `upload_gone` | 410 | Descartar la subida |
+| `upload_finalizing` | 409 · 202 | La subida ya está entera y se está confirmando: `409` al hacer `PATCH` o borrar el recurso; `202` en `finalize` (cuerpo `{ "state": "finalizing" }`) y en el último `PATCH`. Consultar `GET /api/uploads/{uploadId}` |
+| `upload_not_received` | 409 | `finalize` de una subida sin todos sus bytes: reanudar la subida |
 | `hash_mismatch` | 460 | Recalcular el hash y `replan` |
 | `too_many_uploads` · `too_many_open_uploads` · `device_staging_limit` | 429 | Esperar y reintentar con menos subidas en paralelo |
 | `staging_full` · `blob_unavailable` · `storage_busy` · `backup_busy` | 503 | Reintentar tras `Retry-After` (sin perder lo subido) |
@@ -200,7 +202,7 @@ Records inmutables en `DeviceCloud.Contracts.Backup.V1`, serializados con `Syste
 ### 8.2 Versión del agente
 
 Cabecera **opcional** en cada petición del agente: `DeviceCloud-Agent: <producto>/<versión> (<sistema>; <arquitectura>)`, por ejemplo `devicecloud-agent-pc/1.4.2 (windows; x64)` **(formato: decisión local)**.
-- `<producto>` ∈ {`devicecloud-agent-pc`, `devicecloud-android`}; `<versión>` SemVer 2.0 sin metadatos de compilación; `<sistema>` ∈ {`windows`, `linux`, `android`}; `<arquitectura>` ∈ {`x64`, `arm64`}. Como mucho 128 caracteres.
+- `<producto>` ∈ {`devicecloud-agent-pc`, `devicecloud-android`}; `<versión>` SemVer 2.0 sin metadatos de compilación; `<sistema>` ∈ {`windows`, `linux`, `android`}; `<arquitectura>` ∈ {`x64`, `arm64`}, y además {`arm`, `x86`} solo para `devicecloud-android` ([§9.1](#91-versión-del-agente-y-catálogo)). Como mucho 128 caracteres.
 - Una cabecera mal formada **se ignora** (no es un error del protocolo: no puede impedir que un agente funcione) y se registra en el log del servidor como aviso, como mucho una vez por hora y Dispositivo.
 - El servidor la guarda con la última conexión del Dispositivo ([backup.md §15.2](backup.md#152-versión-del-agente)) y la PWA la muestra.
 

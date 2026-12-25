@@ -54,6 +54,8 @@ export interface Job {
   readonly revision: number;
   readonly lastRun: LastRun | null;
   readonly overdueSince?: string | null;
+  /** End of the last successful Run; null when there is none. A server without the field omits it. */
+  readonly lastSuccessfulRunAt?: string | null;
 }
 
 export interface JobRequest {

@@ -1,3 +1,4 @@
+import { BROWSER_SHELL, SHELL, ShellState } from '../../shared/native/shell';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Dialog } from '@angular/cdk/dialog';
@@ -40,7 +41,10 @@ describe('AuthService', () => {
   let service: AuthService;
   let router: Router;
 
+  let shell: { -readonly [K in keyof ShellState]: ShellState[K] };
+
   beforeEach(async () => {
+    shell = { ...BROWSER_SHELL };
     sessionStorage.clear();
     local = new MemoryStorage();
     hub = new FakeChannelHub();
@@ -61,6 +65,7 @@ describe('AuthService', () => {
         ]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: SHELL, useValue: shell },
         { provide: OidcSecurityService, useValue: oidc },
         { provide: DeviceCloudSecurityStorage, useValue: storage },
         { provide: AUTH_LOCKS, useValue: new InProcessLockManager() },
@@ -145,6 +150,18 @@ describe('AuthService', () => {
     expect(storage.refreshToken()).toBe('rt-new');
     // The access token never reaches localStorage.
     expect(local.getItem('dc.auth.dc')).not.toContain('at-new');
+  });
+
+  it('refreshes without ngsw-bypass in the Android app, whose CORS does not allow it (identity.md section 14.2)', async () => {
+    local.setItem('dc.auth.dc', JSON.stringify({ authnResult: { id_token: 'id', refresh_token: 'rt-1' } }));
+    shell.native = true;
+
+    const restored = service.ensureSession();
+    await flush(60);
+    const request = backend.expectOne('/connect/token');
+    request.flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
+    await restored;
+    expect(request.request.headers.has('ngsw-bypass')).toBe(false);
   });
 
   it('has no session when the server rejects the refresh token', async () => {
@@ -318,6 +335,41 @@ describe('AuthService', () => {
       await answerMe();
       await done;
       expect(openDialogs()).toBe(2);
+    });
+  });
+
+  describe('in the Android app (issue 0245)', () => {
+    it('redeems the refresh token with the client of the app', async () => {
+      shell.native = true;
+      storage.write(AUTH_CONFIG_ID, session('old', 'rt-1', Date.now() - 1000));
+      const token = service.getValidAccessToken();
+      await flush(60);
+      const request = backend.expectOne('/connect/token');
+      expect(new URLSearchParams(request.request.body as string).get('client_id')).toBe('devicecloud-android');
+      expect(request.request.headers.has('ngsw-bypass')).toBe(false);
+      request.flush({ access_token: 'new', expires_in: 600, refresh_token: 'rt-2' });
+      expect(await token).toBe('new');
+    });
+
+    it('exchanges the callback URL it is given, not the one of the page', async () => {
+      const url = 'https://app.devicecloud.invalid/oauth/callback?code=c&state=s';
+      const done = service.completeCallback(url);
+      await flush();
+      backend.expectOne('/api/me').flush(ana);
+      expect(await done).toBe('/');
+      expect(oidc.checkAuth).toHaveBeenCalledWith(url, AUTH_CONFIG_ID);
+    });
+
+    it('signing out without network still forgets every token', async () => {
+      shell.native = true;
+      storage.write(AUTH_CONFIG_ID, session('at', 'rt-1'));
+      const done = service.logout();
+      await flush();
+      backend.expectOne('/api/auth/logout').error(new ProgressEvent('error'));
+      await done;
+      expect(storage.refreshToken()).toBeNull();
+      expect(storage.accessToken()).toBeNull();
+      expect(router.url).toBe('/login');
     });
   });
 });

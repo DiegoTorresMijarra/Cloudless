@@ -50,8 +50,8 @@
   {"name": "at the maximum size", "include": [], "exclude": [], "excludeHidden": false, "maxFileSizeBytes": 10, "type": "file", "path": "a.bin", "size": 10, "attributes": [], "expected": {"windows": true, "linux": true, "android": true}},
   {"name": "over the maximum size", "include": [], "exclude": [], "excludeHidden": false, "maxFileSizeBytes": 10, "type": "file", "path": "a.bin", "size": 11, "attributes": [], "expected": {"windows": false, "linux": false, "android": false}},
   {"name": "trailing slash takes the content of the folder", "include": [], "exclude": ["tmp/"], "excludeHidden": false, "maxFileSizeBytes": null, "type": "file", "path": "tmp/a/b", "size": 1, "attributes": [], "expected": {"windows": false, "linux": false, "android": false}},
-  {"name": "Linux name with a backslash", "include": ["*.txt"], "exclude": [], "excludeHidden": false, "maxFileSizeBytes": null, "type": "file", "path": "a\\b.txt", "size": 1, "attributes": [], "expected": {"linux": true}},
-  {"name": "backslash in a Linux name is not a separator", "include": [], "exclude": ["*.txt"], "excludeHidden": false, "maxFileSizeBytes": null, "type": "file", "path": "a\\b.txt", "size": 1, "attributes": [], "expected": {"linux": false}},
-  {"name": "backslash name is not inside a folder", "include": [], "exclude": ["a"], "excludeHidden": false, "maxFileSizeBytes": null, "type": "file", "path": "a\\b.txt", "size": 1, "attributes": [], "expected": {"linux": true}}
+  {"name": "Linux name with a backslash", "include": ["*.txt"], "exclude": [], "excludeHidden": false, "maxFileSizeBytes": null, "type": "file", "path": "a\\b.txt", "size": 1, "attributes": [], "expected": {"linux": true, "android": true}},
+  {"name": "backslash in a Linux name is not a separator", "include": [], "exclude": ["*.txt"], "excludeHidden": false, "maxFileSizeBytes": null, "type": "file", "path": "a\\b.txt", "size": 1, "attributes": [], "expected": {"linux": false, "android": false}},
+  {"name": "backslash name is not inside a folder", "include": [], "exclude": ["a"], "excludeHidden": false, "maxFileSizeBytes": null, "type": "file", "path": "a\\b.txt", "size": 1, "attributes": [], "expected": {"linux": true, "android": true}}
  ]
 }

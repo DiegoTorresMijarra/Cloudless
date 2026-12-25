@@ -8,11 +8,13 @@ import { toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
 import { BackupApi, Job, PendingDeletion } from '../../shared/api/backup-api';
 import { DeviceApi, DeviceSummary } from '../../shared/api/device-api';
+import { DEVICE_CLOUD_BACKUP, SHELL } from '../../shared/native/shell';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
 import { AgentSection } from './agent-section';
 import { BandwidthSection } from './bandwidth-section';
+import { sourceLabel } from './client-path';
 import { JobForm } from './job-form';
 import { runStateLabel } from '../../shared/ui/run-state';
 import { scheduleText } from './job-labels';
@@ -83,7 +85,7 @@ const PENDING_CONCURRENCY = 4;
                   <li class="break-all">
                     <span class="font-medium">{{ source.name }}</span>
                     @if (owner() && source.clientPath) {
-                      <span>: {{ source.clientPath }}</span>
+                      <span>: {{ label(source.clientPath) }}</span>
                     }
                   </li>
                 }
@@ -133,6 +135,9 @@ export class DeviceJobsPage {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly online = inject(ConnectivityService).online;
+  private readonly native = inject(SHELL).native;
+  private readonly bridge = inject(DEVICE_CLOUD_BACKUP);
+  protected readonly label = sourceLabel;
 
   protected readonly enabledLabel = $localize`Activo`;
   protected readonly disabledLabel = $localize`Desactivado`;
@@ -211,12 +216,14 @@ export class DeviceJobsPage {
       );
     }
     this.focus(edited ? `edit-${edited.id}` : 'new');
+    void this.refreshPhone();
     await this.loadJobs(this.generation);
   }
 
   protected async runNow(job: Job): Promise<void> {
     await this.act(job, async () => {
       const { runRequestedAt } = await firstValueFrom(this.api.runNow(job.id));
+      void this.refreshPhone();
       return $localize`El equipo lo recogerá en su próxima consulta (pedido el ${formatDateTime(runRequestedAt)}:date:).`;
     });
   }
@@ -224,6 +231,7 @@ export class DeviceJobsPage {
   protected async toggle(job: Job): Promise<void> {
     await this.act(job, async () => {
       await firstValueFrom(this.api.setEnabled(job.id, !job.enabled));
+      void this.refreshPhone();
       return job.enabled ? $localize`Job desactivado.` : $localize`Job activado.`;
     });
   }
@@ -237,11 +245,23 @@ export class DeviceJobsPage {
     if (!confirmed) return;
     const done = await this.act(job, async () => {
       await firstValueFrom(this.api.delete(job.id));
+      void this.refreshPhone();
       return $localize`Job eliminado.`;
     });
     if (done) {
       if (this.forms()[0]?.job?.id === job.id) this.forms.set([]);
       this.heading();
+    }
+  }
+
+  /** In the app, the engine reads the Jobs now instead of at its next round; the server already has them. */
+  private async refreshPhone(): Promise<void> {
+    if (!this.native) return;
+    const deviceId = this.deviceId();
+    try {
+      if ((await this.bridge.getDeviceStatus()).deviceId === deviceId) await this.bridge.refreshJobs();
+    } catch {
+      // The engine reads them at its next round.
     }
   }
 

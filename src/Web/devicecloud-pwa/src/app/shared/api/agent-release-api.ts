@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 
 /** The product of the PC agent: the Android app is installed in another way (E7). */
 export const PC_AGENT = 'devicecloud-agent-pc';
+export const ANDROID_APP = 'devicecloud-android';
 
 /** A package of the catalog (backup.md 15.3); `sha256` comes prefixed with `sha256:`. */
 export interface AgentPackage {
@@ -16,6 +17,10 @@ export interface AgentPackage {
   readonly sha256: string;
   readonly downloadUrl: string;
   readonly signatureUrl: string;
+  /** Only the APK carries these; a catalog of an older server does not (backup.md section 16.2). */
+  readonly androidVersionCode?: number | null;
+  readonly androidMinSdk?: number | null;
+  readonly signingCertificateSha256?: string | null;
 }
 
 export interface AgentReleaseCatalog {

@@ -77,9 +77,27 @@ Variables (todas opcionales):
 - `support/uploads.ts`: `uploadFiles(bearer, parentNodeId, [{ path, content }], concurrency)` registra el lote en `POST /api/uploads/interactive` y sube cada fichero por tus; respeta `Retry-After`. Con `concurrency` 4 no supera los límites por usuario de PATCH simultáneos.
 - El entorno sube `Ingest__InteractiveTusRequestsPerMinute` a 60000 (por defecto 600) para preparar la carpeta de 2000 ficheros.
 
+## App Android (sin stack)
+
+`npm run test:native` sirve el build `android` de la PWA en `https://localhost` con un puente nativo simulado y un servidor
+simulado, OpenID Connect incluido (0244; 0245: entrar, cancelar, cerrar sesión). CI lo ejecuta en el job `frontend`. La app se sirve con la CSP de `ContentSecurityPolicy.kt`, y cualquier violación, excepción o error de consola hace fallar el test. Antes: `npx ng build --configuration android` en `src/Web/devicecloud-pwa`. Sin ese build, los tests se saltan.
+No sustituye a la prueba en un móvil: ni el WebView de Android ni el plugin Kotlin intervienen.
+
 ## Trampas
 
 - `stack.sh` no tiene permiso de ejecución: lánzalo con `bash ./stack.sh`.
 - La PWA va dentro de la imagen del servidor: tras cambiar la PWA, vuelve a ejecutar `bash ./stack.sh up` para reconstruir la imagen.
 - Los contenedores no sobreviven a un reinicio de la máquina si el certificado de `EXTRA_CA_DIR` era temporal. Haz `down` y después `up`.
 - El certificado del anillo de Data Protection se genera en `tests/E2E/.secrets/` (ignorado por git) y se conserva mientras exista la pila, para que un contenedor reiniciado lo encuentre; `down` lo borra junto con los volúmenes. No lo borres a mano con la pila levantada: el anillo del volumen está cifrado con él.
+
+## App Android (issue 0254)
+
+Recorrido de la app en un emulador contra la pila, con TLS. Antes, la APK de depuración (`ng build --configuration android`, `cap sync android`, `./gradlew assembleDebug`) y `npm ci` aquí.
+
+```bash
+bash android/run.sh up
+../../src/Web/devicecloud-pwa/android/emulator-tests.sh --exec -- bash "$PWD/android/run.sh" test copy   # KVM y ANDROID_HOME
+bash android/run.sh down
+```
+
+Los escenarios borran las fotos y los documentos del emulador: solo aceptan un serie `emulator-*`.

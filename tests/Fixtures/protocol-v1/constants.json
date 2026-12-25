@@ -1,0 +1,112 @@
+{
+  "protocolVersion": {
+    "current": 1,
+    "minimum": 1
+  },
+  "contentHash": {
+    "prefix": "sha256:",
+    "hexLength": 64
+  },
+  "protocolHeaders": {
+    "protocol": "DeviceCloud-Protocol",
+    "protocolMin": "DeviceCloud-Protocol-Min",
+    "protocolMax": "DeviceCloud-Protocol-Max",
+    "uploadResult": "DeviceCloud-Upload-Result",
+    "agent": "DeviceCloud-Agent"
+  },
+  "tusMetadataKeys": {
+    "uploadId": "uploadId",
+    "runId": "runId",
+    "nodePath": "nodePath",
+    "sha256": "sha256",
+    "size": "size",
+    "mtime": "mtime"
+  },
+  "fileEntryResults": {
+    "unchanged": "unchanged",
+    "link": "link",
+    "upload": "upload",
+    "error": "error"
+  },
+  "deletionEntryResults": {
+    "accepted": "accepted",
+    "ignoredKeepMode": "ignored_keep_mode",
+    "ignoredConflictsWithFile": "ignored_conflicts_with_file",
+    "error": "error"
+  },
+  "manifestEntryErrorCodes": {
+    "invalidPath": "invalid_path",
+    "invalidName": "invalid_name",
+    "unknownSource": "unknown_source",
+    "duplicateEntry": "duplicate_entry",
+    "nameConflict": "name_conflict",
+    "invalidSize": "invalid_size",
+    "invalidMtime": "invalid_mtime",
+    "invalidHash": "invalid_hash",
+    "maxDepthExceeded": "max_depth_exceeded",
+    "futureMtime": "future_mtime"
+  },
+  "protocolErrorCodes": {
+    "protocolUnsupported": "protocol_unsupported",
+    "deviceSessionRequired": "device_session_required",
+    "rateLimited": "rate_limited",
+    "runLimitExceeded": "run_limit_exceeded",
+    "jobNotFound": "job_not_found",
+    "runNotFound": "run_not_found",
+    "entryNotFound": "entry_not_found",
+    "uploadNotFound": "upload_not_found",
+    "jobDisabled": "job_disabled",
+    "jobTargetUnavailable": "job_target_unavailable",
+    "jobNotAuthorized": "job_not_authorized",
+    "runNotActive": "run_not_active",
+    "planClosed": "plan_closed",
+    "planNotFinished": "plan_not_finished",
+    "planIncomplete": "plan_incomplete",
+    "batchIdReused": "batch_id_reused",
+    "batchTooLarge": "batch_too_large",
+    "planTooLarge": "plan_too_large",
+    "quotaExceeded": "quota_exceeded",
+    "spaceDeleting": "space_deleting",
+    "invalidBatch": "invalid_batch",
+    "uploadNotReady": "upload_not_ready",
+    "uploadInProgress": "upload_in_progress",
+    "uploadGone": "upload_gone",
+    "hashMismatch": "hash_mismatch",
+    "tooManyUploads": "too_many_uploads",
+    "tooManyOpenUploads": "too_many_open_uploads",
+    "deviceStagingLimit": "device_staging_limit",
+    "stagingFull": "staging_full",
+    "blobUnavailable": "blob_unavailable",
+    "storageBusy": "storage_busy",
+    "backupBusy": "backup_busy",
+    "fileTooLarge": "file_too_large",
+    "patchTooLarge": "patch_too_large",
+    "uploadMetadataMissing": "upload_metadata_missing",
+    "uploadMetadataMismatch": "upload_metadata_mismatch",
+    "uploadLengthMismatch": "upload_length_mismatch",
+    "entryNotReplannable": "entry_not_replannable",
+    "fileChanging": "file_changing",
+    "clientSourceNotFound": "client_source_not_found"
+  },
+  "clientIssueCodes": {
+    "sourceNotFound": "client_source_not_found",
+    "clientSourceAccessLost": "client_source_access_lost",
+    "sourceUnsupported": "client_source_unsupported",
+    "sourceChanged": "client_source_changed",
+    "sourceSuspiciousEmpty": "client_source_suspicious_empty",
+    "unreadable": "client_unreadable",
+    "fileLocked": "client_file_locked",
+    "fileChanging": "client_file_changing",
+    "symlinkSkipped": "client_symlink_skipped",
+    "cloudPlaceholderSkipped": "client_cloud_placeholder_skipped",
+    "invalidName": "client_invalid_name",
+    "pathTooLong": "client_path_too_long",
+    "tooLarge": "client_too_large",
+    "nameConflict": "client_name_conflict"
+  },
+  "uploadResults": {
+    "created": "created",
+    "unchanged": "unchanged",
+    "superseded": "superseded"
+  }
+}

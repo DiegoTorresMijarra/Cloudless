@@ -117,6 +117,8 @@ describe('TusJsClientUploader (issue 0158)', () => {
     expect(server.methods()).toEqual(['POST', 'PATCH', 'PATCH', 'PATCH']);
     expect(server.seen.map((r) => r.size)).toEqual([0, 4, 4, 2]);
     expect(server.seen.map((r) => r.headers['Authorization'])).toEqual(['Bearer t1', 'Bearer t2', 'Bearer t3', 'Bearer t4']);
+    // Past the service worker of the browser.
+    expect(server.seen.map((r) => r.headers['ngsw-bypass'])).toEqual(['true', 'true', 'true', 'true']);
     const keys = server.seen[0].headers['Upload-Metadata'].split(',').map((p) => p.split(' ')[0]);
     expect(keys.sort()).toEqual(['mtime', 'size', 'uploadId']);
     expect(done).toBe(1);
@@ -324,5 +326,51 @@ describe('TusJsClientUploader (issue 0158)', () => {
 
     expect(server.methods()).toEqual(['POST', 'PATCH', 'PATCH', 'PATCH']);
     expect(done).toBe(1);
+  });
+
+  describe('in the Android app (issue 0244)', () => {
+    const SERVER = 'https://nas.local:8443';
+    const launch = async (location?: string) => {
+      if (location) server.once('POST', { status: 201, headers: { Location: location } });
+      new TusJsClientUploader(server.stack, { baseUrl: SERVER, native: true })
+        .create({
+          uploadId: 'u1',
+          file: new Blob(['x'.repeat(4)]),
+          mtime: '2026-01-02T03:04:05.000Z',
+          chunkSize: 4,
+          accessToken: () => Promise.resolve('at'),
+          refresh: () => Promise.resolve(true),
+          signedIn: () => true,
+          progress: () => {},
+          done: () => done++,
+          failed: (f) => failures.push(f),
+          unreachable: () => unreachable++,
+        })
+        .start();
+      await run();
+    };
+
+    it('uploads to the configured server', async () => {
+      await launch();
+      expect(server.seen.map((r) => [r.method, r.url, r.headers['Authorization']])).toEqual([
+        ['POST', `${SERVER}/uploads`, 'Bearer at'],
+        ['PATCH', `${SERVER}/uploads/r1`, 'Bearer at'],
+      ]);
+    });
+
+    it('sends no ngsw-bypass, which the CORS of the server does not allow (identity.md section 14.2)', async () => {
+      await launch();
+      expect(server.seen.map((r) => r.headers['ngsw-bypass'])).toEqual([undefined, undefined]);
+    });
+
+    it.each(['https://evil.example/uploads/r1', 'https://nas.local:8443.evil.example/uploads/r1'])(
+      'never sends the bearer to %s',
+      async (location) => {
+        await launch(location);
+        const patch = server.seen.find((r) => r.method === 'PATCH');
+        expect(patch?.headers['Authorization']).toBeUndefined();
+        expect(server.seen[0].headers['Authorization']).toBe('Bearer at');
+      },
+    );
   });
 });

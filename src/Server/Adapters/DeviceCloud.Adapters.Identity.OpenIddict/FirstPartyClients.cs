@@ -13,6 +13,11 @@ namespace DeviceCloud.Adapters.Identity.OpenIddict;
 internal static class FirstPartyClients
 {
     public const string Pwa = "devicecloud-pwa";
+    public const string Android = "devicecloud-android";
+
+    /// <summary>Exact redirect_uri of the Android app (ADR-0034): a reserved domain that never resolves; the app's WebView captures it.</summary>
+    public const string AndroidRedirectUri = "https://app.devicecloud.invalid/oauth/callback";
+
     public const string Agent = "devicecloud-agent";
     public const string ApiScope = "dc.api";
 
@@ -22,9 +27,16 @@ internal static class FirstPartyClients
     public const string KindProperty = "dc_client_kind";
     public const string KindFirstParty = "first_party";
 
-    public static OpenIddictApplicationDescriptor PwaDescriptor(IReadOnlyList<string> publicUrls)
+    public static OpenIddictApplicationDescriptor PwaDescriptor(IReadOnlyList<string> publicUrls) =>
+        Interactive(Pwa, "Device Cloud (PWA)", publicUrls.Select(u => u.TrimEnd('/') + "/auth/callback"));
+
+    /// <summary>The Android app (ADR-0034): the same flow as the PWA with its own, fixed redirect_uri.</summary>
+    public static OpenIddictApplicationDescriptor AndroidDescriptor() => Interactive(Android, "App Android", [AndroidRedirectUri]);
+
+    /// <summary>A public client of a person: authorization code with PKCE and refresh.</summary>
+    private static OpenIddictApplicationDescriptor Interactive(string clientId, string displayName, IEnumerable<string> redirectUris)
     {
-        var d = Base(Pwa, "Device Cloud (PWA)");
+        var d = Base(clientId, displayName);
         d.Permissions.UnionWith([
             Permissions.Endpoints.Authorization, Permissions.Endpoints.Token, Permissions.Endpoints.Revocation,
             Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken, Permissions.ResponseTypes.Code,
@@ -32,8 +44,8 @@ internal static class FirstPartyClients
             Permissions.Prefixes.Scope + Scopes.OfflineAccess, Permissions.Prefixes.Scope + ApiScope,
         ]);
         d.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);
-        foreach (var url in publicUrls)
-            d.RedirectUris.Add(new Uri(url.TrimEnd('/') + "/auth/callback", UriKind.Absolute));
+        foreach (var uri in redirectUris)
+            d.RedirectUris.Add(new Uri(uri, UriKind.Absolute));
         return d;
     }
 
@@ -77,6 +89,7 @@ internal sealed class OidcStartupHostedService(IServiceScopeFactory scopes, Oidc
         var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
         await Upsert(manager, FirstPartyClients.PwaDescriptor(settings.Current.PublicUrls), cancellationToken);
         await Upsert(manager, FirstPartyClients.AgentDescriptor(), cancellationToken);
+        await Upsert(manager, FirstPartyClients.AndroidDescriptor(), cancellationToken);
     }
 
     private static async Task Upsert(IOpenIddictApplicationManager manager, OpenIddictApplicationDescriptor descriptor, CancellationToken ct)

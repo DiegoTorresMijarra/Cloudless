@@ -1,0 +1,92 @@
+[
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "planning",
+    "planPhase": "open",
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 0,
+    "acceptedEntries": 0,
+    "resumed": false
+  },
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "planning",
+    "planPhase": "closing",
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 2,
+    "acceptedEntries": 5000,
+    "resumed": true
+  },
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "uploading",
+    "planPhase": "linking",
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 3,
+    "acceptedEntries": 5000
+  },
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "completed",
+    "planPhase": null,
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 3,
+    "acceptedEntries": 5000,
+    "finishedAt": "2026-11-20T11:00:00.000Z"
+  },
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "completed_with_errors",
+    "planPhase": null,
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 3,
+    "acceptedEntries": 5000,
+    "finishedAt": "2026-11-20T11:00:00.000Z"
+  },
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "cancelled",
+    "planPhase": null,
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 1,
+    "acceptedEntries": 100,
+    "endReason": "cancelled_by_device",
+    "finishedAt": "2026-11-20T11:00:00.000Z"
+  },
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "abandoned",
+    "planPhase": null,
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 1,
+    "acceptedEntries": 100,
+    "endReason": "inactivity",
+    "finishedAt": "2026-11-20T11:00:00.000Z"
+  },
+  {
+    "id": "01964f2a-7c00-7000-8000-00000000000a",
+    "jobId": "01964f2a-7c00-7000-8000-000000000002",
+    "state": "failed",
+    "planPhase": null,
+    "jobRevision": 3,
+    "startedAt": "2026-11-20T10:15:30.123Z",
+    "acceptedBatches": 0,
+    "acceptedEntries": 0,
+    "endReason": "client_source_not_found",
+    "finishedAt": "2026-11-20T11:00:00.000Z"
+  }
+]

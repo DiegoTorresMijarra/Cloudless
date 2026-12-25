@@ -1,3 +1,4 @@
+using ClientIssueCodes = DeviceCloud.Contracts.Backup.V1.ClientIssueCodes;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Runs;
@@ -54,6 +55,20 @@ public sealed class CompleteRunTests
 
         public Task<JobOutcome<RunReportView>> CompleteAsync(params ClientIssueInput[] client) =>
             World.Complete(Plan).CompleteAsync(World.DevicePrincipal, Run.Id.Value, client, "10.0.0.1", default);
+    }
+
+    [Fact]
+    public async Task A_lost_access_to_a_source_is_an_error_with_the_name_of_the_source_and_no_path()
+    {
+        var r = new Rig();
+        await r.InitAsync();
+
+        var outcome = await r.CompleteAsync(new ClientIssueInput("Cámara y galería", "", ClientIssueCodes.ClientSourceAccessLost));
+
+        Assert.True(outcome.IsOk, outcome.Code);
+        Assert.Equal("completed_with_errors", outcome.Value!.State);
+        Assert.Equal(1, outcome.Value.Stats.ErrorsByCode["client_source_access_lost"]);
+        Assert.Contains(outcome.Value.Issues, i => i is { Path: "Cámara y galería", Code: "client_source_access_lost", Severity: "error" });
     }
 
     [Fact]

@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { SecurityNoticeState } from '../../core/security/security-notice-state';
 import { Me, OwnSession, SecurityActivity } from '../../shared/api/identity-api';
+import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
 import { settle, submit, text, type } from '../form-testing';
 import { AccountPage } from './account-page';
 
@@ -15,6 +16,8 @@ const sessions: OwnSession[] = [
   { id: 's1', kind: 'pwa', clientId: 'devicecloud-pwa', createdAt: '2026-11-30T10:00:00Z', lastUsedAt: '2026-12-01T09:00:00Z', current: true },
   { id: 's2', kind: 'pwa', clientId: 'devicecloud-pwa', createdAt: '2026-11-20T10:00:00Z', lastUsedAt: null, current: false },
   { id: 's3', kind: 'device', clientId: 'devicecloud-android', deviceId: 'd1', createdAt: '2026-11-01T10:00:00Z', lastUsedAt: null, current: false },
+  // The Android app signs in as a `pwa` Session with its own client (identity.md section 14.1).
+  { id: 's4', kind: 'pwa', clientId: 'devicecloud-android', createdAt: '2026-10-01T10:00:00Z', lastUsedAt: null, current: false },
 ];
 
 describe('AccountPage', () => {
@@ -43,6 +46,10 @@ describe('AccountPage', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('a[href="/tokens"]')?.textContent?.trim()).toBe('Tokens');
   });
 
+  it('offers no change of server in the browser', () => {
+    expect((fixture.nativeElement as HTMLElement).querySelector('a[href="/setup/server"]')).toBeNull();
+  });
+
   it('shows the profile', () => {
     expect(text(fixture, '[data-testid="profile-display-name"]')).toBe('Ana Pérez');
     expect(text(fixture, '[data-testid="profile-username"]')).toBe('ana');
@@ -50,9 +57,15 @@ describe('AccountPage', () => {
   });
 
   it('lists the own Sessions and marks the current one', () => {
-    expect(rows().length).toBe(3);
+    expect(rows().length).toBe(4);
     expect(rows()[0].textContent).toContain('Esta sesión');
     expect(rows()[2].textContent).toContain('Dispositivo');
+  });
+
+  it('names a pwa Session by its client: the browser or the Android app', () => {
+    expect(rows()[0].textContent).toContain('Navegador');
+    expect(rows()[3].textContent).toContain('App Android');
+    expect(rows()[3].textContent).not.toContain('Navegador');
   });
 
   it('revokes another Session', async () => {
@@ -61,7 +74,7 @@ describe('AccountPage', () => {
     button.click();
     backend.expectOne((r) => r.method === 'DELETE' && r.url === '/api/me/sessions/s2').flush(null, { status: 204, statusText: 'No Content' });
     await settle(fixture);
-    expect(rows().length).toBe(2);
+    expect(rows().length).toBe(3);
     expect(text(fixture, '[role="status"]')).toBe('Sesión cerrada');
   });
 
@@ -108,6 +121,23 @@ describe('AccountPage', () => {
     await settle(fixture);
     backend.expectNone('/api/me/password');
     expect(text(fixture, '[role="alert"]')).toBe('Las contraseñas no coinciden');
+  });
+});
+
+describe('AccountPage in the Android app (issue 0244)', () => {
+  it('offers to change the server', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } },
+        { provide: AuthService, useValue: { user: signal<Me | null>(ana), logout: vi.fn() } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AccountPage);
+    await settle(fixture);
+    expect((fixture.nativeElement as HTMLElement).querySelector('a[href="/setup/server"]')?.textContent?.trim()).toBe('Cambiar de servidor');
   });
 });
 
@@ -177,7 +207,7 @@ describe('AccountPage · Actividad de seguridad (issue 0172)', () => {
     await settle(fixture);
     expect(text(fixture, '[data-testid="security-activity"] [role="alert"]')).toContain('Algo ha fallado');
     expect(section()).not.toContain('Nadie te ha restablecido');
-    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="session"]')).toHaveLength(3);
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="session"]')).toHaveLength(4);
   });
 
   it('loads again after a notice is marked as read', async () => {

@@ -36,8 +36,28 @@ describe('structure rules (pwa.md section 2.2)', () => {
     ['untranslated text in a block', 'features/a/x.ts', component('@if (a) { <p>Hola</p> }'), 'i18n'],
     ['untranslated attribute', 'features/a/x.ts', component('<button aria-label="Cerrar"></button>'), 'i18n'],
     ['literal text in a binding', 'features/a/x.ts', component("<p i18n>{{ busy ? 'Guardando cambios' : '' }}</p>"), 'literal'],
+    ['Capacitor outside shared/native', 'features/a/x.ts', "import { Capacitor } from '@capacitor/core';", '@capacitor'],
+    ['a lazy Capacitor import outside shared/native', 'core/x.ts', "export const f = () => import('@capacitor/core');", '@capacitor'],
+    ['a side-effect Capacitor import', 'shared/ui/x.ts', "import '@capacitor/android';", '@capacitor'],
+    ['a Capacitor re-export', 'shared/api/x.ts', 'export * from "@capacitor/core";', '@capacitor'],
+    ['an image without crossorigin', 'features/a/x.ts', component('<img [src]="url" alt="" />'), 'crossorigin'],
+    ['a video without crossorigin', 'features/a/x.ts', component('@if (a) { <video [src]="url"></video> }'), 'crossorigin'],
+    ['an audio with another crossorigin', 'features/a/x.ts', component('<audio crossorigin="use-credentials" [src]="url"></audio>'), 'crossorigin'],
+    ['an iframe', 'features/a/x.ts', component('<iframe [src]="url" title="x" i18n-title></iframe>'), 'iframe'],
+    ['an iframe in a block', 'shared/ui/x.ts', component('@if (a) { <iframe></iframe> }'), 'iframe'],
   ])('detects %s', (_, path, content, expected) => {
     expect(findViolations([{ path, content }]).join('\n')).toContain(expected);
+  });
+
+  it('lets media with crossorigin="anonymous" through', () => {
+    const template = '<img crossorigin="anonymous" alt="" /><video crossorigin="anonymous"></video><audio crossorigin="anonymous"></audio>';
+    expect(findViolations([{ path: 'features/a/x.ts', content: component(template) }])).toEqual([]);
+  });
+
+  it('lets shared/native import Capacitor', () => {
+    expect(
+      findViolations([{ path: 'shared/native/x.ts', content: "import { registerPlugin } from '@capacitor/core';" }]),
+    ).toEqual([]);
   });
 
   it('accepts translated text, shared imports and HttpClient in shared/api', () => {

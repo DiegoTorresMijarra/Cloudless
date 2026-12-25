@@ -143,6 +143,40 @@ const MESSAGES: Readonly<Record<string, string>> = {
 export const NETWORK_PATH_TEXT = $localize`Las unidades de red no se pueden copiar en esta versión: elige una carpeta de un disco del equipo`;
 export const PATH_FORMAT_TEXT = $localize`La ruta no tiene un formato válido`;
 
+/** Messages per `code` of the native bridge (app-android.md section 9, pwa.md section 6). */
+const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
+  invalid_server_url: $localize`La dirección no es válida: escribe una dirección que empiece por https://`,
+  server_not_reachable: $localize`No se pudo conectar con el servidor. Revisa la dirección, la red y el certificado`,
+  server_change_requires_unlink: $localize`Para cambiar de servidor, desvincula antes este dispositivo`,
+  cancelled_by_user: $localize`Cancelado: no se ha cambiado nada`,
+  not_configured: $localize`Configura primero la dirección del servidor`,
+  bridge_unsupported: $localize`Actualiza «Android System WebView» (o Chrome) en este dispositivo y vuelve a abrir la app.`,
+  invalid_grant: $localize`El código de vinculación ha caducado o ya se usó: genera uno nuevo`,
+  link_outcome_unknown: $localize`No se sabe si el dispositivo quedó vinculado: compruébalo en «Dispositivos» antes de repetir`,
+  network: $localize`No se pudo conectar con el servidor. Comprueba la conexión y vuelve a intentarlo`,
+  link_rejected: $localize`Se canceló: el móvil no hace copias para esa cuenta`,
+  credential_not_persisted: $localize`No se pudo guardar la credencial en este dispositivo: libera espacio y vuelve a intentarlo`,
+  permission_denied: $localize`No se concedió el permiso`,
+  unsupported_provider: $localize`Esa carpeta no se puede copiar: elige una del almacenamiento del dispositivo`,
+  run_in_progress: $localize`Hay una copia en marcha que no termina de parar. Espera un minuto y vuelve a intentarlo.`,
+  regrant_mismatch: $localize`La carpeta elegida no es la de este origen: vuelve a elegir la misma`,
+  update_signature_mismatch: $localize`Este paquete no es una actualización válida de la app instalada`,
+  update_hash_mismatch: $localize`El APK descargado está dañado: vuelve a descargarlo`,
+  unknown_sources_not_allowed: $localize`Permite «instalar apps desconocidas» para esta app en los ajustes de Android y vuelve a intentarlo`,
+};
+
+/** `data` is the one of the rejected call (`bridgeErrorData`). */
+export function describeBridgeError(code: string | null, data?: { readonly revoked?: boolean; readonly failure?: string } | null): string {
+  if (code === 'link_rejected' && data?.revoked === false) {
+    return $localize`Se canceló: el móvil no hace copias para esa cuenta. El Dispositivo quedó en el servidor: revócalo desde «Dispositivos»`;
+  }
+  // Without `data` the reason is unknown: the signing key is the one the issue asks to name (0251).
+  if (code === 'update_signature_mismatch' && (data?.failure ?? 'signature') === 'signature') {
+    return $localize`El APK descargado no está firmado con la misma clave que esta app: no se instala`;
+  }
+  return (code !== null ? BRIDGE_MESSAGES[code] : undefined) ?? $localize`No se pudo completar la operación en el móvil`;
+}
+
 /** One line per `reasons` entry of `password_policy_violation`. */
 const PASSWORD_REASONS: Readonly<Record<string, string>> = {
   too_short: $localize`Debe tener al menos 12 caracteres.`,

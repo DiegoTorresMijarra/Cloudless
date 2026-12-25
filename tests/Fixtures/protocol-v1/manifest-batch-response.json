@@ -1,0 +1,55 @@
+[
+  {
+    "batchId": "01964f2a-7c00-7000-8000-000000000014",
+    "entries": [
+      {
+        "index": 0,
+        "entryId": "01964f2a-7c00-7000-8000-00000000001e",
+        "result": "unchanged"
+      },
+      {
+        "index": 1,
+        "entryId": "01964f2a-7c00-7000-8000-00000000001f",
+        "result": "link"
+      },
+      {
+        "index": 2,
+        "entryId": "01964f2a-7c00-7000-8000-000000000020",
+        "result": "upload",
+        "uploadId": "upl-0001",
+        "warnings": [
+          "future_mtime"
+        ]
+      },
+      {
+        "index": 3,
+        "entryId": null,
+        "result": "error",
+        "code": "invalid_path"
+      }
+    ],
+    "deletions": [
+      {
+        "index": 0,
+        "entryId": "01964f2a-7c00-7000-8000-000000000021",
+        "result": "accepted"
+      },
+      {
+        "index": 1,
+        "entryId": null,
+        "result": "ignored_keep_mode"
+      },
+      {
+        "index": 2,
+        "entryId": null,
+        "result": "ignored_conflicts_with_file"
+      },
+      {
+        "index": 3,
+        "entryId": null,
+        "result": "error",
+        "code": "unknown_source"
+      }
+    ]
+  }
+]

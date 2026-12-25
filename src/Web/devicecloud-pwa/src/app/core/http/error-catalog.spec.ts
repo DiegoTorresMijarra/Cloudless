@@ -1,5 +1,5 @@
 import { ApiError, toApiError } from './api-error';
-import { describeError } from './error-messages';
+import { describeBridgeError, describeError } from './error-messages';
 import { HttpErrorResponse } from '@angular/common/http';
 
 /** The `code` list of docs/modules/pwa.md section 6. Update both together. */
@@ -31,6 +31,53 @@ const text = (e: ApiError) => describeError(e).text;
 describe('error catalog (pwa.md section 6)', () => {
   it.each(DOCUMENTED_CODES)('has a Spanish text for %s', (code) => {
     expect(text(error(400, code))).not.toContain('Algo ha fallado');
+  });
+
+  it.each([
+    'invalid_server_url',
+    'server_not_reachable',
+    'server_change_requires_unlink',
+    'cancelled_by_user',
+    'bridge_unsupported',
+    'not_configured',
+    'invalid_grant',
+    'link_outcome_unknown',
+    'network',
+    'link_rejected',
+    'credential_not_persisted',
+    'permission_denied',
+    'unsupported_provider',
+    'regrant_mismatch',
+    'run_in_progress',
+    'update_signature_mismatch',
+    'update_hash_mismatch',
+    'unknown_sources_not_allowed',
+  ])('has an own Spanish text for the bridge code %s', (code) => {
+    expect(describeBridgeError(code)).not.toBe(describeBridgeError('algo_nuevo'));
+  });
+
+  it.each([undefined, {}, { failure: 'signature' }])('says the APK is signed with another key with data %j (issue 0251)', (data) => {
+    expect(describeBridgeError('update_signature_mismatch', data)).toBe('El APK descargado no está firmado con la misma clave que esta app: no se instala');
+  });
+
+  it.each(['package_name', 'version_code', 'min_sdk', 'unreadable'])('refuses the package without blaming the key with failure %s (issue 0251)', (failure) => {
+    expect(describeBridgeError('update_signature_mismatch', { failure })).toBe('Este paquete no es una actualización válida de la app instalada');
+  });
+
+  it('does not speak of the server address when another action fails or is cancelled (issue 0246)', () => {
+    expect(describeBridgeError('cancelled_by_user')).toBe('Cancelado: no se ha cambiado nada');
+    expect(describeBridgeError(null)).toBe('No se pudo completar la operación en el móvil');
+  });
+
+  it('asks to revoke from the web when the server could not be told of a rejected link (issue 0246)', () => {
+    expect(describeBridgeError('link_rejected', { revoked: true })).toBe('Se canceló: el móvil no hace copias para esa cuenta');
+    expect(describeBridgeError('link_rejected', { revoked: false })).toBe(
+      'Se canceló: el móvil no hace copias para esa cuenta. El Dispositivo quedó en el servidor: revócalo desde «Dispositivos»',
+    );
+  });
+
+  it('says that a copy that does not stop blocks the unlink (issue 0246)', () => {
+    expect(describeBridgeError('run_in_progress')).toBe('Hay una copia en marcha que no termina de parar. Espera un minuto y vuelve a intentarlo.');
   });
 
   it('shows the generic text with the code for an unknown code', () => {

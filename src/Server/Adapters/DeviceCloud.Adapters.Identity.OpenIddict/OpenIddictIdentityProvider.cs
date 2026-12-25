@@ -119,7 +119,7 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db) : IIdentityPr
 
     private static (SessionKind Kind, DeviceId? Device) ReadProperties(string? properties, string clientId)
     {
-        var fallback = clientId == FirstPartyClients.Pwa ? SessionKind.Pwa : clientId == FirstPartyClients.Agent ? SessionKind.Device : SessionKind.OAuthClient;
+        var fallback = clientId is FirstPartyClients.Pwa or FirstPartyClients.Android ? SessionKind.Pwa : clientId == FirstPartyClients.Agent ? SessionKind.Device : SessionKind.OAuthClient;
         if (string.IsNullOrEmpty(properties))
             return (fallback, null);
 

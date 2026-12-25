@@ -76,6 +76,36 @@
                 }
               ]
             },
+            "android": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "560kB",
+                  "maximumError": "1MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "4kB",
+                  "maximumError": "8kB"
+                }
+              ],
+              "outputHashing": "all",
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
+                "fonts": true
+              },
+              "fileReplacements": [
+                {
+                  "replace": "src/app/shared/native/native-platform.ts",
+                  "with": "src/app/shared/native/native-platform.android.ts"
+                }
+              ],
+              "outputPath": "dist-android"
+            },
             "e2e": {
               "fileReplacements": [
                 {

@@ -1,19 +1,4 @@
-/** Why a Run ended (backup.md 2.3). */
-const END_REASONS: Readonly<Record<string, string>> = {
-  quota_exceeded: $localize`sin cuota suficiente`,
-  space_deleting: $localize`el Espacio de destino se está eliminando`,
-  device_relink_required: $localize`hay que volver a vincular el Dispositivo`,
-  agent_reported_failure: $localize`el equipo informó de un fallo`,
-  user_stopped: $localize`cancelada por el usuario`,
-  cancelled_by_superadmin: $localize`cancelada por el superadmin`,
-  job_deleted: $localize`se eliminó el Job`,
-  device_revoked: $localize`se revocó el Dispositivo`,
-  user_deactivated: $localize`se desactivó el usuario`,
-  inactive: $localize`el equipo dejó de responder`,
-  max_duration: $localize`superó la duración máxima`,
-  reservation_released: $localize`se liberó el espacio reservado`,
-  server_restored: $localize`el servidor se restauró desde una copia de seguridad`,
-};
+export { endReasonText } from '../../shared/ui/end-reason';
 
 /** Texts of the incidences of a Run: server codes and `client_*` codes of the agent (agente-pc.md 4.10). */
 function incidents(source: string): Readonly<Record<string, string>> {
@@ -82,13 +67,9 @@ export function issueHelp(code: string): string | null {
     client_path_too_long: $localize`Acorta la ruta o los nombres de las carpetas en el equipo.`,
     client_too_large: $localize`El fichero supera el tamaño máximo que admite el servidor por fichero.`,
     client_name_conflict: $localize`Cambia el nombre de uno de los dos en el equipo.`,
-    client_source_access_lost: $localize`Vuelve a dar acceso a la carpeta en la app del Dispositivo.`,
+    client_source_access_lost: $localize`La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde «Este móvil». No se ha borrado nada. En «Cámara y galería», puede faltar el permiso de ubicación de las fotos.`,
   };
   return Object.hasOwn(help, code) ? help[code] : null;
-}
-
-export function endReasonText(reason: string): string {
-  return Object.hasOwn(END_REASONS, reason) ? END_REASONS[reason] : $localize`motivo no reconocido (${reason}:code:)`;
 }
 
 /** Text of an incidence of a Run; `source` is the name of the origin of the Job. */

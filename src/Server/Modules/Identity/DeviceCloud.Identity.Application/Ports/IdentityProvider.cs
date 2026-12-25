@@ -59,10 +59,14 @@ public abstract record GrantDecision
     private GrantDecision() { }
 
     /// <param name="Relinked">The grant relinked an existing Device (Q34): the Session is a new credential of the same Device.</param>
-    public sealed record Granted(SessionSubject Subject, bool Relinked = false) : GrantDecision;
+    /// <param name="Owner">The account the Device now belongs to; only the link and the relink carry it (identity.md 14.3).</param>
+    public sealed record Granted(SessionSubject Subject, bool Relinked = false, DeviceOwner? Owner = null) : GrantDecision;
 
     public sealed record Denied(GrantDenialReason Reason) : GrantDecision;
 }
+
+/// <summary>The names of the account a linked Device belongs to.</summary>
+public sealed record DeviceOwner(string UserName, string DisplayName);
 
 /// <summary>Credentials of an interactive login (issue 0023 completes the use case).</summary>
 public sealed record PasswordLogin(string UserName, string Password, ClientId ClientId, string? SourceAddress);

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Camera and gallery sources (app-android.md §4). Asking for them is done in their own flow. -->
+    <!-- Without it MediaStore only gives photos and videos with their location blanked (issue 0234). -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- The default network (§7.2) and the local notifications (§10); the PWA asks for the latter (0249). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- No overlay of another app over the confirmation of the server (§3.4). Normal permission, API 31+. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Direct path sources (§4.1): all files access, which the user grants in Settings (0248);
+         on API 29, legacy storage with READ_EXTERNAL_STORAGE above. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- The run in the foreground and «Copiar ahora» (§7.3); the exemption is offered by the status of the Device
+         (§7.4). -->
+    <!-- The service of «copy now» up to API 33 holds a partial wake lock while it copies. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
+    <!-- The update of the app (§11): the user allows it for this app in Settings, and confirms every install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <service
+            android:name="app.devicecloud.backup.bridge.CopyNowService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name="app.devicecloud.backup.bridge.CopyNowJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- The service that carries a promoted work needs its type (Android 14). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <receiver
+            android:name="app.devicecloud.backup.bridge.StopRunReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="app.devicecloud.backup.platform.InstallStatusReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import ts from 'typescript';
 
 const root = join(import.meta.dirname, '..');
 const committed = join(root, 'src/locale/messages.es.xlf');
@@ -17,6 +18,24 @@ function normalize(xliff) {
   return xliff.replace(unit, () => units[next++].text);
 }
 
+/** A sentence of the error catalog without $localize is never extracted, so the file would not miss it. */
+function untranslated(file) {
+  const source = ts.createSourceFile(file, readFileSync(join(root, file), 'utf8'), ts.ScriptTarget.Latest, true);
+  const found = [];
+  const visit = (node) => {
+    // Inside $localize the text is extracted; only its substitutions are looked into.
+    if (ts.isTaggedTemplateExpression(node) && node.tag.getText() === '$localize') {
+      if (ts.isTemplateExpression(node.template)) node.template.templateSpans.forEach((span) => visit(span.expression));
+      return;
+    }
+    const literal = ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node);
+    if (literal && /\p{L} +\p{L}/u.test(node.text)) found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.text}`);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
 function extract() {
   const temporary = mkdtempSync(join(root, '.i18n-'));
   try {
@@ -28,6 +47,12 @@ function extract() {
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
+}
+
+const missing = untranslated('src/app/core/http/error-messages.ts');
+if (missing.length > 0) {
+  console.error(`Texts of the error catalog without $localize:\n${missing.join('\n')}`);
+  process.exit(1);
 }
 
 const current = extract();

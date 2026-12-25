@@ -1,3 +1,5 @@
+import { TestBed } from '@angular/core/testing';
+import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
 import { FakeChannelHub, MemoryStorage, flush } from './auth-testing';
 import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
 
@@ -113,5 +115,69 @@ describe('DeviceCloudSecurityStorage', () => {
     await flush();
     expect(signedOut).toHaveBeenCalledTimes(1);
     expect(tabB.accessToken()).toBeNull();
+  });
+});
+
+describe('DeviceCloudSecurityStorage · the Session belongs to one server (issue 0245)', () => {
+  const HOME = 'https://nas.local:8443';
+  const AWAY = 'https://away.example';
+  const OTHER = 'https://other.example';
+  let local: MemoryStorage;
+  let hub: FakeChannelHub;
+
+  const storage = (current: string | null, configured = [HOME, AWAY]) =>
+    new DeviceCloudSecurityStorage(local, new MemoryStorage(), hub.channel(), current ? { current, configured } : null);
+
+  beforeEach(() => {
+    local = new MemoryStorage();
+    hub = new FakeChannelHub();
+  });
+
+  const signIn = (current: string | null) => storage(current).write(AUTH_CONFIG_ID, JSON.stringify(blob('at-1', 'rt-home')));
+
+  it('drops, without sending anything, the Session of a server that is no longer configured', () => {
+    signIn(HOME);
+    const posted: unknown[] = [];
+    hub.channel().subscribe((message) => posted.push(message));
+
+    const next = storage(OTHER, [OTHER]);
+
+    expect(next.refreshToken()).toBeNull();
+    expect(local.dump()).not.toContain('rt-home');
+    expect(posted).toEqual([]);
+  });
+
+  it('keeps it when the app now uses the alternative address of the same server', () => {
+    signIn(HOME);
+    expect(storage(AWAY).refreshToken()).toBe('rt-home');
+  });
+
+  it('keeps it when the address it was issued at is removed after noting another one of the same server', () => {
+    signIn(HOME);
+    storage(HOME).moveTo(AWAY);
+    expect(storage(AWAY, [AWAY]).refreshToken()).toBe('rt-home');
+  });
+
+  it('drops in the app a Session stored without its server', () => {
+    signIn(null);
+    expect(storage(HOME).refreshToken()).toBeNull();
+  });
+
+  it('keeps in the browser a Session stored without its server', () => {
+    signIn(null);
+    expect(storage(null).refreshToken()).toBe('rt-home');
+  });
+
+  it('knows the server of the app from the shell', () => {
+    window.localStorage.setItem('dc.auth.dc', JSON.stringify({ authnResult: { refresh_token: 'rt-home' } }));
+    window.localStorage.setItem('dc.auth.server', HOME);
+    TestBed.configureTestingModule({
+      providers: [{ provide: SHELL, useValue: { ...BROWSER_SHELL, native: true, apiBaseUrl: OTHER, serverUrls: [OTHER] } }],
+    });
+    try {
+      expect(TestBed.inject(DeviceCloudSecurityStorage).refreshToken()).toBeNull();
+    } finally {
+      window.localStorage.clear();
+    }
   });
 });

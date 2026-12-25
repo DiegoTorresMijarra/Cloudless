@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_confirmation_title">Conectar con este servidor</string>
+    <string name="server_confirmation_message">La aplicación enviará tus archivos y tu inicio de sesión a:\n\n%1$s\n\nContinúa solo si reconoces la dirección.</string>
+    <string name="server_primary">Principal: %1$s</string>
+    <string name="server_primary_unchecked">Principal (sin comprobar): %1$s</string>
+    <string name="server_alternative">Alternativa: %1$s</string>
+    <string name="server_alternative_unchecked">Alternativa (sin comprobar): %1$s</string>
+    <string name="server_confirmation_accept">Conectar</string>
+    <string name="server_confirmation_cancel">Cancelar</string>
+    <string name="link_confirmation_title">Confirma la cuenta</string>
+    <string name="link_confirmation_message">Cuenta: %1$s\nServidor: %2$s\nEste móvil: %3$s\n\n¿Hacer copias para esta cuenta?</string>
+    <string name="link_unknown_account">desconocida</string>
+    <string name="link_confirmation_accept">Hacer copias</string>
+    <string name="link_confirmation_reject">No es mi cuenta</string>
+    <string name="unlink_confirmation_title">Desvincular este móvil</string>
+    <string name="unlink_relink_message">Se desvinculará este móvil de %1$s y dejará de hacer copias. El dispositivo y sus copias se conservan en el servidor.</string>
+    <string name="unlink_revoke_message">Se desvinculará este móvil y se revocará el dispositivo en %1$s. Las copias ya subidas se conservan.</string>
+    <string name="unlink_local_message">Se desvinculará solo en este móvil, sin avisar a %1$s. El dispositivo seguirá activo en el servidor hasta que lo revoques en la web.</string>
+    <string name="unlink_confirmation_accept">Desvincular</string>
+    <string name="channel_progress">Copia en curso</string>
+    <string name="channel_alerts">Avisos de copia</string>
+    <string name="channel_updates">Actualizaciones</string>
+    <string name="alert_run_failed">La copia ha fallado</string>
+    <plurals name="alert_deletions_pending">
+        <item quantity="one">%1$d borrado espera tu confirmación</item>
+        <item quantity="other">%1$d borrados esperan tu confirmación</item>
+    </plurals>
+    <string name="alert_relink">Vuelve a vincular este dispositivo</string>
+    <string name="alert_protocol">Actualiza la app</string>
+    <string name="alert_update">Hay una versión nueva de la app</string>
+    <string name="alert_public">Device Cloud: hay un aviso de copia</string>
+    <string name="progress_public">Device Cloud: copia en curso</string>
+    <string name="progress_stop">Detener</string>
+    <string name="progress_files">%1$d ficheros</string>
+    <string name="progress_files_of">%1$d de %2$d ficheros</string>
+    <string name="progress_bytes_of">%1$s de %2$s</string>
+    <string name="phase_scanning">Buscando cambios</string>
+    <string name="phase_planning">Preparando</string>
+    <string name="phase_uploading">Subiendo</string>
+    <string name="phase_completing">Terminando</string>
+    <string name="phase_done">Terminada</string>
+    <string name="phase_failed">Fallida</string>
+    <string name="phase_cancelled">Cancelada</string>
+    <string name="webview_outdated_title">Actualiza el WebView</string>
+    <string name="webview_outdated">Device Cloud no puede mostrarse con la versión instalada de %1$s. Actualízalo y vuelve a abrir la app.</string>
+    <string name="webview_store_link">Abrir su ficha en la tienda</string>
+    <string name="webview_update_from_store">Actualízalo desde la tienda de aplicaciones del dispositivo.</string>
+    <string name="webview_missing">Device Cloud necesita Android System WebView. Instálalo o actívalo en los ajustes de aplicaciones y vuelve a abrir la app.</string>
+    <string name="webview_backups_go_on">Las copias ya configuradas siguen funcionando.</string>
+    <string name="update_confirmation_title">Instalar actualización</string>
+    <string name="update_confirmation_message">Se instalará la versión %1$s de Device Cloud. La app se cerrará y, si hay una copia en curso, se interrumpirá y continuará más tarde.</string>
+    <string name="update_confirmation_accept">Instalar</string>
+    <string name="unknown_sources_title">Permitir instalar la actualización</string>
+    <string name="unknown_sources_message">Para actualizarse, Device Cloud necesita que permitas «Instalar apps desconocidas» para esta app en los ajustes. Después vuelve y pulsa instalar otra vez.</string>
+    <string name="unknown_sources_accept">Abrir ajustes</string>
+</resources>

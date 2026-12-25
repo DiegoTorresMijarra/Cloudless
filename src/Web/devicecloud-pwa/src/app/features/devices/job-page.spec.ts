@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { AuthService } from '../../core/auth/auth.service';
 import { RunSummary } from '../../shared/api/backup-api';
@@ -66,6 +66,13 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
     expect(moreButton()).toBeUndefined();
   });
 
+  it('says that a Job that is gone or of another account does not exist', async () => {
+    harness = await RouterTestingHarness.create('/jobs/j1');
+    expect1('/api/backup/jobs/j1').flush({ code: 'job_not_found' }, { status: 404, statusText: 'Not Found' });
+    await settle(harness.fixture);
+    expect(text(harness.fixture, '[role="alert"]')).toContain('No existe o no tienes acceso');
+  });
+
   it('appends the next page without repeating a Run and keeps the focus on the first new one', async () => {
     await open([summary('r3'), summary('r2')], { nextCursor: 'abc' });
     moreButton()!.click();
@@ -118,5 +125,76 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
     expect(pendingRequests()).toHaveLength(0);
     expect(root().querySelector('app-pending-deletion-section')).toBeNull();
     expect(text(harness.fixture, '[data-testid="run-row"]')).toContain('5 pendientes de borrar');
+  });
+
+  describe('read again with more new Runs than one page', () => {
+    const hrefs = () => rows().map((r) => r.querySelector('a')!.getAttribute('href'));
+
+    async function revisit(items: RunSummary[], nextCursor: string | null): Promise<void> {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle(harness.fixture);
+      await flush('/api/backup/jobs/j1', job);
+      await flush('/api/backup/devices/d1/status', { lastContactAt: null, jobs: [] });
+      await flush('/api/backup/jobs/j1/runs', { items, nextCursor });
+      pendingRequests().forEach((r) => r.flush([]));
+      await settle(harness.fixture);
+    }
+
+    it('replaces the list and the cursor, so that «Cargar más» leaves no gap', async () => {
+      await open([summary('r2'), summary('r1')], { nextCursor: 'old' });
+      await revisit([summary('r6'), summary('r5')], 'new');
+      expect(hrefs()).toEqual(['/runs/r6', '/runs/r5']);
+      moreButton()!.click();
+      await settle(harness.fixture);
+      const next = expect1('/api/backup/jobs/j1/runs');
+      expect(next.request.params.get('cursor')).toBe('new');
+      next.flush({ items: [summary('r4')], nextCursor: null });
+      await settle(harness.fixture);
+    });
+
+    it('drops the page of «Cargar más» that was asked for before replacing the list', async () => {
+      await open([summary('r2')], { nextCursor: 'old' });
+      moreButton()!.click();
+      await settle(harness.fixture);
+      const stale = expect1('/api/backup/jobs/j1/runs');
+      await revisit([summary('r6'), summary('r5')], 'new');
+      stale.flush({ items: [summary('r1')], nextCursor: null });
+      await settle(harness.fixture);
+      expect(hrefs()).toEqual(['/runs/r6', '/runs/r5']);
+      expect(moreButton()).toBeDefined();
+    });
+  });
+
+  describe('read again', () => {
+    async function expectFreshRuns(): Promise<void> {
+      // What was on screen stays while it is read.
+      expect(rows()).toHaveLength(1);
+      await flush('/api/backup/jobs/j1', job);
+      await flush('/api/backup/devices/d1/status', { lastContactAt: null, jobs: [] });
+      await flush('/api/backup/jobs/j1/runs', { items: [summary('r2'), summary('r1')], nextCursor: null });
+      // The deletions waiting are what a notification may be about.
+      const deletions = pendingRequests();
+      expect(deletions).toHaveLength(1);
+      deletions[0].flush([]);
+      await settle(harness.fixture);
+      expect(rows()).toHaveLength(2);
+      expect(text(harness.fixture, '[data-testid="job-device"]')).toContain('todavía no ha contactado');
+    }
+
+    it('when the app navigates to it again, as a tapped notification does', async () => {
+      await open([summary('r1')]);
+      await TestBed.inject(Router).navigateByUrl('/jobs/j1', { onSameUrlNavigation: 'reload' });
+      await settle(harness.fixture);
+      await expectFreshRuns();
+    });
+
+    it('when it comes back to the front', async () => {
+      await open([summary('r1')]);
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle(harness.fixture);
+      await expectFreshRuns();
+    });
   });
 });

@@ -71,7 +71,7 @@ token=$(curl -fsS "$url/connect/token" --data-urlencode grant_type=authorization
   jq -er .access_token) || fail "no access token"
 
 curl -fsS -H "authorization: Bearer $token" "$url/api/agent-releases" > "$work/catalog.json" || fail "GET /api/agent-releases failed"
-offered='{version, protocol, packages: [.packages[] | {product, os, arch, kind, fileName, size, sha256}] | sort_by(.fileName)}'
+offered='{version, protocol, packages: [.packages[] | {product, os, arch, kind, fileName, size, sha256, androidVersionCode, androidMinSdk, signingCertificateSha256}] | sort_by(.fileName)}'
 if ! diff <(jq -S "$offered" "$packages/release-manifest.json") <(jq -S "$offered" "$work/catalog.json"); then
   fail "the catalogue of the image does not match the manifest"
 fi

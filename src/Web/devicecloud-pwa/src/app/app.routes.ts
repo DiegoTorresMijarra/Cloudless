@@ -1,9 +1,43 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, setupGuard, setupPageGuard, superadminGuard } from './core/auth/guards';
 import { DEV_ROUTES } from './dev/dev.routes';
+import { ShellState } from './shared/native/shell';
 
 /** Page of the administration that a later issue builds (0163-0168, 0038). */
 const pendingPage = () => import('./features/admin/pending-page').then((m) => m.PendingPage);
+
+/** Only in the Android app (pwa.md section 15.2). */
+const serverRoute = {
+  path: 'setup/server',
+  title: $localize`Conectar con tu servidor · Device Cloud`,
+  loadComponent: () => import('./features/setup-server/server-page').then((m) => m.ServerPage),
+};
+
+/** Unlinking this phone only, with no Session: the one way out when the old server is gone (Q148.2). */
+const localUnlinkRoute = {
+  path: 'setup/server/unlink',
+  title: $localize`Desvincular este móvil · Device Cloud`,
+  loadComponent: () => import('./features/this-device/unlink-local-page').then((m) => m.UnlinkLocalPage),
+};
+
+/** «Este móvil», inside the shell and only in the Android app (pwa.md section 15.2). */
+const thisDeviceRoutes: Routes = [
+  {
+    path: 'this-device',
+    title: $localize`Este móvil · Device Cloud`,
+    loadComponent: () => import('./features/this-device/this-device-page').then((m) => m.ThisDevicePage),
+  },
+  {
+    path: 'this-device/link',
+    title: $localize`Vincular este móvil · Device Cloud`,
+    loadComponent: () => import('./features/this-device/link-device-page').then((m) => m.LinkDevicePage),
+  },
+  {
+    path: 'this-device/unlink',
+    title: $localize`Desvincular este móvil · Device Cloud`,
+    loadComponent: () => import('./features/this-device/unlink-device-page').then((m) => m.UnlinkDevicePage),
+  },
+];
 
 /** Routes of the application; pwa.md section 3. */
 export const routes: Routes = [
@@ -191,3 +225,15 @@ export const routes: Routes = [
   },
   { path: '**', redirectTo: '' },
 ];
+
+/** The routes of this start: the Android app without a server only shows «Conectar con tu servidor». */
+export function appRoutes(shell: ShellState): Routes {
+  if (!shell.native) return routes;
+  // Nothing to route: the root component shows the error instead of the outlet.
+  if (shell.failure) return [{ path: '**', children: [] }];
+  if (!shell.configured) return [serverRoute, { path: '**', redirectTo: serverRoute.path }];
+  const withThisDevice = routes.map((route) =>
+    route.path === '' && route.children ? { ...route, children: [...thisDeviceRoutes, ...route.children] } : route,
+  );
+  return [serverRoute, localUnlinkRoute, ...withThisDevice];
+}

@@ -1,0 +1,95 @@
+[
+  {
+    "uploadId": "upl-0001",
+    "state": "waiting",
+    "offset": 3145728,
+    "size": 3145728
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "ready",
+    "offset": 3145728,
+    "size": 3145728
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "receiving",
+    "offset": 1048576,
+    "size": 3145728
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "received",
+    "offset": 3145728,
+    "size": 3145728
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "finalizing",
+    "offset": 3145728,
+    "size": 3145728
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "pending_retry",
+    "offset": 3145728,
+    "size": 3145728,
+    "error": {
+      "code": "blob_unavailable",
+      "retryable": true
+    }
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "committed",
+    "offset": 3145728,
+    "size": 3145728,
+    "result": "created",
+    "versionId": "01964f2a-7c00-7000-8000-000000000028",
+    "nodeId": "01964f2a-7c00-7000-8000-000000000029",
+    "finalName": "Ni\u00F1o (2).jpg",
+    "isCurrent": true
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "committed",
+    "offset": 3145728,
+    "size": 3145728,
+    "result": "unchanged",
+    "versionId": "01964f2a-7c00-7000-8000-000000000028",
+    "nodeId": "01964f2a-7c00-7000-8000-000000000029",
+    "isCurrent": false
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "committed",
+    "offset": 3145728,
+    "size": 3145728,
+    "result": "superseded",
+    "versionId": "01964f2a-7c00-7000-8000-000000000028",
+    "nodeId": "01964f2a-7c00-7000-8000-000000000029",
+    "isCurrent": false
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "hash_mismatch",
+    "offset": 3145728,
+    "size": 3145728,
+    "error": {
+      "code": "hash_mismatch",
+      "retryable": false
+    }
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "failed",
+    "offset": 3145728,
+    "size": 3145728
+  },
+  {
+    "uploadId": "upl-0001",
+    "state": "cancelled",
+    "offset": 3145728,
+    "size": 3145728
+  }
+]

@@ -1,0 +1,18 @@
+# Overlay of the stack for the end-to-end test of the Android app (issue 0254), on top of docker-compose.e2e.yml.
+# The emulator reaches the server through `adb reverse` as https://localhost:8443, so the server also listens with TLS,
+# with the certificate of the test authority of the debug build (android/app, TestAuthorityTask). Plain HTTP stays on 8080
+# for the healthcheck of the image. Use it through android/run.sh.
+services:
+  devicecloud-server:
+    environment:
+      ASPNETCORE_URLS: "http://+:8080;https://+:8443"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /app/tls/server.p12
+      ASPNETCORE_Kestrel__Certificates__Default__Password: changeit
+      # One log line per request: the group `link` checks there that a revoked or unlinked phone stops asking.
+      Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics: Information
+    ports:
+      - "127.0.0.1:${ANDROID_E2E_TLS_PORT:-8443}:8443"
+    volumes:
+      - ${ANDROID_E2E_TLS_P12:-/dev/null}:/app/tls/server.p12:ro
+      # The catalog of the app updates the specs publish (same target as in docker-compose.e2e.yml, so it replaces it).
+      - ${ANDROID_E2E_PACKAGES:-../tests/E2E/agent-packages}:/app/agent-packages:ro

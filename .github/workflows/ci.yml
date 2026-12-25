@@ -4,6 +4,9 @@ on:
   push:
     branches: [master, main]
   pull_request:
+  # Daily: only the end-to-end test of the Android app, on the minimum API level (issue 0254).
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       use_dind:
@@ -18,6 +21,19 @@ on:
         description: "Solo las pruebas del agente en Windows (job windows-agent)"
         type: boolean
         default: false
+      only_android:
+        description: "Solo los jobs de Android (android, android-instrumented y android-e2e)"
+        type: boolean
+        default: false
+      only_android_e2e:
+        description: "Solo la prueba de extremo a extremo de la app (job android-e2e)"
+        type: boolean
+        default: false
+      android_e2e_group:
+        description: "Grupo de escenarios de android-e2e"
+        type: choice
+        options: [all, copy, sources, deletions, link, protocol, update, security, death, limits, state]
+        default: all
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
     inputs:
@@ -28,7 +44,8 @@ on:
         default: false
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The daily run shares the ref of the default branch: it must not cancel a run of a push, nor be cancelled by it.
+  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -40,7 +57,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +87,7 @@ jobs:
 
   # Compose files render for every profile (issue 0012). Uses a generated test .env; starts no containers.
   compose-config:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +96,7 @@ jobs:
 
   # Workflow lint (issue 0013). Pinned image version.
   actionlint:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -88,7 +105,7 @@ jobs:
 
   # Fast unit tests of the E2E support code (issue 0014): no stack, no browser.
   e2e-unit:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -105,7 +122,7 @@ jobs:
 
   # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
   release-checks:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,6 +131,8 @@ jobs:
           global-json-file: global.json
       - name: Release tag validation tests
         run: scripts/validate-release-tag.test.sh
+      - name: Every group of the Android end-to-end suite has a job
+        run: scripts/android-e2e-groups.test.sh
       - name: Publish the PC agent (win-x64, linux-x64)
         run: |
           for rid in win-x64 linux-x64; do
@@ -132,8 +151,13 @@ jobs:
       - name: Install minisign (pinned)
         run: scripts/install-minisign.sh
       # Signing, manifest, verification and release requirements, with disposable keys (issue 0209).
+      - name: Android SDK packages of the release scripts (issue 0252)
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - name: Test the release scripts
-        run: scripts/agent-release.test.sh
+        run: |
+          scripts/android-release.test.sh
+          scripts/agent-release.test.sh
       - name: Test the Linux packages and install.sh
         run: installers/linux/test.sh
       # The .deb and install.sh with a real systemd of user, in a container (issue 0208). About two minutes.
@@ -148,11 +172,11 @@ jobs:
           name: agent-linux-test-build
           path: artifacts/packages/*
 
-  # The release without publishing (issue 0209): signs the test builds with a disposable key (never stored nor printed),
-  # puts them in the server image and checks that its catalogue is the manifest.
+  # The release without publishing (issues 0209 and 0252): signs the test builds and the unsigned APK of the android job with
+  # disposable keys (never stored nor printed), puts them in the server image and checks that its catalogue is the manifest.
   agent-release-rehearsal:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
-    needs: [release-checks, windows-msi]
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    needs: [release-checks, windows-msi, android]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -167,7 +191,13 @@ jobs:
         with:
           name: windows-msi-test-build
           path: artifacts/test-builds
-      - name: Sign and verify with a disposable key
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release-unsigned
+          path: artifacts/test-builds
+      - name: Android build tools (pinned)
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Sign and verify with disposable keys
         run: scripts/agent-release-rehearsal.sh 1.5.0 artifacts/test-builds artifacts/rehearsal
       - name: Public key of the rehearsal
         id: key
@@ -235,7 +265,7 @@ jobs:
   # The published Linux agent against the server image, as two real processes (issue 0212).
   agent-e2e:
     needs: integration
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -396,7 +426,7 @@ jobs:
           path: "**/TestResults/*.trx"
 
   frontend:
-    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -412,6 +442,210 @@ jobs:
       - run: npx ng build
       - run: npx ng test --no-watch
       - run: npm run i18n:check
+      # Android app without a device (issues 0244, 0245): its bundle in Chromium, with a fake bridge and server.
+      - run: npx ng build --configuration android
+      - name: Android shell tests (Playwright)
+        working-directory: tests/E2E
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:native
+
+  # Android app (issue 0224): PWA in its android configuration, then check (compilation, JVM and Robolectric tests,
+  # dependency allowlist) and the debug APK. No third-party actions (Q105): the SDK and JDK of the runner.
+  android:
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: src/Web/devicecloud-pwa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - name: Gradle caches (dependencies, the Robolectric Android jar and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-${{ runner.os }}-
+      - name: JDK 21 of the runner
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Android SDK packages (pinned; 35.0.0 is the build-tools default of the Android Gradle plugin)
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+      - run: npm ci
+      - run: npx ng build --configuration android
+      - run: npx cap sync android
+      - name: The committed Capacitor settings are the ones cap sync writes
+        run: git diff --exit-code -- android/capacitor.settings.gradle
+      - name: Check and debug APK
+        working-directory: src/Web/devicecloud-pwa/android
+        run: ./gradlew check assembleDebug
+      - name: APK has minSdk 29, targetSdk 36 and no org.json classes
+        run: android/verify-apk.sh
+      # What a release signs (issue 0252), with no secret; agent-release-rehearsal signs it with a disposable keystore.
+      - name: Unsigned release APK
+        working-directory: src/Web/devicecloud-pwa/android
+        run: ./gradlew assembleRelease -Pdevicecloud.versionName=1.5.0 -Pdevicecloud.versionCode=10500
+      - name: The release APK has nothing of debug builds
+        run: android/verify-apk.sh --release 1.5.0 10500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-unsigned
+          path: src/Web/devicecloud-pwa/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+      - name: Engine against the real server (protocol and tus contract; builds the server image)
+        run: android/server-contract.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-reports
+          path: src/Web/devicecloud-pwa/android/*/build/reports
+          if-no-files-found: ignore
+
+  # Instrumented tests of the plugin and the app in an emulator (part of issue 0254): the SDK and an own script, no third-party
+  # actions (Q105). Not on pull requests, for the cost in minutes; API 29 as well on manual runs.
+  android-instrumented:
+    name: android-instrumented (API ${{ matrix.api }})
+    if: ${{ !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && ((github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[36, 29]' || '[36]') }}
+    defaults:
+      run:
+        working-directory: src/Web/devicecloud-pwa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - name: Gradle caches (dependencies, the Robolectric Android jar and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-instrumented-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-instrumented-${{ runner.os }}-
+      - name: JDK 21 of the runner
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Let the runner user use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+      - run: npm ci
+      # The app tests load the PWA from the APK; Capacitor's Android library comes from node_modules.
+      - run: npx ng build --configuration android
+      - run: npx cap sync android
+      - name: Instrumented tests in an emulator
+        run: android/emulator-tests.sh --api ${{ matrix.api }} -- :app:connectedDebugAndroidTest --continue
+      - uses: actions/upload-artifact@v4
+        if: ${{ !success() }}
+        with:
+          name: android-instrumented-api${{ matrix.api }}
+          path: |
+            src/Web/devicecloud-pwa/android/build/emulator
+            src/Web/devicecloud-pwa/android/devicecloud-backup/build/reports
+            src/Web/devicecloud-pwa/android/devicecloud-backup/build/outputs/androidTest-results
+            src/Web/devicecloud-pwa/android/devicecloud-backup/build/outputs/connected_android_test_additional_output
+            src/Web/devicecloud-pwa/android/app/build/reports
+            src/Web/devicecloud-pwa/android/app/build/outputs/androidTest-results
+            src/Web/devicecloud-pwa/android/app/build/outputs/connected_android_test_additional_output
+          if-no-files-found: ignore
+
+  # The app in an emulator against the real server (issue 0254): API 36 on every PR, API 29 in the daily run, both on a
+  # manual run, which can also choose one group of scenarios.
+  android-e2e:
+    name: android-e2e (API ${{ matrix.api }}, ${{ matrix.shard }})
+    if: ${{ !inputs.only_msi && !inputs.only_windows && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[36, 29]' || (github.event_name == 'schedule' && '[29]' || '[36]')) }}
+        # All the groups do not fit in one job under the limit; a single group runs in one.
+        shard: ${{ fromJSON((inputs.android_e2e_group || 'all') == 'all' && '[1, 2, 3, 4, 5, 6]' || '[1]') }}
+        # API 29 only checks the notice of its old WebView (run.sh): one job is enough.
+        exclude:
+          - { api: 29, shard: 2 }
+          - { api: 29, shard: 3 }
+          - { api: 29, shard: 4 }
+          - { api: 29, shard: 5 }
+          - { api: 29, shard: 6 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            src/Web/devicecloud-pwa/package-lock.json
+            tests/E2E/package-lock.json
+      - name: Gradle caches (dependencies and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-e2e-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-e2e-${{ runner.os }}-
+      - name: JDK 21 of the runner
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Let the runner user use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+      - name: Build the debug app
+        working-directory: src/Web/devicecloud-pwa
+        run: |
+          npm ci
+          npx ng build --configuration android
+          npx cap sync android
+          cd android && ./gradlew assembleDebug
+      # Only the test runner: the app is driven through its WebView and adb, no browser is needed.
+      - name: Install the test dependencies
+        working-directory: tests/E2E
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+      - name: Start the server with TLS
+        run: bash tests/E2E/android/run.sh up
+      - name: Scenarios in an emulator
+        env:
+          # A new group (tests/E2E/android/*.spec.ts) has to be added to a shard.
+          E2E_GROUPS: ${{ (inputs.android_e2e_group || 'all') != 'all' && inputs.android_e2e_group || matrix.api == 29 && 'all' || (matrix.shard == 1 && 'copy sources' || matrix.shard == 2 && 'deletions link' || matrix.shard == 3 && 'protocol update' || matrix.shard == 4 && 'security' || matrix.shard == 5 && 'death' || 'limits state') }}
+        run: |
+          read -ra groups <<< "$E2E_GROUPS"
+          src/Web/devicecloud-pwa/android/emulator-tests.sh --api ${{ matrix.api }} --exec -- bash "$GITHUB_WORKSPACE/tests/E2E/android/run.sh" test "${groups[@]}"
+      # Screenshots, window trees, and the logcat and server log without tokens or passwords (run.sh). The raw logcat of
+      # emulator-tests.sh is left out on purpose.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !success() }}
+        with:
+          name: android-e2e-api${{ matrix.api }}-${{ matrix.shard }}
+          path: |
+            tests/E2E/.android/artifacts
+            src/Web/devicecloud-pwa/android/build/emulator/emulator.log
+          include-hidden-files: true
+          if-no-files-found: ignore
 
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS
   # (profile rustfs); the server image builds the PWA and the Host serves it on the same origin (issue 0035).
@@ -464,7 +698,7 @@ jobs:
         run: npm run stack:down
 
   windows-msi:
-    if: ${{ !inputs.only_windows }}
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_windows && !inputs.only_android }}
     # The MSI is installed, upgraded and uninstalled by a standard user (issues 0207 and 0213).
     runs-on: windows-latest
     timeout-minutes: 30

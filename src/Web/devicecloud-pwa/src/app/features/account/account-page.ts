@@ -14,6 +14,7 @@ import {
   SecurityActivity,
   SessionKind,
 } from '../../shared/api/identity-api';
+import { SHELL } from '../../shared/native/shell';
 import { FormError } from '../../shared/ui/form-error';
 import { formatDateTime } from '../../shared/ui/format';
 
@@ -39,6 +40,9 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
   template: `
     <h1 i18n>Tu cuenta</h1>
     <p class="mt-2"><a i18n class="dc-touch" routerLink="/tokens">Tokens</a></p>
+    @if (native) {
+      <p class="mt-2"><a i18n class="dc-touch" routerLink="/setup/server">Cambiar de servidor</a></p>
+    }
 
     @if (status(); as status) {
       <p role="status" class="dc-status mt-4">{{ status }}</p>
@@ -165,6 +169,7 @@ export class AccountPage implements OnInit {
   private readonly api = inject(IdentityApi);
   private readonly auth = inject(AuthService);
 
+  protected readonly native = inject(SHELL).native;
   protected readonly user = this.auth.user;
   protected readonly roleLabel = computed(() => {
     const role = this.user()?.role;
@@ -208,6 +213,8 @@ export class AccountPage implements OnInit {
   }
 
   protected kindLabel(session: OwnSession): string {
+    // The Android app also signs in with a `pwa` Session: only its client tells it apart from a browser.
+    if (session.kind === 'pwa' && session.clientId === 'devicecloud-android') return $localize`App Android`;
     const label = SESSION_KIND_LABELS[session.kind] ?? session.kind;
     return session.kind === 'oauth_client' ? `${label} (${session.clientId})` : label;
   }

@@ -1,0 +1,20 @@
+[
+  {
+    "rootNodeId": "01964f2a-7c00-7000-8000-000000000003",
+    "path": null,
+    "recursive": false,
+    "at": null,
+    "includeTrash": false,
+    "cursor": null,
+    "limit": null
+  },
+  {
+    "rootNodeId": "01964f2a-7c00-7000-8000-000000000003",
+    "path": "C\u00E1mara/Vacaciones 2026",
+    "recursive": true,
+    "at": "2026-11-20T10:15:30.123Z",
+    "includeTrash": true,
+    "cursor": "eyJpIjoxfQ",
+    "limit": 500
+  }
+]

@@ -4,7 +4,7 @@ import { api, createFolder } from './nodes';
 import { personalRootNodeId } from './storage';
 
 /** A user with a linked Device and a folder where its Jobs copy (issue 0169). */
-export async function setUp(platform: 'windows' | 'linux' = 'windows', deviceName = 'Portátil') {
+export async function setUp(platform: 'windows' | 'linux' | 'android' = 'windows', deviceName = 'Portátil') {
   const user = await createActiveUser('user', 'e2e-jobs');
   const bearer = await accessTokenFor(user.userName, userPassword);
   const device = await linkDevice(bearer, deviceName, platform);

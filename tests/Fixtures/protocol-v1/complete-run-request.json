@@ -1,0 +1,19 @@
+[
+  {
+    "clientIssues": [
+      {
+        "source": "C\u00E1mara",
+        "path": "Vacaciones 2026/Ni\u00F1o en la playa \uD83C\uDFD6\uFE0F.jpg",
+        "code": "client_unreadable"
+      },
+      {
+        "source": "C\u00E1mara",
+        "path": "",
+        "code": "client_source_access_lost"
+      }
+    ]
+  },
+  {
+    "clientIssues": []
+  }
+]

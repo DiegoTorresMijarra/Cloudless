@@ -18,6 +18,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.time.Duration
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -47,8 +48,11 @@ class ScanEngineTest {
         val f3 = sink.candidates.single { it.relativePath == "f3.txt" }
         assertEquals(sha("longer than before".toByteArray()), f3.sha256)
         assertEquals(18L, f3.size)
-        assertEquals(world.t0, f3.mtimeUtc)
-        assertNull(f3.changeSeenAtUtc)
+        // Same date and other content: the provider's date does not tell the change apart (§4.4).
+        assertEquals(world.clock.wallNow(), f3.mtimeUtc)
+        val f7 = sink.candidates.single { it.relativePath == "f7.txt" }
+        assertEquals(world.t0.plusMillis(1), f7.mtimeUtc)
+        assertNull(f7.changeSeenAtUtc)
         assertTrue(result.complete)
         assertEquals(1000L, result.entriesFound)
         assertEquals("scan-1", world.entry("f500.txt")!!.lastSeenScanId)
@@ -233,24 +237,32 @@ class ScanEngineTest {
     }
 
     @Test
-    fun withoutMtimeTheFileIsAlwaysReadAndKeepsTheDateItWasSeen() {
+    fun withoutMtimeTheFirstDateIsTheEpochAndAChangeGetsTheDateItWasSeen() {
         val reader = PathReader(listOf("x"), mtime = null)
         val source = AgentJobSource("docs", "/storage/emulated/0/Docs", null)
         val first = world.scan(reader = reader, source = source).second
-        val seenAt = world.clock.wallNow()
         world.confirm(first)
         world.clock.advance(Duration.ofHours(1))
 
-        val again = world.scan(reader = reader, source = source).second.candidates.single()
+        val again = world.scan(reader = reader, source = source).second
 
-        assertEquals(seenAt, first.candidates.single().mtimeUtc)
-        assertEquals(seenAt, again.mtimeUtc)
-        assertEquals(seenAt, again.changeSeenAtUtc)
+        for (candidate in listOf(first.candidates.single(), again.candidates.single())) {
+            assertEquals(Instant.EPOCH, candidate.mtimeUtc)
+            assertNull(candidate.sourceMtimeUtc)
+            assertNull(candidate.changeSeenAtUtc)
+        }
         assertEquals(2, reader.reads)
 
         reader.text = "changed"
         world.clock.advance(Duration.ofHours(1))
-        assertEquals(world.clock.wallNow(), world.scan(reader = reader, source = source).second.candidates.single().mtimeUtc)
+        val seenAt = world.clock.wallNow()
+        val changed = world.scan(reader = reader, source = source).second
+        assertEquals(seenAt, changed.candidates.single().mtimeUtc)
+        assertEquals(seenAt, changed.candidates.single().changeSeenAtUtc)
+
+        world.confirm(changed)
+        world.clock.advance(Duration.ofHours(1))
+        assertEquals(seenAt, world.scan(reader = reader, source = source).second.candidates.single().mtimeUtc)
     }
 
     // Scenario 7

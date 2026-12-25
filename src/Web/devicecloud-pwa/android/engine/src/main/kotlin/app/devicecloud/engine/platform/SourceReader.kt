@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.text.Normalizer
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
 
 /**
  * How rule B2 compares names when it looks for a file or a parent folder: in NFC and ignoring case, as
@@ -116,9 +117,15 @@ interface SourceReader {
 
     /**
      * Like [enumerate], without what is under a folder that [descend] refuses (`relativePath` of the
-     * folder, no trailing `/`). Adapters that walk folders override it so as not to list them.
+     * folder, no trailing `/`), nor the [EntryType.UnreadableDirectory] of a refused folder. The default
+     * filters the full listing; adapters that walk folders override it so as not to list them.
      */
-    fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean): Flow<SourceEntry> = enumerate(source)
+    fun enumerate(source: SourceRef, descend: (folder: String) -> Boolean): Flow<SourceEntry> =
+        enumerate(source).filter { entry ->
+            val path = entry.relativePath
+            val folder = if (entry.type == EntryType.UnreadableDirectory) "$path/" else path
+            folder.indices.none { folder[it] == '/' && !descend(folder.substring(0, it)) }
+        }
 
     /**
      * Rule B2 (§4.5). [MissingCheck.Missing] only when a probe of this batch is `Ok` with the baseline

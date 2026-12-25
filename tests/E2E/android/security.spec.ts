@@ -8,14 +8,14 @@ import { inflateSync } from 'node:zlib';
 import { api } from '../support/nodes';
 import { adb, appId, serial, shell, until } from './adb';
 import { mainWindow, settled } from './settle';
-import { App, keepEvidence, keepLogcat, launch, resumedActivities, serverUrl, watchAppFailures } from './app';
+import { App, keepEvidence, launch, resumedActivities, serverUrl, watchAppFailures } from './app';
 import { documentsFolder, seed, write } from './media';
 import { notified } from './notifications';
-import { atMostEvery, inFront } from './retry';
+import { atMostEvery, frontPackage } from './retry';
 import * as server from './server';
 import { content, Story } from './story';
 import { startTokenProxy, type TokenProxy } from './token-proxy';
-import { dump, tap, waitNode } from './ui';
+import { dump, press } from './ui';
 
 /**
  * Group «security» (issue 0256): what a hostile page, a backup of the phone, another user or whoever looks at the locked
@@ -72,8 +72,7 @@ async function logSince(marker: string): Promise<string> {
 const unlinkCalls = async (marker: string) => (await logSince(marker)).match(UNLINK)?.length ?? 0;
 
 async function cancelDialog(): Promise<void> {
-  await tap(await waitNode('«Cancelar» of the native dialog', (node) => node.id === 'android:id/button2'));
-  await until('the dialog closed', async () => !(await dialogOpen()));
+  await press('«Cancelar» of the native dialog', (node) => node.id === 'android:id/button2');
 }
 
 /** A round trip through the bridge: whatever was posted before it has already been dispatched. */
@@ -365,15 +364,17 @@ test('opens uploaded files in the system browser, away from the bridge', async (
     const { url } = (await response.json()) as { url: string };
     // What `Downloads.follow` does, asked once: a browser slow to start would be opened again over the app.
     const open = atMostEvery(15_000);
-    await until(
+    const browser = await until(
       `${file.name} in the browser`,
       async () => {
         await open(file.name, () => page.evaluate((target) => location.assign(target), `${serverUrl}${url}`));
-        const top = await resumedActivities();
-        return top !== '' && !inFront(top, '0', appId);
+        const front = frontPackage(await resumedActivities(), '0');
+        return front !== appId && front;
       },
       90_000,
     );
+    // With its tabs and its own prompts it ends up where the app cannot be brought over it: closed, the next starts clean.
+    await shell(`am force-stop ${browser}`);
     await launch();
   }
 
@@ -431,7 +432,7 @@ test('gives nothing to the backups of the system', async () => {
   try {
     const target = join(folder, 'app.ab');
     const backup = promisify(execFile)('adb', ['-s', serial(), 'backup', '-f', target, appId], { timeout: 120_000 });
-    await tap(await waitNode('the confirmation of the backup', (node) => node.id === 'com.android.backupconfirm:id/button_allow'));
+    await press('the confirmation of the backup', (node) => node.id === 'com.android.backupconfirm:id/button_allow');
     await backup;
     const archive = await readFile(target);
     // Four lines of header, then the deflated tar; an empty file holds nothing at all.
@@ -531,7 +532,6 @@ test('links another user of the phone as another Device, which sees none of the 
   } catch (error) {
     // Now, with the second user still in front: the afterEach only sees the first one again.
     await keepEvidence('second-user-failure');
-    await keepLogcat('second-user-failure');
     throw error;
   } finally {
     phone.deviceId = firstPhone;

@@ -2,11 +2,19 @@
 
 /** Whether the activity in front is one of this app for this user, in `dumpsys activity activities`. */
 export function inFront(dump: string, user: string, app: string): boolean {
+  return topLines(dump).some((line) => line.includes(` u${user} ${app}/`));
+}
+
+function topLines(dump: string): string[] {
   const lines = dump.split('\n');
   // Android 10 only says which is resumed in each stack, without one for the top of them all.
   const top = lines.filter((line) => line.includes('topResumedActivity'));
-  const resumed = top.length > 0 ? top : lines.filter((line) => line.includes('mResumedActivity'));
-  return resumed.some((line) => line.includes(` u${user} ${app}/`));
+  return top.length > 0 ? top : lines.filter((line) => line.includes('mResumedActivity'));
+}
+
+/** The package of the activity in front for that user, or null without one. */
+export function frontPackage(dump: string, user: string): string | null {
+  return new RegExp(` u${user} ([\\w.]+)/`).exec(topLines(dump).join('\n'))?.[1] ?? null;
 }
 
 /** The main process of the app for a user, in `ps -A -o PID,USER,NAME`: not the one of the sign-in nor of another user. */

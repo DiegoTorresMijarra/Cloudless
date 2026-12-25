@@ -3663,6 +3663,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="779148832006237236" datatype="html">
         <source>sin límite de días</source>
       </trans-unit>
+      <trans-unit id="7797653164699838929" datatype="html">
+        <source>No cabe: faltan <x id="INTERPOLATION" equiv-text="{{ missing }}"/> en el destino.</source>
+      </trans-unit>
       <trans-unit id="7800102928825401266" datatype="html">
         <source>Marca al menos un permiso</source>
       </trans-unit>

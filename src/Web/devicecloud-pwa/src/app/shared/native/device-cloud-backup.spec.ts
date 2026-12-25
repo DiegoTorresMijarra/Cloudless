@@ -13,6 +13,9 @@ const plugin = vi.hoisted(() => ({
   refreshJobs: vi.fn(async () => undefined),
   runNow: vi.fn(async () => undefined),
   stopRun: vi.fn(async () => undefined),
+  requestBatteryExemption: vi.fn(async () => undefined),
+  requestNotificationPermission: vi.fn(async () => undefined),
+  openNotificationSettings: vi.fn(async () => undefined),
   addListener: vi.fn(async () => ({ remove: async () => undefined })),
   checkForUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: false })),
   downloadUpdate: vi.fn(async () => ({ installedVersion: '1.0.0', downloaded: true })),
@@ -40,6 +43,15 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
     await deviceCloudBackup.openAuthorization({ url: 'https://nas.local/connect/authorize?state=s' });
     expect(plugin.addListener).toHaveBeenCalledWith('authCallback', listener);
     expect(plugin.openAuthorization).toHaveBeenCalledWith({ url: 'https://nas.local/connect/authorize?state=s' });
+  });
+
+  it('forwards the requests for battery and notifications (issue 0249)', async () => {
+    await deviceCloudBackup.requestBatteryExemption();
+    await deviceCloudBackup.requestNotificationPermission();
+    await deviceCloudBackup.openNotificationSettings();
+    expect(plugin.requestBatteryExemption).toHaveBeenCalledTimes(1);
+    expect(plugin.requestNotificationPermission).toHaveBeenCalledTimes(1);
+    expect(plugin.openNotificationSettings).toHaveBeenCalledTimes(1);
   });
 
   it('forwards the update of the app (issue 0251)', async () => {
@@ -74,7 +86,10 @@ describe('DeviceCloudBackup wrapper (issue 0244)', () => {
       'installUpdate',
       'link',
       'openAuthorization',
+      'openNotificationSettings',
       'refreshJobs',
+      'requestBatteryExemption',
+      'requestNotificationPermission',
       'runNow',
       'stopRun',
       'unlink',

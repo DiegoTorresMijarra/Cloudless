@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AppUpdate } from './app-update';
+import { BackupStatus } from './backup-status';
+import { PhoneSettings } from './phone-settings';
 import { PhoneUnavailable } from './phone-unavailable';
 import { ThisPhone } from './this-phone';
 
@@ -8,7 +10,7 @@ import { ThisPhone } from './this-phone';
 @Component({
   selector: 'app-this-device-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, PhoneUnavailable, AppUpdate],
+  imports: [RouterLink, PhoneUnavailable, BackupStatus, PhoneSettings, AppUpdate],
   providers: [ThisPhone],
   template: `
     <h1 i18n>Este móvil</h1>
@@ -51,6 +53,8 @@ import { ThisPhone } from './this-phone';
           <a i18n class="dc-button dc-button-primary" [routerLink]="['/devices', s.status.deviceId, 'jobs']">Ver las copias</a>
           <a i18n class="dc-button dc-button-secondary" routerLink="/this-device/unlink">Desvincular este móvil</a>
         </div>
+        <app-backup-status [status]="s.status" />
+        <app-phone-settings [status]="s.status" />
         <app-app-update />
       }
       @case ('unreadable') {

@@ -154,6 +154,10 @@ export interface DeviceCloudBackup {
   refreshJobs(): Promise<void>;
   runNow(options?: { readonly jobId?: string }): Promise<void>;
   stopRun(): Promise<void>;
+  /** Shows the system dialog, only from a button; resolves when it closes, whatever the answer (section 7.4). */
+  requestBatteryExemption(): Promise<void>;
+  requestNotificationPermission(): Promise<void>;
+  openNotificationSettings(): Promise<void>;
   /** The event is retained until a listener takes it. */
   addListener(event: 'authCallback', listener: (event: AuthCallbackEvent) => void): Promise<ListenerHandle>;
   addListener(event: 'statusChanged', listener: () => void): Promise<ListenerHandle>;

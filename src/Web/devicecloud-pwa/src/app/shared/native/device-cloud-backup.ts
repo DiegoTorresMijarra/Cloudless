@@ -17,6 +17,9 @@ export const deviceCloudBackup: DeviceCloudBackup = {
   refreshJobs: () => plugin.refreshJobs(),
   runNow: (options) => plugin.runNow(options),
   stopRun: () => plugin.stopRun(),
+  requestBatteryExemption: () => plugin.requestBatteryExemption(),
+  requestNotificationPermission: () => plugin.requestNotificationPermission(),
+  openNotificationSettings: () => plugin.openNotificationSettings(),
   // The wrapper only forwards: the overloads of the contract give each event its type.
   addListener: ((event: never, listener: never) => plugin.addListener(event, listener)) as DeviceCloudBackup['addListener'],
   checkForUpdate: () => plugin.checkForUpdate(),

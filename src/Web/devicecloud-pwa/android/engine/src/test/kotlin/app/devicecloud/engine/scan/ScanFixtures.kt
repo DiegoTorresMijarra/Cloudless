@@ -1,5 +1,8 @@
 package app.devicecloud.engine.scan
 
+import app.devicecloud.engine.gate.RunGate
+import app.devicecloud.engine.gate.RunPermit
+import app.devicecloud.engine.platform.LeaseKind
 import app.devicecloud.engine.platform.IndexEntry
 import app.devicecloud.engine.platform.IndexState
 import app.devicecloud.engine.platform.ReadHandle
@@ -22,6 +25,7 @@ import java.security.MessageDigest
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 
 internal fun aJob(
     source: AgentJobSource = AgentJobSource("docs", "mem-tree://primary/Docs", null),
@@ -95,6 +99,7 @@ internal class ScanWorld(val folder: String = "Docs") {
     val store = InMemoryEngineStateStore()
     val clock = FakeEngineClock()
     val stop = StopController()
+    val gate = RunGate(store, clock, "boot-1", mutex = Mutex())
     val memory = InMemorySourceReader(files)
     val reader = SpyReader(memory)
     val t0: Instant = Instant.parse("2025-05-01T10:00:00Z")
@@ -123,7 +128,18 @@ internal class ScanWorld(val folder: String = "Docs") {
         source: AgentJobSource = AgentJobSource("docs", InMemorySourceReader.folder("primary", folder).clientPath, null),
     ): Pair<ScanResult, RecordingSink> = runBlocking {
         val request = ScanRequest(aJob(source, filters), source, reader, "scan-${++scans}", limits)
-        ScanEngine(store, clock, stop, settings).scan(request, sink) to sink
+        withPermit { engine().scan(request, it, sink) } to sink
+    }
+
+    fun engine() = ScanEngine(gate, clock, stop, settings)
+
+    suspend fun <T> withPermit(block: suspend (RunPermit) -> T): T {
+        val permit = gate.tryAcquire(LeaseKind.values().first())!!
+        return try {
+            block(permit)
+        } finally {
+            gate.release(permit)
+        }
     }
 
     /** What the run does with the server answers: the candidates become confirmed. */

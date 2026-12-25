@@ -1,7 +1,8 @@
 package app.devicecloud.engine.scan
 
+import app.devicecloud.engine.gate.RunGate
+import app.devicecloud.engine.gate.RunPermit
 import app.devicecloud.engine.platform.EngineClock
-import app.devicecloud.engine.platform.EngineStateStore
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.StopSignal
 import app.devicecloud.engine.protocol.v1.AgentJob
@@ -65,10 +66,10 @@ data class ScanSettings(
 
 /** Full scan of one source: filters, prefilter and hash (app-android.md §6.2 and §6.3). */
 class ScanEngine(
-    private val store: EngineStateStore,
+    private val gate: RunGate,
     private val clock: EngineClock,
     private val stop: StopSignal,
     private val settings: ScanSettings = ScanSettings(),
 ) {
-    suspend fun scan(request: ScanRequest, sink: ScanSink): ScanResult = ScanResult(false, false, 0)
+    suspend fun scan(request: ScanRequest, permit: RunPermit, sink: ScanSink): ScanResult = ScanResult(false, false, 0)
 }

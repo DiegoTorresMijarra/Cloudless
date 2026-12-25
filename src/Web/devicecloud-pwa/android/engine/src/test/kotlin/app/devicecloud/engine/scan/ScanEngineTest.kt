@@ -400,8 +400,9 @@ class ScanEngineTest {
         val failure = runCatching {
             runBlocking {
                 val source = AgentJobSource("docs", InMemorySourceReader.folder("primary", "Docs").clientPath, null)
-                ScanEngine(world.store, world.clock, world.stop)
-                    .scan(ScanRequest(aJob(source), source, world.reader, "s", limits()), sink)
+                world.withPermit {
+                    world.engine().scan(ScanRequest(aJob(source), source, world.reader, "s", limits()), it, sink)
+                }
             }
         }.exceptionOrNull()
 
@@ -440,6 +441,27 @@ class ScanEngineTest {
     }
 
     @Test
+    fun aLostLeaseStopsTheScanWithoutWritingAnythingElse() {
+        world.write("a", "new content")
+        world.write("b")
+        world.index("a")
+        world.index("b")
+        sourceState(complete = true)
+        world.reader.onOpen = { _, handle ->
+            world.store.transaction { putRunLease(null) }
+            handle
+        }
+
+        val (result, _) = world.scan()
+
+        assertTrue(result.stopped)
+        assertFalse(result.complete)
+        assertEquals("old", world.entry("a")!!.lastSeenScanId)
+        assertEquals("old", world.entry("b")!!.lastSeenScanId)
+        assertFalse(state().lastScanComplete)
+    }
+
+    @Test
     fun aHundredThousandFilesAreProcessedInBatches() {
         var listed = 0
         var listedAtFirstCandidate = 0
@@ -466,8 +488,7 @@ class ScanEngineTest {
 
         val result = runBlocking {
             val source = AgentJobSource("docs", InMemorySourceReader.folder("primary", "Docs").clientPath, null)
-            ScanEngine(world.store, world.clock, world.stop)
-                .scan(ScanRequest(aJob(source), source, huge, "s", world.limits), sink)
+            world.withPermit { world.engine().scan(ScanRequest(aJob(source), source, huge, "s", world.limits), it, sink) }
         }
 
         assertEquals(1, candidates)

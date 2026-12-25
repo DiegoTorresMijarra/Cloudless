@@ -28,6 +28,7 @@ import app.devicecloud.engine.protocol.v1.RunDto
 import app.devicecloud.engine.protocol.v1.RunIssue
 import app.devicecloud.engine.protocol.v1.RunState
 import app.devicecloud.engine.scan.sha
+import app.devicecloud.engine.schedule.holdStoppedRuns
 import app.devicecloud.engine.tus.BandwidthLimiter
 import app.devicecloud.engine.tus.UploadOutcome
 import app.devicecloud.engine.tus.UploadRequest
@@ -173,6 +174,16 @@ class RunExecutorTest {
         paths.forEach { assertEquals(it, IndexState.Confirmed, u.state(it)) }
         assertEquals(1, u.server.completes.size)
         assertEquals(RunPhase.Done, u.world.lastRun().phase)
+    }
+
+    @Test
+    fun `a stop does not outlive the run it stopped`() {
+        u.world.write("photo")
+        u.intercept = { _, _ -> runBlocking { u.scan.store.holdStoppedRuns(u.scan.clock) }; null }
+
+        completed(u.run())
+
+        assertNull(u.world.read { config("scheduler.stoppedAt:" + u.world.job.id) })
     }
 
     @Test

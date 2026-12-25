@@ -406,6 +406,27 @@ class SchedulerTest {
     }
 
     @Test
+    fun aStopIsSpentOnceTheServerTakesTheRunAgainSoThatItsContinuationIsDue() {
+        val run = stoppedRun()
+        serve(job(chargingOnly = true, runRequested = true))
+        tick()
+
+        runBlocking { scheduler().runOpened("job") }
+
+        // The next slice of the same run: nothing was asked for again, and nothing holds it.
+        assertEquals(listOf(run), due().map { it.resume?.id })
+    }
+
+    @Test
+    fun forgettingTheScheduleForgetsTheStop() {
+        stoppedRun()
+
+        runBlocking { store.transaction { with(Scheduler) { forgetSchedule() } } }
+
+        assertNull(runBlocking { store.transaction { config("scheduler.stoppedAt:job") } })
+    }
+
+    @Test
     fun aSourceNotVerifiedForAWeekIsDueAsAFullVerification() {
         serve(job(minutes = 100_000, sources = listOf(AgentJobSource("Camera", "media:images", null))))
         ran("job", clock.wallNow())

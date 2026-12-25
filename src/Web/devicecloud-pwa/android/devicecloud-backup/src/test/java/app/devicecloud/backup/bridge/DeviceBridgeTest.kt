@@ -176,6 +176,13 @@ class DeviceBridgeTest {
     }
 
     @Test
+    fun theNameThatThePageGivesHasNoQuotes() {
+        link(data("code" to CODE, "deviceName" to "a\"b'c \u201cd\u201d \u2018e\u2019 \u300cf\u300d \uff02g\u301f h`\u00b4"))
+
+        assertEquals("abc d e f g h", (questions.peek() as LinkQuestion.Link).deviceName)
+    }
+
+    @Test
     fun revokesWhenTheUserRejectsTheAccount() {
         answer = { false }
 

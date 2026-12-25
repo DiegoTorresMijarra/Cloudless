@@ -162,7 +162,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
 
     for (const [download, text] of [
-      ['update_signature_mismatch', 'Este paquete no es una actualización válida de la app instalada'],
+      ['update_signature_mismatch', 'El APK descargado no está firmado con la misma clave que esta app: no se instala'],
       ['update_hash_mismatch', 'El APK descargado está dañado'],
     ] as const) {
       test(`APK rechazado (${download}): no se ofrece instalar`, async ({ page }) => {

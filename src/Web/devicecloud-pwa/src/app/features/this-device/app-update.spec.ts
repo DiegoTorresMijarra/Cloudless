@@ -8,6 +8,7 @@ const current: UpdateStatus = { installedVersion: '1.0.0', downloaded: false };
 const offered: UpdateStatus = { ...current, available: { version: '1.1.0', sizeBytes: 12 * 1024 * 1024 } };
 const downloaded: UpdateStatus = { ...offered, downloaded: true };
 const INVALID = 'Este paquete no es una actualización válida de la app instalada';
+const OTHER_KEY = 'El APK descargado no está firmado con la misma clave que esta app: no se instala';
 const INSTALL_PAGE = 'https://nas.local:8443/devices/install';
 
 function setup(status: UpdateStatus = offered): Fakes {
@@ -62,7 +63,7 @@ describe('«Versión de la app» (issue 0251)', () => {
   });
 
   it.each([
-    ['update_signature_mismatch', INVALID],
+    ['update_signature_mismatch', OTHER_KEY],
     ['update_hash_mismatch', 'El APK descargado está dañado: vuelve a descargarlo'],
     ['network', 'No se pudo conectar con el servidor'],
   ])('explains a download rejected with %s and lets it be repeated', async (code, text) => {
@@ -78,12 +79,20 @@ describe('«Versión de la app» (issue 0251)', () => {
     expect(button(fixture, 'Instalar')).toBeDefined();
   });
 
+  it.each(['package_name', 'version_code', 'min_sdk', 'unreadable'])('gives the general text to a rejection whose data says %s', async (failure) => {
+    const fake = setup();
+    fake.bridge.downloadUpdate.mockRejectedValueOnce(bridgeFailure('update_signature_mismatch', { failure }));
+    const fixture = await open(fake);
+    await click(fixture, 'Descargar');
+    expect(alert(fixture)).toBe(INVALID);
+  });
+
   it('offers to download again a file refused when installing', async () => {
     const fake = setup(downloaded);
     fake.bridge.installUpdate.mockRejectedValue(bridgeFailure('update_signature_mismatch'));
     const fixture = await open(fake);
     await click(fixture, 'Instalar');
-    expect(alert(fixture)).toBe(INVALID);
+    expect(alert(fixture)).toBe(OTHER_KEY);
     expect(button(fixture, 'Instalar')).toBeUndefined();
     expect(button(fixture, 'Descargar')).toBeDefined();
   });
@@ -108,7 +117,7 @@ describe('«Versión de la app» (issue 0251)', () => {
 
   it.each([
     ['integrity', 'El APK descargado está dañado: vuelve a descargarlo'],
-    ['signature', INVALID],
+    ['signature', OTHER_KEY],
     ['package_name', INVALID],
     ['version_code', INVALID],
     ['min_sdk', INVALID],

@@ -165,7 +165,7 @@ const BRIDGE_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 /** `data` is the one of the rejected call (`bridgeErrorData`). */
-export function describeBridgeError(code: string | null, data?: { readonly revoked?: boolean } | null): string {
+export function describeBridgeError(code: string | null, data?: { readonly revoked?: boolean; readonly failure?: string } | null): string {
   if (code === 'link_rejected' && data?.revoked === false) {
     return $localize`Se canceló: el móvil no hace copias para esa cuenta. El Dispositivo quedó en el servidor: revócalo desde «Dispositivos»`;
   }

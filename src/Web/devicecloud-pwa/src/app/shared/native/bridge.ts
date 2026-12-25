@@ -172,8 +172,10 @@ export function bridgeErrorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-/** The `data` of a rejected bridge call (only `link` and `unlink` send it). */
-export function bridgeErrorData(error: unknown): { readonly revoked?: boolean; readonly credentialState?: CredentialState } | null {
+/** The `data` of a rejected bridge call: `link` and `unlink` send it, and the update methods their `failure`. */
+export function bridgeErrorData(
+  error: unknown,
+): { readonly revoked?: boolean; readonly credentialState?: CredentialState; readonly failure?: UpdateFailure } | null {
   const data = (error as { data?: unknown } | null)?.data;
   return typeof data === 'object' && data !== null ? data : null;
 }

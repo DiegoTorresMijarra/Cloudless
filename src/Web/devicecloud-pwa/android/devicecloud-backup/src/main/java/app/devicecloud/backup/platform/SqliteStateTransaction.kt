@@ -395,7 +395,7 @@ internal class SqliteStateTransaction(private val db: SQLiteDatabase) : StateTra
     override fun deleteAll() {
         listOf(
             "AgentConfig", "JobCopy", "SourceState", "IndexEntry", "LocalRun", "LocalRunBatch", "LocalRunEntry",
-            "LocalRunIssue", "LocalPendingPlan", "RunLease", "PendingUserRun", "AlertState", "UpdateState", "StatusNote",
+            "LocalRunIssue", "LocalPendingPlan", "PendingUserRun", "AlertState", "UpdateState", "StatusNote",
         ).forEach { write("DELETE FROM $it") }
     }
 }

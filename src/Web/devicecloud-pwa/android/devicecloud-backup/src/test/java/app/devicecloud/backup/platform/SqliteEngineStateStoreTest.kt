@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -294,6 +295,51 @@ class SqliteEngineStateStoreTest {
     }
 
     @Test
+    fun aMarkOfANewBaseThatCannotBeWrittenDoesNotSetItAside() {
+        open().apply { fill(3) }.close()
+        assertTrue(database.delete())
+        val full = SqliteEngineStateStore(directory, credentials, STATE_MIGRATIONS, { _, _ -> throw java.io.IOException("disk full") }) { at }
+            .also { stores += it }
+
+        val failure = runCatching { full.tx { putConfig("kept", "value") } }.exceptionOrNull()
+
+        assertNull("$failure", failure)
+        full.close()
+        val store = open()
+        assertEquals("value", store.tx { config("kept") })
+        assertEquals("5", store.tx { config("indexGeneration") })
+        assertEquals(emptyList<String>(), setAside())
+    }
+
+    @Test
+    fun aBaseCreatedByAnotherConnectionMeanwhileIsNotMigratedAgain() {
+        val other = open()
+        val racing = object : app.devicecloud.engine.platform.CredentialStore by credentials {
+            override suspend fun load(): StoredCredential? {
+                other.transaction { putConfig("kept", "by the other") }
+                return credentials.load()
+            }
+        }
+        val store = SqliteEngineStateStore(directory, racing, STATE_MIGRATIONS) { at }.also { stores += it }
+
+        val kept = runCatching { store.tx { config("kept") } }
+
+        assertEquals("by the other", kept.getOrElse { it.toString() })
+        assertEquals(emptyList<String>(), setAside())
+    }
+
+    @Test
+    fun theTemporaryMarksOfDeadProcessesAreRemoved() {
+        val left = File(directory, "state.db.mark-0f8b9a52-dead")
+        left.writeText("half")
+
+        open().tx { putConfig("k", "v") }
+
+        assertFalse(left.exists())
+        assertTrue(File(directory, "state.db.mark").isFile)
+    }
+
+    @Test
     fun aMigrationKeepsTheDataOfEachPreviousVersion() {
         val v2: Migration = { it.execSQL("CREATE TABLE Extra(Id INTEGER PRIMARY KEY)") }
         open().apply { fill(3) }.close()
@@ -450,13 +496,15 @@ class SqliteEngineStateStoreTest {
         val permits = runBlocking {
             (1..20).map { i ->
                 async(Dispatchers.Default) {
-                    RunGate(if (i % 2 == 0) first else second, clock, "boot").tryAcquire(LeaseKind.Worker, "job$i")
+                    // Its own mutex: only the transaction of the base can tell the two connections apart.
+                    val connection = if (i % 2 == 0) first else second
+                    RunGate(connection, clock, "boot", mutex = Mutex()).tryAcquire(LeaseKind.Worker, "job$i")
                 }
             }.awaitAll()
         }
 
         assertEquals(1, permits.count { it != null })
-        assertEquals(19, second.tx { pendingUserRuns().size })
+        assertEquals(20, second.tx { pendingUserRuns().size })
         assertNotNull(first.tx { runLease() })
     }
 }

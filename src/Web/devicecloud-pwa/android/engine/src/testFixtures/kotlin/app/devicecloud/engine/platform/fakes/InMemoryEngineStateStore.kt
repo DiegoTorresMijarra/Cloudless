@@ -207,7 +207,6 @@ class InMemoryEngineStateStore : EngineStateStore {
         override fun deleteAll() {
             listOf(config, jobs, sources, index, runs, batches, entries, issues, plan, userRuns, alerts, updates, notes)
                 .forEach { it.clear() }
-            lease = null
         }
 
         /** SQLite `BINARY` order. */

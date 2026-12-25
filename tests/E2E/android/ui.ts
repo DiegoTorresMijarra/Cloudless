@@ -1,0 +1,93 @@
+import { adb, shell, until } from './adb';
+
+/**
+ * The windows that are not the web of the app (native confirmations, the isolated sign-in, the system picker), read with
+ * `uiautomator dump` and touched with `input`, from the host.
+ */
+export interface UiNode {
+  text: string;
+  id: string;
+  className: string;
+  description: string;
+  enabled: boolean;
+  x: number;
+  y: number;
+}
+
+const unescape = (value: string) =>
+  value.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+export async function dumpXml(): Promise<string> {
+  await shell('rm -f /sdcard/dc-ui.xml; uiautomator dump /sdcard/dc-ui.xml >/dev/null 2>&1 || true');
+  return (await adb('exec-out', 'cat', '/sdcard/dc-ui.xml')).toString();
+}
+
+export async function dump(): Promise<UiNode[]> {
+  const xml = await dumpXml();
+  return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map(([, attributes]) => {
+    const get = (name: string) => unescape(new RegExp(`(?:^| )${name}="([^"]*)"`).exec(attributes)?.[1] ?? '');
+    const [x1, y1, x2, y2] = (get('bounds').match(/\d+/g) ?? ['0', '0', '0', '0']).map(Number);
+    return {
+      text: get('text'),
+      id: get('resource-id'),
+      className: get('class'),
+      description: get('content-desc'),
+      enabled: get('enabled') === 'true',
+      x: Math.round((x1 + x2) / 2),
+      y: Math.round((y1 + y2) / 2),
+    };
+  });
+}
+
+export async function waitNode(what: string, match: (node: UiNode) => boolean, timeoutMs = 30_000): Promise<UiNode> {
+  return until(what, async () => (await dump()).find((node) => node.enabled && match(node)), timeoutMs);
+}
+
+export async function tap(node: UiNode): Promise<void> {
+  await shell(`input tap ${node.x} ${node.y}`);
+}
+
+/** Types in the focused field; only the characters of the test users and passwords. */
+export async function type(value: string): Promise<void> {
+  if (!/^[A-Za-z0-9._-]+$/.test(value)) throw new Error('unsupported characters for input text');
+  await shell(`input text '${value}'`);
+}
+
+export async function hideKeyboard(): Promise<void> {
+  if ((await shell('dumpsys input_method')).includes('mInputShown=true')) await shell('input keyevent KEYCODE_BACK');
+}
+
+/** The positive button of the native dialog that asks `question` (a part of its title or message). */
+export async function confirmDialog(question: string): Promise<void> {
+  await waitNode(`the confirmation '${question}'`, (node) => node.text.includes(question));
+  await tap(await waitNode('its positive button', (node) => node.id === 'android:id/button1'));
+}
+
+/**
+ * The system folder picker, down to `path` of the shared storage, where `file` is, and both confirmations.
+ * The labels are the ones of an emulator in English.
+ */
+export async function chooseFolder(path: string[], file: string): Promise<void> {
+  const model = await shell('getprop ro.product.model');
+  await until(
+    `the picker to show ${path.join('/')}`,
+    async () => {
+      const nodes = await dump();
+      if (nodes.some((node) => node.text === file)) return true;
+      const named = (name: string) => nodes.find((node) => node.enabled && node.text === name);
+      // The deepest folder of the path that is on screen; else the root of the shared storage, in the drawer.
+      const next =
+        [...path].reverse().map(named).find(Boolean) ??
+        named(model) ??
+        named('Internal storage') ??
+        named('Show internal storage') ??
+        nodes.find((node) => node.description === 'Show roots') ??
+        nodes.find((node) => node.description === 'More options');
+      if (next) await tap(next);
+      return false;
+    },
+    90_000,
+  );
+  await tap(await waitNode('«Use this folder»', (node) => node.id === 'android:id/button1'));
+  await tap(await waitNode('«Allow»', (node) => node.id === 'android:id/button1' && /allow/i.test(node.text)));
+}

@@ -1,0 +1,107 @@
+import { _android, expect, type AndroidDevice, type Page } from '@playwright/test';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { adb, appId, serial, shell, until } from './adb';
+import { confirmDialog, dump, dumpXml, hideKeyboard, tap, type, waitNode } from './ui';
+
+/** The app in the emulator: its web through the WebView, everything else with ui.ts. */
+export const serverUrl = process.env.E2E_SERVER_URL ?? 'https://localhost:8443';
+
+export class App {
+  private constructor(
+    private readonly device: AndroidDevice,
+    public page: Page,
+  ) {}
+
+  /** Cleared and started, with the permissions that are not part of what the specs test. */
+  static async startClean(): Promise<App> {
+    await shell(`pm clear ${appId}`);
+    const sdk = Number(await shell('getprop ro.build.version.sdk'));
+    const media = sdk >= 33 ? ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'POST_NOTIFICATIONS'] : ['READ_EXTERNAL_STORAGE'];
+    for (const permission of [...media, 'ACCESS_MEDIA_LOCATION']) await shell(`pm grant ${appId} android.permission.${permission}`);
+    await shell(`dumpsys deviceidle whitelist +${appId}`);
+    await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${appId}`);
+
+    const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === serial());
+    if (!device) throw new Error(`Playwright does not see ${serial()}`);
+    const webView = await device.webView({ pkg: appId }, { timeout: 60_000 });
+    const page = await webView.page();
+    page.setDefaultTimeout(60_000);
+    return new App(device, page);
+  }
+
+  async close(): Promise<void> {
+    await this.device.close();
+  }
+
+  /** Moves inside the PWA without loading it again, which would lose its session. */
+  async go(path: string): Promise<void> {
+    await this.page.evaluate((to) => {
+      history.pushState({}, '', to);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, path);
+  }
+
+  async configureServer(): Promise<void> {
+    await this.page.locator('#server-url').fill(serverUrl);
+    await this.page.getByRole('button', { name: 'Conectar', exact: true }).click();
+    await confirmDialog('localhost');
+  }
+
+  /** «Iniciar sesión» opens the isolated screen, which has the web sign-in of the server. */
+  async signIn(userName: string, password: string): Promise<void> {
+    await this.page.getByRole('button', { name: 'Iniciar sesión' }).click();
+    const fields = async (index: number) =>
+      until('the sign-in form', async () => (await dump()).filter((n) => n.className === 'android.widget.EditText')[index], 60_000);
+    await tap(await fields(0));
+    await type(userName);
+    await hideKeyboard();
+    await tap(await fields(1));
+    await type(password);
+    await hideKeyboard();
+    await tap(await waitNode('«Entrar»', (node) => node.text === 'Entrar' || node.description === 'Entrar'));
+    await this.page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 60_000 });
+  }
+
+  async linkPhone(): Promise<void> {
+    await this.go('/this-device/link');
+    await this.page.getByRole('button', { name: 'Vincular este móvil' }).click();
+    await confirmDialog('¿Hacer copias para esta cuenta?');
+    await expect(this.page.getByText('El móvil está vinculado.')).toBeVisible();
+  }
+
+  /** A Job of this phone that copies to the personal Space, with one source chosen by `choose`. */
+  async createJob(job: { deviceId: string; name: string; spaceName: string; source: string; deletions: 'keep' | 'propagate'; choose: () => Promise<void> }): Promise<void> {
+    await this.go(`/devices/${job.deviceId}/jobs`);
+    await this.page.getByRole('button', { name: 'Nuevo Job' }).click();
+    const form = this.page.getByTestId('job-form');
+    await form.getByLabel('Nombre del Job').fill(job.name);
+    await form.getByRole('button', { name: 'Elegir carpeta de destino' }).click();
+    await this.page.getByTestId('picker-folder').filter({ hasText: job.spaceName }).click();
+    await this.page.getByTestId('picker-confirm').click();
+    await job.choose();
+    await expect(form.getByText('Origen elegido en este móvil:')).toBeVisible();
+    await form.getByLabel('Nombre de la carpeta de origen').fill(job.source);
+    await form.getByLabel('Solo con Wi-Fi').uncheck();
+    await form.getByLabel('Solo mientras se carga').uncheck();
+    await form.getByRole('radio', { name: job.deletions === 'keep' ? /^Conservar/ : /^Propagar/ }).check();
+    await form.getByRole('button', { name: 'Guardar el Job' }).click();
+    await expect(form).toBeHidden();
+  }
+
+  /** «Copiar ahora» of a Job in «Este móvil». */
+  async copyNow(name: string): Promise<void> {
+    await this.go('/this-device');
+    const job = this.page.getByRole('listitem').filter({ has: this.page.getByRole('heading', { name, exact: true }) });
+    await job.getByRole('button', { name: 'Copiar ahora' }).click();
+  }
+}
+
+/** Screenshot and window tree of the emulator, when a step fails. */
+export async function keepEvidence(title: string): Promise<void> {
+  const folder = join(__dirname, '..', '.android', 'artifacts');
+  const name = title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, `${name}.png`), await adb('exec-out', 'screencap', '-p'));
+  await writeFile(join(folder, `${name}.xml`), await dumpXml());
+}

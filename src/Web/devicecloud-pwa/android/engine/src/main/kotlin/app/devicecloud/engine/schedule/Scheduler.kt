@@ -80,6 +80,9 @@ suspend fun EngineStateStore.releaseStoppedRun(jobId: String) {
 
 private const val STOPPED_AT = "scheduler.stoppedAt:"
 
+/** The stop of the user is over: the run it held went on or ended. */
+internal fun StateTransaction.forgetStop(jobId: String) = putConfig(STOPPED_AT + jobId, null)
+
 /**
  * When the Jobs of the Device run (app-android.md §7.1): asks for them, keeps the copy and enqueues the work of the
  * due ones. It opens no run. A process may be new on every tick, so everything it remembers is in the store.
@@ -114,6 +117,7 @@ class Scheduler(
 
     /** The server accepted the run of the Job: its request to run is spent. */
     suspend fun runOpened(jobId: String) = store.transaction {
+        forgetStop(jobId)
         val copies = jobs()
         val spent = copies.map { copy ->
             val json = if (copy.jobId == jobId) json(copy.json) else null
@@ -428,6 +432,7 @@ class Scheduler(
                 putConfig(REGISTERED + it.jobId, null)
                 putConfig(CLOCK_ANCHOR + it.jobId, null)
                 putConfig(JOB_FAILURES + it.jobId, null)
+                forgetStop(it.jobId)
             }
             listOf(ETAG, UPLOAD_LIMIT, DEVICE, RUN_HOLD, QUERY_HOLD).forEach { putConfig(it, null) }
         }

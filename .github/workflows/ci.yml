@@ -433,6 +433,14 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - name: Gradle caches (dependencies, the Robolectric Android jar and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-${{ runner.os }}-
       - name: JDK 21 of the runner
         run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: Android SDK packages (pinned; 35.0.0 is the build-tools default of the Android Gradle plugin)
@@ -479,6 +487,14 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - name: Gradle caches (dependencies, the Robolectric Android jar and the wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-instrumented-${{ runner.os }}-${{ hashFiles('src/Web/devicecloud-pwa/android/gradle/libs.versions.toml', 'src/Web/devicecloud-pwa/android/**/*.gradle.kts', 'src/Web/devicecloud-pwa/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-instrumented-${{ runner.os }}-
       - name: JDK 21 of the runner
         run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: Let the runner user use KVM

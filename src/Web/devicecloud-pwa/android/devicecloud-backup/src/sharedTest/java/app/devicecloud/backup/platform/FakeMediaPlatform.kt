@@ -31,6 +31,9 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
     /** `.pending-` files are on disk; their rows are in the index under their own name. */
     val pending = mutableSetOf<Pair<String, String>>()
 
+    /** Paths whose status cannot be read, by (volume, path). */
+    val unreadableStatus = mutableSetOf<Pair<String, String>>()
+
     /** Rows that the next queries of media lose, as a provider that dies half way. */
     var truncatedRows = 0
     var noCursor = false
@@ -85,10 +88,17 @@ internal class FakeMediaPlatform(val files: FakeFileSystem = FakeFileSystem()) :
             else -> Unit
         }
         val node = files.find(volume, folder)?.takeIf { it.isDirectory } ?: return null
-        return files.list(node).map { it.name }
+        // Android takes the names from the index: what it does not show is not listed (§4.5).
+        return files.list(node).filter { it.isDirectory || it.indexed || it.name.startsWith(".pending-") }
+            .map { it.name }
     }
 
     override fun isDirectory(volume: String, path: String): Boolean = files.find(volume, path)?.isDirectory == true
+
+    override fun exists(volume: String, path: String): Boolean? {
+        if (volume to path in unreadableStatus) return null
+        return files.find(volume, path) != null
+    }
 
     override fun open(volume: String, id: Long): OpenedMedia {
         val root = files.find(volume, "") ?: throw IOException("Volume not mounted")

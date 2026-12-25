@@ -269,8 +269,30 @@ class SourceScannerTest {
         val run = world.run()
 
         assertNull(run.outcome.deletions)
+        assertEquals(false, run.outcome.result.complete)
         assertEquals(BaselineState.None, world.state()?.baseline)
         assertEquals(false, world.state()?.lastScanComplete)
+    }
+
+    @Test
+    fun aLastProbeThatFailsLeavesTheScanIncomplete() {
+        val world = phone("a", "b").apply { backUp() }
+        world.files.duringNextListing("primary", "Docs") { world.scan.memory.failProbe = true }
+
+        val run = world.run()
+
+        assertNull(run.outcome.deletions)
+        assertEquals(false, run.outcome.result.complete)
+    }
+
+    @Test
+    fun aVolumeRebuiltDuringTheScanLeavesItIncomplete() {
+        val world = gallery().apply { backUp() }
+        world.files.duringNextListing(SD, "DCIM") { world.files.rebuildMediaStore(PRIMARY) }
+
+        val run = world.run()
+
+        assertEquals(false, run.outcome.result.complete)
     }
 
     @Test
@@ -346,6 +368,21 @@ class SourceScannerTest {
 
         assertNotNull(run.outcome.deletions)
         assertEquals(emptyList<String>(), world.deletions(run))
+        assertNull(world.entry("Photo.jpg"))
+    }
+
+    @Test
+    fun aFileWhoseNameChangedItsUnicodeFormIsForgottenAndNotDeleted() {
+        val composed = "caf\u00e9.jpg"
+        val decomposed = "cafe\u0301.jpg"
+        val world = phone(composed, "b").apply { backUp() }
+        world.delete(composed)
+        world.write(decomposed)
+
+        val run = world.run()
+
+        assertEquals(emptyList<String>(), world.deletions(run))
+        assertNull(world.entry(composed))
     }
 
     @Test
@@ -488,6 +525,22 @@ class SourceScannerTest {
         assertNull(world.entry("interno/DCIM/p0.jpg"))
         assertNotNull(world.entry("interno/DCIM/p55.jpg"))
         assertEquals(listOf("sd-$SD/DCIM/s0.jpg"), world.deletions(world.run()))
+    }
+
+    @Test
+    fun aRemovedCardDoesNotStopTheCopyAfterTheOtherVolumeWasRebuilt() {
+        val world = gallery().apply { backUp() }
+        world.files.unmount(SD)
+        world.files.rebuildMediaStore(PRIMARY)
+        world.photo(PRIMARY, "DCIM/first.jpg")
+        world.backUp()
+        world.photo(PRIMARY, "DCIM/second.jpg")
+
+        val run = world.run()
+
+        assertEquals(listOf("interno/DCIM/second.jpg"), run.sink.candidates.map { it.relativePath })
+        assertEquals(emptyList<String>(), run.codes)
+        assertEquals(emptyList<String>(), world.deletions(run))
     }
 
     @Test

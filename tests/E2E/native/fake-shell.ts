@@ -11,6 +11,7 @@ const ISSUER = `${SERVER}/`;
 const USERS = {
   ana: { id: '00000000-0000-0000-0000-000000000001', userName: 'ana', displayName: 'Ana Pérez', role: 'user', principalType: 'user' },
   luis: { id: '00000000-0000-0000-0000-000000000002', userName: 'luis', displayName: 'Luis Gil', role: 'user', principalType: 'user' },
+  lucia: { id: '00000000-0000-0000-0000-000000000003', userName: 'lucia', displayName: 'Lucía Sanz', role: 'user', principalType: 'user' },
 };
 
 const SHELL_CSP = resolve(
@@ -73,6 +74,33 @@ export interface FakeServer {
   user: keyof typeof USERS;
   offline: boolean;
   readonly tokenRequests: URLSearchParams[];
+  /** The Devices of everybody; `/api/devices` answers those of the signed-in user. */
+  devices: FakeDevice[];
+}
+
+export interface FakeDevice {
+  id: string;
+  userId: string;
+  name: string;
+  platform: 'android';
+  status: 'active' | 'relink_required' | 'revoked';
+  linkedAt: string;
+  relinkedAt: string | null;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+}
+
+/** A Device of `lucia` on the fake server. */
+export function fakeDevice(id: string, name: string, over: Partial<FakeDevice> = {}): FakeDevice {
+  const linkedAt = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
+  return { id, userId: USERS.lucia.id, name, platform: 'android', status: 'active', linkedAt, relinkedAt: null, lastSeenAt: null, revokedAt: null, ...over };
+}
+
+/** The native side of the phone: what `getDeviceStatus` says and how `link` ends. */
+export interface FakePhone {
+  status: { credentialState: string; deviceId?: string; deviceName?: string; ownerUserName?: string; ownerDisplayName?: string };
+  /** `accept`/`reject` the native confirmation, or lose the response of the exchange. */
+  link: 'accept' | 'reject' | 'lost';
 }
 
 /**
@@ -83,7 +111,40 @@ export interface FakeServer {
 export async function launch(page: Page, bridge: Bridge) {
   const requests: { url: string; headers: Record<string, string> }[] = [];
   const calls: { method: string; options: unknown }[] = [];
-  const server: FakeServer = { screen: 'approve', user: 'ana', offline: false, tokenRequests: [] };
+  const server: FakeServer = { screen: 'approve', user: 'ana', offline: false, tokenRequests: [], devices: [] };
+  const phone: FakePhone = { status: { credentialState: 'none' }, link: 'accept' };
+  /** Link codes issued and not used: the Device to relink, or null for a new one. */
+  const linkCodes = new Map<string, string | null>();
+  let linked = 0;
+
+  const linkPhone = ({ code, deviceName }: { code: string; deviceName: string }) => {
+    if (!linkCodes.has(code)) return { code: 'invalid_grant' };
+    const id = linkCodes.get(code) ?? `dev-new-${++linked}`;
+    linkCodes.delete(code);
+    if (phone.link === 'reject') return { code: 'link_rejected', data: { revoked: true } };
+    const user = USERS[server.user];
+    const old = server.devices.find((d) => d.id === id);
+    const now = new Date().toISOString();
+    if (old) Object.assign(old, { status: 'active', relinkedAt: now });
+    else server.devices.push(fakeDevice(id, deviceName, { userId: user.id, linkedAt: now }));
+    if (phone.link === 'lost') {
+      phone.link = 'accept';
+      phone.status = { credentialState: 'link_outcome_unknown' };
+      return { code: 'link_outcome_unknown' };
+    }
+    phone.status = { credentialState: 'active', deviceId: id, deviceName, ownerUserName: user.userName, ownerDisplayName: user.displayName };
+    return undefined;
+  };
+
+  const unlinkPhone = ({ mode }: { mode: string }) => {
+    const device = server.devices.find((d) => d.id === phone.status.deviceId);
+    if (mode !== 'local') {
+      if (server.offline) return { code: 'network' };
+      if (device) device.status = mode === 'revoke' ? 'revoked' : 'relink_required';
+    }
+    phone.status = { credentialState: 'none' };
+    return undefined;
+  };
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   let nonce = '';
   let codes = 0;
@@ -118,6 +179,16 @@ export async function launch(page: Page, bridge: Bridge) {
         const accessToken = `access-${n}`;
         return json({ access_token: accessToken, token_type: 'Bearer', expires_in: 600, refresh_token: `refresh-${n}`, id_token: idToken(accessToken) });
       }
+      case '/api/devices': {
+        const all = new URL(route.request().url()).searchParams.get('includeRevoked') === 'true';
+        return json(server.devices.filter((d) => d.userId === USERS[server.user].id && (all || d.status !== 'revoked')));
+      }
+      case '/api/devices/link-codes': {
+        const deviceId: string | null = route.request().postDataJSON()?.deviceId ?? null;
+        const code = `LINK-${linkCodes.size + 1}-${Date.now()}`;
+        linkCodes.set(code, deviceId);
+        return json({ code, expiresAt: new Date(Date.now() + 600_000).toISOString(), deviceId });
+      }
       case '/api/me':
         return json(USERS[server.user]);
       case '/api/auth/logout':
@@ -125,8 +196,13 @@ export async function launch(page: Page, bridge: Bridge) {
       case '/api/spaces':
       case '/api/me/security-notices':
         return json([]);
-      default:
-        return json({});
+      default: {
+        const forced = /^\/api\/devices\/([^/]+)\/force-relink$/.exec(new URL(route.request().url()).pathname);
+        if (!forced) return json({});
+        const device = server.devices.find((d) => d.id === forced[1]);
+        if (device) device.status = 'relink_required';
+        return route.fulfill({ status: 204, headers });
+      }
     }
   };
 
@@ -148,6 +224,11 @@ export async function launch(page: Page, bridge: Bridge) {
     return answer(route);
   });
   await page.exposeFunction('recordBridgeCall', (method: string, options: unknown) => void calls.push({ method, options }));
+  await page.exposeFunction('runPhone', (method: string, options: never) => {
+    if (method === 'getDeviceStatus') return { value: { jobs: [], notices: [], battery: {}, notificationsAllowed: true, ...phone.status } };
+    if (method === 'link') return { error: linkPhone(options), value: { deviceId: phone.status.deviceId } };
+    return { error: unlinkPhone(options), value: {} };
+  });
   /** The isolated screen: the callback URL it would capture, or null if the user closes it. */
   await page.exposeFunction('showSignInScreen', (authorizeUrl: string) => {
     if (server.screen === 'hang') return new Promise(() => undefined);
@@ -160,7 +241,9 @@ export async function launch(page: Page, bridge: Bridge) {
   });
   await page.addInitScript((fake: Bridge) => {
     const w = window as unknown as Record<string, any>;
-    const listeners = new Map<string, (event: { url: string }) => void>();
+    const listeners = new Map<string, { eventName: string; listener: (event: object) => void }>();
+    const emit = (eventName: string, event: object) =>
+      listeners.forEach((entry) => entry.eventName === eventName && entry.listener(event));
     let ids = 0;
     w['androidBridge'] = {};
     w['Capacitor'] = {
@@ -171,14 +254,17 @@ export async function launch(page: Page, bridge: Bridge) {
             { name: 'getShellConfig', rtype: 'promise' },
             { name: 'configureServer', rtype: 'promise' },
             { name: 'openAuthorization', rtype: 'promise' },
+            { name: 'getDeviceStatus', rtype: 'promise' },
+            { name: 'link', rtype: 'promise' },
+            { name: 'unlink', rtype: 'promise' },
             { name: 'addListener', rtype: 'callback' },
             { name: 'removeListener', rtype: 'promise' },
           ],
         },
       ],
-      nativeCallback: (_plugin: string, _method: string, _options: unknown, listener: (event: { url: string }) => void) => {
+      nativeCallback: (_plugin: string, _method: string, options: { eventName: string }, listener: (event: object) => void) => {
         const id = String(++ids);
-        listeners.set(id, listener);
+        listeners.set(id, { eventName: options.eventName, listener });
         return id;
       },
       nativePromise: async (_plugin: string, method: string, options: { url: string; callbackId: string }) => {
@@ -187,8 +273,14 @@ export async function launch(page: Page, bridge: Bridge) {
         if (method === 'openAuthorization') {
           const url: string | null = await w['showSignInScreen'](options.url);
           if (!url) throw Object.assign(new Error('cancelled_by_user'), { code: 'cancelled_by_user' });
-          listeners.forEach((listener) => listener({ url }));
+          emit('authCallback', { url });
           return {};
+        }
+        if (method === 'getDeviceStatus' || method === 'link' || method === 'unlink') {
+          const result = await w['runPhone'](method, options);
+          if (method !== 'getDeviceStatus') setTimeout(() => emit('statusChanged', {}));
+          if (result.error) throw Object.assign(new Error(result.error.code), result.error);
+          return result.value;
         }
         if (method !== 'getShellConfig') return {};
         if (fake.failure) throw Object.assign(new Error(fake.failure), { code: fake.failure });
@@ -196,5 +288,5 @@ export async function launch(page: Page, bridge: Bridge) {
       },
     };
   }, bridge);
-  return { requests, calls, server };
+  return { requests, calls, server, phone };
 }

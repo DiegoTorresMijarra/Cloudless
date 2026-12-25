@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, untracked } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
 import { ConnectivityService } from '../core/connectivity/connectivity.service';
 import { adminMenu } from '../core/navigation/admin-menu';
@@ -12,7 +14,10 @@ import { SHELL } from '../shared/native/shell';
 import { SecurityNotices } from './security-notices';
 import { UploadPanel } from './upload-panel';
 
-/** Frame of the pages with a Session: header, navigation by role, "Sin conexión" band, notices and logout. */
+/**
+ * Frame of the pages with a Session: header, navigation by role (plus «Este móvil» in the Android app), "Sin conexión"
+ * band, notices and logout.
+ */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -57,6 +62,11 @@ import { UploadPanel } from './upload-panel';
               <li><a i18n class="dc-nav-link" routerLink="/tokens" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Tokens</a></li>
             </ul>
           </li>
+          @if (native) {
+            <li class="flex-1">
+              <a i18n class="dc-nav-link" routerLink="/this-device" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Este móvil</a>
+            </li>
+          }
           @if (isAdmin()) {
             <li class="flex-1">
               <a i18n class="dc-nav-link" routerLink="/admin" routerLinkActive="dc-nav-active" [ariaCurrentWhenActive]="true">Administración</a>
@@ -82,8 +92,9 @@ import { UploadPanel } from './upload-panel';
         <app-version-notice />
         <!-- Outside the fieldset: pausing and cancelling also work without connection. -->
         <dc-upload-panel class="mx-auto block max-w-5xl px-4" />
-        <!-- Without connection every control of the page is disabled at once; links keep working. -->
-        <fieldset class="min-w-0" [disabled]="!online()">
+        <!-- Without connection every control of the page is disabled at once; links keep working. «Este móvil» decides
+             for itself: unlinking only on this phone needs no server. -->
+        <fieldset class="min-w-0" [disabled]="!online() && !onThisDevice()">
           <main id="main" tabindex="-1" class="mx-auto max-w-5xl px-4 py-6">
             <router-outlet />
           </main>
@@ -103,6 +114,15 @@ export class Shell {
   /** The Android app keeps tokens on the device: signing out must work without network. */
   protected readonly native = inject(SHELL).native;
   protected readonly adminEntries = computed(() => adminMenu(this.user()?.role));
+  private readonly router = inject(Router);
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
+  protected readonly onThisDevice = computed(() => this.native && /^\/this-device([/?#]|$)/.test(this.url()));
 
   constructor() {
     closeDialogsOnSignOut();

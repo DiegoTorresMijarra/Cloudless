@@ -29,6 +29,9 @@
       <trans-unit id="1050573279399109428" datatype="html">
         <source>Elige un Espacio</source>
       </trans-unit>
+      <trans-unit id="1057107033600372848" datatype="html">
+        <source>No se han podido leer tus Dispositivos.</source>
+      </trans-unit>
       <trans-unit id="1072539285343139412" datatype="html">
         <source>Versiones que se conservan en los Espacios que se creen a partir de ahora.</source>
       </trans-unit>
@@ -290,6 +293,12 @@
       <trans-unit id="1663183315189398778" datatype="html">
         <source>Solo el superadmin puede mover este contenido a ese Espacio</source>
       </trans-unit>
+      <trans-unit id="1709964662828920444" datatype="html">
+        <source> Este móvil hace copias para otra cuenta. Solo esa persona puede revincularlo o desvincularlo desde la app. </source>
+      </trans-unit>
+      <trans-unit id="1711980434275183069" datatype="html">
+        <source>Vinculado el <x id="INTERPOLATION" equiv-text="{{ device.relinkedAt ?? device.linkedAt | date: &apos;short&apos; }}"/></source>
+      </trans-unit>
       <trans-unit id="1713168677794431394" datatype="html">
         <source>Incidencia no reconocida (<x id="code" equiv-text="code"/>)</source>
       </trans-unit>
@@ -386,6 +395,9 @@
       <trans-unit id="1917006747760536273" datatype="html">
         <source>hora</source>
       </trans-unit>
+      <trans-unit id="1928153163508034408" datatype="html">
+        <source> Terminar la vinculación </source>
+      </trans-unit>
       <trans-unit id="1930275077930425064" datatype="html">
         <source>Heredada de «<x id="name" equiv-text="source.name"/>»</source>
       </trans-unit>
@@ -479,6 +491,9 @@
       <trans-unit id="2158193065226168361" datatype="html">
         <source>Se eliminará definitivamente 1 elemento del Espacio «<x id="space" equiv-text="space"/>», con sus Versiones. No se puede deshacer.</source>
       </trans-unit>
+      <trans-unit id="2164100654979278680" datatype="html">
+        <source>Volver a «Este móvil»</source>
+      </trans-unit>
       <trans-unit id="21655728595735966" datatype="html">
         <source>Tu cuenta · Device Cloud</source>
       </trans-unit>
@@ -518,6 +533,9 @@
       <trans-unit id="2239036026575391943" datatype="html">
         <source>Permitir: <x id="action" equiv-text="ACTION_LABELS[action]"/></source>
       </trans-unit>
+      <trans-unit id="2242523802680235135" datatype="html">
+        <source>Última conexión: <x id="INTERPOLATION" equiv-text="{{ device.lastSeenAt | date: &apos;short&apos; }}"/></source>
+      </trans-unit>
       <trans-unit id="2257324966497612100" datatype="html">
         <source>Cancelado: no se ha cambiado nada</source>
       </trans-unit>
@@ -532,6 +550,9 @@
       </trans-unit>
       <trans-unit id="2272821719331436756" datatype="html">
         <source>Al menos <x id="INTERPOLATION" equiv-text="{{ items().length }}"/> resultados</source>
+      </trans-unit>
+      <trans-unit id="227677787223679064" datatype="html">
+        <source>Desvincular este móvil</source>
       </trans-unit>
       <trans-unit id="2287662188978484004" datatype="html">
         <source>Enlazados</source>
@@ -550,6 +571,9 @@
       </trans-unit>
       <trans-unit id="2302307633673258669" datatype="html">
         <source>Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="2302360432423905351" datatype="html">
+        <source> No es ninguno de ellos </source>
       </trans-unit>
       <trans-unit id="2303960529787568205" datatype="html">
         <source>Otra persona lo cambió; revisa los datos</source>
@@ -644,6 +668,9 @@
       <trans-unit id="2482040009896677134" datatype="html">
         <source>Papelera</source>
       </trans-unit>
+      <trans-unit id="2484260751558990093" datatype="html">
+        <source>Probable</source>
+      </trans-unit>
       <trans-unit id="248830466134471087" datatype="html">
         <source>Minutos entre copias</source>
       </trans-unit>
@@ -652,6 +679,9 @@
       </trans-unit>
       <trans-unit id="2490286875407432569" datatype="html">
         <source>Volver a la carpeta</source>
+      </trans-unit>
+      <trans-unit id="2499076674410334009" datatype="html">
+        <source>Crear la primera copia</source>
       </trans-unit>
       <trans-unit id="2499724576313165841" datatype="html">
         <source>Volver a Usuarios</source>
@@ -794,6 +824,9 @@
       <trans-unit id="2744027217414919252" datatype="html">
         <source>Elegir carpeta de destino</source>
       </trans-unit>
+      <trans-unit id="2754974998595549816" datatype="html">
+        <source>El Dispositivo se revoca en el servidor.</source>
+      </trans-unit>
       <trans-unit id="2759773909798147145" datatype="html">
         <source>Tipo</source>
       </trans-unit>
@@ -802,6 +835,9 @@
       </trans-unit>
       <trans-unit id="2794943272337337869" datatype="html">
         <source>Escribe el nombre del Espacio para confirmar</source>
+      </trans-unit>
+      <trans-unit id="280189518307483754" datatype="html">
+        <source>Qué hacer con el Dispositivo</source>
       </trans-unit>
       <trans-unit id="2804322047276830470" datatype="html">
         <source>Escribe el nombre del grupo</source>
@@ -866,6 +902,9 @@
       <trans-unit id="2927606059338127731" datatype="html">
         <source>Escribe un texto de búsqueda más largo</source>
       </trans-unit>
+      <trans-unit id="2937435433519105509" datatype="html">
+        <source> Desvincular solo en este móvil </source>
+      </trans-unit>
       <trans-unit id="2940235174857348565" datatype="html">
         <source>El lote es demasiado grande</source>
       </trans-unit>
@@ -892,6 +931,9 @@
       </trans-unit>
       <trans-unit id="2975894733596497457" datatype="html">
         <source>El navegador no pudo guardar el fichero. Prueba con otro navegador.</source>
+      </trans-unit>
+      <trans-unit id="2978858378805531912" datatype="html">
+        <source>Este móvil se revocó.</source>
       </trans-unit>
       <trans-unit id="2981732394058443426" datatype="html">
         <source>Vaciar papelera</source>
@@ -951,6 +993,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="30771517667202465" datatype="html">
         <source>Esta carpeta está vacía.</source>
       </trans-unit>
+      <trans-unit id="3084410582470103898" datatype="html">
+        <source>El móvil está revinculado.</source>
+      </trans-unit>
       <trans-unit id="3085442714901651355" datatype="html">
         <source>El Token no existe</source>
       </trans-unit>
@@ -996,6 +1041,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3179350076346263504" datatype="html">
         <source>Mover</source>
       </trans-unit>
+      <trans-unit id="3182973153276772637" datatype="html">
+        <source>Falta confirmar la vinculación. No hace falta un código nuevo.</source>
+      </trans-unit>
       <trans-unit id="31899466171468528" datatype="html">
         <source>No hay coincidencias</source>
       </trans-unit>
@@ -1019,9 +1067,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3225469570997171784" datatype="html">
         <source>La carpeta del origen ya no es la de la copia anterior. Comprueba que el disco es el correcto o revisa la ruta del origen en el Job.</source>
-      </trans-unit>
-      <trans-unit id="3229393518448891834" datatype="html">
-        <source>No se pudo guardar la credencial en este dispositivo: repite la vinculación con un código nuevo</source>
       </trans-unit>
       <trans-unit id="3230366598061262084" datatype="html">
         <source>· permite <x id="INTERPOLATION" equiv-text="{{ list(entry.allow) }}"/></source>
@@ -1155,6 +1200,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3447418966184279753" datatype="html">
         <source>Política propia quitada</source>
       </trans-unit>
+      <trans-unit id="3448853754979976543" datatype="html">
+        <source>Vincular como Dispositivo nuevo</source>
+      </trans-unit>
       <trans-unit id="3454109262589035689" datatype="html">
         <source>Versionado guardado</source>
       </trans-unit>
@@ -1286,6 +1334,12 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3692783672307555" datatype="html">
         <source>No se han podido cargar los nombres: se muestran los identificadores.</source>
+      </trans-unit>
+      <trans-unit id="3694329507203062456" datatype="html">
+        <source>Nombre del Dispositivo</source>
+      </trans-unit>
+      <trans-unit id="3703825978792573104" datatype="html">
+        <source>Si desvinculas solo en este móvil, en la web seguirá activo.</source>
       </trans-unit>
       <trans-unit id="370405736348595049" datatype="html">
         <source>La instalación está lista. Inicia sesión con tu cuenta.</source>
@@ -1491,6 +1545,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4107491622433584641" datatype="html">
         <source>Escribe un nombre</source>
       </trans-unit>
+      <trans-unit id="4114606560793115565" datatype="html">
+        <source>Desvincular</source>
+      </trans-unit>
       <trans-unit id="4131467561274924236" datatype="html">
         <source>Ese destino no se puede asignar a un admin</source>
       </trans-unit>
@@ -1545,6 +1602,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4243295794585256084" datatype="html">
         <source>Anónimo</source>
       </trans-unit>
+      <trans-unit id="4258144682158143947" datatype="html">
+        <source>Borra la credencial de este móvil sin avisar al servidor. Funciona sin conexión.</source>
+      </trans-unit>
       <trans-unit id="4259989700432861485" datatype="html">
         <source>Dispositivos activos</source>
       </trans-unit>
@@ -1584,6 +1644,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4311569858228721961" datatype="html">
         <source>Iniciar sesión</source>
       </trans-unit>
+      <trans-unit id="4315305957207066251" datatype="html">
+        <source>El móvil quedará vinculado a tu cuenta para hacer copias. Android te pedirá que lo confirmes.</source>
+      </trans-unit>
       <trans-unit id="43219796455802450" datatype="html">
         <source>Tipo de principal</source>
       </trans-unit>
@@ -1610,6 +1673,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4351167479508753469" datatype="html">
         <source>Quitar selección</source>
+      </trans-unit>
+      <trans-unit id="4359060134753242075" datatype="html">
+        <source>Revincular más tarde</source>
       </trans-unit>
       <trans-unit id="4361768404779825522" datatype="html">
         <source>No puedes elegir esta carpeta: no tienes el permiso necesario.</source>
@@ -1764,6 +1830,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4666537290705924537" datatype="html">
         <source>Reanudar</source>
       </trans-unit>
+      <trans-unit id="4670911877025040456" datatype="html">
+        <source>El móvil está vinculado.</source>
+      </trans-unit>
       <trans-unit id="4672130752335459721" datatype="html">
         <source><x id="seen" equiv-text="stats.seen"/> vistos · <x id="uploaded" equiv-text="stats.uploaded"/> subidos · <x id="linked" equiv-text="stats.linked"/> enlazados · <x id="deleted" equiv-text="stats.deleted"/> borrados · <x id="pending" equiv-text="stats.deletionPending"/> pendientes de borrar · <x id="errors" equiv-text="errorCount(stats)"/> errores</source>
       </trans-unit>
@@ -1826,6 +1895,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4776103414560871441" datatype="html">
         <source>Cancelar <x id="name" equiv-text="name"/></source>
+      </trans-unit>
+      <trans-unit id="4777451518804133945" datatype="html">
+        <source> Revincular </source>
       </trans-unit>
       <trans-unit id="4779125066042316042" datatype="html">
         <source>Heredado de <x id="INTERPOLATION" equiv-text="{{ origin.name }}"/></source>
@@ -1908,6 +1980,12 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4946470853352830653" datatype="html">
         <source>Subidas sin terminar que puede tener un usuario desde la web.</source>
       </trans-unit>
+      <trans-unit id="4955438222656536120" datatype="html">
+        <source>El móvil ya está vinculado.</source>
+      </trans-unit>
+      <trans-unit id="4957126035594166009" datatype="html">
+        <source>Terminar la vinculación</source>
+      </trans-unit>
       <trans-unit id="4963172891871550734" datatype="html">
         <source>Estado</source>
       </trans-unit>
@@ -1955,6 +2033,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5053456268089219546" datatype="html">
         <source>Si quieres comprobar el fichero en un ordenador, compara la huella del certificado (apksigner la muestra en minúsculas y sin los dos puntos):</source>
+      </trans-unit>
+      <trans-unit id="5056754387973233126" datatype="html">
+        <source>El nombre del Dispositivo debe tener entre 1 y 64 caracteres</source>
       </trans-unit>
       <trans-unit id="5067423922662185242" datatype="html">
         <source>Revincular</source>
@@ -2039,6 +2120,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="516538687068115382" datatype="html">
         <source>El límite de subida está fuera del rango admitido</source>
+      </trans-unit>
+      <trans-unit id="516864307726091839" datatype="html">
+        <source>No se pudo guardar la credencial: libera espacio en el móvil.</source>
       </trans-unit>
       <trans-unit id="5183042483639083760" datatype="html">
         <source>segundos</source>
@@ -2178,6 +2262,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5376418029176363498" datatype="html">
         <source>El equipo tiene un nombre que no se puede copiar</source>
       </trans-unit>
+      <trans-unit id="5377009943197434488" datatype="html">
+        <source>Esta versión de la app no es compatible con el servidor: actualiza la app.</source>
+      </trans-unit>
       <trans-unit id="5388247269004828751" datatype="html">
         <source>Auditoría · Device Cloud</source>
       </trans-unit>
@@ -2294,6 +2381,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5610579582207554638" datatype="html">
         <source>No se pudo iniciar la app</source>
+      </trans-unit>
+      <trans-unit id="5610928884318576467" datatype="html">
+        <source>El Dispositivo queda pendiente de revincular y conserva sus copias.</source>
       </trans-unit>
       <trans-unit id="5610966451939495744" datatype="html">
         <source>Última actividad: <x id="INTERPOLATION" equiv-text="{{ item.lastActivityAt | dcDate }}"/></source>
@@ -2550,9 +2640,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6217537574332687457" datatype="html">
         <source>Nuevo propietario</source>
       </trans-unit>
-      <trans-unit id="6220127296684026866" datatype="html">
-        <source>Has rechazado la cuenta, pero no se pudo avisar al servidor: revoca el dispositivo desde «Dispositivos» en la web</source>
-      </trans-unit>
       <trans-unit id="6227711055821214491" datatype="html">
         <source>Completada</source>
       </trans-unit>
@@ -2579,6 +2666,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6291407502005924941" datatype="html">
         <source>Esta acción no está disponible</source>
+      </trans-unit>
+      <trans-unit id="6303415351966844329" datatype="html">
+        <source>En la web seguirá activo hasta que lo revoques en «Dispositivos».</source>
       </trans-unit>
       <trans-unit id="6313734668493507850" datatype="html">
         <source>Cuenta</source>
@@ -2715,6 +2805,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="655807684160086231" datatype="html">
         <source>Ese elemento no es una carpeta</source>
       </trans-unit>
+      <trans-unit id="6562192820502962334" datatype="html">
+        <source>Sin conexiones todavía</source>
+      </trans-unit>
       <trans-unit id="656760376224562544" datatype="html">
         <source>La dirección no es válida: escribe una dirección que empiece por https://</source>
       </trans-unit>
@@ -2730,8 +2823,14 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="660225073114583223" datatype="html">
         <source>Ajustes de la instalación.</source>
       </trans-unit>
+      <trans-unit id="6602988999993666932" datatype="html">
+        <source>Este móvil se revocó. Se puede vincular como un Dispositivo nuevo.</source>
+      </trans-unit>
       <trans-unit id="6607451595993652323" datatype="html">
         <source><x id="days" equiv-text="days"/> a las <x id="time" equiv-text="read.time"/> (<x id="zone" equiv-text="schedule.timeZone"/>)</source>
+      </trans-unit>
+      <trans-unit id="6608236481380977564" datatype="html">
+        <source>Se canceló: el móvil no hace copias para esa cuenta</source>
       </trans-unit>
       <trans-unit id="6612006208128948432" datatype="html">
         <source>No puede contener tu nombre de usuario.</source>
@@ -2819,6 +2918,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6751427088973606317" datatype="html">
         <source> el paquete de <x id="INTERPOLATION" equiv-text="{{ label(pkg) }}"/></source>
+      </trans-unit>
+      <trans-unit id="6753388321649310540" datatype="html">
+        <source>Mi móvil</source>
       </trans-unit>
       <trans-unit id="6757829097762517019" datatype="html">
         <source>Borrar la Versión del <x id="date" equiv-text="formatDateTime(v.uploadedAt)"/></source>
@@ -2922,9 +3024,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6957423522621145006" datatype="html">
         <source>Este agente usa un protocolo que el servidor ya no admite: actualízalo</source>
       </trans-unit>
-      <trans-unit id="6963085008915068892" datatype="html">
-        <source>Has rechazado la cuenta: el dispositivo no se ha vinculado</source>
-      </trans-unit>
       <trans-unit id="6967601387018893223" datatype="html">
         <source>La pauta no es válida: revisa la frecuencia, la expresión y la zona horaria (mínimo 15 minutos)</source>
       </trans-unit>
@@ -2990,6 +3089,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7041295010566049288" datatype="html">
         <source>No puedes cambiar tu propio rol</source>
+      </trans-unit>
+      <trans-unit id="7043880045667752104" datatype="html">
+        <source>Vincular este móvil · Device Cloud</source>
       </trans-unit>
       <trans-unit id="7050680090850755052" datatype="html">
         <source>Subir un nivel</source>
@@ -3120,6 +3222,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7420886364820675447" datatype="html">
         <source>Lista de usuarios</source>
       </trans-unit>
+      <trans-unit id="7423212166990867854" datatype="html">
+        <source>No se sabe si el móvil quedó vinculado.</source>
+      </trans-unit>
       <trans-unit id="7426668065275544292" datatype="html">
         <source>Atrás</source>
       </trans-unit>
@@ -3134,6 +3239,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7452981982462007482" datatype="html">
         <source>Miembro quitado</source>
+      </trans-unit>
+      <trans-unit id="7453308248169921675" datatype="html">
+        <source>Si uno de estos Dispositivos es este móvil, elígelo</source>
       </trans-unit>
       <trans-unit id="7454668461049399198" datatype="html">
         <source>Ruta de navegación</source>
@@ -3200,6 +3308,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7601409465331919443" datatype="html">
         <source>¿Mover a otro Espacio?</source>
+      </trans-unit>
+      <trans-unit id="7624611145246655607" datatype="html">
+        <source>Este móvil está pendiente de revincular: no hace copias hasta entonces.</source>
       </trans-unit>
       <trans-unit id="7624770370842532537" datatype="html">
         <source>Este grupo no tiene miembros.</source>
@@ -3288,6 +3399,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7760750157485889186" datatype="html">
         <source>Los días de papelera no son válidos: van de 1 a 3650</source>
       </trans-unit>
+      <trans-unit id="7761862502578529107" datatype="html">
+        <source>Se canceló: el móvil no hace copias para esa cuenta. El Dispositivo quedó en el servidor: revócalo desde «Dispositivos»</source>
+      </trans-unit>
       <trans-unit id="7774047072579848828" datatype="html">
         <source>Elige una persona</source>
       </trans-unit>
@@ -3335,6 +3449,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="786239454134777942" datatype="html">
         <source>Nuevo usuario · Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="7862802468981651147" datatype="html">
+        <source>Ver las copias</source>
       </trans-unit>
       <trans-unit id="7875020720193209895" datatype="html">
         <source><x id="percent" equiv-text="percent"/> % usado (<x id="committed" equiv-text="committedPercent"/> % con lo reservado)</source>
@@ -3396,6 +3513,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7990285775208503515" datatype="html">
         <source>No hay Dispositivos vinculados.</source>
       </trans-unit>
+      <trans-unit id="7991751334976268023" datatype="html">
+        <source>Falta confirmar la vinculación.</source>
+      </trans-unit>
       <trans-unit id="7997973185561204362" datatype="html">
         <source>Límite de almacenamiento</source>
       </trans-unit>
@@ -3453,6 +3573,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8084314443379384660" datatype="html">
         <source>Debe tener al menos 12 caracteres.</source>
       </trans-unit>
+      <trans-unit id="8086091257084984388" datatype="html">
+        <source>La credencial de este móvil ya no vale: revócalo desde la web o desvincula solo en este móvil</source>
+      </trans-unit>
       <trans-unit id="8092481494731054331" datatype="html">
         <source>Código</source>
       </trans-unit>
@@ -3503,6 +3626,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8184076230119556926" datatype="html">
         <source>Atrasado desde el <x id="date" equiv-text="formatDateTime(since)"/></source>
+      </trans-unit>
+      <trans-unit id="8184558184153336027" datatype="html">
+        <source>Vincular este móvil</source>
       </trans-unit>
       <trans-unit id="8185836070331469802" datatype="html">
         <source>No hay espacio en el Espacio</source>
@@ -3579,6 +3705,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8353525493128360680" datatype="html">
         <source>Se borrará la Versión del <x id="date" equiv-text="date"/> de «<x id="name" equiv-text="this.data.name"/>». No se puede deshacer.</source>
       </trans-unit>
+      <trans-unit id="8363008318341591661" datatype="html">
+        <source>Vinculado a tu cuenta.</source>
+      </trans-unit>
       <trans-unit id="8365964164804052177" datatype="html">
         <source>Fichero que solo está en otra nube, omitido</source>
       </trans-unit>
@@ -3612,6 +3741,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8450079869657807747" datatype="html">
         <source>Propagar: los ficheros que borres en el equipo se mandan a la papelera del servidor. Si de golpe faltan muchos (borrado masivo), no se borran: quedan pendientes de tu aprobación.</source>
       </trans-unit>
+      <trans-unit id="8459859562770319040" datatype="html">
+        <source>Este móvil no está vinculado.</source>
+      </trans-unit>
       <trans-unit id="8460287772537350044" datatype="html">
         <source>Valor actual: <x id="INTERPOLATION" equiv-text="{{ lines(setting().value).join(&apos;; &apos;) }}"/></source>
       </trans-unit>
@@ -3633,6 +3765,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8472677144253107821" datatype="html">
         <source>En cola</source>
       </trans-unit>
+      <trans-unit id="8475825256591259063" datatype="html">
+        <source>Hacer copia de este móvil</source>
+      </trans-unit>
       <trans-unit id="8483083550527828723" datatype="html">
         <source>Ver el historial</source>
       </trans-unit>
@@ -3653,6 +3788,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8518792366152333500" datatype="html">
         <source>hay que volver a vincular el Dispositivo</source>
+      </trans-unit>
+      <trans-unit id="8527401760052391687" datatype="html">
+        <source>Desvincular este móvil · Device Cloud</source>
       </trans-unit>
       <trans-unit id="8533304063758888634" datatype="html">
         <source>Escribe un número entero de minutos entre 15 y 43200</source>
@@ -3777,11 +3915,17 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8812213185360572911" datatype="html">
         <source>Informe de la Ejecución</source>
       </trans-unit>
+      <trans-unit id="8826593422045597187" datatype="html">
+        <source>Revocarlo en «Dispositivos»</source>
+      </trans-unit>
       <trans-unit id="8827530801124205502" datatype="html">
         <source>No hay espacio en el Espacio (o en tu cuota)</source>
       </trans-unit>
       <trans-unit id="8848113807679868616" datatype="html">
         <source>Correcta</source>
+      </trans-unit>
+      <trans-unit id="8853482716979213755" datatype="html">
+        <source>Este móvil · Device Cloud</source>
       </trans-unit>
       <trans-unit id="8861539833523565539" datatype="html">
         <source>Tamaño máximo por fichero (MB)</source>
@@ -3801,6 +3945,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8873994112215044629" datatype="html">
         <source><x id="used" equiv-text="formatBytes(usage.usedBytes)"/> usados</source>
       </trans-unit>
+      <trans-unit id="8878409703331859083" datatype="html">
+        <source>No se pudo guardar la credencial en este dispositivo: libera espacio y vuelve a intentarlo</source>
+      </trans-unit>
       <trans-unit id="8890503391309190133" datatype="html">
         <source>valor</source>
       </trans-unit>
@@ -3818,6 +3965,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8906385412942291028" datatype="html">
         <source>Subidas sin terminar que puede tener un Dispositivo.</source>
+      </trans-unit>
+      <trans-unit id="8909764952282881812" datatype="html">
+        <source>Solo en este móvil</source>
       </trans-unit>
       <trans-unit id="891614387216380583" datatype="html">
         <source>No se pudo cargar: <x id="INTERPOLATION" equiv-text="{{ error.text }}"/></source>
@@ -3866,6 +4016,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8989463244002639453" datatype="html">
         <source>Ya está en esta carpeta.</source>
+      </trans-unit>
+      <trans-unit id="9004702699694657243" datatype="html">
+        <source>No se ha podido comprobar de qué cuenta es este móvil. Vuelve a intentarlo con conexión.</source>
       </trans-unit>
       <trans-unit id="9005077704511367572" datatype="html">
         <source>Por ejemplo /storage/emulated/0/DCIM o una dirección content://.</source>
@@ -3936,11 +4089,17 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="9111911768158591646" datatype="html">
         <source>Reactivar</source>
       </trans-unit>
+      <trans-unit id="9117869436540033796" datatype="html">
+        <source>Este móvil ya no está vinculado.</source>
+      </trans-unit>
       <trans-unit id="9118269335966714038" datatype="html">
         <source>Permisos de esta carpeta</source>
       </trans-unit>
       <trans-unit id="9118788776894676112" datatype="html">
         <source>Nuevo Job</source>
+      </trans-unit>
+      <trans-unit id="9130362820108133695" datatype="html">
+        <source>Este móvil</source>
       </trans-unit>
       <trans-unit id="9134505318355551425" datatype="html">
         <source>El Dispositivo ya no está activo</source>
@@ -4013,6 +4172,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="955286460222702652" datatype="html">
         <source>Este identificador de Nodo no es válido: <x id="PH" equiv-text="malformed"/></source>
+      </trans-unit>
+      <trans-unit id="960981310703749388" datatype="html">
+        <source>No se puede leer el estado de la vinculación. Vuelve a intentarlo.</source>
       </trans-unit>
       <trans-unit id="964501853279636971" datatype="html">
         <source>Usuario reactivado</source>

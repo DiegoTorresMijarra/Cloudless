@@ -577,6 +577,8 @@ class DeviceSession(
             val access = try {
                 renew(rejected)
             } catch (e: RelinkRequired) {
+                // Nothing left to unlink, but nobody has revoked the Device either.
+                if (revoke) throw e
                 return
             } catch (e: NotLinked) {
                 return

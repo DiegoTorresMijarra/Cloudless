@@ -387,6 +387,19 @@ class RunExecutorTest {
     }
 
     @Test
+    fun `pending uploads that only the server knows do not start without the conditions`() {
+        u.world.job = u.world.job.copy(schedule = u.world.job.schedule.copy(wifiOnly = true))
+        u.conditions.network = ConditionState.NotMet
+        u.world.write("x")
+        runOpenInTheServer()
+        u.server.pendingUploads += adoptable("x")
+
+        assertEquals(RunOutcome.Paused, u.run())
+
+        assertTrue("uploaded over a metered network: ${u.requests}", u.requests.isEmpty())
+    }
+
+    @Test
     fun `the adopted upload of a file that is gone is abandoned, and a failure to do so changes nothing else`() {
         u.world.write("x")
         runOpenInTheServer()

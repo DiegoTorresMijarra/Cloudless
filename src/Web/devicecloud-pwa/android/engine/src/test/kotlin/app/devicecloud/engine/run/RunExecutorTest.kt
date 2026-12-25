@@ -49,7 +49,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A tus server as strict as the real one: it hashes what it receives and holds what it has committed. */
-private class UploadWorld {
+internal class UploadWorld {
     val world = PlanWorld()
     val server get() = world.server
     val scan get() = world.scan
@@ -109,8 +109,11 @@ private class UploadWorld {
         }
     }
 
+    var protocol: app.devicecloud.engine.protocol.BackupProtocolClient = server.client
+    var pause: suspend (kotlin.time.Duration) -> Unit = { world.pauses += it }
+
     fun executor() = RunExecutor(
-        server.client,
+        protocol,
         scan.gate,
         app.devicecloud.engine.scan.SourceScanner(scan.gate, scan.clock, scan.engine(), scan.settings),
         app.devicecloud.engine.scan.DeletionDetector(scan.gate, scan.settings),
@@ -123,7 +126,7 @@ private class UploadWorld {
         limiter,
         scan.settings,
         { "id-${ids.incrementAndGet()}" },
-        { world.pauses += it },
+        { pause(it) },
         { recheck.receive() },
     )
 

@@ -26,6 +26,11 @@ public static class AuthorizationServerSetup
                     .SetTokenEndpointUris("/connect/token");
                 options.AllowAuthorizationCodeFlow().AllowRefreshTokenFlow();
                 options.RequireProofKeyForCodeExchange();
+                if (settings.AccessTokenMinutes is { } minutes)
+                {
+                    options.SetAccessTokenLifetime(TimeSpan.FromMinutes(minutes));
+                }
+
                 options.Configure(server => server.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
                 // private_key_jwt is enabled by default and not offered here.
                 options.Configure(server => server.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt));

@@ -27,6 +27,9 @@ public sealed class SpikeSettings
     /// <summary>Forces the approval request even for clients with MRTR (mcp.md 5.2).</summary>
     public required bool RequireOutOfBandApproval { get; init; }
 
+    /// <summary>Unset keeps the OpenIddict default; a few minutes lets a real client refresh while watched.</summary>
+    public required int? AccessTokenMinutes { get; init; }
+
     /// <summary>/mcp of every public URL, plus a second resource that only proves audience isolation.</summary>
     public IEnumerable<string> Resources =>
         PublicUrls.SelectMany(url => new[] { Base(url) + "/mcp", Base(url) + "/other" });
@@ -57,6 +60,7 @@ public sealed class SpikeSettings
             DatabasePath = configuration["Spike:DatabasePath"] ?? Path.Combine(Path.GetTempPath(), "s2-mcp.db"),
             ClientIdMetadataDocuments = configuration.GetValue("Spike:ClientIdMetadataDocuments", true),
             RequireOutOfBandApproval = configuration.GetValue("Spike:RequireOutOfBandApproval", false),
+            AccessTokenMinutes = configuration.GetValue<int?>("Spike:AccessTokenMinutes"),
         };
     }
 

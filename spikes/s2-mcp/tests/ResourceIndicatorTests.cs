@@ -58,6 +58,18 @@ public sealed class ResourceIndicatorTests : IDisposable
     }
 
     [Fact]
+    public async Task AccessTokenLifetimeCanBeShortenedToWatchARealClientRefresh()
+    {
+        using var shortLived = new SpikeServer { AccessTokenMinutes = 2 };
+        var client = await shortLived.RegisterAsync("public", "https://app.example/callback");
+        var (code, verifier) = await shortLived.CodeAsync(client);
+
+        var (_, body) = await shortLived.TokenAsync(SpikeServer.CodeExchange(client, code, verifier));
+
+        Assert.InRange((int)body["expires_in"]!, 100, 120);
+    }
+
+    [Fact]
     public async Task RefreshedTokenKeepsTheAudience()
     {
         var client = await server.RegisterAsync("public", "https://app.example/callback");

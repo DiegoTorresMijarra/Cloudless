@@ -40,6 +40,8 @@ public sealed class SpikeServer : WebApplicationFactory<Program>
 
     public IRedemptionGate? Gate { get; init; }
 
+    public int? AccessTokenMinutes { get; init; }
+
     public FakeNodes Nodes => Services.GetRequiredService<FakeNodes>();
 
     public ApprovalStore Approvals => Services.GetRequiredService<ApprovalStore>();
@@ -52,6 +54,11 @@ public sealed class SpikeServer : WebApplicationFactory<Program>
         builder.UseSetting("Spike:ConsentPassword", Password);
         builder.UseSetting("Spike:DatabasePath", database);
         builder.UseSetting("Spike:RequireOutOfBandApproval", RequireOutOfBandApproval.ToString());
+        if (AccessTokenMinutes is { } minutes)
+        {
+            builder.UseSetting("Spike:AccessTokenMinutes", minutes.ToString());
+        }
+
         builder.ConfigureLogging(logging => logging.AddProvider(new QueueLoggerProvider(Log)));
         builder.ConfigureTestServices(services => 
         {

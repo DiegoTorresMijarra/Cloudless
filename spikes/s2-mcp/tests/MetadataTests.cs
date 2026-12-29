@@ -61,6 +61,7 @@ public sealed class MetadataTests : IDisposable
         Assert.Contains("client_secret_basic", methods);
         Assert.Contains("client_secret_post", methods);
         Assert.Contains("none", methods);
+        Assert.DoesNotContain("private_key_jwt", methods);
         Assert.Null(json["registration_endpoint"]);
         Assert.True((bool)json["client_id_metadata_document_supported"]!);
         Assert.True((bool)json["resource_indicators_supported"]!);

@@ -14,7 +14,7 @@ public sealed class SdkOAuthFlowTests : IDisposable
     [Fact]
     public async Task SdkClientDiscoversAuthorizesAndSendsTheResource()
     {
-        var registered = await server.RegisterAsync("public", "http://127.0.0.1/callback");
+        var registered = await server.RegisterAsync("loopback", "http://127.0.0.1/callback");
         Uri? authorizationUrl = null;
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
@@ -29,9 +29,9 @@ public sealed class SdkOAuthFlowTests : IDisposable
                     {
                         authorizationUrl = context.AuthorizationUri;
                         using var response = await server.AuthorizeAsync(SpikeServer.Query(context.AuthorizationUri));
-                        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+                        Assert.True(response.StatusCode == HttpStatusCode.Redirect, context.AuthorizationUri + " " + await response.Content.ReadAsStringAsync());
                         var query = SpikeServer.Query(response.Headers.Location!);
-                        return new AuthorizationResult { Code = query["code"], Iss = query.GetValueOrDefault("iss") };
+                        return new AuthorizationResult { Code = query["code"], Iss = query.GetValueOrDefault("iss"), State = query["state"] };
                     },
                 },
             },
@@ -45,6 +45,6 @@ public sealed class SdkOAuthFlowTests : IDisposable
         var parameters = SpikeServer.Query(authorizationUrl!);
         Assert.Equal(SpikeServer.Resource, parameters["resource"]);
         Assert.Equal("S256", parameters["code_challenge_method"]);
-        Assert.Equal(["dc.mcp", "offline_access"], parameters["scope"].Split('+', ' ').Order());
+        Assert.Equal(["dc.mcp", "offline_access"], parameters["scope"].Split(' ').Order());
     }
 }

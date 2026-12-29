@@ -334,10 +334,23 @@ public sealed class ReauthenticationFlowTests(IdentityDatabaseFixture fixture) :
     }
 
     [Fact]
+    public async Task The_configured_proof_lifetime_sets_the_expiry()
+    {
+        await using var s = await StartAsync(new() { ["Identity:Reauthentication:ProofLifetime"] = "00:12:00" });
+        var before = DateTimeOffset.UtcNow;
+
+        var body = await JsonAsync(await ReauthenticateAsync(s.Host.Client(), s.AccessToken, Password));
+
+        var expiresAt = body.GetProperty("expiresAt").GetDateTimeOffset();
+        Assert.InRange(expiresAt, before.AddMinutes(12).AddSeconds(-1), DateTimeOffset.UtcNow.AddMinutes(12).AddSeconds(1));
+    }
+
+    [Fact]
     public async Task Neither_the_password_nor_the_proof_reach_the_logs_or_the_audit()
     {
         var logs = new CapturingLoggerProvider();
-        await using var s = await StartAsync(logs: logs);
+        // Everything down to Trace: more places where a secret could show up, and request messages to prove the capture is alive.
+        await using var s = await StartAsync(new() { ["Logging:LogLevel:Default"] = "Trace", ["Logging:LogLevel:Microsoft.AspNetCore"] = "Trace" }, logs);
         var proof = await ProofAsync(s);
         await ReauthenticateAsync(s.Host.Client(), s.AccessToken, Wrong);
         await ConsumeAsync(s, proof);
@@ -345,7 +358,9 @@ public sealed class ReauthenticationFlowTests(IdentityDatabaseFixture fixture) :
 
         var everything = logs.Messages.Concat((await AuditAsync(s)).Select(a => a.Json)).ToList();
 
-        Assert.Contains(everything, m => m.Contains("identity.reauthentication") || m.Contains("approval"));
+        // Without these two, a capture that stopped receiving messages would make the test pass on nothing.
+        Assert.Contains(logs.Messages, m => m.Contains("/api/auth/reauthenticate", StringComparison.Ordinal));
+        Assert.Contains(everything, m => m.Contains("approval", StringComparison.Ordinal));
         foreach (var secret in new[] { Password, Wrong, proof, proof["dc_rp_".Length..] })
             Assert.DoesNotContain(everything, m => m.Contains(secret, StringComparison.Ordinal));
     }

@@ -64,6 +64,17 @@ public class AuditAggregationTests
         Dictionary<string, string>? details = null, Guid? target = null) =>
         new(at ?? At, principal ?? AuditPrincipal.User(UserId), action, AuditOutcome.Denied, nodeId ?? NodeId, target, details ?? [], source);
 
+    // identity.md 15.10: an expired proof must not be counted as one presented by another Session.
+    [Fact]
+    public void Rejected_proofs_with_different_reasons_do_not_share_an_entry()
+    {
+        AggregationSlot Slot(string reason) => AuditAggregation.TryCompute(
+            Record("identity.reauthentication.proof_rejected", details: new() { ["reason"] = reason }), Settings)!;
+
+        Assert.NotEqual(Slot("expired").Key, Slot("other_session").Key);
+        Assert.Equal(Slot("expired").Key, Slot("expired").Key);
+    }
+
     // Escenario: tres denegaciones en la misma ventana
     [Theory]
     [InlineData("identity.access.denied")]

@@ -61,13 +61,4 @@
     <ProjectReference Include="../Inbound/DeviceCloud.Jobs/DeviceCloud.Jobs.csproj" />
     <ProjectReference Include="../../Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
   </ItemGroup>
-  <!--
-    The MCP SDK brings Microsoft.Extensions.Logging.Abstractions 11, and with it the targeting pack's [LoggerMessage] generator
-    stays next to the one of Microsoft.Extensions.Telemetry.Abstractions, which replaces it (CS0757). Keep only the latter.
-  -->
-  <Target Name="RemoveReplacedLoggingGenerator" BeforeTargets="CoreCompile" Condition="'$(DisableMicrosoftExtensionsLoggingSourceGenerator)' == 'true'">
-    <ItemGroup>
-      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.Extensions.Logging.Generators'" />
-    </ItemGroup>
-  </Target>
 </Project>

@@ -49,6 +49,8 @@ public sealed class ReauthenticationTests
 
         public Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct) =>
             Task.FromResult(Items.SingleOrDefault(p => p.ProofHash.Equals(hash)));
+
+        public Task<int> DeleteSpentAsync(DateTimeOffset before, int limit, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private readonly Users.FakeUsers _users = new();

@@ -208,4 +208,14 @@ public interface IReauthenticationProofRepository
 
     /// <summary>Read without consuming, to tell why <see cref="TryConsumeAsync"/> updated nothing.</summary>
     Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct);
+
+    /// <summary>Deletes up to <paramref name="limit"/> proofs that expired or were consumed before <paramref name="before"/>; returns how many.</summary>
+    Task<int> DeleteSpentAsync(DateTimeOffset before, int limit, CancellationToken ct);
+}
+
+/// <summary>Excludes two passes of the maintenance work of Identity, also between processes (issue 0311).</summary>
+public interface IIdentityMaintenanceLock
+{
+    /// <summary>Null when another pass holds it; disposing the result releases it.</summary>
+    Task<IAsyncDisposable?> TryAcquireAsync(CancellationToken ct);
 }

@@ -1,4 +1,5 @@
 using DeviceCloud.Host.Settings;
+using DeviceCloud.Jobs.Maintenance;
 using System.Reflection;
 using Microsoft.AspNetCore.RateLimiting;
 using DeviceCloud.Adapters.Identity.OpenIddict;
@@ -52,6 +53,8 @@ public static class IdentityHostExtensions
             builder.Services.AddHostedService<IdentityMigrationHostedService>();
         // After the migrations (hosted services start in registration order): prints the installation code if needed.
         builder.Services.AddHostedService<InstallationCodeHostedService>();
+        // Daily purge of the spent proofs of reauthentication (issue 0311).
+        builder.Services.AddHostedService<PurgeReauthenticationProofsJobService>();
         // Throws DataProtectionCertificateException (certificate_missing / certificate_invalid) before any hosted service
         // starts: Program turns it into a non-zero exit code. Required in every environment (ADR-0046, decision of the PM).
         builder.Services.AddOpenIddictIdentity(o =>

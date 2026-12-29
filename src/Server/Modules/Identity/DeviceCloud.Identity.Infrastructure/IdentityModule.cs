@@ -131,6 +131,8 @@ public static class IdentityModule
         services.AddScoped<IReauthenticationProofRepository, ReauthenticationProofRepository>();
         services.AddScoped<Reauthenticate>();
         services.AddScoped<IReauthenticationVerifier, ReauthenticationVerifier>();
+        services.AddSingleton<IIdentityMaintenanceLock, IdentityMaintenanceLock>();
+        services.AddScoped<PurgeReauthenticationProofs>();
         services.AddScoped<ITokenStore, TokenStore>();
         services.AddScoped<IUserDeactivationStore, UserDeactivationStore>();
         services.AddSingleton<ISecretGenerator, SecretGenerator>();

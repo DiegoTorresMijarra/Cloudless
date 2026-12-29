@@ -3,11 +3,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using DeviceCloud.Audit.Infrastructure.Persistence;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Reauthentication;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Infrastructure.Persistence;
+using DeviceCloud.Jobs.Maintenance;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Xunit;
 using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
@@ -345,5 +348,111 @@ public sealed class ReauthenticationFlowTests(IdentityDatabaseFixture fixture) :
         Assert.Contains(everything, m => m.Contains("identity.reauthentication") || m.Contains("approval"));
         foreach (var secret in new[] { Password, Wrong, proof, proof["dc_rp_".Length..] })
             Assert.DoesNotContain(everything, m => m.Contains(secret, StringComparison.Ordinal));
+    }
+
+    // ---- Issue 0311: purge of the spent proofs and rate limit of their issue. ----
+
+    private static PurgeReauthenticationProofsJobService Job(Seeded s) =>
+        s.Host.Factory.Services.GetServices<IHostedService>().OfType<PurgeReauthenticationProofsJobService>().Single();
+
+    private static async Task<Guid> SeedProofAsync(Seeded s, TimeSpan ago, bool consumed)
+    {
+        await using var scope = s.Host.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var user = new UserId(s.UserId);
+        var session = new SessionId(s.SessionId);
+        var at = DateTimeOffset.UtcNow - ago;
+        var lifetime = TimeSpan.FromMinutes(5);
+        var proof = ReauthenticationProof.Issue(user, session, "approval", Target,
+            SecretHash.FromBytes(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+            consumed ? at - TimeSpan.FromMinutes(1) : at - lifetime, lifetime);
+        if (consumed)
+            Assert.Null(proof.Consume(user, session, "approval", Target, at));
+        db.ReauthenticationProofs.Add(proof);
+        await db.SaveChangesAsync();
+        return proof.Id;
+    }
+
+    [Fact]
+    public async Task The_registered_job_deletes_only_the_proofs_spent_more_than_24_hours_ago_and_a_second_pass_nothing()
+    {
+        await using var s = await StartAsync();
+        await SeedProofAsync(s, TimeSpan.FromHours(25), consumed: true);
+        await SeedProofAsync(s, TimeSpan.FromHours(25), consumed: false);
+        var recentConsumed = await SeedProofAsync(s, TimeSpan.FromHours(1), consumed: true);
+        var recentExpired = await SeedProofAsync(s, TimeSpan.FromHours(1), consumed: false);
+
+        Assert.Equal(2, await Job(s).RunOnceAsync(CancellationToken.None));
+        Assert.Equal(new[] { recentConsumed, recentExpired }.Order(), (await ProofsAsync(s)).Select(p => p.Id).Order());
+        Assert.Equal(0, await Job(s).RunOnceAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task While_another_process_holds_the_lock_the_pass_does_nothing()
+    {
+        await using var s = await StartAsync();
+        await SeedProofAsync(s, TimeSpan.FromHours(25), consumed: false);
+        var passes = s.Host.Factory.Services.GetRequiredService<IIdentityMaintenanceLock>();
+
+        await using (var held = await passes.TryAcquireAsync(CancellationToken.None))
+        {
+            Assert.NotNull(held);
+            Assert.Null(await Job(s).RunOnceAsync(CancellationToken.None));
+            Assert.Single(await ProofsAsync(s));
+        }
+
+        Assert.Equal(1, await Job(s).RunOnceAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task The_eleventh_reauthentication_in_a_minute_is_429_and_the_password_is_not_verified()
+    {
+        await using var s = await StartAsync(new() { ["Identity:RateLimitPerMinute"] = "10" });
+        var client = s.Host.Client();
+        for (var i = 0; i < 10; i++)
+            Assert.Equal(HttpStatusCode.OK, (await ReauthenticateAsync(client, s.AccessToken, Password)).StatusCode);
+
+        var response = await ReauthenticateAsync(client, s.AccessToken, Wrong);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("rate_limited", await CodeAsync(response));
+        Assert.InRange(response.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
+        Assert.Equal(0, (await UserAsync(s)).FailedLoginCount);
+        Assert.DoesNotContain(await AuditAsync(s), a => a.Action == IdentityAuditActions.ReauthenticationFailed);
+        Assert.Equal(10, (await ProofsAsync(s)).Count);
+    }
+
+    [Fact]
+    public async Task The_reauthentication_limit_does_not_limit_the_login()
+    {
+        await using var s = await StartAsync(new() { ["Identity:RateLimitPerMinute"] = "2" });
+        var client = s.Host.Client();
+        for (var i = 0; i < 2; i++)
+            await ReauthenticateAsync(client, s.AccessToken, Password);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await ReauthenticateAsync(client, s.AccessToken, Password)).StatusCode);
+
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { userName = "diego", password = Password });
+
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    // Escenario: permiso denegado: the purge is not one of the kinds of the maintenance API of 0060, which answers the role first.
+    [Theory]
+    [InlineData("superadmin", HttpStatusCode.NotFound, "maintenance_kind_not_found")]
+    [InlineData("admin", HttpStatusCode.Forbidden, "superadmin_required")]
+    public async Task The_purge_cannot_be_launched_through_the_maintenance_API(string role, HttpStatusCode status, string code)
+    {
+        await using var s = await StartAsync();
+        await SeedProofAsync(s, TimeSpan.FromHours(25), consumed: false);
+        var token = await s.Host.MintAsync("pwa", role: role);
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/admin/storage/maintenance/reauth-proofs");
+        request.Headers.Authorization = new("Bearer", token);
+
+        var response = await s.Host.Client().SendAsync(request);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(code, await CodeAsync(response));
+        Assert.Single(await ProofsAsync(s));
     }
 }

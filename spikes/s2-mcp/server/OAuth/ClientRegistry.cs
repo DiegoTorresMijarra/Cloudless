@@ -107,6 +107,7 @@ public sealed class ClientRegistry(IOpenIddictApplicationManager applications, S
             Permissions.ResponseTypes.Code,
             Permissions.Prefixes.Scope + SpikeSettings.McpScope,
             Permissions.Prefixes.Scope + SpikeSettings.OtherScope,
+            Permissions.Prefixes.Scope + SpikeSettings.DeleteScope,
         ]);
         descriptor.Permissions.UnionWith(settings.Resources.Select(resource => Permissions.Prefixes.Resource + resource));
         descriptor.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);

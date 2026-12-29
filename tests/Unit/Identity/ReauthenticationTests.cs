@@ -170,6 +170,27 @@ public sealed class ReauthenticationTests
         Assert.Equal(user.Id.Value, locked.TargetId);
     }
 
+    // A concurrent deactivation is not a lockout: neither the answer nor the audit may claim one.
+    [Theory]
+    [InlineData(Password)]
+    [InlineData(Wrong)]
+    public async Task A_user_no_longer_active_when_reread_answers_invalid_current_password_and_audits_no_lockout(string password)
+    {
+        var user = ActiveUser();
+        _lockout.BeforeNext = () =>
+        {
+            for (var i = 0; i < 5; i++) user.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
+            user.Deactivate(UserId.New(), _clock.GetUtcNow());
+        };
+
+        var result = await Run(user, password);
+
+        Assert.Equal("invalid_current_password", result.ErrorCode);
+        Assert.Null(result.RetryAfterSeconds);
+        Assert.Empty(_proofs.Items);
+        Assert.DoesNotContain(_audit.Records, r => r.Details.TryGetValue("reason", out var reason) && reason == "locked");
+    }
+
     [Fact]
     public async Task While_locked_it_answers_account_locked_with_the_remaining_time_without_verifying_the_password()
     {

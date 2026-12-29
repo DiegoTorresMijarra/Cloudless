@@ -40,6 +40,7 @@ public sealed class UserManagementTests
         }
 
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => Task.FromResult<UserCredential?>(null);
+        public Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct) => Task.FromResult(true);
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct) => Task.CompletedTask;
     }
 

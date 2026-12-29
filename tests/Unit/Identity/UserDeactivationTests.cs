@@ -39,6 +39,7 @@ public sealed class UserDeactivationTests
                 ? UserCredential.CreatePassword(UserCredentialId.New(), userId, "$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHQ$aGFzaGhhc2g", DateTimeOffset.UnixEpoch)
                 : null);
 
+        public Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct) => Task.FromResult(true);
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct) => Task.CompletedTask;
     }
 

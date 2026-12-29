@@ -41,6 +41,13 @@ public interface IUserRepository
 
     Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct);
     Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct);
+
+    /// <summary>
+    /// Stores a new hash of an existing credential only if the stored one is still <paramref name="expectedSecret"/>, the one the
+    /// credential was read with: a password changed or reset meanwhile wins and nothing is written. False in that case. The credential
+    /// is no longer tracked afterwards, so a later save cannot write it back.
+    /// </summary>
+    Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct);
 }
 
 /// <summary>What <see cref="IUserLockoutStore.RegisterFailedLoginAsync"/> did with a failure.</summary>

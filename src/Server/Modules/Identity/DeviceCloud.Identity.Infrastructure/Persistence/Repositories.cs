@@ -91,6 +91,18 @@ internal sealed class UserRepository(IdentityDbContext db) : IUserRepository
     public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) =>
         db.UserCredentials.FirstOrDefaultAsync(c => c.UserId == userId && c.Kind == CredentialKind.Password, ct);
 
+    public async Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct)
+    {
+        var updated = await db.UserCredentials
+            .Where(c => c.Id == credential.Id && c.Secret == expectedSecret)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.Secret, credential.Secret)
+                .SetProperty(c => c.LastUsedAt, credential.LastUsedAt)
+                .SetProperty(c => c.ChangedAt, credential.ChangedAt), ct);
+        db.Entry(credential).State = EntityState.Detached;
+        return updated == 1;
+    }
+
     public async Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct)
     {
         if (db.Entry(credential).State == EntityState.Detached) db.UserCredentials.Add(credential);

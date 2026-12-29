@@ -40,6 +40,11 @@ public sealed class RecoverAccessTests
 
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => Task.FromResult(Credentials.FirstOrDefault(c => c.UserId == userId));
 
+        public async Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct)
+        {
+            await SavePasswordCredentialAsync(credential, ct);
+            return true;
+        }
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct)
         {
             if (!Credentials.Contains(credential)) Credentials.Add(credential);

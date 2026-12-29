@@ -43,6 +43,11 @@ public sealed class AuthenticatePasswordTests
             throw new IdentityConcurrencyException("stale");
         }
 
+        public async Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct)
+        {
+            await SavePasswordCredentialAsync(credential, ct);
+            return true;
+        }
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct)
         {
             Credential = credential;

@@ -29,7 +29,7 @@ public static class PwaHostingExtensions
     private const string IndexFile = "index.html";
 
     private static readonly PathString[] ReservedPrefixes =
-        ["/api", "/connect", "/uploads", "/.well-known", "/health", "/metrics"];
+        ["/api", "/connect", "/uploads", "/mcp", "/.well-known", "/health", "/metrics"];
 
     private static readonly HashSet<string> ServiceWorkerFiles = new(StringComparer.Ordinal)
         { "/ngsw.json", "/ngsw-worker.js", "/safety-worker.js", "/worker-basic.min.js" };

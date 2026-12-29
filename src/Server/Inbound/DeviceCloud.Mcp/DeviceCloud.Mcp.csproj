@@ -30,6 +30,5 @@
     <ProjectReference Include="../../Modules/Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
     <ProjectReference Include="../../Modules/Settings/DeviceCloud.Settings.Application/DeviceCloud.Settings.Application.csproj" />
     <ProjectReference Include="../../Modules/Settings/DeviceCloud.Settings.Contracts/DeviceCloud.Settings.Contracts.csproj" />
-    <ProjectReference Include="../../../Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
   </ItemGroup>
 </Project>

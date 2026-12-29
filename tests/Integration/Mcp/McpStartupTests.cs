@@ -35,7 +35,7 @@ public sealed class McpStartupTests
         await using var factory = Host(16 * MiB, 10 * MiB);
 
         using var client = factory.CreateClient();
-        using var response = await client.GetAsync("/health/live");
+        using var response = await client.GetAsync("/health");
 
         Assert.True(response.IsSuccessStatusCode);
     }

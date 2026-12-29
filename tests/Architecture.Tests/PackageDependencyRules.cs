@@ -23,6 +23,9 @@ public static class PackageDependencyRules
 
     public static readonly string[] SharedForbidden = ServerPackages;
 
+    /// <summary>The MCP SDK lives in the inbound adapter (mcp.md 2.2): no module layer may use it.</summary>
+    public static readonly string[] McpSdkForbidden = ["ModelContextProtocol*"];
+
     /// <summary>OpenTelemetry lives only in the Host (issue 0011): no module layer and no Shared project may use it.</summary>
     public static readonly string[] OpenTelemetryForbidden = ["OpenTelemetry*"];
 
@@ -65,6 +68,12 @@ public static class PackageDependencyRules
         {
             foreach (var r in project.References.Where(r => Matches(r.Name, OpenTelemetryForbidden)))
                 yield return $"{project.Name}: {Describe(r)}: OpenTelemetry must be referenced only by DeviceCloud.Host (composition root)";
+        }
+
+        if (component is { Kind: ComponentKind.ModuleLayer, Layer: Layer.Infrastructure })
+        {
+            foreach (var r in project.References.Where(r => Matches(r.Name, McpSdkForbidden)))
+                yield return $"{project.Name}: {Describe(r)}: the MCP SDK must be referenced only by DeviceCloud.Mcp";
         }
 
         if (component.Kind == ComponentKind.Agent)

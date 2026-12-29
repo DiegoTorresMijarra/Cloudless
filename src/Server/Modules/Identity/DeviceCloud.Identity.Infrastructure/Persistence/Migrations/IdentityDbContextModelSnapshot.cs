@@ -224,6 +224,49 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                     b.ToTable("password_reset_notices", "identity");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.ReauthenticationProof", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("ProofHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProofHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_reauthentication_proofs_proof_hash");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("reauthentication_proofs", "identity");
+                });
+
             modelBuilder.Entity("DeviceCloud.Identity.Domain.Token", b =>
                 {
                     b.Property<Guid>("Id")
@@ -447,6 +490,15 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                         .HasForeignKey("IssuedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("DeviceCloud.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.ReauthenticationProof", b =>
+                {
                     b.HasOne("DeviceCloud.Identity.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")

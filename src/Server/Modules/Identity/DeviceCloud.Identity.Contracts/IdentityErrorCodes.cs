@@ -49,6 +49,12 @@ public static class IdentityErrorCodes
     public const string InvalidStatus = "invalid_status";
     public const string ConcurrentUpdate = "concurrent_update";
     public const string InvalidCurrentPassword = "invalid_current_password";
+
+    /// <summary>403 with <c>retryAfterSeconds</c>: reauthentication refused while the account is locked (identity.md 15.10).</summary>
+    public const string AccountLocked = "account_locked";
+
+    /// <summary>The common code for a body that does not name a known purpose and object.</summary>
+    public const string InvalidRequest = "invalid_request";
     public const string SessionRevocationFailed = "session_revocation_failed";
     public const string UserNotSuperadmin = "user_not_superadmin";
     public const string PublicUrlNotConfigured = "public_url_not_configured";

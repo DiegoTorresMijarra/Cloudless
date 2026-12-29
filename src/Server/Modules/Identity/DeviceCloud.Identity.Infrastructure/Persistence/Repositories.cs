@@ -341,3 +341,18 @@ internal sealed class PasswordResetNoticeRepository(IdentityDbContext db) : IPas
         await db.PasswordResetNotices.Where(n => n.Id == id && n.AcknowledgedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.AcknowledgedAt, at).SetProperty(n => n.AcknowledgedSessionId, session), ct) == 1;
 }
+
+public sealed class ReauthenticationProofRepository(IdentityDbContext db) : IReauthenticationProofRepository
+{
+    public async Task AddAsync(ReauthenticationProof proof, CancellationToken ct)
+    {
+        db.ReauthenticationProofs.Add(proof);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public Task<bool> TryConsumeAsync(SecretHash hash, UserId userId, SessionId sessionId, string purpose, Guid targetId, DateTimeOffset now,
+        CancellationToken ct) => Task.FromResult(false);
+
+    public Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct) =>
+        db.ReauthenticationProofs.AsNoTracking().SingleOrDefaultAsync(p => p.ProofHash == hash, ct);
+}

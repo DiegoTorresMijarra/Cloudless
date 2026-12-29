@@ -86,6 +86,22 @@ public class IdentitySettingsValidatorTests
     [MemberData(nameof(InRangeEdges))]
     public void Range_limits_are_inclusive(IdentitySettingsSnapshot snapshot) => Assert.Empty(Errors(snapshot));
 
+    // Issue 0303: Identity:Reauthentication:ProofLifetime, 5 minutes, from 1 to 15.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(15, true)]
+    [InlineData(0, false)]
+    [InlineData(16, false)]
+    public void The_reauthentication_proof_lifetime_goes_from_1_to_15_minutes(int minutes, bool valid)
+    {
+        Assert.Equal(TimeSpan.FromMinutes(5), Valid.ReauthenticationProofLifetime);
+        var errors = Errors(Valid with { ReauthenticationProofLifetime = TimeSpan.FromMinutes(minutes) });
+        if (valid)
+            Assert.Empty(errors);
+        else
+            Assert.Contains("Identity:Reauthentication:ProofLifetime", Assert.Single(errors));
+    }
+
     [Fact]
     public void The_lockout_threshold_is_fixed()
     {

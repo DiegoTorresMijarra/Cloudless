@@ -6,6 +6,7 @@ using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Reauthentication;
 using DeviceCloud.Identity.Application.Queries;
 using DeviceCloud.Identity.Application.Recovery;
 using DeviceCloud.Identity.Application.Settings;
@@ -127,6 +128,9 @@ public static class IdentityModule
         services.AddScoped<IDeviceDirectory, DeviceRepository>();
         services.AddScoped<IIdentityQueries, IdentityQueries>();
         services.AddScoped<IDeviceLinkCodeRepository, DeviceLinkCodeRepository>();
+        services.AddScoped<IReauthenticationProofRepository, ReauthenticationProofRepository>();
+        services.AddScoped<Reauthenticate>();
+        services.AddScoped<IReauthenticationVerifier, ReauthenticationVerifier>();
         services.AddScoped<ITokenStore, TokenStore>();
         services.AddScoped<IUserDeactivationStore, UserDeactivationStore>();
         services.AddSingleton<ISecretGenerator, SecretGenerator>();

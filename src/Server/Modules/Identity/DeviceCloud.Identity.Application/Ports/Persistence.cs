@@ -193,3 +193,19 @@ public interface ITokenStore
     Task UpdateAsync(Token token, CancellationToken ct);
     Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct);
 }
+
+/// <summary>Proofs of reauthentication (identity.md 15.10). Only the hash of each proof is stored.</summary>
+public interface IReauthenticationProofRepository
+{
+    Task AddAsync(ReauthenticationProof proof, CancellationToken ct);
+
+    /// <summary>
+    /// One atomic conditional update with every condition in it: marks the proof consumed only if it belongs to that user, Session, purpose
+    /// and object, is not consumed and has not expired. False otherwise, including the loser of a race.
+    /// </summary>
+    Task<bool> TryConsumeAsync(SecretHash hash, UserId userId, SessionId sessionId, string purpose, Guid targetId, DateTimeOffset now,
+        CancellationToken ct);
+
+    /// <summary>Read without consuming, to tell why <see cref="TryConsumeAsync"/> updated nothing.</summary>
+    Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct);
+}

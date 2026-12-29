@@ -22,5 +22,7 @@ public sealed class SecretGenerator : ISecretGenerator
         return new GeneratedToken(prefix, token, HashToken(token));
     }
 
+    public string NewReauthenticationProof() => "";
+
     public SecretHash HashToken(string token) => SecretHash.FromBytes(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

@@ -31,6 +31,7 @@ public sealed class IdentityOptions
     public TimeSpan ApiTokenMaxLifetime { get; set; } = new IdentitySettingsSnapshot().ApiTokenMaxLifetime;
     public int RateLimitPerMinute { get; set; } = new IdentitySettingsSnapshot().RateLimitPerMinute;
     public string[] PublicUrls { get; set; } = [];
+    public ReauthenticationOptions Reauthentication { get; set; } = new();
 
     /// <summary>Argon2id parameters. Read once at startup by the hasher (not hot-reloaded).</summary>
     public Argon2Options Argon2 { get; set; } = new();
@@ -51,7 +52,14 @@ public sealed class IdentityOptions
         ApiTokenMaxLifetime = ApiTokenMaxLifetime,
         RateLimitPerMinute = RateLimitPerMinute,
         PublicUrls = [.. PublicUrls ?? []],
+        ReauthenticationProofLifetime = Reauthentication.ProofLifetime,
     };
+}
+
+/// <summary><c>Identity:Reauthentication</c> (identity.md 15.7).</summary>
+public sealed class ReauthenticationOptions
+{
+    public TimeSpan ProofLifetime { get; set; } = new IdentitySettingsSnapshot().ReauthenticationProofLifetime;
 }
 
 /// <summary>Range validation at startup; every failure names the setting as <c>Identity:Name</c>.</summary>

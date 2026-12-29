@@ -142,6 +142,19 @@ public sealed class AuthenticatePasswordTests
     }
 
     [Fact]
+    public async Task The_subject_carries_the_stamp_the_user_had_when_the_password_was_verified()
+    {
+        var user = ActiveUser();
+        var stamp = user.SecurityStamp;
+        _lockout.BeforeNext = () => user.AcceptPasswordReset(); // the stamp changes while the success is being recorded
+
+        var decision = await Sut().ExecuteAsync(Login(), CancellationToken.None);
+
+        Assert.Equal(stamp, Assert.IsType<GrantDecision.Granted>(decision).Subject.SecurityStamp);
+        Assert.NotEqual(stamp, user.SecurityStamp);
+    }
+
+    [Fact]
     public async Task A_wrong_password_is_denied_counts_the_failure_and_audits_bad_password()
     {
         var user = ActiveUser();

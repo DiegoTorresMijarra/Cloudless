@@ -1,0 +1,132 @@
+using DeviceCloud.Approvals.Application.Ports;
+using DeviceCloud.Approvals.Domain;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace DeviceCloud.Approvals.Infrastructure;
+
+/// <summary>
+/// <see cref="IApprovalRepository"/> over PostgreSQL. Nothing is left tracked: every change is one conditional statement,
+/// so what a decision sees is always what the database holds.
+/// </summary>
+internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider time) : IApprovalRepository
+{
+    private IQueryable<ApprovalRequest> Requests => db.Requests.AsNoTracking();
+
+    public Task<ApprovalRequest?> GetAsync(Guid id, CancellationToken ct) => Requests.SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task<ApprovalRequest?> FindPendingDuplicateAsync(Guid credentialId, string operation, string paramsHash, CancellationToken ct) =>
+        Requests.SingleOrDefaultAsync(x => x.RequesterCredentialId == credentialId && x.Operation == operation
+                                           && x.ParamsHash == paramsHash && x.Status == ApprovalStatus.Pending, ct);
+
+    public Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct)
+    {
+        var pending = Requests.Where(x => x.Status == ApprovalStatus.Pending);
+        if (credentialId is { } credential) pending = pending.Where(x => x.RequesterCredentialId == credential);
+        if (ownerUserId is { } owner) pending = pending.Where(x => x.OwnerUserId == owner);
+        return pending.CountAsync(ct);
+    }
+
+    public async Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var entry = db.Requests.Add(request);
+        try
+        {
+            // Inside a transaction EF saves behind a savepoint, so a duplicate leaves the transaction usable.
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: ApprovalsDbContext.PendingDuplicateIndex,
+        })
+        {
+            return false;
+        }
+        finally
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
+
+    public async Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        var target = db.Requests.Where(x => x.Id == id);
+        if (transition.To is ApprovalStatus.Succeeded or ApprovalStatus.Failed)
+        {
+            // The result of an execution (approvals.md section 6.2, step 8): the interruption job may have changed the state
+            // and the version in between, and the result must not be lost. Only the instance that executes it may close it.
+            if (transition.ExecutingInstanceId is not { } executor)
+                return false;
+            target = target.Where(x => (x.Status == ApprovalStatus.Executing || x.Status == ApprovalStatus.Interrupted)
+                                       && x.ExecutingInstanceId == executor);
+        }
+        else
+        {
+            target = target.Where(x => x.Version == expectedVersion && x.Status == transition.From);
+            if (transition.To == ApprovalStatus.Expired)
+                target = target.Where(x => x.ExpiresAt <= transition.At);
+            else if (transition.From == ApprovalStatus.Pending)
+                target = target.Where(x => x.ExpiresAt > transition.At);
+        }
+
+        var changed = await target.ExecuteUpdateAsync(s =>
+        {
+            s.SetProperty(x => x.Status, transition.To);
+            s.SetProperty(x => x.Version, x => x.Version + 1);
+            if (transition.DecidedAt is { } decidedAt) s.SetProperty(x => x.DecidedAt, decidedAt);
+            if (transition.DecidedByUserId is { } decidedBy) s.SetProperty(x => x.DecidedByUserId, decidedBy);
+            if (transition.DecidedSessionId is { } session) s.SetProperty(x => x.DecidedSessionId, session);
+            if (transition.ExecutingSince is { } since) s.SetProperty(x => x.ExecutingSince, since);
+            if (transition.ExecutingInstanceId is { } instance) s.SetProperty(x => x.ExecutingInstanceId, instance);
+            if (transition.FinishedAt is { } finishedAt) s.SetProperty(x => x.FinishedAt, finishedAt);
+            if (transition.ResultJson is { } result) s.SetProperty(x => x.ResultJson, result);
+            if (transition.FailureCode is { } failure) s.SetProperty(x => x.FailureCode, failure);
+            if (transition.DecidedBySuperadmin) s.SetProperty(x => x.DecidedBySuperadmin, true);
+            if (transition.Reauthenticated) s.SetProperty(x => x.Reauthenticated, true);
+        }, ct);
+        return changed == 1;
+    }
+
+    public async Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(query.Limit);
+        var requests = Requests;
+        if (query.OwnerUserId is { } owner) requests = requests.Where(x => x.OwnerUserId == owner);
+        if (query.Status is { } status) requests = requests.Where(x => x.Status == status);
+        if (query.After is { } after)
+            requests = requests.Where(x => EF.Functions.LessThan(ValueTuple.Create(x.CreatedAt, x.Id), ValueTuple.Create(after.CreatedAt, after.Id)));
+
+        var items = await requests.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(query.Limit + 1).ToListAsync(ct);
+        if (items.Count <= query.Limit)
+            return new ApprovalPage(items, null);
+        items.RemoveAt(query.Limit);
+        return new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode());
+    }
+
+    // The maintenance statements skip the rows that somebody else is changing: the next pass takes them.
+    public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+        UPDATE approvals.approval_requests SET "Status" = 'Expired', "FinishedAt" = {now}, "Version" = "Version" + 1
+        WHERE "Id" IN (
+            SELECT "Id" FROM approvals.approval_requests WHERE "Status" = 'Pending' AND "ExpiresAt" <= {now}
+            ORDER BY "ExpiresAt" LIMIT {batch} FOR UPDATE SKIP LOCKED)
+        """, ct);
+
+    public Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+        UPDATE approvals.approval_requests SET "Status" = 'Interrupted', "FinishedAt" = {time.GetUtcNow()}, "Version" = "Version" + 1
+        WHERE "Id" IN (
+            SELECT "Id" FROM approvals.approval_requests WHERE "Status" = 'Executing' AND "ExecutingSince" < {executingBefore}
+            ORDER BY "ExecutingSince" LIMIT {batch} FOR UPDATE SKIP LOCKED)
+        """, ct);
+
+    public Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+        DELETE FROM approvals.approval_requests
+        WHERE "Id" IN (
+            SELECT "Id" FROM approvals.approval_requests
+            WHERE "Status" NOT IN ('Pending', 'Executing') AND "FinishedAt" < {finishedBefore}
+            LIMIT {batch} FOR UPDATE SKIP LOCKED)
+        """, ct);
+}

@@ -62,23 +62,130 @@ public sealed class ApprovalRequest
 
     public TargetFingerprint Targets => TargetFingerprint.Parse(TargetsJson);
 
-    public static ApprovalRequest Create(NewApprovalRequest draft, TimeSpan lifetime, DateTimeOffset now) => new();
+    public static ApprovalRequest Create(NewApprovalRequest draft, TimeSpan lifetime, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(lifetime, TimeSpan.Zero);
+        var parameters = CanonicalJson.Canonicalize(draft.Parameters);
+        return new ApprovalRequest
+        {
+            Id = Guid.CreateVersion7(now),
+            OwnerUserId = draft.OwnerUserId,
+            RequesterKind = draft.RequesterKind,
+            RequesterCredentialId = draft.RequesterCredentialId,
+            RequesterSessionId = draft.RequesterSessionId,
+            ClientId = draft.ClientId,
+            RequesterLabel = draft.RequesterLabel,
+            Operation = draft.Operation,
+            ParamsJson = parameters,
+            ParamsHash = CanonicalJson.Hash(parameters),
+            TargetsJson = TargetFingerprint.From(draft.Targets).Json,
+            TargetNodeIds = [.. draft.TargetNodeIds],
+            Summary = draft.Summary,
+            AiTextJson = draft.AiText is { } aiText ? CanonicalJson.Canonicalize(aiText) : null,
+            Status = ApprovalStatus.Pending,
+            CreatedAt = now,
+            ExpiresAt = now + lifetime,
+            McpCallId = draft.McpCallId,
+            DeliveredAsTask = draft.DeliveredAsTask,
+            Version = 1,
+        };
+    }
 
-    public bool IsExpired(DateTimeOffset now) => false;
+    public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
 
-    public ApprovalTransition Approve(Guid userId, Guid sessionId, Guid instanceId, bool reauthenticated, DateTimeOffset now) => Stub(now);
+    public ApprovalTransition Approve(Guid userId, Guid sessionId, Guid instanceId, bool reauthenticated, DateTimeOffset now)
+    {
+        EnsureDecidable(now);
+        return Apply(new(Status, ApprovalStatus.Executing, now)
+        {
+            DecidedAt = now,
+            DecidedByUserId = userId,
+            DecidedSessionId = sessionId,
+            ExecutingSince = now,
+            ExecutingInstanceId = instanceId,
+            Reauthenticated = reauthenticated,
+        });
+    }
 
-    public ApprovalTransition Reject(Guid userId, Guid sessionId, DateTimeOffset now) => Stub(now);
+    public ApprovalTransition Reject(Guid userId, Guid sessionId, DateTimeOffset now)
+    {
+        EnsureDecidable(now);
+        return Apply(new(Status, ApprovalStatus.Rejected, now)
+        {
+            DecidedAt = now,
+            DecidedByUserId = userId,
+            DecidedSessionId = sessionId,
+            DecidedBySuperadmin = userId != OwnerUserId,
+            FinishedAt = now,
+        });
+    }
 
-    public ApprovalTransition Cancel(string? reason, DateTimeOffset now) => Stub(now);
+    /// <summary>The reason is kept in <see cref="FailureCode"/>; a cancellation by the credential itself has none.</summary>
+    public ApprovalTransition Cancel(string? reason, DateTimeOffset now)
+    {
+        EnsureDecidable(now);
+        return Apply(new(Status, ApprovalStatus.Cancelled, now) { FailureCode = reason, FinishedAt = now });
+    }
 
-    public ApprovalTransition Expire(DateTimeOffset now) => Stub(now);
+    public ApprovalTransition Expire(DateTimeOffset now)
+    {
+        if (Status != ApprovalStatus.Pending) throw new ApprovalNotPendingException();
+        if (!IsExpired(now)) throw new InvalidOperationException("The request has not expired yet.");
+        return Apply(ExpiryAt(now));
+    }
 
-    public ApprovalTransition Succeed(Guid instanceId, string? resultJson, DateTimeOffset now) => Stub(now);
+    public ApprovalTransition Succeed(Guid instanceId, string? resultJson, DateTimeOffset now)
+    {
+        EnsureRunBy(instanceId);
+        return Apply(new(Status, ApprovalStatus.Succeeded, now) { ResultJson = resultJson, FinishedAt = now });
+    }
 
-    public ApprovalTransition Fail(Guid instanceId, string code, string? resultJson, DateTimeOffset now) => Stub(now);
+    public ApprovalTransition Fail(Guid instanceId, string code, string? resultJson, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        EnsureRunBy(instanceId);
+        return Apply(new(Status, ApprovalStatus.Failed, now) { FailureCode = code, ResultJson = resultJson, FinishedAt = now });
+    }
 
-    public ApprovalTransition Interrupt(DateTimeOffset now) => Stub(now);
+    /// <summary>The result is unknown. <see cref="FinishedAt"/> is set so that retention applies; a late result replaces it.</summary>
+    public ApprovalTransition Interrupt(DateTimeOffset now)
+    {
+        if (Status != ApprovalStatus.Executing) throw Forbidden();
+        return Apply(new(Status, ApprovalStatus.Interrupted, now) { FinishedAt = now });
+    }
 
-    private ApprovalTransition Stub(DateTimeOffset now) => new(Status, Status, now);
+    private ApprovalTransition ExpiryAt(DateTimeOffset now) => new(Status, ApprovalStatus.Expired, now) { FinishedAt = now };
+
+    private void EnsureDecidable(DateTimeOffset now)
+    {
+        if (Status == ApprovalStatus.Expired) throw new ApprovalExpiredException();
+        if (Status != ApprovalStatus.Pending) throw new ApprovalNotPendingException();
+        if (IsExpired(now)) throw new ApprovalExpiredException(Apply(ExpiryAt(now)));
+    }
+
+    private void EnsureRunBy(Guid instanceId)
+    {
+        if (Status is not (ApprovalStatus.Executing or ApprovalStatus.Interrupted) || ExecutingInstanceId != instanceId)
+            throw Forbidden();
+    }
+
+    private InvalidOperationException Forbidden() => new($"The request is {Status} and does not allow this change.");
+
+    private ApprovalTransition Apply(ApprovalTransition transition)
+    {
+        Status = transition.To;
+        DecidedAt = transition.DecidedAt ?? DecidedAt;
+        DecidedByUserId = transition.DecidedByUserId ?? DecidedByUserId;
+        DecidedSessionId = transition.DecidedSessionId ?? DecidedSessionId;
+        ExecutingSince = transition.ExecutingSince ?? ExecutingSince;
+        ExecutingInstanceId = transition.ExecutingInstanceId ?? ExecutingInstanceId;
+        FinishedAt = transition.FinishedAt ?? FinishedAt;
+        ResultJson = transition.ResultJson ?? ResultJson;
+        FailureCode = transition.FailureCode ?? FailureCode;
+        DecidedBySuperadmin |= transition.DecidedBySuperadmin;
+        Reauthenticated |= transition.Reauthenticated;
+        Version++;
+        return transition;
+    }
 }

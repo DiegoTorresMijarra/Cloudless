@@ -83,6 +83,8 @@ Pending ──aprobar──▶ Executing ──▶ Succeeded
 - `Failed` lleva `FailureCode`: `approval_target_changed`, `requester_revoked`, `out_of_requester_scope`, `node_action_denied`, `quota_exceeded`, `name_conflict`, `busy`… o el código del caso de uso.
 - `Interrupted`: `Executing` de una instancia del proceso que ya no existe (al arrancar, el Host marca así las de otras instancias), o de la instancia actual sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así. Si después llega el resultado de esa ejecución (solo posible en la instancia actual), pasa a `Succeeded` o `Failed` (revisión del PR #18, N7).
 - **Aviso de solicitud equivalente**: si al pedir una solicitud existe otra de la misma credencial, operación y hash en `Interrupted` en las últimas 24 h, la nueva lleva `similarInterruptedId` y la PWA avisa «Una solicitud igual quedó interrumpida el …; comprueba si ya se hizo antes de aprobar» (N7).
+- `FailureCode` guarda también el motivo de `Cancelled` (`requester_revoked`; vacío si la cancela la propia credencial). `FinishedAt` se rellena en todos los estados sin decisión pendiente, incluido `Interrupted` (el resultado tardío lo sustituye), para que la retención les aplique.
+- El JSON canónico de los parámetros rechaza, además de lo que excluye RFC 8785, claves repetidas, sustitutos sueltos, `U+0000` (no cabe en `jsonb`) y enteros que un `double` IEEE 754 convertiría en otro.
 - Las solicitudes terminadas se purgan a los `Approvals:RetentionDays` (90 días, **propuesta local**); la auditoría las conserva según su propia retención.
 
 ## 3. Puertos

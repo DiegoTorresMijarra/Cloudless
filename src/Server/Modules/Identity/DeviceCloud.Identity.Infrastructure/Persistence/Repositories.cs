@@ -341,3 +341,30 @@ internal sealed class PasswordResetNoticeRepository(IdentityDbContext db) : IPas
         await db.PasswordResetNotices.Where(n => n.Id == id && n.AcknowledgedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.AcknowledgedAt, at).SetProperty(n => n.AcknowledgedSessionId, session), ct) == 1;
 }
+
+public sealed class ReauthenticationProofRepository(IdentityDbContext db) : IReauthenticationProofRepository
+{
+    public async Task AddAsync(ReauthenticationProof proof, CancellationToken ct)
+    {
+        db.ReauthenticationProofs.Add(proof);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // One UPDATE with every condition: two concurrent consumptions cannot both match the unconsumed row.
+    public async Task<bool> TryConsumeAsync(SecretHash hash, UserId userId, SessionId sessionId, string purpose, Guid targetId, DateTimeOffset now,
+        CancellationToken ct) =>
+        await db.ReauthenticationProofs
+            .Where(p => p.ProofHash == hash && p.UserId == userId && p.SessionId == sessionId && p.Purpose == purpose && p.TargetId == targetId
+                && p.ConsumedAt == null && p.ExpiresAt > now)
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.ConsumedAt, now), ct) == 1;
+
+    public Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct) =>
+        db.ReauthenticationProofs.AsNoTracking().SingleOrDefaultAsync(p => p.ProofHash == hash, ct);
+
+    public Task<int> DeleteSpentAsync(DateTimeOffset before, int limit, CancellationToken ct) =>
+        db.ReauthenticationProofs
+            .Where(p => p.ExpiresAt < before || p.ConsumedAt < before)
+            .OrderBy(p => p.ExpiresAt)
+            .Take(limit)
+            .ExecuteDeleteAsync(ct);
+}

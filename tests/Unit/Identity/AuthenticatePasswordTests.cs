@@ -16,7 +16,7 @@ public sealed class AuthenticatePasswordTests
     private const string Address = "192.0.2.10";
     private static readonly ClientId Pwa = new("devicecloud-pwa");
 
-    private sealed class FakeUsers : IUserRepository
+    internal sealed class FakeUsers : IUserRepository
     {
         public User? User { get; set; }
         public UserCredential? Credential { get; set; }
@@ -56,7 +56,7 @@ public sealed class AuthenticatePasswordTests
     }
 
     /// <summary>"Hashes" as prefix + password; <see cref="RehashNeeded"/> simulates parameters older than the current ones.</summary>
-    private sealed class FakeHasher : IPasswordHasher
+    internal sealed class FakeHasher : IPasswordHasher
     {
         public bool RehashNeeded { get; set; }
         public List<string> Verified { get; } = [];
@@ -76,7 +76,7 @@ public sealed class AuthenticatePasswordTests
         public string DummyHash => "$argon2id$v=19$m=1024,t=1,p=1$c2FsdA$dummy-nobody-knows";
     }
 
-    private sealed class FixedSettings(IdentitySettingsSnapshot snapshot) : IIdentitySettings
+    internal sealed class FixedSettings(IdentitySettingsSnapshot snapshot) : IIdentitySettings
     {
         public IdentitySettingsSnapshot Current { get; } = snapshot;
     }

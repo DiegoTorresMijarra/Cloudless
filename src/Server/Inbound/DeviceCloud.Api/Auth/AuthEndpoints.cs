@@ -4,6 +4,7 @@ using DeviceCloud.Api.Setup;
 using DeviceCloud.Api.Admin;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
+using DeviceCloud.Identity.Application.Reauthentication;
 using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Contracts;
 using Microsoft.AspNetCore.Authentication;
@@ -18,6 +19,12 @@ public sealed record LoginRequest(string? UserName, string? Password);
 
 /// <summary>Body of <c>POST /api/me/password</c>.</summary>
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
+
+/// <summary>Body of <c>POST /api/auth/reauthenticate</c>.</summary>
+public sealed record ReauthenticateRequest(string? Password, string? Purpose, string? TargetId);
+
+/// <summary>Answer of <c>POST /api/auth/reauthenticate</c>.</summary>
+public sealed record ReauthenticateResponse(string ReauthProof, DateTimeOffset ExpiresAt);
 
 /// <summary>Body of <c>GET /api/me</c> (identity.md 10.1).</summary>
 public sealed record MeResponse(Guid Id, string UserName, string DisplayName, string Role, string PrincipalType, MeScopeResponse? Scope = null);
@@ -90,6 +97,24 @@ public static class AuthEndpoints
                 http.Connection.RemoteIpAddress?.ToString(), ct);
             return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode, reasons: result.Reasons);
         }).RequireInteractiveSession("password.change");
+
+        // A fresh proof that the user is in front of the screen (ADR-0037). Only a Bearer of a Pwa Session: the login cookie is ignored.
+        routes.MapPost("/api/auth/reauthenticate", async (ReauthenticateRequest request, ICurrentPrincipalAccessor accessor, Reauthenticate useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!, request.Password, request.Purpose,
+                Guid.TryParse(request.TargetId, out var targetId) ? targetId : null, http.Connection.RemoteIpAddress?.ToString(), ct);
+            if (result.ErrorCode == IdentityErrorCodes.AccountLocked)
+                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "The account is locked",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = result.ErrorCode,
+                        ["retryAfterSeconds"] = result.RetryAfterSeconds,
+                    });
+            if (!result.Succeeded)
+                return ProblemResults.From(result.ErrorCode);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new ReauthenticateResponse(result.Proof!, result.ExpiresAt!.Value));
+        }).RequireInteractiveSession("session.reauthenticate").RequireRateLimiting(RateLimiting.ReauthenticatePolicy);
 
         // Closes the current Session (its refresh and access tokens) and the login cookie of the browser.
         routes.MapPost("/api/auth/logout", async (ICurrentPrincipalAccessor accessor, Logout useCase, HttpContext http, CancellationToken ct) =>

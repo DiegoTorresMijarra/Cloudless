@@ -34,6 +34,9 @@ public sealed record IdentitySettingsSnapshot
     public int AccountLockoutThresholdInternet { get; init; } = 50;
     public TimeSpan ApiTokenMaxLifetime { get; init; } = TimeSpan.FromDays(365);
 
+    /// <summary><c>Identity:Reauthentication:ProofLifetime</c> (identity.md 15.7).</summary>
+    public TimeSpan ReauthenticationProofLifetime { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <summary>Requests per minute and source address for login, token, invitations and setup.</summary>
     public int RateLimitPerMinute { get; init; } = 10;
 
@@ -74,6 +77,7 @@ public static class IdentitySettingsValidator
         Range(errors, "DeviceLinkCodeLifetime", s.DeviceLinkCodeLifetime, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(30));
         Range(errors, "InvitationLifetime", s.InvitationLifetime, TimeSpan.FromHours(1), TimeSpan.FromDays(14));
         Range(errors, "ApiTokenMaxLifetime", s.ApiTokenMaxLifetime, TimeSpan.FromDays(1), TimeSpan.FromDays(730));
+        Range(errors, "Reauthentication:ProofLifetime", s.ReauthenticationProofLifetime, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(15));
         if (includeBusiness)
         {
             Range(errors, "LockoutDuration", s.LockoutDuration, IdentityBusinessRanges.LockoutDuration.Min, IdentityBusinessRanges.LockoutDuration.Max);

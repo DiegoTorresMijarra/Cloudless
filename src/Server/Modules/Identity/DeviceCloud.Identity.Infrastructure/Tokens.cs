@@ -22,5 +22,8 @@ public sealed class SecretGenerator : ISecretGenerator
         return new GeneratedToken(prefix, token, HashToken(token));
     }
 
+    public string NewReauthenticationProof() =>
+        "dc_rp_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(SecretBytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     public SecretHash HashToken(string token) => SecretHash.FromBytes(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

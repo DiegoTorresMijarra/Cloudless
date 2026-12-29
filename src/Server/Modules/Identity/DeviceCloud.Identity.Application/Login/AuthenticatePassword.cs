@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Contracts;
@@ -44,12 +45,10 @@ public sealed class AuthenticatePassword(
 
         if (!passwordOk)
         {
-            // One atomic UPDATE … RETURNING (identity.md 2.3): concurrent failures all count and only the one that locks audits it.
-            var outcome = await lockout.RegisterFailedLoginAsync(user.Id, now, settings.Current.LockoutDuration, ct);
+            var outcome = await PasswordAttempts.RegisterFailureAsync(lockout, settings, user.Id, now, ct);
             await FailAsync(login, user, outcome == FailedLoginOutcome.NotCounted ? "locked" : "bad_password", now, ct);
             if (outcome == FailedLoginOutcome.LockedNow)
-                await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
-                    null, user.Id.Value, new Dictionary<string, string> { ["scope"] = "account" }, login.SourceAddress), ct);
+                await PasswordAttempts.RecordLockedAsync(audit, user.Id, now, login.SourceAddress, ct);
             return Denial;
         }
 
@@ -57,10 +56,7 @@ public sealed class AuthenticatePassword(
         if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
             return await FailAsync(login, user, "locked", now, ct);
 
-        credential!.MarkUsed(now);
-        if (verification == PasswordVerification.SucceededRehashNeeded)
-            credential.ReplacePassword(hasher.Hash(login.Password!));
-        await users.SavePasswordCredentialAsync(credential, ct);
+        await PasswordAttempts.RegisterUseAsync(users, hasher, credential!, verification, login.Password!, now, ct);
 
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Anonymous, IdentityAuditActions.LoginSucceeded, AuditOutcome.Succeeded,
             null, user.Id.Value, new Dictionary<string, string>(), login.SourceAddress), ct);

@@ -25,6 +25,8 @@ public static class RateLimiting
 {
     public const string SetupPolicy = "setup";
     public const string LoginPolicy = "login";
+    /// <summary>Its own partition with the login figure: asking for proofs never limits the login (issue 0311).</summary>
+    public const string ReauthenticatePolicy = "reauthenticate";
     public const string InvitationsPolicy = "invitations";
 
     /// <summary>/connect/token: the redemption of a Device link code is public, so every request to the token endpoint counts per address.</summary>
@@ -45,7 +47,7 @@ public static class RateLimiting
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            foreach (var policy in new[] { SetupPolicy, LoginPolicy, InvitationsPolicy, TokenPolicy })
+            foreach (var policy in new[] { SetupPolicy, LoginPolicy, InvitationsPolicy, TokenPolicy, ReauthenticatePolicy })
                 options.AddPolicy(policy, context =>
                 {
                     // The limit is read on every new partition, so a change of RateLimitPerMinute applies to new windows.

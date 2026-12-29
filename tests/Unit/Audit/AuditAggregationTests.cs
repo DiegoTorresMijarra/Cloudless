@@ -67,6 +67,7 @@ public class AuditAggregationTests
     // Escenario: tres denegaciones en la misma ventana
     [Theory]
     [InlineData("identity.access.denied")]
+    [InlineData("identity.reauthentication.proof_rejected")]
     [InlineData("storage.access.denied")]
     [InlineData("authorization.access.denied")]
     [InlineData("backup.access.denied")]

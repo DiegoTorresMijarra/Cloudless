@@ -33,4 +33,7 @@ public static class IdentityAuditActions
     public const string RecoveryUsed = "identity.recovery.used";
     public const string SecurityNoticeAcknowledged = "identity.security_notice.acknowledged";
     public const string DeviceUnlinked = "identity.device.unlinked";
+    public const string ReauthenticationSucceeded = "identity.reauthentication.succeeded";
+    public const string ReauthenticationFailed = "identity.reauthentication.failed";
+    public const string ReauthenticationProofRejected = "identity.reauthentication.proof_rejected";
 }

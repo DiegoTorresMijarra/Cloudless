@@ -35,10 +35,8 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
 
         if (verification == PasswordVerification.Failed)
         {
-            // Atomic, like a failed login (identity.md 2.3): a race never loses a failure and only the one that locks audits it.
-            if (await lockout.RegisterFailedLoginAsync(user.Id, now, settings.Current.LockoutDuration, ct) == FailedLoginOutcome.LockedNow)
-                await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
-                    null, user.Id.Value, new Dictionary<string, string> { ["scope"] = "account" }, sourceAddress), ct);
+            if (await PasswordAttempts.RegisterFailureAsync(lockout, settings, user.Id, now, ct) == FailedLoginOutcome.LockedNow)
+                await PasswordAttempts.RecordLockedAsync(audit, user.Id, now, sourceAddress, ct);
             return Failed(IdentityErrorCodes.InvalidCurrentPassword);
         }
 

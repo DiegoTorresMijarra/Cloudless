@@ -24,6 +24,8 @@ public static class AuditAggregation
         "backup.access.denied", "ingest.access.denied", "ingest.upload.hash_mismatch", "ingest.upload.metadata_mismatch",
         // E5 (settings.md 8).
         "settings.access.denied",
+        // E8 (identity.md 15.10).
+        "identity.reauthentication.proof_rejected",
     };
 
     private static readonly HashSet<string> PrivilegedAccesses = new(StringComparer.Ordinal)

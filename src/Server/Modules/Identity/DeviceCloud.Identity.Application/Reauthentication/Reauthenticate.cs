@@ -43,23 +43,23 @@ public sealed class Reauthenticate(IUserRepository users, IUserLockoutStore lock
 
         var attempt = new Attempt(user.Id, purpose, target, sourceAddress, now);
         if (user.IsLockedOut(now))
-            return await LockedAsync(attempt, user, ct);
+            return await LockedAsync(attempt, user.LockoutEndsAt, ct);
 
         var verification = hasher.Verify(password ?? "", credential.Secret);
         if (verification == PasswordVerification.Failed)
         {
             var outcome = await PasswordAttempts.RegisterFailureAsync(lockout, settings, user.Id, now, ct);
             if (outcome == FailedLoginOutcome.NotCounted)
-                return await LockedAsync(attempt, user, ct);
+                return await RefusedAsync(attempt, ct);
             await RecordAsync(attempt, IdentityAuditActions.ReauthenticationFailed, AuditOutcome.Failed, "bad_password", ct);
             if (outcome == FailedLoginOutcome.LockedNow)
                 await PasswordAttempts.RecordLockedAsync(audit, user.Id, now, sourceAddress, ct);
             return new ReauthenticationResult(IdentityErrorCodes.InvalidCurrentPassword);
         }
 
-        // Conditional on the account not being locked now: a concurrent lockout wins over the right password.
+        // Conditional on the account being active and not locked now: a concurrent lockout or deactivation wins over the right password.
         if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
-            return await LockedAsync(attempt, user, ct);
+            return await RefusedAsync(attempt, ct);
         await PasswordAttempts.RegisterUseAsync(users, hasher, credential, verification, password!, now, ct);
 
         var proof = secrets.NewReauthenticationProof();
@@ -72,12 +72,19 @@ public sealed class Reauthenticate(IUserRepository users, IUserLockoutStore lock
 
     private sealed record Attempt(UserId UserId, string Purpose, Guid TargetId, string? SourceAddress, DateTimeOffset Now);
 
-    private async Task<ReauthenticationResult> LockedAsync(Attempt attempt, User user, CancellationToken ct)
+    /// <summary>A concurrent change made the conditional update refuse the attempt: reread the user to tell which.</summary>
+    private async Task<ReauthenticationResult> RefusedAsync(Attempt attempt, CancellationToken ct)
+    {
+        var current = await users.GetAsync(attempt.UserId, ct);
+        return current is { Status: UserStatus.Active }
+            ? await LockedAsync(attempt, current.LockoutEndsAt, ct)
+            : new ReauthenticationResult(IdentityErrorCodes.InvalidCurrentPassword);
+    }
+
+    private async Task<ReauthenticationResult> LockedAsync(Attempt attempt, DateTimeOffset? lockoutEndsAt, CancellationToken ct)
     {
         await RecordAsync(attempt, IdentityAuditActions.ReauthenticationFailed, AuditOutcome.Failed, "locked", ct);
-        // A lockout set by a concurrent attempt may not be visible in the loaded user: then the whole duration is the safe answer.
-        var current = await users.GetAsync(user.Id, ct);
-        var remaining = current?.LockoutEndsAt is { } ends && ends > attempt.Now ? ends - attempt.Now : settings.Current.LockoutDuration;
+        var remaining = lockoutEndsAt is { } ends && ends > attempt.Now ? ends - attempt.Now : settings.Current.LockoutDuration;
         return new ReauthenticationResult(IdentityErrorCodes.AccountLocked, RetryAfterSeconds: (int)Math.Ceiling(remaining.TotalSeconds));
     }
 

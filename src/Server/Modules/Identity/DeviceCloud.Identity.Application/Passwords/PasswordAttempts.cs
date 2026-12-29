@@ -22,13 +22,21 @@ internal static class PasswordAttempts
         audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
             null, userId.Value, new Dictionary<string, string> { ["scope"] = "account" }, sourceAddress), ct);
 
-    /// <summary>Marks the credential used and rewrites its hash when its parameters are old.</summary>
+    /// <summary>
+    /// Marks the credential used and rewrites its hash when its parameters are old. The rewrite is discarded if the stored hash is no
+    /// longer the verified one, so it never brings back a password changed or reset meanwhile.
+    /// </summary>
     public static async Task RegisterUseAsync(IUserRepository users, IPasswordHasher hasher, UserCredential credential,
         PasswordVerification verification, string password, DateTimeOffset now, CancellationToken ct)
     {
         credential.MarkUsed(now);
-        if (verification == PasswordVerification.SucceededRehashNeeded)
-            credential.ReplacePassword(hasher.Hash(password));
-        await users.SavePasswordCredentialAsync(credential, ct);
+        if (verification != PasswordVerification.SucceededRehashNeeded)
+        {
+            await users.SavePasswordCredentialAsync(credential, ct); // only LastUsedAt is modified, so only it is written
+            return;
+        }
+        var verified = credential.Secret;
+        credential.ReplacePassword(hasher.Hash(password));
+        await users.TryReplacePasswordSecretAsync(credential, verified, ct);
     }
 }

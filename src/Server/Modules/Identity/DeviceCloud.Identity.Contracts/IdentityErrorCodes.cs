@@ -53,8 +53,11 @@ public static class IdentityErrorCodes
     /// <summary>403 with <c>retryAfterSeconds</c>: reauthentication refused while the account is locked (identity.md 15.10).</summary>
     public const string AccountLocked = "account_locked";
 
-    /// <summary>The common code for a body that does not name a known purpose and object.</summary>
+    /// <summary>The common code for a reauthentication that does not name the object.</summary>
     public const string InvalidRequest = "invalid_request";
+
+    /// <summary>A reauthentication purpose that does not exist (identity.md 17).</summary>
+    public const string InvalidPurpose = "invalid_purpose";
     public const string SessionRevocationFailed = "session_revocation_failed";
     public const string UserNotSuperadmin = "user_not_superadmin";
     public const string PublicUrlNotConfigured = "public_url_not_configured";

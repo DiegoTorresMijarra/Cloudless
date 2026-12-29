@@ -42,8 +42,20 @@ public sealed class ReauthenticationProof
     }
 
     /// <summary>Why this proof cannot be used here and now; null when it can.</summary>
-    public ReauthenticationRejection? RejectionFor(UserId userId, SessionId? sessionId, string purpose, Guid targetId, DateTimeOffset now) => null;
+    public ReauthenticationRejection? RejectionFor(UserId userId, SessionId? sessionId, string purpose, Guid targetId, DateTimeOffset now)
+    {
+        if (ConsumedAt is not null) return ReauthenticationRejection.Consumed;
+        if (now >= ExpiresAt) return ReauthenticationRejection.Expired;
+        if (userId != UserId || sessionId != SessionId) return ReauthenticationRejection.OtherSession;
+        if (purpose != Purpose || targetId != TargetId) return ReauthenticationRejection.OtherTarget;
+        return null;
+    }
 
     /// <summary>Marks the proof used if it is accepted; returns the rejection otherwise, leaving it untouched.</summary>
-    public ReauthenticationRejection? Consume(UserId userId, SessionId? sessionId, string purpose, Guid targetId, DateTimeOffset now) => null;
+    public ReauthenticationRejection? Consume(UserId userId, SessionId? sessionId, string purpose, Guid targetId, DateTimeOffset now)
+    {
+        var rejection = RejectionFor(userId, sessionId, purpose, targetId, now);
+        if (rejection is null) ConsumedAt = now;
+        return rejection;
+    }
 }

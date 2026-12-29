@@ -103,6 +103,13 @@ public static class AuthEndpoints
         {
             var result = await useCase.ExecuteAsync(accessor.Current!, request.Password, request.Purpose,
                 Guid.TryParse(request.TargetId, out var targetId) ? targetId : null, http.Connection.RemoteIpAddress?.ToString(), ct);
+            if (result.ErrorCode == IdentityErrorCodes.AccountLocked)
+                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "The account is locked",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = result.ErrorCode,
+                        ["retryAfterSeconds"] = result.RetryAfterSeconds,
+                    });
             if (!result.Succeeded)
                 return ProblemResults.From(result.ErrorCode);
             http.Response.Headers.CacheControl = "no-store";

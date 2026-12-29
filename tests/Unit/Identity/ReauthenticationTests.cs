@@ -218,18 +218,18 @@ public sealed class ReauthenticationTests
     }
 
     [Theory]
-    [InlineData("other", "6b1f0d0e-0000-7000-8000-000000000001")]
-    [InlineData(null, "6b1f0d0e-0000-7000-8000-000000000001")]
-    [InlineData("approval", null)]
-    [InlineData("approval", "00000000-0000-0000-0000-000000000000")]
-    public async Task An_unknown_purpose_or_no_object_is_an_invalid_request(string? purpose, string? target)
+    [InlineData("other", "6b1f0d0e-0000-7000-8000-000000000001", "invalid_purpose")]
+    [InlineData(null, "6b1f0d0e-0000-7000-8000-000000000001", "invalid_purpose")]
+    [InlineData("approval", null, "invalid_request")]
+    [InlineData("approval", "00000000-0000-0000-0000-000000000000", "invalid_request")]
+    public async Task An_unknown_purpose_or_no_object_is_rejected(string? purpose, string? target, string code)
     {
         var user = ActiveUser();
 
         var result = await Sut().ExecuteAsync(Pwa(user), Password, purpose, target is null ? null : Guid.Parse(target), Address,
             CancellationToken.None);
 
-        Assert.Equal("invalid_request", result.ErrorCode);
+        Assert.Equal(code, result.ErrorCode);
         Assert.Empty(_proofs.Items);
     }
 

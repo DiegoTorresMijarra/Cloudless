@@ -218,6 +218,23 @@ public sealed class ReauthenticationFlowTests(IdentityDatabaseFixture fixture) :
         Assert.Equal("locked", (await AuditAsync(s)).Last(a => a.Action == "identity.reauthentication.failed").Data("reason"));
     }
 
+    [Fact]
+    public async Task An_unknown_purpose_is_400_invalid_purpose()
+    {
+        await using var s = await StartAsync();
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/reauthenticate")
+        {
+            Content = JsonContent.Create(new { password = Password, purpose = "other", targetId = Target }),
+        };
+        request.Headers.Authorization = new("Bearer", s.AccessToken);
+
+        var response = await s.Host.Client().SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_purpose", await CodeAsync(response));
+        Assert.Empty(await ProofsAsync(s));
+    }
+
     // The OAuthClient and Device Sessions are seeded by the test harness: the real OAuth flow (issue 0032) does not exist yet.
     [Theory]
     [InlineData("oauth_client", "interactive_session_required")]

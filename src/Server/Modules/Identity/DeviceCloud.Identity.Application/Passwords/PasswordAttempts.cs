@@ -1,0 +1,34 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Domain;
+
+namespace DeviceCloud.Identity.Application.Passwords;
+
+/// <summary>
+/// What every use case that checks a password does with the outcome (login, password change, reauthentication): one counter, one
+/// lockout and one rehash rule (identity.md 2.3 and 9).
+/// </summary>
+internal static class PasswordAttempts
+{
+    /// <summary>One atomic UPDATE … RETURNING: concurrent failures all count and only one of them locks.</summary>
+    public static Task<FailedLoginOutcome> RegisterFailureAsync(IUserLockoutStore lockout, IIdentitySettings settings, UserId userId,
+        DateTimeOffset now, CancellationToken ct) =>
+        lockout.RegisterFailedLoginAsync(userId, now, settings.Current.LockoutDuration, ct);
+
+    /// <summary>The audit of the failure that locked the account.</summary>
+    public static Task RecordLockedAsync(IAuditLog audit, UserId userId, DateTimeOffset now, string? sourceAddress, CancellationToken ct) =>
+        audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
+            null, userId.Value, new Dictionary<string, string> { ["scope"] = "account" }, sourceAddress), ct);
+
+    /// <summary>Marks the credential used and rewrites its hash when its parameters are old.</summary>
+    public static async Task RegisterUseAsync(IUserRepository users, IPasswordHasher hasher, UserCredential credential,
+        PasswordVerification verification, string password, DateTimeOffset now, CancellationToken ct)
+    {
+        credential.MarkUsed(now);
+        if (verification == PasswordVerification.SucceededRehashNeeded)
+            credential.ReplacePassword(hasher.Hash(password));
+        await users.SavePasswordCredentialAsync(credential, ct);
+    }
+}

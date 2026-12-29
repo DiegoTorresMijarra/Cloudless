@@ -27,19 +27,40 @@ public static class McpSetup
         services.AddSingleton<FakeNodes>();
         services.AddSingleton<FilterTrace>();
         services.AddSingleton<IRedemptionGate, OpenRedemptionGate>();
+        services.AddSingleton<ConfirmationTokens>();
+        services.AddSingleton<DeleteConfirmation>();
+        services.AddHttpContextAccessor();
         services.AddMcpServer()
             .WithHttpTransport(options => options.SessionMode = ModelContextProtocol.AspNetCore.HttpServerSessionMode.Stateless)
             .AddAuthorizationFilters()
-            .WithTools<SpikeTools>();
+            .WithTools<SpikeTools>()
+            .WithMessageFilters(filters => filters.AddIncomingFilter(ClientObservation.Messages))
+            // Two filters of our own, standing for the ones of 0264 and 0283. After AddAuthorizationFilters, so a
+            // call rejected by authorization never reaches them.
+            .WithRequestFilters(filters => filters
+                .AddCallToolFilter(Traced<CallToolResult>("audit"))
+                .AddCallToolFilter(Traced<CallToolResult>("client")));
 
-        services.AddOptions<McpServerOptions>().Configure<ApprovalStore>((options, approvals) =>
+        services.AddOptions<McpServerOptions>().Configure<ApprovalStore, FilterTrace>((options, approvals, trace) =>
         {
             options.Capabilities ??= new ServerCapabilities();
             options.Capabilities.Extensions ??= new Dictionary<string, object>();
             options.Capabilities.Extensions[TasksExtension] = new JsonObject();
             options.Filters.Request.CallToolWithAlternateFilters.Add(async (context, next, cancellationToken) =>
             {
-                var result = await next(context, cancellationToken);
+                trace.Add("tasks>");
+                ResultOrAlternate<CallToolResult> result;
+                try
+                {
+                    result = await next(context, cancellationToken);
+                    trace.Add("tasks<");
+                }
+                catch (Exception exception)
+                {
+                    trace.Add($"tasks!{exception.GetType().Name}");
+                    throw;
+                }
+
                 return context.Items.TryGetValue(ApprovalItem, out var item) && item is Approval approval
                     && context.JsonRpcRequest.Context?.ClientCapabilities?.Extensions?.ContainsKey(TasksExtension) == true
                     ? ResultOrAlternate<CallToolResult>.FromAlternate(Created(approval), Info<CreateTaskResult>())
@@ -68,6 +89,25 @@ public static class McpSetup
             };
         });
     }
+
+    /// <summary>Records how the filter is entered and left; exceptions, InputRequiredException included, go on.</summary>
+    private static McpRequestFilter<CallToolRequestParams, T> Traced<T>(string name) =>
+        next => async (context, cancellationToken) =>
+        {
+            var trace = context.Services!.GetRequiredService<FilterTrace>();
+            trace.Add(name + ">");
+            try
+            {
+                var result = await next(context, cancellationToken);
+                trace.Add(name + "<");
+                return result;
+            }
+            catch (Exception exception)
+            {
+                trace.Add($"{name}!{exception.GetType().Name}");
+                throw;
+            }
+        };
 
     private static McpProtocolException NotCancellable()
     {

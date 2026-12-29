@@ -182,6 +182,31 @@ public sealed class DeletionTests : IDisposable
         Assert.Equal("dc.mcp", (string?)SpikeServer.JwtPayload(access)["scope"]);
     }
 
+    [Fact]
+    public async Task TheApprovalUrlServesAPageWhereTheOwnerDecides()
+    {
+        var token = await server.AccessTokenAsync(Scopes);
+        var request = SpikeServer.ToolJson(await server.DeleteAsync(token, "node-2"));
+        var path = new Uri((string)request["approvalUrl"]!).AbsolutePath;
+
+        using var page = await server.Http().GetAsync(path);
+        var shown = await page.Content.ReadAsStringAsync();
+        using var wrong = await server.Http().PostAsync(path, Decision("nope"));
+        using var right = await server.Http().PostAsync(path, Decision(server.Password));
+        var deleted = SpikeServer.ToolJson(
+            await server.DeleteAsync(token, "node-2", (string)request["confirmationToken"]!));
+
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("contiene 1234 ficheros", WebUtility.HtmlDecode(shown));
+        Assert.DoesNotContain((string)request["confirmationToken"]!, shown);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, right.StatusCode);
+        Assert.Equal("deleted", (string?)deleted["status"]);
+
+        static FormUrlEncodedContent Decision(string password) =>
+            new(new Dictionary<string, string> { ["decision"] = "approve", ["password"] = password });
+    }
+
     private static ElicitResult Answer(string action, bool? confirm) => new()
     {
         Action = action,

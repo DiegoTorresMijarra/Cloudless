@@ -16,6 +16,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
   <ItemGroup>
+    <None Update="Mcp/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Contracts/Agent/Fakes/InMemoryFileSystem.cs" Link="Agent/Fakes/InMemoryFileSystem.cs" />
     <Compile Include="../Contracts/Agent/Fakes/FakeDevice.cs" Link="Agent/Fakes/FakeDevice.cs" />
     <Compile Include="../Contracts/Agent/Fakes/FakeRestoreServer.cs" Link="Agent/Fakes/FakeRestoreServer.cs" />

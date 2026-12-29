@@ -5,6 +5,7 @@ using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
 using DeviceCloud.Host.CommandLine;
 using DeviceCloud.Host.Identity;
+using DeviceCloud.Host.Mcp;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
@@ -42,6 +43,7 @@ builder.AddBackupModule();
 builder.AddIngestModule();
 builder.AddBlobStore();
 builder.AddAuthorizationModule();
+builder.AddDeviceCloudMcp();
 
 try
 {
@@ -59,6 +61,7 @@ app.UseRouting(); // explicit, so routing runs after the forwarded scheme/addres
 app.UseDeviceCloudObservability();
 app.UseDeviceCloudCors(); // before authentication, rate limits and tus: preflights pass through none, errors stay readable
 app.UseStorageBusyMapping();
+app.UseDeviceCloudMcp(); // before authentication: a disabled /mcp is a 404 for anyone
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
@@ -70,6 +73,7 @@ app.MapBackupApi();
 app.MapUploadsApi();
 app.MapAuthorizationApi();
 app.MapSettingsApi();
+app.MapDeviceCloudMcp();
 
 try
 {

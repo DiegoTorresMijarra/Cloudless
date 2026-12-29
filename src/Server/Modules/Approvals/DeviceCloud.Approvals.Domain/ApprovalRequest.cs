@@ -138,14 +138,22 @@ public sealed class ApprovalRequest
     public ApprovalTransition Succeed(Guid instanceId, JsonElement? result, DateTimeOffset now)
     {
         EnsureRunBy(instanceId);
-        return Apply(new(Status, ApprovalStatus.Succeeded, now) { ResultJson = result?.GetRawText(), FinishedAt = now });
+        var resultJson = CanonicalResult(result);
+        return Apply(new(Status, ApprovalStatus.Succeeded, now) { ExecutingInstanceId = instanceId, ResultJson = resultJson, FinishedAt = now });
     }
 
     public ApprovalTransition Fail(Guid instanceId, string code, JsonElement? result, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         EnsureRunBy(instanceId);
-        return Apply(new(Status, ApprovalStatus.Failed, now) { FailureCode = code, ResultJson = result?.GetRawText(), FinishedAt = now });
+        var resultJson = CanonicalResult(result);
+        return Apply(new(Status, ApprovalStatus.Failed, now)
+        {
+            ExecutingInstanceId = instanceId,
+            FailureCode = code,
+            ResultJson = resultJson,
+            FinishedAt = now,
+        });
     }
 
     /// <summary>The result is unknown. <see cref="FinishedAt"/> is set so that retention applies; a late result replaces it.</summary>
@@ -154,6 +162,9 @@ public sealed class ApprovalRequest
         if (Status != ApprovalStatus.Executing) throw Forbidden();
         return Apply(new(Status, ApprovalStatus.Interrupted, now) { FinishedAt = now });
     }
+
+    private static string? CanonicalResult(JsonElement? result) =>
+        result is { } value ? CanonicalJson.Canonicalize(value) : null;
 
     private ApprovalTransition ExpiryAt(DateTimeOffset now) => new(Status, ApprovalStatus.Expired, now) { FinishedAt = now };
 

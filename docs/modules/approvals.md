@@ -84,7 +84,7 @@ Pending ──aprobar──▶ Executing ──▶ Succeeded
 - `Interrupted`: `Executing` de una instancia del proceso que ya no existe (al arrancar, el Host marca así las de otras instancias), o de la instancia actual sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así. Si después llega el resultado de esa ejecución (solo posible en la instancia actual), pasa a `Succeeded` o `Failed` (revisión del PR #18, N7).
 - **Aviso de solicitud equivalente**: si al pedir una solicitud existe otra de la misma credencial, operación y hash en `Interrupted` en las últimas 24 h, la nueva lleva `similarInterruptedId` y la PWA avisa «Una solicitud igual quedó interrumpida el …; comprueba si ya se hizo antes de aprobar» (N7).
 - `FailureCode` guarda también el motivo de `Cancelled` (`requester_revoked`; vacío si la cancela la propia credencial). `FinishedAt` se rellena en todos los estados sin decisión pendiente, incluido `Interrupted` (el resultado tardío lo sustituye), para que la retención les aplique.
-- El JSON canónico de los parámetros rechaza, además de lo que excluye RFC 8785, claves repetidas, sustitutos sueltos, `U+0000` (no cabe en `jsonb`) y enteros que un `double` IEEE 754 convertiría en otro.
+- El JSON canónico de los parámetros rechaza, además de lo que excluye RFC 8785, claves repetidas, sustitutos sueltos, `U+0000` (no cabe en `jsonb`) enteros que un `double` IEEE 754 convertiría en otro y más de 64 niveles de anidamiento. `ResultJson` se canonicaliza igual.
 - Las solicitudes terminadas se purgan a los `Approvals:RetentionDays` (90 días, **propuesta local**); la auditoría las conserva según su propia retención.
 
 ## 3. Puertos
@@ -99,6 +99,7 @@ public interface IApprovalRepository
     Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
     Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct);      // false si choca con el índice de deduplicación
     // Transición condicional; false si el estado, la versión o la caducidad no son los esperados.
+    // El cierre (Succeeded | Failed) se condiciona por Status ∈ {Executing, Interrupted} y ExecutingInstanceId, sin versión (§6.2 paso 8).
     Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct);
     Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct);   // por dueño o todas (superadmin), estado, cursor
     Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);

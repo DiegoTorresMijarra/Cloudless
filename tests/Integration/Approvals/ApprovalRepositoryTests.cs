@@ -266,7 +266,7 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         var finishedAt = Now.AddMinutes(2);
         var success = new ApprovalTransition(ApprovalStatus.Executing, ApprovalStatus.Succeeded, finishedAt)
         {
-            ResultJson = """{"ok":true}""", FinishedAt = finishedAt,
+            ExecutingInstanceId = Instance, ResultJson = """{"ok":true}""", FinishedAt = finishedAt,
         };
         Assert.True(await db.TransitionAsync(request.Id, 2, success));
 

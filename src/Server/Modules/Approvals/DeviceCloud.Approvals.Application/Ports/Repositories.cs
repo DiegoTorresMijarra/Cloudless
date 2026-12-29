@@ -44,7 +44,11 @@ public interface IApprovalRepository
     /// <summary>False when the deduplication index already holds an equal pending request.</summary>
     Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct);
 
-    /// <summary>A conditional change; false when the state, the version or the expiry are not the expected ones.</summary>
+    /// <summary>
+    /// A conditional change; false when the state, the version or the expiry are not the expected ones. A result
+    /// (<c>Succeeded</c> or <c>Failed</c>) depends instead on the state (<c>Executing</c> or <c>Interrupted</c>) and on the
+    /// executing instance, not on the version.
+    /// </summary>
     Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct);
 
     Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct);

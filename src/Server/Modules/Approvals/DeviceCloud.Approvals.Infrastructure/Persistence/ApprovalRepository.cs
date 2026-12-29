@@ -53,11 +53,24 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
     public async Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(transition);
-        var target = db.Requests.Where(x => x.Id == id && x.Version == expectedVersion && x.Status == transition.From);
-        if (transition.To == ApprovalStatus.Expired)
-            target = target.Where(x => x.ExpiresAt <= transition.At);
-        else if (transition.From == ApprovalStatus.Pending)
-            target = target.Where(x => x.ExpiresAt > transition.At);
+        var target = db.Requests.Where(x => x.Id == id);
+        if (transition.To is ApprovalStatus.Succeeded or ApprovalStatus.Failed)
+        {
+            // The result of an execution (approvals.md section 6.2, step 8): the interruption job may have changed the state
+            // and the version in between, and the result must not be lost. Only the instance that executes it may close it.
+            if (transition.ExecutingInstanceId is not { } executor)
+                return false;
+            target = target.Where(x => (x.Status == ApprovalStatus.Executing || x.Status == ApprovalStatus.Interrupted)
+                                       && x.ExecutingInstanceId == executor);
+        }
+        else
+        {
+            target = target.Where(x => x.Version == expectedVersion && x.Status == transition.From);
+            if (transition.To == ApprovalStatus.Expired)
+                target = target.Where(x => x.ExpiresAt <= transition.At);
+            else if (transition.From == ApprovalStatus.Pending)
+                target = target.Where(x => x.ExpiresAt > transition.At);
+        }
 
         var changed = await target.ExecuteUpdateAsync(s =>
         {

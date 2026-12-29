@@ -51,7 +51,7 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.ExecutingSince);
             e.Property(x => x.ExecutingInstanceId);
             e.Property(x => x.FinishedAt);
-            e.Property(x => x.ResultJson).HasColumnType("jsonb");
+            e.Property(x => x.ResultJson).HasColumnType("jsonb").HasConversion(canonical!);
             e.Property(x => x.FailureCode);
             e.Property(x => x.McpCallId);
             e.Property(x => x.Version);

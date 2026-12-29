@@ -11,15 +11,18 @@ public sealed class CanonicalJsonException(string message) : Exception(message);
 /// <summary>
 /// The JSON Canonicalization Scheme of RFC 8785 and the hash built on it (approvals.md section 2.1). It is stricter than
 /// the RFC where two different requests could end up with one hash: duplicate keys, lone surrogates and integers that an
-/// IEEE 754 double would turn into another integer are rejected. U+0000 is rejected too, because <c>jsonb</c> cannot
+/// IEEE 754 double would turn into another integer are rejected, and so is nesting beyond <see cref="MaxDepth"/>. U+0000 is rejected too, because <c>jsonb</c> cannot
 /// store it.
 /// </summary>
 public static class CanonicalJson
 {
+    /// <summary>Arrays and objects inside one another; the limit that <see cref="JsonDocument"/> reads by default.</summary>
+    public const int MaxDepth = 64;
+
     public static string Canonicalize(JsonElement value)
     {
         var output = new StringBuilder();
-        Write(output, value);
+        Write(output, value, 0);
         return output.ToString();
     }
 
@@ -33,12 +36,15 @@ public static class CanonicalJson
     public static string Hash(string canonicalJson) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson)));
 
-    private static void Write(StringBuilder output, JsonElement value)
+    private static void Write(StringBuilder output, JsonElement value, int depth)
     {
+        if (value.ValueKind is JsonValueKind.Object or JsonValueKind.Array && ++depth > MaxDepth)
+            throw new CanonicalJsonException("The JSON is nested too deeply.");
+
         switch (value.ValueKind)
         {
             case JsonValueKind.Object:
-                WriteObject(output, value);
+                WriteObject(output, value, depth);
                 break;
             case JsonValueKind.Array:
                 output.Append('[');
@@ -47,7 +53,7 @@ public static class CanonicalJson
                 {
                     if (!first) output.Append(',');
                     first = false;
-                    Write(output, item);
+                    Write(output, item, depth);
                 }
 
                 output.Append(']');
@@ -72,7 +78,7 @@ public static class CanonicalJson
         }
     }
 
-    private static void WriteObject(StringBuilder output, JsonElement value)
+    private static void WriteObject(StringBuilder output, JsonElement value, int depth)
     {
         var members = value.EnumerateObject()
             .Select(p => (Name: Read(() => p.Name), p.Value))
@@ -92,7 +98,7 @@ public static class CanonicalJson
 
             WriteString(output, members[i].Name);
             output.Append(':');
-            Write(output, members[i].Value);
+            Write(output, members[i].Value, depth);
         }
 
         output.Append('}');

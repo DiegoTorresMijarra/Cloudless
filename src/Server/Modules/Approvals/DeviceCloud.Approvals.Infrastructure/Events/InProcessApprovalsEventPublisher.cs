@@ -9,7 +9,8 @@ namespace DeviceCloud.Approvals.Infrastructure.Events;
 /// <summary>
 /// In-process publisher of Approvals events (approvals.md section 9.1): each registered
 /// <see cref="IApprovalsEventHandler{TEvent}"/> runs in turn after the commit; a failing handler is logged and neither stops
-/// the others nor affects the use case. Cancellation is not swallowed.
+/// the others nor affects the use case. Only the
+/// caller's cancellation is propagated; a handler's own (an internal timeout) is one more failure.
 /// </summary>
 public sealed class InProcessApprovalsEventPublisher(IServiceProvider services, ILogger<InProcessApprovalsEventPublisher> logger)
     : IApprovalsEventPublisher
@@ -25,11 +26,11 @@ public sealed class InProcessApprovalsEventPublisher(IServiceProvider services, 
             {
                 await (Task)method.Invoke(handler, [@event, ct])!;
             }
-            catch (TargetInvocationException e) when (e.InnerException is OperationCanceledException cancelled)
+            catch (Exception e) when (ct.IsCancellationRequested && Unwrap(e) is OperationCanceledException)
             {
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw();
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(Unwrap(e)).Throw();
             }
-            catch (Exception e) when (Unwrap(e) is not OperationCanceledException)
+            catch (Exception e)
             {
                 logger.LogError(Unwrap(e), "Handler {Handler} failed for event {Event}", handler!.GetType().Name, eventType.Name);
             }

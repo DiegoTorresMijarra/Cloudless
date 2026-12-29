@@ -60,7 +60,10 @@ public static class OAuthEndpoints
         var identity = new ClaimsIdentity(
             OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, Claims.Name, Claims.Role);
         identity.SetClaim(Claims.Subject, Subject);
-        identity.SetScopes(request.GetScopes());
+        // Lets whoever consents try a client without the delete permission.
+        identity.SetScopes(form["deny_delete"].ToString() == "on"
+            ? request.GetScopes().Remove(SpikeSettings.DeleteScope)
+            : request.GetScopes());
         identity.SetResources(request.GetResources());
         identity.SetDestinations(_ => [Destinations.AccessToken]);
         return Results.SignIn(
@@ -73,7 +76,9 @@ public static class OAuthEndpoints
             ?? throw new InvalidOperationException("Not an OpenID Connect request.");
         var result = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         var principal = result.Principal ?? throw new InvalidOperationException("No grant to exchange.");
-        if (principal.HasScope(SpikeSettings.McpScope) && request.GetResources().Length == 0)
+        // Required when exchanging the code. A refresh without it keeps the audience already granted.
+        if (request.IsAuthorizationCodeGrantType()
+            && principal.HasScope(SpikeSettings.McpScope) && request.GetResources().Length == 0)
         {
             return InvalidTarget("The resource parameter is required with the dc.mcp scope.");
         }
@@ -109,7 +114,7 @@ public static class OAuthEndpoints
             .Append("</p><form method=\"post\" action=\"/connect/authorize\">");
         foreach (var (name, parameter) in request.GetParameters())
         {
-            if (name is not ("consent" or "consent_password"))
+            if (name is not ("consent" or "consent_password" or "deny_delete"))
             {
                 foreach (var value in (ImmutableArray<string?>?)parameter ?? [])
                 {
@@ -117,6 +122,12 @@ public static class OAuthEndpoints
                         .Append("\" value=\"").Append(html.Encode(value ?? "")).Append("\">");
                 }
             }
+        }
+
+        if (request.GetScopes().Contains(SpikeSettings.DeleteScope))
+        {
+            page.Append("<p><label><input type=\"checkbox\" name=\"deny_delete\"> No conceder el permiso de borrado")
+                .Append("</label></p>");
         }
 
         return page.Append("<label>Contraseña del spike <input type=\"password\" name=\"consent_password\"></label>")

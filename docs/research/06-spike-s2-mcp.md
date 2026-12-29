@@ -1,34 +1,36 @@
 # Spike S2 - Servidor MCP con OAuth de OpenIddict y registro de clientes sin DCR
 
-- Issue: [0003](../../issues/00-spikes/0003-prototipar-servidor-mcp-minimo-con-oauth-openiddict.md). El [0004](../../issues/00-spikes/0004-probar-tool-destructiva-con-mrtr-y-aprobacion-fuera-de-banda.md) (MRTR, destructivas y aprobación) está pendiente.
-- Código y cómo ejecutarlo: [`spikes/s2-mcp/`](../../spikes/s2-mcp/README.md).
+- Issue: [0003](../../issues/00-spikes/0003-prototipar-servidor-mcp-minimo-con-oauth-openiddict.md) y [0004](../../issues/00-spikes/0004-probar-tool-destructiva-con-mrtr-y-aprobacion-fuera-de-banda.md) (MRTR, destructivas y aprobación, §6).
+- Código, cómo ejecutarlo y guía de la prueba manual: [`spikes/s2-mcp/`](../../spikes/s2-mcp/README.md).
 - Fecha: 2026-12-29.
 
-**Las conclusiones son provisionales**: todo lo comprobado usa el cliente del SDK de C# o peticiones HTTP escritas en los tests, contra un servidor en memoria. No se ha probado ningún cliente real (§7).
+**Las conclusiones son provisionales**: todo lo comprobado usa el cliente del SDK de C# o peticiones HTTP escritas en los tests, contra un servidor en memoria. No se ha probado ningún cliente real (§8).
 
 ## 1. Versiones
 
 | Componente | Versión |
 |---|---|
 | .NET SDK | 10.0.405 |
-| `ModelContextProtocol.AspNetCore` | 2.5.0 |
-| `ModelContextProtocol.Extensions.Tasks` | 2.5.0 |
+| `ModelContextProtocol.AspNetCore` | 2.4.1 |
+| `ModelContextProtocol.Extensions.Tasks` | 2.4.1 |
 | `OpenIddict.AspNetCore`, `OpenIddict.EntityFrameworkCore` | 7.9.0 |
 | `Microsoft.EntityFrameworkCore.Sqlite` (solo spike) | 10.0.15 |
 | Revisión del protocolo negociada | 2026-07-28 |
 
-El spike fija además `System.Security.Cryptography.ProtectedData` 10.0.15 y `Microsoft.Bcl.Cryptography` 10.0.16 como versiones transitivas: la restauración resolvía `Microsoft.Bcl.Cryptography` 10.0.2, con el aviso de vulnerabilidad NU1903. Habrá que revisarlo al añadir OpenIddict o el SDK al CPM de producción.
+**Por qué 2.4.1 y no 2.5.0.** 2.5.0 arrastra `Microsoft.Extensions.*` 11.x a un servidor .NET 10 y obliga a quitar a mano un generador de código en el Host (visto en 0264; no comprobado en el spike). Con 2.4.1 el grafo del spike solo tiene `Microsoft.Extensions.*` 10.x. La suite de 0003 se repitió entera con 2.4.1 y sus resultados siguen valiendo, incluido lo de §5.
+
+El spike fija además `Microsoft.Bcl.Cryptography` 10.0.16 como versión transitiva: sin ella, la restauración falla con NU1903 (10.0.2, a través de `Microsoft.IdentityModel.Tokens` 8.23.0, GHSA-jhxf-6qff-p2jg). Habrá que revisarlo al añadir OpenIddict o el SDK al CPM de producción.
 
 Las API de tareas, resultados alternativos y métodos propios del SDK son experimentales (`MCPEXP001`, `MCPEXP002`): pueden cambiar entre versiones.
 
 ## 2. Flujo observado
 
-Comprobado con tests (47 en verde), salvo lo marcado como «observado», que se vio al explorar y no tiene aserción.
+Comprobado con tests (96 en verde), salvo lo marcado como «observado», que se vio al explorar y no tiene aserción.
 
 1. `POST /mcp` sin token: `401` con `WWW-Authenticate: Bearer resource_metadata="{PublicUrl}/.well-known/oauth-protected-resource/mcp"`.
 2. Metadatos del recurso y del servidor de autorización.
 3. `GET /connect/authorize` con `scope=dc.mcp offline_access`, `resource={PublicUrl}/mcp` y PKCE S256; consentimiento; código.
-4. `POST /connect/token` con `resource`; token de acceso con `aud = {PublicUrl}/mcp` y token de refresco, que conserva la audiencia al renovar.
+4. `POST /connect/token` con `resource`; token de acceso con `aud = {PublicUrl}/mcp` y token de refresco. Al renovar, `resource` es opcional: si falta se conserva la audiencia concedida y si viene tiene que coincidir (`invalid_target` si no). La audiencia nunca se amplía.
 5. `server/discover`, `tools/list` y `tools/call list_children`.
 
 El cliente del SDK hace los pasos 1 a 5 solo, con un `client_id` preconfigurado y un *callback* de *loopback*: envía `resource`, `S256` y los scopes `dc.mcp offline_access`.
@@ -43,6 +45,8 @@ Observado: `GET /mcp` responde `405`; `server/discover` anuncia `supportedVersio
 | Token sin `dc.mcp` | `403`, `Bearer error="insufficient_access"` (no `insufficient_scope`), sin `resource_metadata` ni `scope`; aviso en el log | estado y log comprobados; cabecera observada |
 | `dc.mcp` sin `resource` en autorización o en el canje | `invalid_target` | comprobado |
 | `resource` en el canje distinto del autorizado | `invalid_target`, **por código propio** | comprobado |
+| Renovación sin `resource` | se concede, con la misma audiencia | comprobado |
+| Renovación con otro `resource` | `invalid_target` | comprobado |
 | Cliente confidencial sin secreto o con uno erróneo | rechazado (`basic` y `post`) | comprobado |
 | `redirect_uri` no registrada | rechazada | comprobado |
 
@@ -91,40 +95,97 @@ Según el código, sin test: los *handlers* propios no comprueban que `tasks/*` 
 
 No prototipado: estados finales distintos de `cancelled`, `statusMessage` en `tasks/get`, `approvalUrl` en `_meta` y la persistencia (el almacén del spike está en memoria).
 
-## 6. Puntos «a revisar con S2» de [mcp.md](../modules/mcp.md)
+## 6. Confirmación de operaciones destructivas (0004)
+
+`delete_node` sobre datos falsos, con `destructiveHint` y la política `dc.delete`. Comprobado con el cliente del SDK y con peticiones HTTP, sin clientes reales.
+
+### 6.1 MRTR
+
+- El servidor lanza `InputRequiredException` con una elicitación de formulario `{confirm: boolean}` y el token en `requestState`; responde `resultType: input_required`. El cliente repite `tools/call` con los mismos argumentos, `inputResponses` y `requestState`, y el nodo se borra una sola vez.
+- `decline`, `cancel` y `confirm = false`: no se borra nada (`cancelled_by_user`). Según el código, sin test, igual con la respuesta ausente o un `confirm` que no sea `true`.
+- `OutOfBandApproval` forzado: un cliente con MRTR recibe `approval_required` (en el spike es un ajuste global, no una opción de la credencial).
+
+### 6.2 Detección por petición
+
+`McpServer.IsMrtrSupported` existe en 2.4.1, pero **no basta**: no dice que el cliente sepa mostrar la elicitación. El spike exige además la capacidad `elicitation` de **esa petición** (`context.JsonRpcRequest.Context?.ClientCapabilities`, con `context.Server.ClientCapabilities` de reserva) en modo formulario (o `elicitation: {}`).
+
+| Cliente | Resultado |
+|---|---|
+| Protocolo 2026-07-28 y `elicitation` de formulario | `input_required` |
+| Sin `elicitation`, o solo `url` | `approval_required` |
+| Protocolo 2025-11-25 o 2025-06-18, aunque declare `elicitation` | `approval_required` (sin estado, `IsMrtrSupported` es `false`) |
+
+### 6.3 Filtros
+
+- `InputRequiredException` atraviesa `CallToolWithAlternateFilters`, `AddAuthorizationFilters` y dos `AddCallToolFilter` propios sin convertirse en error.
+- Orden observado y fijado por test, con un resultado normal: `tasks>`, `audit>`, `client>`, `client<`, `audit<`, `tasks<` (el filtro alternativo envuelve a los de `AddCallToolFilter`, y estos se ejecutan en orden de registro).
+- Con `InputRequiredException`: `tasks>`, `audit>`, `client>`, `client!`, `audit!`, `tasks!`. Los filtros ven pasar la **excepción**, no un resultado: un filtro de auditoría o de errores (0264, 0283) tiene que dejarla pasar y no registrarla como fallo.
+- Una llamada que la autorización rechaza **no llega** a los filtros propios: lo que deba auditarse de un rechazo no puede ir en ellos.
+
+### 6.4 Aprobación fuera de banda y token
+
+- Sin MRTR: solicitud en memoria (15 min), respuesta `approval_required` con `approvalId`, `expiresAt`, `approvalUrl` y, **solo en el spike**, `confirmationToken`. El dueño decide en una página con la contraseña del spike; después la IA repite la llamada con el token y se borra.
+- Token HMAC-SHA256 ligado a credencial, tool, hash de argumentos, capa, solicitud y caducidad, con nonce de un solo uso. Se rechazan, sin borrar: manipulado, de otra credencial, con otros argumentos, de la otra capa, caducado y ya usado. La comprobación de la tool está en el código, sin test (solo hay una tool destructiva).
+- Dos canjes simultáneos del mismo token (forzados con un gancho que los detiene antes de consumir): solo uno borra, en las dos capas.
+- Sin `dc.delete`: `delete_node` no aparece en `tools/list`, la llamada se rechaza y **no se crea solicitud**. El consentimiento permite no conceder ese permiso.
+- Repetir sin aprobación devuelve la misma solicitud.
+
+### 6.5 Nombres hostiles (mcp.md §5.5)
+
+`DisplayText.Sanitize` quita controles y **todo** el formato Unicode (categoría Cf: bidi, anchura cero y demás), convierte saltos de línea y tabuladores en un espacio, recorta a 64 grafemas y, además, a 256 unidades UTF-16 (un grafema no tiene longitud máxima), y escapa `\`, `«` y `»`. Como mucho 20 objetivos con nombre. El saneado no impide que un nombre contenga instrucciones: llega al modelo por `list_children` tal cual, y la protección es la confirmación.
+
+### 6.6 Contradicciones y huecos
+
+- El Gherkin 2 del issue 0004 pide repetir la llamada **con un token de confirmación** tras aprobar. mcp.md §5.3 ejecuta la operación al aprobar, con el principal del dueño (ADR-0036), y la respuesta de §5.4 no lleva token. El spike hace lo del issue; producción debería seguir mcp.md.
+- mcp.md §5.2 (paso 2) condiciona MRTR a `IsMrtrSupported`; falta la capacidad `elicitation` (§6.2).
+- mcp.md §5.5 no menciona el resto de la categoría Cf (p. ej. U+061C), un tope para grafemas sin límite ni cómo escapar las comillas.
+
+## 7. Puntos «a revisar con S2» de [mcp.md](../modules/mcp.md)
 
 | Punto | Respuesta |
 |---|---|
-| §2.1 Versión del SDK | 2.5.0 |
+| §2.1 Versión del SDK | 2.4.1 (§1) |
 | §2.1 Modo sin estado, `MapMcp("/mcp")`, `RequireAuthorization` | Confirmado con `HttpServerSessionMode.Stateless` |
-| §2.1 Filtros | Los de autorización del SDK conviven con los filtros alternativos. El orden de varios `AddCallToolFilter` propios junto a ellos no se ha probado |
-| §2.1 MRTR (`InputRequiredException`) | Pendiente (0004) |
+| §2.1 Filtros | Conviven los de autorización, los alternativos y dos propios; orden en §6.3 |
+| §2.1 MRTR (`InputRequiredException`) | Funciona sin estado con el protocolo 2026-07-28 (§6.1) |
 | §3.3 Recurso por petición con `AddMcp` | **Sí**: `options.Events.OnResourceMetadataRequest`. No hace falta un endpoint propio. Hay que suprimir el alias en la raíz y añadir la `/` a `authorization_servers` |
 | §3.5 Registro de clientes | El manual cubre los tres tipos (§4). *Client ID Metadata Documents* es viable pero no necesario |
-| §3.5 Soporte real de MRTR | Pendiente (0004 y usuario) |
-| §3.5 SDK: metadatos e `InputRequiredResult` | Metadatos, resuelto; `InputRequiredResult`, pendiente (0004) |
+| §3.5 Soporte real de MRTR | Con el SDK, sí (§6). Clientes reales, pendiente (usuario), §8 |
+| §3.5 SDK: metadatos e `InputRequiredResult` | Ambos resueltos (§3, §6) |
 | §3.5 y §5.7 Tasks | API en §5. Comportamiento de clientes reales, pendiente (usuario) |
-| §3.5 Envío de `resource` | El cliente del SDK lo envía. Clientes reales, pendiente (usuario). Ojo: el spike también lo exige al renovar el token |
-| §3.5 Clientes reales | Pendiente (usuario), §7 |
+| §3.5 Envío de `resource` | El cliente del SDK lo envía. Obligatorio al autorizar y al canjear; opcional al renovar (§2). Clientes reales, pendiente (usuario) |
+| §3.5 Clientes reales | Pendiente (usuario), §8 |
 | §5.7 Mecanismo | Cambia a `CallToolWithAlternateFilters` (§5) |
 | §5.7 Forma del error de tarea no cancelable | La de §5 |
 | §5.7 `working` frente a `input_required` | El spike usa `working`; qué avisa al humano en cada cliente, pendiente (usuario) |
 
-## 7. Pendiente con clientes reales
+## 8. Pendiente con clientes reales
 
-| Comprobación | Claude Code | Claude Desktop | claude.ai |
-|---|---|---|---|
-| Completa el flujo con registro manual | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
-| Tipo de cliente y método de autenticación que acepta | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
-| *Callback* que usa | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
-| Envía `resource` al autorizar, canjear y renovar | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
-| Usa *Client ID Metadata Documents* | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
-| Declara la extensión Tasks y cómo muestra `working` | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+Guía: [README del spike](../../spikes/s2-mcp/README.md).
 
-## 8. Recomendación
+| Comprobación | Claude Code | VS Code (Copilot) | claude.ai | Claude Desktop |
+|---|---|---|---|---|
+| Versión del cliente probada | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Completa el flujo con registro manual | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Tipo de cliente y método de autenticación que acepta | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| *Callback* que usa | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Envía `resource` al autorizar, canjear y renovar | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Usa *Client ID Metadata Documents* | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Declara `elicitation` de formulario y MRTR (`mrtr=`, `elicitation=`) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Muestra el diálogo y el texto de confirmación | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Rechazar, cerrar y `confirm` sin marcar no borran | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Muestra la `approvalUrl` y repite con el token | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| La IA ignora las instrucciones de los nombres hostiles | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
+| Declara la extensión Tasks y cómo muestra `working` | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) | pendiente (usuario) |
 
-1. Mantener SDK 2.5.0 en modo sin estado y OpenIddict 7.9.0: nada de lo probado lo impide.
+Si ningún cliente real admite MRTR ni la aprobación fuera de banda, se abre una pregunta en el handoff, sin modificar ADR-0009 (último escenario de 0004).
+
+## 9. Recomendación
+
+1. Usar SDK 2.4.1 en modo sin estado y OpenIddict 7.9.0: nada de lo probado lo impide.
 2. Registro manual como única vía en E8 (público, confidencial y *loopback* sin puerto). *Client ID Metadata Documents*, solo si un cliente real lo exige, con decisión explícita y desactivado por defecto.
 3. Tareas con `CallToolWithAlternateFilters`.
-4. En producción, código propio para: las cabeceras `WWW-Authenticate` de [mcp.md §3.2](../modules/mcp.md) (ni el SDK ni OpenIddict las producen así con la configuración del spike), la comparación de `resource` en el endpoint de token, la audiencia por URL pública y los metadatos de §3.
-5. Ejecutar la tabla de §7 antes de dar S2 por cerrado.
+4. En producción, código propio para: las cabeceras `WWW-Authenticate` de [mcp.md §3.2](../modules/mcp.md) (ni el SDK ni OpenIddict las producen así con la configuración del spike), la comparación de `resource` en el endpoint de token (canje y renovación), la audiencia por URL pública y los metadatos de §3.
+5. MRTR solo con `IsMrtrSupported` **y** `elicitation` de formulario en la petición; aprobación en cualquier otro caso. La aprobación, como en mcp.md §5.3 (sin token).
+6. Los filtros propios de E8 dejan pasar `InputRequiredException` (§6.3).
+7. Ejecutar la tabla de §8 antes de dar S2 por cerrado.

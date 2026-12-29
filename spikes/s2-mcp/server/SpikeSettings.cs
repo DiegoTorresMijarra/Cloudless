@@ -11,6 +11,9 @@ public sealed class SpikeSettings
     /// <summary>A scope that grants nothing on /mcp; only there to prove the rejection.</summary>
     public const string OtherScope = "dc.other";
 
+    /// <summary>Stands for "delete permission": delete_node needs it on top of dc.mcp.</summary>
+    public const string DeleteScope = "dc.delete";
+
     public required IReadOnlyList<Uri> PublicUrls { get; init; }
 
     public required string ConsentPassword { get; init; }
@@ -20,6 +23,12 @@ public sealed class SpikeSettings
     public required string DatabasePath { get; init; }
 
     public required bool ClientIdMetadataDocuments { get; init; }
+
+    /// <summary>Forces the approval request even for clients with MRTR (mcp.md 5.2).</summary>
+    public required bool RequireOutOfBandApproval { get; init; }
+
+    /// <summary>Unset keeps the OpenIddict default; a few minutes lets a real client refresh while watched.</summary>
+    public required int? AccessTokenMinutes { get; init; }
 
     /// <summary>/mcp of every public URL, plus a second resource that only proves audience isolation.</summary>
     public IEnumerable<string> Resources =>
@@ -50,6 +59,8 @@ public sealed class SpikeSettings
                 : password,
             DatabasePath = configuration["Spike:DatabasePath"] ?? Path.Combine(Path.GetTempPath(), "s2-mcp.db"),
             ClientIdMetadataDocuments = configuration.GetValue("Spike:ClientIdMetadataDocuments", true),
+            RequireOutOfBandApproval = configuration.GetValue("Spike:RequireOutOfBandApproval", false),
+            AccessTokenMinutes = configuration.GetValue<int?>("Spike:AccessTokenMinutes"),
         };
     }
 

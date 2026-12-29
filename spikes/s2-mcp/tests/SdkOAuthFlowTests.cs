@@ -45,6 +45,6 @@ public sealed class SdkOAuthFlowTests : IDisposable
         var parameters = SpikeServer.Query(authorizationUrl!);
         Assert.Equal(SpikeServer.Resource, parameters["resource"]);
         Assert.Equal("S256", parameters["code_challenge_method"]);
-        Assert.Equal(["dc.mcp", "offline_access"], parameters["scope"].Split(' ').Order());
+        Assert.Equal(["dc.delete", "dc.mcp", "offline_access"], parameters["scope"].Split(' ').Order());
     }
 }

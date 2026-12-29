@@ -14,6 +14,7 @@ namespace S2.McpServer.Mcp;
 public static class ResourceServerSetup
 {
     public const string McpPolicy = "mcp";
+    public const string DeletePolicy = "s2.delete";
 
     public static void AddSpikeResourceServer(this IServiceCollection services, SpikeSettings settings)
     {
@@ -57,7 +58,7 @@ public static class ResourceServerSetup
                     Resource = publicUrl + "/mcp",
                     // With the slash: it must equal the "issuer" OpenIddict publishes, or the SDK client gives up.
                     AuthorizationServers = { publicUrl + "/" },
-                    ScopesSupported = [SpikeSettings.McpScope, Scopes.OfflineAccess],
+                    ScopesSupported = [SpikeSettings.McpScope, SpikeSettings.DeleteScope, Scopes.OfflineAccess],
                     BearerMethodsSupported = ["header"],
                     ResourceName = "Device Cloud",
                 };
@@ -66,7 +67,9 @@ public static class ResourceServerSetup
 
         services.AddAuthorizationBuilder().AddPolicy(McpPolicy, policy => policy
             .RequireAuthenticatedUser()
-            .RequireAssertion(context => context.User.HasScope(SpikeSettings.McpScope)));
+            .RequireAssertion(context => context.User.HasScope(SpikeSettings.McpScope)))
+            .AddPolicy(DeletePolicy, policy => policy
+                .RequireAssertion(context => context.User.HasScope(SpikeSettings.DeleteScope)));
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, LoggingAuthorizationResultHandler>();
     }
 

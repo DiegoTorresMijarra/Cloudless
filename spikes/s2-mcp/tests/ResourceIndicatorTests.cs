@@ -77,4 +77,56 @@ public sealed class ResourceIndicatorTests : IDisposable
         var payload = SpikeServer.JwtPayload((string)body["access_token"]!);
         Assert.Equal(SpikeServer.Resource, (string?)payload["aud"]);
     }
+
+    [Fact]
+    public async Task RefreshWithoutResourceKeepsTheGrantedAudience()
+    {
+        var client = await server.RegisterAsync("public", "https://app.example/callback");
+        var first = await TokensAsync(client);
+
+        var (status, body) = await server.TokenAsync(Refresh(client, first, resource: null));
+
+        Assert.True(status == HttpStatusCode.OK, body.ToJsonString());
+        Assert.Equal(SpikeServer.Resource, (string?)SpikeServer.JwtPayload((string)body["access_token"]!)["aud"]);
+        // Rotated: the next refresh without resource still carries the same audience.
+        var (_, again) = await server.TokenAsync(Refresh(client, (string)body["refresh_token"]!, resource: null));
+        Assert.Equal(SpikeServer.Resource, (string?)SpikeServer.JwtPayload((string)again["access_token"]!)["aud"]);
+    }
+
+    [Theory]
+    [InlineData(SpikeServer.BaseUrl + "/other")]
+    [InlineData(SpikeServer.SecondBaseUrl + "/mcp")]
+    public async Task RefreshNeverWidensTheAudience(string resource)
+    {
+        var client = await server.RegisterAsync("public", "https://app.example/callback");
+        var first = await TokensAsync(client);
+
+        var (status, body) = await server.TokenAsync(Refresh(client, first, resource));
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("invalid_target", (string?)body["error"]);
+    }
+
+    private async Task<string> TokensAsync(RegisteredClient client)
+    {
+        var (code, verifier) = await server.CodeAsync(client);
+        var (_, body) = await server.TokenAsync(SpikeServer.CodeExchange(client, code, verifier));
+        return (string)body["refresh_token"]!;
+    }
+
+    private static Dictionary<string, string> Refresh(RegisteredClient client, string refreshToken, string? resource)
+    {
+        var form = new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["client_id"] = client.ClientId,
+            ["refresh_token"] = refreshToken,
+        };
+        if (resource is not null)
+        {
+            form["resource"] = resource;
+        }
+
+        return form;
+    }
 }

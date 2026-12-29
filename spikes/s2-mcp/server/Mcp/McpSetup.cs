@@ -24,6 +24,9 @@ public static class McpSetup
     {
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ApprovalStore>();
+        services.AddSingleton<FakeNodes>();
+        services.AddSingleton<FilterTrace>();
+        services.AddSingleton<IRedemptionGate, OpenRedemptionGate>();
         services.AddMcpServer()
             .WithHttpTransport(options => options.SessionMode = ModelContextProtocol.AspNetCore.HttpServerSessionMode.Stateless)
             .AddAuthorizationFilters()

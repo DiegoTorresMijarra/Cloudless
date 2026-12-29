@@ -20,7 +20,7 @@ public sealed class MetadataTests : IDisposable
         var json = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Assert.Equal($"{publicUrl}/mcp", (string?)json["resource"]);
         Assert.Equal(publicUrl, ((string?)json["authorization_servers"]![0])!.TrimEnd('/'));
-        Assert.Equal(["dc.mcp", "offline_access"], Strings(json["scopes_supported"]));
+        Assert.Equal(["dc.mcp", "dc.delete", "offline_access"], Strings(json["scopes_supported"]));
         Assert.Equal(["header"], Strings(json["bearer_methods_supported"]));
         Assert.Equal("Device Cloud", (string?)json["resource_name"]);
     }

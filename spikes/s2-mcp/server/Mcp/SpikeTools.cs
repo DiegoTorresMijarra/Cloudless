@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -43,4 +44,12 @@ public sealed class SpikeTools
             },
             Json);
     }
+
+    [McpServerTool(Name = "delete_node", ReadOnly = false, Destructive = true, OpenWorld = false)]
+    [Authorize(Policy = ResourceServerSetup.DeletePolicy)]
+    [Description("Moves a node to the trash (fake data). Needs the confirmation of the user.")]
+    public static CallToolResult DeleteNode(
+        [Description("Node identifier.")] string nodeId,
+        [Description("Token returned by a previous approval_required answer, once approved.")] string? confirmationToken = null) =>
+        new() { IsError = true, Content = [new TextContentBlock { Text = """{"code":"not_implemented"}""" }] };
 }

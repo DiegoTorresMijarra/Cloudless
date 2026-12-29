@@ -8,10 +8,16 @@ public enum ApprovalState
 {
     Pending,
     Cancelled,
+    Approved,
+    Rejected,
+    Executed,
 }
 
 public sealed record Approval(string Id, string Owner, ApprovalState State, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
 {
+    /// <summary>What the human reads before deciding.</summary>
+    public string Text { get; init; } = "";
+
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
 }
 
@@ -25,6 +31,8 @@ public sealed class ApprovalStore(TimeProvider clock)
 
     public static string OwnerOf(ClaimsPrincipal? user) =>
         $"{user?.FindFirst(Claims.ClientId)?.Value}|{user?.FindFirst(Claims.Subject)?.Value}";
+
+    public IReadOnlyList<Approval> All => [.. approvals.Values];
 
     public Approval Create(string owner)
     {

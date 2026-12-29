@@ -34,6 +34,7 @@ public class CanaryTests
         ["Outbound adapters do not depend on inbound projects, Host or Infrastructure"] = ["S3UsesInfrastructure"],
         ["Adapters.BlobStore depend only on the Storage module"] = ["FsUsesOtherModule"],
         ["Shared Contracts and Client do not depend on server code"] = ["SharedUsesDomain"],
+        ["The MCP adapter does not use persistence, blob stores or repositories"] = ["McpUsesDbContext", "McpUsesBlobStore", "McpUsesRepository"],
         ["PC agent depends only on Client and Contracts"] = ["AgentUsesApplication"],
         ["Agent Core does not depend on platform or state adapters"] =
             ["CoreUsesWindowsAdapter", "CoreUsesLinuxAdapter", "CoreUsesSqliteState", "CoreUsesSqliteLibrary", "CoreUsesDpapi"],

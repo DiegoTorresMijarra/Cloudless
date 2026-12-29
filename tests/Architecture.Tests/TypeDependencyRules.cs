@@ -90,6 +90,13 @@ public static class TypeDependencyRules
         Add("PC agent depends only on Client and Contracts",
             $@"^{prefix}Agent\.Pc(\.|$)", anyLayerOfAnyModule, inboundOrAdapterOrHost);
 
+        // mcp.md 2.2: no tool reaches persistence or a blob store behind the use cases.
+        const string McpNoStorage = "The MCP adapter does not use persistence, blob stores or repositories";
+        rules.Add(new NamedRule(McpNoStorage, Types().That().ResideInNamespaceMatching($@"^{prefix}Mcp(\.|$)")
+            .Should().NotDependOnAnyTypesThat()
+            .HaveFullNameMatching(@"^Microsoft\.EntityFrameworkCore\.|\.IBlobStore$|Repository$")
+            .Because(McpNoStorage)));
+
         AddAgentRules(prefix, rules);
 
         return rules;

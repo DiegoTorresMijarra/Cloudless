@@ -74,6 +74,7 @@ public static class ObservabilityExtensions
         {
             m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation();
             m.AddMeter("DeviceCloud.Identity"); // identity.token.rejected (issue 0030)
+            m.AddMeter("DeviceCloud.Mcp"); // devicecloud.mcp.disabled_requests (issue 0264)
             if (development)
                 m.AddConsoleExporter();
             if (options.Otlp.Enabled)

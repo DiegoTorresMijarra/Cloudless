@@ -23,6 +23,9 @@ public static class ProjectDependencyRules
                     return "inbound adapters may only call Application and Contracts of a module";
                 if (to.Kind is ComponentKind.Adapter or ComponentKind.Inbound or ComponentKind.Agent)
                     return "inbound adapters must not depend on outbound or other inbound adapters";
+                // mcp.md 2.2: the MCP adapter defines its own shapes.
+                if (from.Name == "DeviceCloud.Mcp" && to.Kind == ComponentKind.SharedContracts)
+                    return "the MCP adapter may only reference Application and Contracts of the modules";
                 return null;
 
             case ComponentKind.Adapter:

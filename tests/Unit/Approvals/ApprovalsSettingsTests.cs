@@ -76,4 +76,37 @@ public class ApprovalsSettingsTests
 
         Assert.Equal([expired, expired], received);
     }
+
+    private sealed class CancelledHandler(CancellationTokenSource? cancel) : IApprovalsEventHandler<ApprovalExpired>
+    {
+        public async Task HandleAsync(ApprovalExpired @event, CancellationToken ct)
+        {
+            await Task.Yield();
+            cancel?.Cancel();
+            throw new OperationCanceledException("an internal timeout");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_handler_cancellation_stops_the_others_only_when_the_caller_cancelled(bool callerCancels)
+    {
+        using var caller = new CancellationTokenSource();
+        var received = new List<IApprovalsEvent>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddApprovalsModule();
+        services.AddSingleton<IApprovalsEventHandler<ApprovalExpired>>(new CancelledHandler(callerCancels ? caller : null));
+        services.AddSingleton<IApprovalsEventHandler<ApprovalExpired>>(new Handler(received, fail: false));
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IApprovalsEventPublisher>();
+
+        var error = await Record.ExceptionAsync(() => publisher.PublishAsync(new ApprovalExpired(Guid.NewGuid(), ApprovalFixtures.Owner), caller.Token));
+
+        if (callerCancels) Assert.IsAssignableFrom<OperationCanceledException>(error);
+        else Assert.Null(error);
+        Assert.Equal(callerCancels ? 0 : 1, received.Count);
+    }
 }

@@ -126,4 +126,22 @@ public class CanonicalJsonTests
                     : changed[i] with { Text = changed[i].Text + "x" };
                 return Hash(Write(members, "")) != Hash(Write(changed, ""));
             });
+
+    private static JsonElement Nested(int depth, char open)
+    {
+        var text = open == '['
+            ? new string('[', depth) + new string(']', depth)
+            : string.Concat(Enumerable.Repeat("{\"a\":", depth - 1)) + "{}" + new string('}', depth - 1);
+        using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 1000 });
+        return document.RootElement.Clone();
+    }
+
+    [Theory]
+    [InlineData('[')]
+    [InlineData('{')]
+    public void Nesting_is_accepted_up_to_64_levels_and_no_more(char open)
+    {
+        Assert.Equal(Nested(64, open).GetRawText(), CanonicalJson.Canonicalize(Nested(64, open)));
+        Assert.Throws<CanonicalJsonException>(() => CanonicalJson.Canonicalize(Nested(65, open)));
+    }
 }

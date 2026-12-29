@@ -183,12 +183,39 @@ public class ApprovalRequestTests
         var request = In(ApprovalStatus.Interrupted);
         Assert.Equal(ApprovalStatus.Interrupted, request.Status);
 
-        request.Succeed(Instance, """{"ok":true}""", Ten.AddMinutes(50));
+        request.Succeed(Instance, Json("""{"ok":true}"""), Ten.AddMinutes(50));
 
         Assert.Equal(ApprovalStatus.Succeeded, request.Status);
         Assert.Equal("""{"ok":true}""", request.ResultJson);
         Assert.Equal(Ten.AddMinutes(50), request.FinishedAt);
         Assert.ThrowsAny<Exception>(() => In(ApprovalStatus.Rejected).Succeed(Instance, null, Ten.AddMinutes(50)));
+    }
+
+    [Fact]
+    public void The_result_is_kept_as_canonical_JSON()
+    {
+        var request = In(ApprovalStatus.Executing);
+
+        var transition = request.Succeed(Instance, Json("""{ "b": 1.0, "a": "x" }"""), Ten.AddMinutes(50));
+
+        Assert.Equal("""{"a":"x","b":1}""", request.ResultJson);
+        Assert.Equal(request.ResultJson, transition.ResultJson);
+        Assert.Equal(Instance, transition.ExecutingInstanceId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_result_without_a_canonical_form_fails_in_the_domain_and_changes_nothing(bool failed)
+    {
+        var request = In(ApprovalStatus.Executing);
+        var result = Json("""{"a":1,"a":2}""");
+
+        Assert.Throws<CanonicalJsonException>(() => failed
+            ? request.Fail(Instance, "busy", result, Ten.AddMinutes(50))
+            : request.Succeed(Instance, result, Ten.AddMinutes(50)));
+
+        Assert.Equal((ApprovalStatus.Executing, null), (request.Status, request.ResultJson));
     }
 
     [Theory]

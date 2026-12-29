@@ -38,7 +38,7 @@ internal static class ApprovalFixtures
                 break;
             case ApprovalStatus.Succeeded:
                 request.Approve(Owner, Session, Instance, false, at);
-                request.Succeed(Instance, """{"ok":true}""", at);
+                request.Succeed(Instance, Json("""{"ok":true}"""), at);
                 break;
             case ApprovalStatus.Failed:
                 request.Approve(Owner, Session, Instance, false, at);

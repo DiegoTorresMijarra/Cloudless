@@ -104,6 +104,125 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         Assert.Equal(ApprovalStatus.Executing, (await db.GetAsync(request.Id))!.Status);
     }
 
+    /// <summary>A stored request that is being executed, with the object as the process that executes it holds it.</summary>
+    private static async Task<ApprovalRequest> ExecutingAsync(ApprovalsTestDatabase db)
+    {
+        var request = Request();
+        await db.AddAsync(request);
+        Assert.True(await db.TransitionAsync(request.Id, 1, request.Approve(Owner, Session, Instance, true, Now.AddMinutes(1))));
+        return request;
+    }
+
+    private static Task<bool> InterruptAsync(IApprovalRepository repository) =>
+        repository.MarkInterruptedAsync(Now.AddMinutes(20), 10, Ct).ContinueWith(t => t.Result == 1, Ct,
+            TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+
+    [Fact]
+    public async Task A_result_that_waits_for_the_interruption_is_still_recorded()
+    {
+        await using var db = await fixture.CreateAsync();
+        var request = await ExecutingAsync(db);
+        var success = request.Succeed(Instance, Json("""{"b":1.0,"a":"x"}"""), Now.AddMinutes(30));
+
+        var (interrupted, closed) = await OverlapAsync(db, InterruptAsync,
+            r => r.TryTransitionAsync(request.Id, 2, success, Ct));
+
+        Assert.True(interrupted);
+        Assert.True(closed);
+        var stored = await db.GetAsync(request.Id);
+        Assert.Equal((ApprovalStatus.Succeeded, 4), (stored!.Status, stored.Version));
+        Assert.Equal("""{"a":"x","b":1}""", stored.ResultJson);
+        Assert.Equal(Now.AddMinutes(30), stored.FinishedAt);
+    }
+
+    [Fact]
+    public async Task A_late_failure_of_an_interrupted_execution_is_recorded()
+    {
+        await using var db = await fixture.CreateAsync();
+        var request = await ExecutingAsync(db);
+        Assert.True(await db.WithRepository(InterruptAsync));
+
+        Assert.True(await db.TransitionAsync(request.Id, 2, request.Fail(Instance, "busy", null, Now.AddMinutes(30))));
+
+        var stored = await db.GetAsync(request.Id);
+        Assert.Equal((ApprovalStatus.Failed, "busy"), (stored!.Status, stored.FailureCode));
+    }
+
+    [Fact]
+    public async Task Only_the_executing_instance_closes_a_request_and_only_once()
+    {
+        await using var db = await fixture.CreateAsync();
+        var request = await ExecutingAsync(db);
+        var foreign = new ApprovalTransition(ApprovalStatus.Executing, ApprovalStatus.Succeeded, Now.AddMinutes(30))
+        {
+            ExecutingInstanceId = Guid.NewGuid(), FinishedAt = Now.AddMinutes(30),
+        };
+
+        Assert.False(await db.TransitionAsync(request.Id, 2, foreign));
+        Assert.Equal(ApprovalStatus.Executing, (await db.GetAsync(request.Id))!.Status);
+
+        var success = request.Succeed(Instance, null, Now.AddMinutes(30));
+        Assert.True(await db.TransitionAsync(request.Id, 2, success));
+        Assert.False(await db.TransitionAsync(request.Id, 2, success));
+        Assert.False(await db.TransitionAsync(request.Id, 3, success));
+        Assert.Equal(3, (await db.GetAsync(request.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task An_approval_that_waits_for_the_expiry_job_loses()
+    {
+        await using var db = await fixture.CreateAsync();
+        var request = Request();
+        await db.AddAsync(request);
+
+        var (expired, approved) = await OverlapAsync(db,
+            async r => await r.ExpireDueAsync(request.ExpiresAt, 10, Ct) == 1,
+            r => r.TryTransitionAsync(request.Id, 1, Approval(), Ct));
+
+        Assert.True(expired);
+        Assert.False(approved);
+        Assert.Equal(ApprovalStatus.Expired, (await db.GetAsync(request.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task The_expiry_job_leaves_alone_a_request_that_is_being_approved()
+    {
+        await using var db = await fixture.CreateAsync();
+        var request = Request();
+        await db.AddAsync(request);
+        await using var scope = db.Scope();
+        var expiredMeanwhile = -1;
+
+        var approved = await scope.ServiceProvider.GetRequiredService<IApprovalsUnitOfWork>().ExecuteAsync(async _ =>
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<IApprovalRepository>()
+                .TryTransitionAsync(request.Id, 1, Approval(), Ct);
+            // Not committed yet: the job runs on its own connection and must neither wait nor take the row.
+            expiredMeanwhile = await db.WithRepository(r => r.ExpireDueAsync(request.ExpiresAt, 10, Ct))
+                .WaitAsync(TimeSpan.FromSeconds(30));
+            return result;
+        }, Ct);
+
+        Assert.True(approved);
+        Assert.Equal(0, expiredMeanwhile);
+        Assert.Equal(ApprovalStatus.Executing, (await db.GetAsync(request.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task Parameters_nested_64_levels_are_stored_and_read_back()
+    {
+        await using var db = await fixture.CreateAsync();
+        var parameters = string.Concat(Enumerable.Repeat("{\"a\":", 63)) + "{}" + new string('}', 63);
+        var request = ApprovalRequest.Create(new NewApprovalRequest(Owner, RequesterKind.Token, Credential, "Asistente",
+            "storage.trash_node", Json(parameters), Json("[]"), [], "Hondo"), Lifetime, Now);
+
+        Assert.True(await db.AddAsync(request));
+
+        var stored = await db.GetAsync(request.Id);
+        Assert.Equal(parameters, stored!.ParamsJson);
+        Assert.Equal(request.ParamsHash, CanonicalJson.Hash(stored.ParamsJson));
+    }
+
     [Fact]
     public async Task An_expired_request_is_not_approved_and_does_not_change()
     {

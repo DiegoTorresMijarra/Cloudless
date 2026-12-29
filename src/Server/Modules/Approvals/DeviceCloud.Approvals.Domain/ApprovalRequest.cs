@@ -135,17 +135,17 @@ public sealed class ApprovalRequest
         return Apply(ExpiryAt(now));
     }
 
-    public ApprovalTransition Succeed(Guid instanceId, string? resultJson, DateTimeOffset now)
+    public ApprovalTransition Succeed(Guid instanceId, JsonElement? result, DateTimeOffset now)
     {
         EnsureRunBy(instanceId);
-        return Apply(new(Status, ApprovalStatus.Succeeded, now) { ResultJson = resultJson, FinishedAt = now });
+        return Apply(new(Status, ApprovalStatus.Succeeded, now) { ResultJson = result?.GetRawText(), FinishedAt = now });
     }
 
-    public ApprovalTransition Fail(Guid instanceId, string code, string? resultJson, DateTimeOffset now)
+    public ApprovalTransition Fail(Guid instanceId, string code, JsonElement? result, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         EnsureRunBy(instanceId);
-        return Apply(new(Status, ApprovalStatus.Failed, now) { FailureCode = code, ResultJson = resultJson, FinishedAt = now });
+        return Apply(new(Status, ApprovalStatus.Failed, now) { FailureCode = code, ResultJson = result?.GetRawText(), FinishedAt = now });
     }
 
     /// <summary>The result is unknown. <see cref="FinishedAt"/> is set so that retention applies; a late result replaces it.</summary>

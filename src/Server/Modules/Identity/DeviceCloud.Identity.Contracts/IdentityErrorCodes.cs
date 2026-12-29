@@ -37,6 +37,9 @@ public static class IdentityErrorCodes
     public const string TokenNotFound = "token_not_found";
     public const string TokenAlreadyRevoked = "token_already_revoked";
     public const string InvalidRedirectUri = "invalid_redirect_uri";
+    public const string ClientNotFound = "client_not_found";
+    public const string ClientIsFirstParty = "client_is_first_party";
+    public const string ConsentRequestInvalid = "consent_request_invalid";
     public const string UsernameTaken = "username_taken";
     public const string SetupAlreadyCompleted = "setup_already_completed";
     public const string InstallationCodeInvalid = "installation_code_invalid";

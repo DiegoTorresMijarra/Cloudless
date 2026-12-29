@@ -1,0 +1,452 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using DeviceCloud.Audit.Infrastructure.Persistence;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Domain;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
+using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
+
+namespace DeviceCloud.Integration.Tests.Identity;
+
+/// <summary>Issue 0032: third-party OAuth clients registered by hand, their consent and their Sessions, over HTTP with PostgreSQL.</summary>
+public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+{
+    private const string Loopback = "http://127.0.0.1/callback";
+    private const string LoopbackRequest = "http://127.0.0.1:51234/callback";
+    private const string AntiforgeryHeader = "X-DC-Antiforgery";
+
+    // Escenario: registrar un cliente y completar el flujo
+    [Fact]
+    public async Task A_registered_client_completes_the_flow_after_consent()
+    {
+        await using var host = await StartAsync();
+        var (admin, diego) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Claude Desktop", [Loopback], ["openid", "offline_access", "dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+        var (verifier, challenge) = Pkce();
+
+        var requestId = await ConsentRequiredAsync(browser, AuthorizeUrl(clientId, LoopbackRequest, "openid offline_access dc.api", challenge));
+        var description = await JsonAsync(await browser.GetAsync("/api/auth/consent/" + requestId));
+        var client = description.GetProperty("client");
+        Assert.Equal((clientId, "Claude Desktop", "127.0.0.1:51234"),
+            (client.GetProperty("clientId").GetString(), client.GetProperty("displayName").GetString(), client.GetProperty("redirectHost").GetString()));
+        Assert.Equal(["openid", "offline_access", "dc.api"], description.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()));
+
+        var callback = await ApproveAsync(browser, requestId, approve: true);
+        Assert.StartsWith(LoopbackRequest + "?", callback.OriginalString);
+        var tokens = await ExchangeAsync(host, clientId, LoopbackRequest, Query(callback, "code")!, verifier);
+
+        Assert.Equal(HttpStatusCode.OK, (await host.GetPrincipalAsync(tokens.Access, secure: true)).StatusCode);
+        var session = Assert.Single(await SessionsAsync(host, clientId));
+        Assert.Equal((SessionKind.OAuthClient, diego, SessionStatus.Active), (session.Kind, session.UserId, session.Status));
+        var refreshed = await RefreshAsync(host, clientId, tokens.Refresh);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var audit = Assert.Single(await AuditAsync(host), a => a.Action == "identity.oauth_client.registered");
+        Assert.Equal(("Succeeded", (Guid?)Guid.Parse(clientId)), (audit.Outcome, audit.TargetId));
+    }
+
+    // Escenario: denegar el consentimiento
+    [Fact]
+    public async Task Denying_consent_returns_access_denied_and_creates_no_Session()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid", "dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+
+        var requestId = await ConsentRequiredAsync(browser, AuthorizeUrl(clientId, LoopbackRequest, "openid dc.api", Pkce().Challenge));
+        var callback = await ApproveAsync(browser, requestId, approve: false);
+
+        Assert.StartsWith(LoopbackRequest + "?", callback.OriginalString);
+        Assert.Equal(("access_denied", "st", (string?)null), (Query(callback, "error"), Query(callback, "state"), Query(callback, "code")));
+        Assert.Empty(await SessionsAsync(host, clientId));
+    }
+
+    [Fact]
+    public async Task The_approval_is_remembered_per_user_and_client_and_scopes()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid", "profile", "dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+        string Url(string scope = "openid dc.api", string extra = "") => AuthorizeUrl(clientId, LoopbackRequest, scope, Pkce().Challenge) + extra;
+
+        var none = await browser.GetAsync(Url(extra: "&prompt=none"));
+        Assert.Equal("consent_required", Query(none.Headers.Location!, "error"));
+
+        await ApproveAsync(browser, await ConsentRequiredAsync(browser, Url()), approve: true);
+
+        Assert.NotNull(Query((await browser.GetAsync(Url())).Headers.Location!, "code"));
+        await ConsentRequiredAsync(browser, Url(extra: "&prompt=consent"));
+        await ConsentRequiredAsync(browser, Url("openid profile dc.api"));
+        using var other = await SignedInAsync(host, "lucia");
+        await ConsentRequiredAsync(other, Url());
+    }
+
+    // El consentimiento está ligado al usuario y a la petición exacta
+    [Theory]
+    [InlineData("scope")]
+    [InlineData("redirect_uri")]
+    [InlineData("code_challenge")]
+    [InlineData("state")]
+    [InlineData("forged_ticket")]
+    public async Task An_approval_does_not_apply_to_a_request_different_from_the_one_shown(string variant)
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid", "profile", "dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+        var challenge = Pkce().Challenge;
+        var url = AuthorizeUrl(clientId, LoopbackRequest, "openid", challenge);
+        var requestId = await ConsentRequiredAsync(browser, url);
+        var resume = (await JsonAsync(await ConsentAsync(browser, requestId, approve: true))).GetProperty("redirectUri").GetString()!;
+
+        var altered = variant switch
+        {
+            "scope" => resume.Replace("scope=openid", "scope=openid%20dc.api"),
+            "redirect_uri" => resume.Replace("51234", "51235"),
+            "code_challenge" => resume.Replace(challenge, Pkce().Challenge),
+            "state" => resume.Replace("state=st", "state=xx"),
+            _ => resume.Replace("dc_consent=", "dc_consent=x"),
+        };
+        Assert.NotEqual(resume, altered);
+        var response = await browser.GetAsync(altered);
+
+        Assert.StartsWith("/consent?requestId=", response.Headers.Location?.OriginalString);
+        Assert.Empty(await SessionsAsync(host, clientId));
+    }
+
+    [Fact]
+    public async Task The_consent_endpoints_only_serve_the_signed_in_user_the_request_was_shown_to()
+    {
+        var clock = new FakeClock();
+        clock.Advance(DateTimeOffset.UtcNow - clock.GetUtcNow());
+        await using var host = await StartAsync(clock);
+        var (admin, _) = await SuperadminAsync(host);
+        await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid"]);
+        using var browser = await SignedInAsync(host, "diego");
+        var requestId = await ConsentRequiredAsync(browser, AuthorizeUrl(clientId, LoopbackRequest, "openid", Pkce().Challenge));
+
+        using var other = await SignedInAsync(host, "lucia");
+        await AssertInvalidAsync(await ConsentAsync(other, requestId, approve: true), HttpStatusCode.BadRequest);
+        await AssertInvalidAsync(await other.GetAsync("/api/auth/consent/" + requestId), HttpStatusCode.NotFound);
+        await AssertInvalidAsync(await ConsentAsync(browser, requestId + "x", approve: true), HttpStatusCode.BadRequest);
+        await AssertInvalidAsync(await browser.PostAsJsonAsync("/api/auth/consent", new { requestId, approve = true }), HttpStatusCode.BadRequest);
+
+        using var anonymous = host.Browser();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ConsentAsync(anonymous, requestId, approve: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/auth/consent/" + requestId)).StatusCode);
+        anonymous.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ConsentAsync(anonymous, requestId, approve: true)).StatusCode);
+
+        clock.Advance(TimeSpan.FromMinutes(11));
+        using var again = await SignedInAsync(host, "diego");
+        await AssertInvalidAsync(await ConsentAsync(again, requestId, approve: true), HttpStatusCode.BadRequest);
+    }
+
+    // Escenario: deshabilitar un cliente
+    [Fact]
+    public async Task Disabling_a_client_revokes_its_Sessions_and_admits_no_new_authorization()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid", "offline_access", "dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+        var tokens = await AuthorizeAsync(host, browser, clientId, "openid offline_access dc.api");
+        var (verifier, challenge) = Pkce();
+        var pending = Query((await browser.GetAsync(AuthorizeUrl(clientId, LoopbackRequest, "openid offline_access dc.api", challenge))).Headers.Location!, "code")!;
+
+        var disabled = await SendAsync(host, HttpMethod.Post, $"/api/admin/oauth-clients/{clientId}/disable", null, admin);
+
+        Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
+        var refresh = await RefreshAsync(host, clientId, tokens.Refresh);
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_grant"), (refresh.StatusCode, (await JsonAsync(refresh)).GetProperty("error").GetString()));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(tokens.Access, secure: true)).StatusCode);
+        var exchange = await TokenAsync(host, CodeGrant(clientId, LoopbackRequest, pending, verifier));
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_grant"), (exchange.StatusCode, (await JsonAsync(exchange)).GetProperty("error").GetString()));
+        var authorize = await browser.GetAsync(AuthorizeUrl(clientId, LoopbackRequest, "openid", Pkce().Challenge));
+        Assert.Equal("unauthorized_client", Query(authorize.Headers.Location!, "error"));
+        Assert.All(await SessionsAsync(host, clientId), s => Assert.Equal(SessionStatus.Revoked, s.Status));
+        var audit = await AuditAsync(host);
+        Assert.Equal(("Succeeded", (Guid?)Guid.Parse(clientId)), audit.Where(a => a.Action == "identity.oauth_client.disabled").Select(a => (a.Outcome, a.TargetId)).Single());
+        Assert.Contains(audit, a => a.Action == "identity.session.revoked");
+        var listed = Assert.Single((await ListAsync(host, admin)), c => c.GetProperty("clientId").GetString() == clientId);
+        Assert.NotEqual(JsonValueKind.Null, listed.GetProperty("disabledAt").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:1/callback", true)]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1/callback", true)]
+    [InlineData("http://127.0.0.1:8976/callback", "http://127.0.0.1:60000/callback", true)]
+    [InlineData("http://localhost:3000/callback", "http://localhost:4000/callback", true)]
+    [InlineData("http://127.0.0.1/callback", "http://localhost:4000/callback", false)]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:4000/other", false)]
+    [InlineData("https://cliente.example.org/cb", "https://cliente.example.org/cb", true)]
+    [InlineData("https://cliente.example.org/cb", "https://cliente.example.org:8443/cb", false)]
+    public async Task Only_the_port_of_a_loopback_redirect_uri_is_free(string registered, string requested, bool accepted)
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        // Mixed client: a loopback URI next to an https one.
+        var clientId = await RegisterAsync(host, admin, "Cliente",
+            registered.StartsWith("https", StringComparison.Ordinal) ? [registered, Loopback] : [registered], ["openid"]);
+        using var browser = await SignedInAsync(host, "diego");
+
+        var response = await browser.GetAsync(AuthorizeUrl(clientId, requested, "openid", Pkce().Challenge));
+
+        if (accepted)
+        {
+            Assert.StartsWith("/consent?requestId=", response.Headers.Location?.OriginalString);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+        }
+    }
+
+    [Fact]
+    public async Task A_client_only_gets_its_allowed_scopes_and_needs_PKCE()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+
+        var openid = await browser.GetAsync(AuthorizeUrl(clientId, LoopbackRequest, "openid dc.api", Pkce().Challenge));
+        Assert.Equal("invalid_scope", Query(openid.Headers.Location!, "error"));
+        var profile = await browser.GetAsync(AuthorizeUrl(clientId, LoopbackRequest, "profile", Pkce().Challenge));
+        Assert.NotEqual("/consent", profile.Headers.Location?.OriginalString.Split('?')[0]);
+        var plain = await browser.GetAsync($"/connect/authorize?response_type=code&client_id={clientId}&redirect_uri={Uri.EscapeDataString(LoopbackRequest)}&scope=dc.api&state=st");
+        Assert.Equal("invalid_request", Query(plain.Headers.Location!, "error"));
+    }
+
+    [Fact]
+    public async Task A_token_of_a_third_party_client_without_dc_api_does_not_open_the_API()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid", "offline_access", "dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+
+        var tokens = await AuthorizeAsync(host, browser, clientId, "openid offline_access");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(tokens.Access, secure: true)).StatusCode);
+    }
+
+    // Escenario: el cliente de terceros no puede gestionar identidades
+    [Fact]
+    public async Task A_Session_of_an_OAuthClient_cannot_manage_identities_even_for_a_superadmin()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var pepe = await SeedUserAsync(host, "pepe", GlobalRole.User);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid", "dc.api"]);
+        using var browser = await SignedInAsync(host, "diego");
+        var tokens = await AuthorizeAsync(host, browser, clientId, "openid dc.api");
+
+        foreach (var response in new[]
+        {
+            await SendAsync(host, HttpMethod.Post, "/api/admin/users", new { userName = "nuevo", displayName = "Nuevo", role = "user" }, tokens.Access),
+            await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{pepe.Value}/role", new { role = "admin" }, tokens.Access),
+            await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", new { displayName = "Otro", redirectUris = new[] { Loopback }, allowedScopes = new[] { "openid" } }, tokens.Access),
+        })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("interactive_session_required", await CodeAsync(response));
+        }
+
+        Assert.Equal(3, (await AuditAsync(host)).Count(a => a.Action == "identity.access.denied" && a.Outcome == "Denied"));
+    }
+
+    // Escenarios: admin, redirect inseguro, clientes de primera parte, contrato de administración
+    [Fact]
+    public async Task The_administration_endpoints_follow_the_contract()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var ana = await LoginAsync(host, "ana");
+        object Body(params string[] uris) => new { displayName = "Cliente", redirectUris = uris, allowedScopes = new[] { "openid" } };
+
+        var forbidden = await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", Body(Loopback), ana);
+        Assert.Equal((HttpStatusCode.Forbidden, "insufficient_role"), (forbidden.StatusCode, await CodeAsync(forbidden)));
+        var denied = Assert.Single(await AuditAsync(host), a => a.Action == "identity.access.denied");
+        Assert.Equal("Denied", denied.Outcome);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(host, HttpMethod.Get, "/api/admin/oauth-clients", null, ana)).StatusCode);
+
+        foreach (var uri in new[] { "http://ejemplo.com/cb", "https://*.ejemplo.com/cb" })
+            await AssertProblemAsync(await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", Body(uri), admin), HttpStatusCode.BadRequest, "invalid_redirect_uri");
+        await AssertProblemAsync(await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients",
+            new { displayName = "Cliente", redirectUris = new[] { Loopback }, allowedScopes = new[] { "dc.mcp" } }, admin), HttpStatusCode.BadRequest, "invalid_scope");
+
+        var clientId = await RegisterAsync(host, admin, "Cliente", ["http://127.0.0.1:9000/callback", "https://cliente.example.org:8443/cb"], ["openid"]);
+        var patched = await SendAsync(host, HttpMethod.Patch, $"/api/admin/oauth-clients/{clientId}", new { displayName = "Renombrado" }, admin);
+        Assert.Equal(HttpStatusCode.NoContent, patched.StatusCode);
+        var list = await ListAsync(host, admin);
+        var client = Assert.Single(list, c => c.GetProperty("clientId").GetString() == clientId);
+        Assert.Equal(("Renombrado", "third_party"), (client.GetProperty("displayName").GetString(), client.GetProperty("kind").GetString()));
+        // The loopback port is not stored: any port is accepted. The https one is kept.
+        Assert.Equal(["http://127.0.0.1/callback", "https://cliente.example.org:8443/cb"],
+            client.GetProperty("redirectUris").EnumerateArray().Select(u => u.GetString()).Order());
+        Assert.Equal(["openid"], client.GetProperty("allowedScopes").EnumerateArray().Select(s => s.GetString()));
+        Assert.Contains(list, c => c.GetProperty("clientId").GetString() == "devicecloud-pwa" && c.GetProperty("kind").GetString() == "first_party_pwa");
+        Assert.DoesNotContain(list, c => c.GetProperty("clientId").GetString() == "test-minter");
+
+        await AssertProblemAsync(await SendAsync(host, HttpMethod.Patch, "/api/admin/oauth-clients/devicecloud-pwa", new { displayName = "X" }, admin), HttpStatusCode.Conflict, "client_is_first_party");
+        await AssertProblemAsync(await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients/devicecloud-pwa/disable", null, admin), HttpStatusCode.Conflict, "client_is_first_party");
+        await AssertProblemAsync(await SendAsync(host, HttpMethod.Patch, "/api/admin/oauth-clients/nope", new { displayName = "X" }, admin), HttpStatusCode.NotFound, "client_not_found");
+        await AssertProblemAsync(await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients/nope/disable", null, admin), HttpStatusCode.NotFound, "client_not_found");
+        Assert.Single(await AuditAsync(host), a => a.Action == "identity.oauth_client.updated");
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private async Task<OidcTestHost> StartAsync(TimeProvider? clock = null)
+    {
+        var database = $"oauthclient_{Guid.NewGuid():N}";
+        await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock,
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+    }
+
+    private static async Task<(string Token, UserId Id)> SuperadminAsync(OidcTestHost host)
+    {
+        var id = await SeedUserAsync(host, "diego", GlobalRole.Superadmin);
+        return (await LoginAsync(host, "diego"), id);
+    }
+
+    private static async Task<HttpClient> SignedInAsync(OidcTestHost host, string userName)
+    {
+        var browser = host.Browser();
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAttemptAsync(browser, userName, Password)).StatusCode);
+        return browser;
+    }
+
+    private static async Task<string> RegisterAsync(OidcTestHost host, string admin, string name, string[] redirectUris, string[] scopes)
+    {
+        var response = await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", new { displayName = name, redirectUris, allowedScopes = scopes }, admin);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await JsonAsync(response)).GetProperty("clientId").GetString()!;
+    }
+
+    private static async Task<List<JsonElement>> ListAsync(OidcTestHost host, string admin)
+    {
+        var response = await SendAsync(host, HttpMethod.Get, "/api/admin/oauth-clients", null, admin);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return [.. (await JsonAsync(response)).EnumerateArray()];
+    }
+
+    private static (string Verifier, string Challenge) Pkce()
+    {
+        var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
+        return (verifier, Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))));
+    }
+
+    private static string AuthorizeUrl(string clientId, string redirectUri, string scope, string challenge) =>
+        $"/connect/authorize?response_type=code&client_id={clientId}&redirect_uri={Uri.EscapeDataString(redirectUri)}" +
+        $"&scope={Uri.EscapeDataString(scope)}&state=st&code_challenge={challenge}&code_challenge_method=S256";
+
+    private static string? Query(Uri uri, string name)
+    {
+        var text = uri.OriginalString;
+        var at = text.IndexOf('?');
+        return at >= 0 && QueryHelpers.ParseQuery(text[at..]).TryGetValue(name, out var value) ? value.ToString() : null;
+    }
+
+    /// <summary>The authorization is sent to the consent screen: its <c>requestId</c>.</summary>
+    private static async Task<string> ConsentRequiredAsync(HttpClient browser, string url)
+    {
+        var response = await browser.GetAsync(url);
+        Assert.StartsWith("/consent?requestId=", response.Headers.Location?.OriginalString);
+        return Query(response.Headers.Location!, "requestId")!;
+    }
+
+    private static Task<HttpResponseMessage> ConsentAsync(HttpClient browser, string requestId, bool approve)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/consent") { Content = JsonContent.Create(new { requestId, approve }) };
+        request.Headers.Add(AntiforgeryHeader, "1");
+        return browser.SendAsync(request);
+    }
+
+    /// <summary>Answers the consent and follows the returned URL: the redirection to the client.</summary>
+    private static async Task<Uri> ApproveAsync(HttpClient browser, string requestId, bool approve)
+    {
+        var response = await ConsentAsync(browser, requestId, approve);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var resume = (await JsonAsync(response)).GetProperty("redirectUri").GetString()!;
+        Assert.StartsWith("/connect/authorize?", resume);
+        return (await browser.GetAsync(resume)).Headers.Location!;
+    }
+
+    private static async Task<(string Access, string Refresh)> AuthorizeAsync(OidcTestHost host, HttpClient browser, string clientId, string scope)
+    {
+        var (verifier, challenge) = Pkce();
+        var requestId = await ConsentRequiredAsync(browser, AuthorizeUrl(clientId, LoopbackRequest, scope, challenge));
+        var callback = await ApproveAsync(browser, requestId, approve: true);
+        return await ExchangeAsync(host, clientId, LoopbackRequest, Query(callback, "code")!, verifier);
+    }
+
+    private static Dictionary<string, string> CodeGrant(string clientId, string redirectUri, string code, string verifier) => new()
+    {
+        ["grant_type"] = "authorization_code", ["client_id"] = clientId, ["redirect_uri"] = redirectUri, ["code"] = code, ["code_verifier"] = verifier,
+    };
+
+    private static async Task<HttpResponseMessage> TokenAsync(OidcTestHost host, Dictionary<string, string> form)
+    {
+        using var client = host.SecureClient();
+        return await client.PostAsync("/connect/token", new FormUrlEncodedContent(form));
+    }
+
+    private static async Task<(string Access, string Refresh)> ExchangeAsync(OidcTestHost host, string clientId, string redirectUri, string code, string verifier)
+    {
+        var response = await TokenAsync(host, CodeGrant(clientId, redirectUri, code, verifier));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await JsonAsync(response);
+        return (body.GetProperty("access_token").GetString()!,
+            body.TryGetProperty("refresh_token", out var refresh) ? refresh.GetString()! : "");
+    }
+
+    private static Task<HttpResponseMessage> RefreshAsync(OidcTestHost host, string clientId, string refresh) =>
+        TokenAsync(host, new() { ["grant_type"] = "refresh_token", ["client_id"] = clientId, ["refresh_token"] = refresh });
+
+    private static async Task<IReadOnlyList<SessionInfo>> SessionsAsync(OidcTestHost host, string clientId)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            .ListSessionsAsync(new SessionQuery { ClientId = new ClientId(clientId) }, CancellationToken.None);
+    }
+
+    private static async Task<string> CodeAsync(HttpResponseMessage response) => (await JsonAsync(response)).GetProperty("code").GetString()!;
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code) =>
+        Assert.Equal((status, code), (response.StatusCode, await CodeAsync(response)));
+
+    private static Task AssertInvalidAsync(HttpResponseMessage response, HttpStatusCode status) =>
+        AssertProblemAsync(response, status, "consent_request_invalid");
+
+    private sealed record AuditRow(string Action, string Outcome, Guid? TargetId);
+
+    private static async Task<List<AuditRow>> AuditAsync(OidcTestHost host)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var entries = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().OrderBy(e => e.At).ToListAsync();
+        return [.. entries.Select(e => new AuditRow(e.Action, e.Outcome.ToString(), e.TargetId))];
+    }
+}

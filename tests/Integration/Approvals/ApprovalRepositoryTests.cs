@@ -47,7 +47,7 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
     {
         await using var db = await fixture.CreateAsync();
         var request = ApprovalRequest.Create(new NewApprovalRequest(Owner, RequesterKind.ClientGrant, Credential, "Cliente", "storage.move_node",
-            Json("""{"b":1,"a":"é","n":1.50}"""), Json("""[{"id":"n1","version":3}]"""), [Guid.NewGuid(), Guid.NewGuid()], "Mover")
+            Json("""{"b":1,"a":"é","n":1.50,"big":1e23,"small":1e-7}"""), Json("""[{"id":"n1","version":3}]"""), [Guid.NewGuid(), Guid.NewGuid()], "Mover")
         {
             RequesterSessionId = Session, ClientId = "cli", AiText = Json("""[{"label":"Motivo","value":"orden"}]"""),
             McpCallId = "call-1", DeliveredAsTask = true,

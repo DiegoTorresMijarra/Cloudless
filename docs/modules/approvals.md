@@ -123,6 +123,8 @@ public interface IApprovalsEventPublisher { Task PublishAsync(IApprovalsEvent @e
 public interface IApprovalsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
 ```
 
+`ApprovalQuery(OwnerUserId?, Status?, After?, Limit)` pide la lista de la más reciente a la más antigua; sin `OwnerUserId` cubre las de todos (quién puede pedirlo lo decide el caso de uso). `ApprovalPage(Items, NextCursor?)` devuelve un cursor opaco (`ApprovalCursor`).
+
 Además: `TimeProvider`, `IAuditLog` (Audit.Contracts), `IIdentityQueries` e `IReauthenticationVerifier` (Identity.Contracts; el segundo, para Q117: [identity.md §15.10](identity.md#1510-reautenticación-para-aprobar-q117)).
 
 ### 3.2 Operaciones aprobables

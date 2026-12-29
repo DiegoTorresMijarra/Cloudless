@@ -434,7 +434,7 @@ public sealed class ReauthenticationFlowTests(IdentityDatabaseFixture fixture) :
 
         var login = await client.PostAsJsonAsync("/api/auth/login", new { userName = "diego", password = Password });
 
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
     }
 
     // Escenario: permiso denegado: the purge is not one of the kinds of the maintenance API of 0060, which answers the role first.

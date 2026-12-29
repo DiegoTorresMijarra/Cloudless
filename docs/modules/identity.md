@@ -1051,6 +1051,8 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
      -- Purpose: "approval" (único en E8)
      -- índice único (ProofHash); índice (UserId, CreatedAt)
      -- purga diaria de las caducadas hace más de 24 h: trabajo en DeviceCloud.Jobs, sobre la infraestructura de 0060 (issue 0311)
+     --   borra por lotes de 500 las caducadas o consumidas hace más de 24 h; cerrojo consultivo propio
+     --   `identity:maintenance:reauth-proofs` (puerto IIdentityMaintenanceLock); no es un tipo de la API de mantenimiento
 ```
 
 - **Emitir**: `POST /api/auth/reauthenticate` `{password, purpose: "approval", targetId}`, solo con **Sesión `Pwa`** autenticada por **`Authorization: Bearer`** (`403 interactive_session_required` para Tokens y Sesiones `OAuthClient`; `403 session_kind_not_allowed` para una Sesión `Device`, regla D2). La cookie `__Host-dc.auth` **no** autentica este endpoint (solo vale en `/connect/authorize` y `/api/auth/consent`, §6.1): una petición que solo traiga la cookie recibe `401` (revisión del PR #19, N9). Caso de uso `Reauthenticate`:
@@ -1058,7 +1060,7 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
   2. Verifica la contraseña normalizada con Argon2id como `AuthenticatePassword` (§6.4), con rehash si cambian los parámetros. Un fallo → `400 invalid_current_password` (el código de `ChangeOwnPassword`) y **cuenta para el bloqueo** de E1 igual que un inicio de sesión fallido; al quinto fallo se bloquea la cuenta y se audita `identity.user.locked`. Un acierto reinicia los contadores, como el inicio de sesión. **Alcance del bloqueo** (N10): sin 0073 implementado (o con `LockoutScope = Account`), el bloqueo es **solo por cuenta**; con `AccountAndSourceAddress` (0073, perfil Internet), los fallos cuentan por par cuenta y dirección y por cuenta, como en el inicio de sesión.
   3. Crea la prueba (`dc_rp_` seguido de 256 bits aleatorios en base64url, revisión del PR #19, N6: el prefijo permite que el componente de redacción por prefijo de 0011 la reconozca como los Tokens; se guarda el SHA-256 de la prueba completa) con `ExpiresAt = ahora + Identity:Reauthentication:ProofLifetime` (5 min, **propuesta local**) y responde `200 {reauthProof, expiresAt}` con `Cache-Control: no-store`.
   - No comprueba que `targetId` exista ni sea del usuario: lo comprueba Approvals al consumirla, y una prueba para una solicitud ajena no sirve para nada **(decisión local)**.
-  - Límite de peticiones: el del inicio de sesión (`RateLimits`, 10 por minuto y dirección, §8), en una partición propia (0311).
+  - Límite de peticiones: el del inicio de sesión (`RateLimits`, 10 por minuto y dirección, §8), en una partición propia (0311): política `reauthenticate`, `429` con `Retry-After` antes de verificar la contraseña.
   - Issue 0028: `/connect/token` usa la política `token` (`RateLimiting.TokenPolicy`, mismo `RateLimitPerMinute` de `IIdentitySettings` y agrupación IPv6 /64), aplicada a todo el endpoint.
   - Se audita `identity.reauthentication.succeeded` o `identity.reauthentication.failed`.
 - **Consumir**: contrato nuevo en `DeviceCloud.Identity.Contracts`, que usa Approvals:

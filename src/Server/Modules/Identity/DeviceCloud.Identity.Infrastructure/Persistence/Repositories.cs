@@ -361,5 +361,10 @@ public sealed class ReauthenticationProofRepository(IdentityDbContext db) : IRea
     public Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct) =>
         db.ReauthenticationProofs.AsNoTracking().SingleOrDefaultAsync(p => p.ProofHash == hash, ct);
 
-    public Task<int> DeleteSpentAsync(DateTimeOffset before, int limit, CancellationToken ct) => Task.FromResult(0);
+    public Task<int> DeleteSpentAsync(DateTimeOffset before, int limit, CancellationToken ct) =>
+        db.ReauthenticationProofs
+            .Where(p => p.ExpiresAt < before || p.ConsumedAt < before)
+            .OrderBy(p => p.ExpiresAt)
+            .Take(limit)
+            .ExecuteDeleteAsync(ct);
 }

@@ -18,8 +18,37 @@ public class PurgeReauthenticationProofsJobService(IServiceScopeFactory scopes, 
     /// <summary>The wait between passes; tests replace it with one that does not depend on the wall clock.</summary>
     protected virtual Task WaitAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, time, ct);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await WaitAsync(StartupDelay, stoppingToken);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await RunOnceAsync(stoppingToken);
+                await WaitAsync(Interval, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
 
     /// <summary>One pass in its own scope. Null if another pass is running or it failed (logged); only the caller's cancellation propagates.</summary>
-    public Task<int?> RunOnceAsync(CancellationToken ct) => Task.FromResult<int?>(scopes is null || logger is null ? null : 0);
+    public async Task<int?> RunOnceAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var deleted = await scope.ServiceProvider.GetRequiredService<PurgeReauthenticationProofs>().RunAsync(ct);
+            if (deleted > 0)
+                logger.LogInformation("PurgeReauthenticationProofs deleted {Count} spent proofs.", deleted);
+            return deleted;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(e, "PurgeReauthenticationProofs failed; it is retried in the next pass.");
+            return null;
+        }
+    }
 }

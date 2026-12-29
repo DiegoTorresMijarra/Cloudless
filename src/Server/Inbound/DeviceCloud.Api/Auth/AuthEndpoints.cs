@@ -114,7 +114,7 @@ public static class AuthEndpoints
                 return ProblemResults.From(result.ErrorCode);
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(new ReauthenticateResponse(result.Proof!, result.ExpiresAt!.Value));
-        }).RequireInteractiveSession("session.reauthenticate");
+        }).RequireInteractiveSession("session.reauthenticate").RequireRateLimiting(RateLimiting.ReauthenticatePolicy);
 
         // Closes the current Session (its refresh and access tokens) and the login cookie of the browser.
         routes.MapPost("/api/auth/logout", async (ICurrentPrincipalAccessor accessor, Logout useCase, HttpContext http, CancellationToken ct) =>

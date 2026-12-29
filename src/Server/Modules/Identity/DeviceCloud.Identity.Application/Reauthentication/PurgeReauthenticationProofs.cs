@@ -11,5 +11,19 @@ public sealed class PurgeReauthenticationProofs(IReauthenticationProofRepository
     public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
 
     /// <summary>Returns the proofs deleted, or null if another pass holds the lock.</summary>
-    public Task<int?> RunAsync(CancellationToken ct) => Task.FromResult<int?>(proofs is null || passes is null || clock is null ? null : 0);
+    public async Task<int?> RunAsync(CancellationToken ct)
+    {
+        await using var pass = await passes.TryAcquireAsync(ct);
+        if (pass is null) return null;
+
+        var before = clock.GetUtcNow() - Retention;
+        var total = 0;
+        int deleted;
+        do
+        {
+            deleted = await proofs.DeleteSpentAsync(before, BatchSize, ct);
+            total += deleted;
+        } while (deleted == BatchSize);
+        return total;
+    }
 }

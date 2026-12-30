@@ -40,7 +40,9 @@ internal sealed class OpaqueTokenHandler(IOptionsMonitor<AuthenticationSchemeOpt
         var bearer = OpaqueTokenAuthentication.BearerOf(Context);
         if (!TokenBearer.HasTokenMarker(bearer)) return AuthenticateResult.NoResult();
 
-        var principal = await Context.RequestServices.GetRequiredService<ValidateToken>().ExecuteAsync(bearer, Context.RequestAborted);
+        var acceptsAi = Context.GetEndpoint()?.Metadata.GetMetadata<McpResourceEndpoint>() is not null;
+        var (principal, _) = await Context.RequestServices.GetRequiredService<ValidateToken>()
+            .ExecuteAsync(bearer, acceptsAi, Context.Connection.RemoteIpAddress?.ToString(), Context.RequestAborted);
         if (principal is null) return AuthenticateResult.Fail(IdentityErrorCodes.InvalidToken); // the message never carries the token
 
         var claims = new List<Claim>

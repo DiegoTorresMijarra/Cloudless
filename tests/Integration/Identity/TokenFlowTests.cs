@@ -15,9 +15,9 @@ namespace DeviceCloud.Integration.Tests.Identity;
 /// Issue 0030: issue and use opaque Tokens over HTTP with PostgreSQL, real login and the policy scheme by bearer prefix (ADR-0017,
 /// integration layer). Users log in for real: the harness tokens carry no Session stamp.
 /// </summary>
-public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    private async Task<OidcTestHost> StartAsync(CapturingLoggerProvider? logs = null)
+    private async Task<OidcTestHost> StartAsync(CapturingLoggerProvider? logs = null, Action<IServiceCollection>? configureServices = null)
     {
         var database = $"tokens_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -27,7 +27,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
             await create.ExecuteNonQueryAsync();
         }
         return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, logProvider: logs);
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, logProvider: logs, configureServices: configureServices);
     }
 
     private static readonly Guid Node = Guid.NewGuid();

@@ -88,7 +88,11 @@ public sealed class TokenUseCaseTests
     }
 
     private IssueToken Issuer() => new(_users, _tokens, _secrets, new FakeSettings(), _audit, _clock, _scopes);
-    private ValidateToken Validator() => new(_tokens, _users, _secrets, _clock);
+    private ValidateToken Validator() => new(_tokens, _users, _secrets, _clock, _audit);
+
+    /// <summary>On the MCP resource, the only surface that takes both kinds.</summary>
+    private async Task<CurrentPrincipal?> ValidateAsync(string? bearer) =>
+        (await Validator().ExecuteAsync(bearer, acceptsAiTokens: true, null, CancellationToken.None)).Principal;
 
     private Task<IssueTokenResult> Issue(string kind = "ai", string[]? actions = null, string[]? nodes = null, TimeSpan? lifetime = null,
         bool noExpiry = false, string name = "asistente", Guid? actor = null) =>
@@ -385,7 +389,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret("ai");
         var id = _tokens.Stored[0].Id.Value;
 
-        var principal = await Validator().ExecuteAsync(secret, CancellationToken.None);
+        var principal = await ValidateAsync(secret);
 
         Assert.NotNull(principal);
         Assert.Equal(PrincipalType.Token, principal.Type);
@@ -404,7 +408,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _diego.ChangeRole(GlobalRole.Admin);
 
-        Assert.Equal(ContractsRole.Admin, (await Validator().ExecuteAsync(secret, CancellationToken.None))!.Role);
+        Assert.Equal(ContractsRole.Admin, (await ValidateAsync(secret))!.Role);
     }
 
     // Escenario: token caducado, manipulado o de un usuario desactivado
@@ -414,7 +418,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _clock.Advance(TimeSpan.FromDays(30) + TimeSpan.FromSeconds(1));
 
-        Assert.Null(await Validator().ExecuteAsync(secret, CancellationToken.None));
+        Assert.Null(await ValidateAsync(secret));
     }
 
     [Fact]
@@ -423,7 +427,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _tokens.Stored[0].Revoke(_diego.Id, _clock.GetUtcNow());
 
-        Assert.Null(await Validator().ExecuteAsync(secret, CancellationToken.None));
+        Assert.Null(await ValidateAsync(secret));
     }
 
     [Fact]
@@ -434,9 +438,9 @@ public sealed class TokenUseCaseTests
         var tampered = secret[..^1] + last;
         var inPrefix = secret[..8] + (secret[8] == 'a' ? 'b' : 'a') + secret[9..];
 
-        Assert.NotNull(await Validator().ExecuteAsync(secret, CancellationToken.None));
-        Assert.Null(await Validator().ExecuteAsync(tampered, CancellationToken.None));
-        Assert.Null(await Validator().ExecuteAsync(inPrefix, CancellationToken.None));
+        Assert.NotNull(await ValidateAsync(secret));
+        Assert.Null(await ValidateAsync(tampered));
+        Assert.Null(await ValidateAsync(inPrefix));
     }
 
     [Fact]
@@ -445,7 +449,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _diego.Deactivate(_diego.Id, _clock.GetUtcNow());
 
-        Assert.Null(await Validator().ExecuteAsync(secret, CancellationToken.None));
+        Assert.Null(await ValidateAsync(secret));
     }
 
     [Fact]
@@ -454,7 +458,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret("api_key");
         var disguised = "dc_ai_" + secret["dc_ak_".Length..];
 
-        Assert.Null(await Validator().ExecuteAsync(disguised, CancellationToken.None));
+        Assert.Null(await ValidateAsync(disguised));
     }
 
     [Theory]
@@ -468,7 +472,7 @@ public sealed class TokenUseCaseTests
     [InlineData("eyJhbGciOiJSUzI1NiJ9.e30.sig")]
     public async Task Anything_that_is_not_a_known_token_is_invalid(string? bearer)
     {
-        Assert.Null(await Validator().ExecuteAsync(bearer, CancellationToken.None));
+        Assert.Null(await ValidateAsync(bearer));
     }
 
     // LastUsedAt como mucho una vez por minuto
@@ -477,14 +481,14 @@ public sealed class TokenUseCaseTests
     {
         var secret = await IssuedSecret();
 
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
+        await ValidateAsync(secret);
+        await ValidateAsync(secret);
         _clock.Advance(TimeSpan.FromSeconds(30));
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
+        await ValidateAsync(secret);
         Assert.Equal(1, _tokens.Updates);
 
         _clock.Advance(TimeSpan.FromSeconds(31));
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
+        await ValidateAsync(secret);
         Assert.Equal(2, _tokens.Updates);
         Assert.Equal(_clock.GetUtcNow(), _tokens.Stored[0].LastUsedAt);
     }
@@ -504,9 +508,9 @@ public sealed class TokenUseCaseTests
         listener.SetMeasurementEventCallback<long>((_, value, _, _) => counted += (int)value);
         listener.Start();
 
-        await Validator().ExecuteAsync(secret[..^1] + (secret[^1] == 'A' ? 'B' : 'A'), CancellationToken.None);
-        await Validator().ExecuteAsync("dc_ak_nonsense", CancellationToken.None);
-        await Validator().ExecuteAsync(secret, CancellationToken.None); // accepted: not counted
+        await ValidateAsync(secret[..^1] + (secret[^1] == 'A' ? 'B' : 'A'));
+        await ValidateAsync("dc_ak_nonsense");
+        await ValidateAsync(secret); // accepted: not counted
 
         Assert.Equal(2, counted);
         Assert.Empty(_audit.Records);
@@ -531,4 +535,44 @@ public sealed class TokenUseCaseTests
         await Issue(kind);
         return _tokens.Stored;
     }
+
+    // Issue 0261 (identity.md 15.3, U1): outside /mcp a dc_ai_ Token is refused by its kind.
+    [Fact]
+    public async Task An_ai_token_outside_mcp_is_refused_audited_and_not_touched()
+    {
+        var secret = await IssuedSecret("ai");
+        var token = Assert.Single(_tokens.Stored);
+        _audit.Records.Clear();
+
+        var result = await Validator().ExecuteAsync(secret, acceptsAiTokens: false, "192.0.2.9", CancellationToken.None);
+
+        Assert.Null(result.Principal);
+        Assert.Equal(IdentityErrorCodes.TokenKindNotAllowed, result.ErrorCode);
+        Assert.Equal(0, _tokens.Updates);
+        Assert.Null(token.LastUsedAt);
+        var entry = Assert.Single(_audit.Records);
+        Assert.Equal((IdentityAuditActions.AccessDenied, AuditOutcome.Denied, AuditPrincipal.Token(token.Id.Value, _diego.Id.Value), "192.0.2.9"),
+            (entry.Action, entry.Outcome, entry.Principal, entry.SourceAddress));
+        Assert.Equal(IdentityErrorCodes.TokenKindNotAllowed, entry.Details["reason"]);
+        Assert.Equal("api.request", entry.Details["operation"]);
+    }
+
+    [Theory]
+    [InlineData("revoked")]
+    [InlineData("expired")]
+    [InlineData("owner")]
+    public async Task An_ai_token_that_is_not_valid_never_tells_its_kind(string broken)
+    {
+        var secret = await IssuedSecret("ai");
+        if (broken == "revoked") _tokens.Stored[0].Revoke(_diego.Id, _clock.GetUtcNow());
+        else if (broken == "expired") _clock.Advance(TimeSpan.FromDays(31));
+        else _diego.Deactivate(UserId.New(), _clock.GetUtcNow());
+        _audit.Records.Clear();
+
+        var result = await Validator().ExecuteAsync(secret, acceptsAiTokens: false, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.InvalidToken, result.ErrorCode);
+        Assert.Empty(_audit.Records);
+    }
 }
+

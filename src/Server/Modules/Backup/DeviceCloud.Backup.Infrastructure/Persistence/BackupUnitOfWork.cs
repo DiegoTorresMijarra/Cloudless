@@ -27,7 +27,9 @@ internal sealed class BackupUnitOfWork(BackupDbContext db, IBackupSettings setti
                 await using var tx = await db.Database.BeginTransactionAsync(ct);
                 var result = await work(ct);
                 await db.SaveTranslatedAsync(ct);
-                await tx.CommitAsync(ct);
+                // Last moment at which a cancellation can still save nothing. A COMMIT cancelled half way has an unknown outcome, so it is not.
+                ct.ThrowIfCancellationRequested();
+                await tx.CommitAsync(CancellationToken.None);
                 return result;
             }
             catch (Exception e)

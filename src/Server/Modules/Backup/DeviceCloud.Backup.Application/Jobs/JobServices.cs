@@ -48,7 +48,7 @@ public sealed class CreateJob(JobSupport support, IBackupJobRepository jobs, IBa
         }
 
         if (!stored.IsOk) return JobOutcome.Fail<JobView>(stored.Code!);
-        await support.JobAuditAsync(principal, BackupAuditActions.JobCreated, stored.Value!, sourceAddress, ct,
+        await support.JobAuditAsync(principal, BackupAuditActions.JobCreated, stored.Value!, sourceAddress, CancellationToken.None,
             new Dictionary<string, string> { ["deviceId"] = command.DeviceId.ToString(), ["deviceRootReused"] = placement.Reused ? "true" : "false" });
         return JobOutcome.Ok(JobView.Of(stored.Value!, placement.Path, placement.Reused, null));
     }
@@ -114,9 +114,9 @@ public sealed class UpdateJob(JobSupport support, IBackupJobRepository jobs, IBa
 
         if (!stored.IsOk) return JobOutcome.Fail<JobView>(stored.Code!);
         var job = stored.Value!;
-        await support.JobAuditAsync(principal, BackupAuditActions.JobUpdated, job, sourceAddress, ct,
+        await support.JobAuditAsync(principal, BackupAuditActions.JobUpdated, job, sourceAddress, CancellationToken.None,
             new Dictionary<string, string> { ["enabled"] = job.Enabled ? "true" : "false" });
-        var path = await support.PathOfAsync(job.DeviceRootNodeId.Value, ct);
+        var path = await support.PathOfAsync(job.DeviceRootNodeId.Value, CancellationToken.None);
         return JobOutcome.Ok(JobView.Of(job, placement?.Path ?? path, placement?.Reused ?? true, null));
     }
 }
@@ -134,7 +134,7 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
                 var active = await runs.FindActiveByJobAsync(job.Id, t);
                 ending = active is null ? null : await terminator.EndInTransactionAsync(active.Id, EndReasons.JobDeleted, t);
             });
-        if (outcome.IsOk && ending is not null) await terminator.FinishAsync(ending, JobSupport.ActorOf(principal), sourceAddress, ct);
+        if (outcome.IsOk && ending is not null) await terminator.FinishAsync(ending, JobSupport.ActorOf(principal), sourceAddress);
         return outcome;
     }
 
@@ -187,7 +187,7 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
 
         if (changed is null) return JobOutcome.Fail<bool>(JobErrorCodes.JobNotFound);
         if (needsActiveJob && !changed.Enabled) return JobOutcome.Fail<bool>(JobErrorCodes.JobDisabled);
-        await support.JobAuditAsync(principal, auditAction, changed, sourceAddress, ct);
+        await support.JobAuditAsync(principal, auditAction, changed, sourceAddress, CancellationToken.None);
         return JobOutcome.Ok(true);
     }
 }

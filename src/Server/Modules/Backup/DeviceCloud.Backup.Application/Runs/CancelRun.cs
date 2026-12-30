@@ -24,7 +24,7 @@ public sealed class CancelRun(JobSupport support, IBackupRunRepository runs, Run
         var reason = bySuperadmin ? EndReasons.CancelledBySuperadmin : byDevice && failed ? EndReasons.AgentReportedFailure : EndReasons.UserStopped;
         // A terminal Run is a no-op for the agent (its own cleanup is retried) and run_not_active for the PWA.
         var done = await terminator.TerminateAsync(runId, reason, JobSupport.ActorOf(principal), sourceAddress, ct,
-            bySuperadmin ? (ended, bytes) => support.SuperadminCancelAuditAsync(principal, ended, bytes, sourceAddress, ct) : null);
+            bySuperadmin ? (ended, bytes) => support.SuperadminCancelAuditAsync(principal, ended, bytes, sourceAddress, CancellationToken.None) : null);
         return done || byDevice ? JobOutcome.Ok(true) : JobOutcome.Fail<bool>(JobErrorCodes.RunNotActive);
     }
 }

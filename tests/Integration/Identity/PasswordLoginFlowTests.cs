@@ -336,16 +336,15 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         };
         var results = new Dictionary<string, (HttpStatusCode, string, string, string?)>();
         var times = new Dictionary<string, TimeSpan>();
-        foreach (var (label, user, password) in cases)
+        // In turns, so that a busy moment of the machine falls on every case and not on all the attempts of one.
+        for (var i = 0; i < 3; i++)
         {
-            var best = TimeSpan.MaxValue;
-            for (var i = 0; i < 3; i++)
+            foreach (var (label, user, password) in cases)
             {
                 var (response, elapsed) = await Attempt(user, password);
                 results[label] = await ProblemAsync(response);
-                best = elapsed < best ? elapsed : best;
+                times[label] = times.TryGetValue(label, out var best) && best < elapsed ? best : elapsed;
             }
-            times[label] = best;
         }
 
         var reference = results["wrong password"];

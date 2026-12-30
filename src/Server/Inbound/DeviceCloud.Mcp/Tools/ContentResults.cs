@@ -1,7 +1,5 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Contracts;
@@ -115,27 +113,8 @@ internal static class ContentCalls
     private static string? Address(IServiceProvider services) =>
         services.GetService<IHttpContextAccessor>()?.HttpContext?.Connection.RemoteIpAddress?.ToString();
 
-    /// <summary>A Node that cannot be read answers as one that does not exist; the extra fields of a refusal go in <c>details</c>.</summary>
-    private static async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, Guid nodeId,
-        Func<CurrentPrincipal, Task<CallToolResult>> query, CancellationToken ct)
-    {
-        var services = context.Services!;
-        var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
-        try
-        {
-            return await query(principal);
-        }
-        catch (NodeException refused)
-        {
-            var error = await ToolResults.ErrorAsync(refused.Code, services.GetRequiredService<IAuthorizationService>(), principal, ct, nodeId);
-            if (refused.Extensions is { } extensions)
-            {
-                var content = JsonObject.Create(error.StructuredContent!.Value)!;
-                content["details"] = JsonSerializer.SerializeToNode(extensions, JsonSerializerOptions.Web);
-                error.StructuredContent = JsonSerializer.SerializeToElement(content);
-            }
-
-            return error;
-        }
-    }
+    private static Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, Guid nodeId,
+        Func<CurrentPrincipal, Task<CallToolResult>> query, CancellationToken ct) =>
+        StorageToolErrors.RunAsync(context, [nodeId],
+            () => query(context.Services!.GetRequiredService<ICurrentPrincipalAccessor>().Current!), ct);
 }

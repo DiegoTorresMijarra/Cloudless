@@ -1,3 +1,4 @@
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Contracts;
@@ -144,6 +145,8 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
 
     public async Task<JobOutcome<DateTimeOffset>> RequestRunAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
     {
+        if (AiAccess.IsAi(principal) && await CheckAiRunAsync(principal, jobId, sourceAddress, ct) is { } refusal)
+            return JobOutcome.Fail<DateTimeOffset>(refusal);
         var requestedAt = default(DateTimeOffset);
         var outcome = await ChangeAsync(principal, jobId, "jobs.run_now", BackupAuditActions.JobRunRequested, true, (job, actor, now) =>
         {
@@ -151,6 +154,19 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
             requestedAt = now;
         }, sourceAddress, ct);
         return outcome.IsOk ? JobOutcome.Ok(requestedAt) : JobOutcome.Fail<DateTimeOffset>(outcome.Code!);
+    }
+
+    /// <summary>An AI asks for a run only with <c>backup.manage</c> on the DeviceRoot, checked before anything about the Job is told (mcp.md 4).</summary>
+    private async Task<string?> CheckAiRunAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
+    {
+        const string operation = "jobs.run_now";
+        var (job, code) = await support.FindOwnJobAsync(principal, jobs, jobId, operation, sourceAddress, ct);
+        if (job is null) return code;
+        var root = job.DeviceRootNodeId.Value;
+        if (await support.AuthorizeAsync(principal, NodeActions.BackupManage, root, ct) is not AuthorizationDecision.Denied denied) return null;
+        var refusal = denied.Reason == DenialReason.NodeNotFound ? JobErrorCodes.JobNotFound : JobErrorCodes.NodeActionDenied;
+        await support.DeniedAsync(principal, operation, refusal, root, jobId, sourceAddress, ct);
+        return refusal;
     }
 
     private async Task<JobOutcome<bool>> ChangeAsync(CurrentPrincipal principal, Guid jobId, string operation, string auditAction, bool needsActiveJob,

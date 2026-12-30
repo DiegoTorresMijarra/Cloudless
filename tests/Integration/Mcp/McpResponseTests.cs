@@ -43,7 +43,7 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
     }
 
     [Fact]
-    public async Task With_a_real_credential_no_tool_of_the_catalogue_runs_anything_yet()
+    public async Task With_a_real_credential_no_tool_of_the_catalogue_runs_without_its_arguments()
     {
         await using var w = await WorldAsync();
 
@@ -51,7 +51,7 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
 
         Assert.NotEmpty(tools);
         foreach (var tool in tools.Where(t => t.Name is not ("list_roots" or "storage_usage" or "backup_status"))) // implemented, no arguments needed
-            Assert.Contains(Code(await w.CallAsync(tool.Name, [])), (string[])["not_implemented", "invalid_arguments", "node_not_found"]);
+            Assert.Contains(Code(await w.CallAsync(tool.Name, [])), (string[])["invalid_arguments", "node_not_found"]);
     }
 
     [Theory]
@@ -97,6 +97,20 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
 
         Assert.Equal(("authorization_busy", 2),
             (Code(result), result.StructuredContent!.Value.TryGetProperty("retryAfterSeconds", out var s) ? s.GetInt32() : 0));
+    }
+
+    [Theory]
+    [InlineData(false, "node_action_denied", 4)]
+    [InlineData(true, "node_not_found", null)]
+    public async Task The_data_of_a_refusal_keeps_its_types_and_goes_only_about_what_can_be_read(bool unreadable, string code, int? size)
+    {
+        await using var w = await WorldAsync();
+
+        var result = await w.CallAsync("probe_refusal", new() { ["nodeId"] = unreadable ? w.LuisRoot : w.AnaRoot });
+
+        var content = result.StructuredContent!.Value;
+        var details = content.TryGetProperty("details", out var found) && found.ValueKind == JsonValueKind.Object ? found : (JsonElement?)null;
+        Assert.Equal((code, size), (Code(result), details?.GetProperty("size").GetInt32()));
     }
 
     private static string? Code(CallToolResult result) =>
@@ -164,6 +178,11 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
             await authorization.AuthorizeAsync(principal.Current!, NodeActions.Delete, nodeId, ct) is AuthorizationDecision.Denied
                 ? await ToolResults.ErrorAsync("node_action_denied", authorization, principal.Current!, ct, nodeId)
                 : ToolResults.Ok(new { nodeId, mode });
+
+        [McpServerTool(Name = "probe_refusal"), Description("Prueba.")]
+        public Task<CallToolResult> Refusal(Guid nodeId, CancellationToken ct = default) =>
+            ToolResults.RefusalAsync("node_action_denied", new Dictionary<string, object?> { ["size"] = 4L }, "node_not_found",
+                authorization, principal.Current!, ct, nodeId);
 
         [McpServerTool(Name = "probe_throw"), Description("Prueba.")]
         public CallToolResult Throw(string text) => throw new InvalidOperationException($"boom with {text}");

@@ -131,6 +131,50 @@ public sealed class McpBackupToolsTests(IdentityDatabaseFixture fixture) : IClas
     private static Dictionary<string, object?> Args(params (string Name, object? Value)[] values) => values.ToDictionary(v => v.Name, v => v.Value);
 
     /// <summary>Space "Casa" of ana with Fotos and Portátil, the Job "Documentos" of her Device in Portátil and one finished Run.</summary>
+    [Fact]
+    public async Task Run_now_asks_the_Device_for_a_run_and_audits_the_Token()
+    {
+        await using var w = await WorldAsync();
+        await using var client = await w.ClientAsync(w.Ana, w.Casa, "read", "backup.manage");
+
+        var result = await client.CallToolAsync("run_backup_job", Args(("jobId", w.Job)));
+
+        Assert.False(result.IsError ?? false, result.StructuredContent?.GetRawText());
+        Assert.NotEqual(default, result.StructuredContent!.Value.GetProperty("runRequestedAt").GetDateTimeOffset());
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/backup/device/jobs");
+        request.Headers.Authorization = new("Bearer", w.DeviceToken);
+        request.Headers.TryAddWithoutValidation(ProtocolHeaders.Protocol, "1");
+        var jobs = await JsonAsync(await w.Mcp.Host.SecureClient().SendAsync(request));
+        Assert.True(Assert.Single(jobs.GetProperty("jobs").EnumerateArray()).GetProperty("runRequested").GetBoolean(), jobs.GetRawText());
+        await using var db = Npgsql.NpgsqlDataSource.Create(fixture.ConnectionStringFor(w.Mcp.Database));
+        await using var audit = db.CreateCommand(
+            "SELECT \"PrincipalType\" || ' ' || \"Details\"::text FROM audit.audit_entries WHERE \"Action\" = 'backup.job.run_requested'");
+        var entry = (string)(await audit.ExecuteScalarAsync())!;
+        Assert.StartsWith("Token", entry);
+        Assert.Contains("mcpCallId", entry);
+    }
+
+    [Fact]
+    public async Task Run_now_is_refused_without_backup_manage_and_for_disabled_Jobs_revoked_Devices_and_others()
+    {
+        await using var w = await WorldAsync();
+        await using var reader = await w.ClientAsync(w.Ana, w.Casa);
+        await using var runner = await w.ClientAsync(w.Ana, w.Casa, "read", "backup.manage");
+        await using var other = await w.ClientAsync(w.Admin, w.AdminRoot, "read", "backup.manage");
+
+        Assert.Equal("node_action_denied", Code(await reader.CallToolAsync("run_backup_job", Args(("jobId", w.Job)))));
+        Assert.Equal("job_not_found", Code(await other.CallToolAsync("run_backup_job", Args(("jobId", w.Job)))));
+        Assert.True((await SendAsync(w.Mcp.Host, HttpMethod.Post, $"/api/backup/jobs/{w.Job}/disable", null, w.Ana)).IsSuccessStatusCode);
+        Assert.Equal("job_disabled", Code(await runner.CallToolAsync("run_backup_job", Args(("jobId", w.Job)))));
+        Assert.True((await SendAsync(w.Mcp.Host, HttpMethod.Post, $"/api/backup/jobs/{w.Job}/enable", null, w.Ana)).IsSuccessStatusCode);
+        var revoked = await SendAsync(w.Mcp.Host, HttpMethod.Post, $"/api/devices/{w.Device}/revoke", null, w.Ana);
+        Assert.True(revoked.IsSuccessStatusCode, await revoked.Content.ReadAsStringAsync());
+        Assert.Equal("device_not_active", Code(await runner.CallToolAsync("run_backup_job", Args(("jobId", w.Job)))));
+    }
+
+    private static string? Code(ModelContextProtocol.Protocol.CallToolResult result) =>
+        result.StructuredContent?.GetProperty("code").GetString();
+
     private async Task<World> WorldAsync()
     {
         var mcp = await McpHost.StartAsync(fixture, harness: false);
@@ -228,23 +272,23 @@ public sealed class McpBackupToolsTests(IdentityDatabaseFixture fixture) : IClas
                 1000, default);
         }
 
-        public async Task<string> TokenAsync(string bearer, Guid node)
+        public async Task<string> TokenAsync(string bearer, Guid node, params string[] actions)
         {
             var created = await JsonAsync(await SendAsync(Mcp.Host, HttpMethod.Post, "/api/tokens", new
             {
-                name = $"agente {++_names}", kind = "ai", scopeNodeIds = new[] { node }, scopeActions = new[] { "read" },
+                name = $"agente {++_names}", kind = "ai", scopeNodeIds = new[] { node }, scopeActions = actions is [] ? ["read"] : actions,
                 expiresAt = DateTimeOffset.UtcNow.AddDays(1), requireOutOfBandApproval = false,
             }, bearer));
             return created.TryGetProperty("token", out var token) ? token.GetString()! : throw new InvalidOperationException(created.GetRawText());
         }
 
-        public async Task<McpClient> ClientAsync(string bearer, Guid node)
+        public async Task<McpClient> ClientAsync(string bearer, Guid node, params string[] actions)
         {
             var transport = new HttpClientTransport(new HttpClientTransportOptions
             {
                 Endpoint = new Uri("https://localhost/mcp"),
                 TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {await TokenAsync(bearer, node)}" },
+                AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {await TokenAsync(bearer, node, actions)}" },
             }, Mcp.Host.SecureClient());
             return await McpClient.CreateAsync(transport);
         }

@@ -231,6 +231,20 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
     }
 
     [Fact]
+    public async Task A_busy_storage_answers_a_write_as_it_answers_a_read()
+    {
+        var hook = new DeviceCloud.Integration.Tests.Storage.ScriptedLockHook();
+        await using var w = await WorldAsync(configure: s => s.AddSingleton<DeviceCloud.Storage.Infrastructure.Persistence.IStorageLockHook>(hook));
+        var ai = await w.ClientAsync(oob: false, confirm: true, actions: Writer);
+        hook.OnLock = (_, _, _) => throw new StorageBusyException("forced");
+
+        var busy = await ai.CallToolAsync("write_file", Write(w.Folder, "busy.txt", "x"));
+
+        Assert.True(busy.StructuredContent!.Value.TryGetProperty("retryAfterSeconds", out var after) && after.ValueKind == JsonValueKind.Number, Raw(busy));
+        Assert.Equal(("storage_busy", 5), (Text(busy, "code"), after.GetInt32()));
+    }
+
+    [Fact]
     public async Task A_folder_in_the_trash_and_the_quota_refuse_the_write_with_their_data()
     {
         await using var w = await WorldAsync();

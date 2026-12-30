@@ -71,11 +71,22 @@ public static class ToolResults
         return Error(code);
     }
 
-    public static CallToolResult NotImplemented() => Error(McpErrorCodes.NotImplemented);
+    /// <summary>A refusal of a use case with its data, which keeps its JSON types and is not said about a Node that cannot be read.</summary>
+    public static async Task<CallToolResult> RefusalAsync(string code, object? details, string notFoundCode, IAuthorizationService authorization,
+        CurrentPrincipal principal, CancellationToken ct, params Guid[] nodeIds)
+    {
+        var error = await ErrorAsync(code, notFoundCode, authorization, principal, ct, nodeIds);
+        if (details is null || error.StructuredContent!.Value.GetProperty("code").GetString() != code)
+            return error;
+
+        var content = JsonObject.Create(error.StructuredContent!.Value)!;
+        content["details"] = JsonSerializer.SerializeToNode(details, JsonSerializerOptions.Web);
+        error.StructuredContent = JsonSerializer.SerializeToElement(content);
+        return error;
+    }
 
     private static string MessageOf(string code) => code switch
     {
-        McpErrorCodes.NotImplemented => "Esta herramienta todavía no está disponible.",
         McpErrorCodes.InvalidArguments => "Hay argumentos que faltan o no son válidos.",
         McpErrorCodes.InternalError => "Se ha producido un error interno.",
         McpErrorCodes.RateLimited => "Se ha superado un límite de uso. Vuelve a intentarlo más tarde.",

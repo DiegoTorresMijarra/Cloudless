@@ -57,6 +57,22 @@ public sealed class AceApprovalEndToEndTests(IdentityDatabaseFixture fixture) : 
         Assert.Contains("principal_not_found", done.GetRawText());
     }
 
+    [Fact]
+    public async Task A_code_that_tells_about_the_principal_is_only_for_the_approver()
+    {
+        await using var w = await WorldAsync();
+
+        var request = await RequestAsync(w, "authorization.set_ace",
+            new { nodeId = w.Folder, principal = new { type = "user", name = "lucia" }, allow = new[] { "read" } });
+        await ApproveAsync(w, request.Id, await DetailAsync(w, request.Id));
+
+        Assert.Contains("ace_affects_self", (await DetailAsync(w, request.Id)).GetRawText());
+        await using var scope = w.Host.Factory.Services.CreateAsyncScope();
+        var stored = Assert.Single(await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Database
+            .SqlQuery<string>($"SELECT r::text AS \"Value\" FROM approvals.approval_requests r WHERE \"Id\" = {request.Id}").ToListAsync());
+        Assert.Contains("execution_failed", stored);
+    }
+
     private static async Task AssertAuditAsync(World w, string action, Guid approval)
     {
         await using var scope = w.Host.Factory.Services.CreateAsyncScope();

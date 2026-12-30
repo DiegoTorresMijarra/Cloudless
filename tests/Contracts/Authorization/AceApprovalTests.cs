@@ -153,7 +153,7 @@ public sealed class AceApprovalTests
         var group = await Set().DescribeAsync(Pwa("lucia"), Params("familia", "group"), Ct);
         var none = await Set().DescribeAsync(Pwa("lucia"), Params("nadie"), Ct);
 
-        Assert.Equal(2, group.Content.GetProperty("members").GetInt32());
+        Assert.Equal("2", Details(group.Content)["Miembros del grupo"]);
         Assert.Equal("Familia", group.Content.GetProperty("principal").GetProperty("name").GetString());
         Assert.False(none.Content.GetProperty("principal").GetProperty("exists").GetBoolean());
         Assert.Matches("^[0-9a-f]{64}$", none.ViewHash);
@@ -256,6 +256,104 @@ public sealed class AceApprovalTests
         Assert.Contains(audit.Records, r => r.Action == "authorization.ace.set");
         Assert.Single(events.Published);
     }
+
+    [Theory]
+    [InlineData("ace_affects_self", "lucia", "set")]
+    [InlineData("principal_not_found", "nadie", "set")]
+    [InlineData("ace_not_found", "admin", "remove")]
+    public async Task A_failure_that_tells_that_the_principal_exists_is_hidden_from_the_AI(string code, string name, string kind)
+    {
+        var result = kind == "set"
+            ? await Set().ExecuteAsync(Pwa("lucia"), Params(name), Ct)
+            : await Remove().ExecuteAsync(Pwa("lucia"), RemoveParams(name), Ct);
+
+        var failed = Assert.IsType<ApprovalExecution.Failed>(result);
+        Assert.Equal((code, true), (failed.Code, failed.HiddenFromRequester));
+    }
+
+    [Fact]
+    public async Task A_share_over_the_own_permissions_is_hidden_from_the_AI()
+    {
+        _world.Grant("Lucía/Fotos", AcePrincipal.User(Id("pablo")), NodeActions.Read | NodeActions.Share);
+
+        var result = await Set().ExecuteAsync(Pwa("pablo"), Params("admin", allow: ["read", "write"]), Ct);
+
+        var failed = Assert.IsType<ApprovalExecution.Failed>(result);
+        Assert.Equal(("share_exceeds_own_permissions", true), (failed.Code, failed.HiddenFromRequester));
+    }
+
+    [Theory]
+    [InlineData("pablo")]
+    [InlineData("nadie")]
+    public async Task A_failure_that_does_not_depend_on_the_principal_stays_visible(string name)
+    {
+        var result = await Set().ExecuteAsync(Pwa("admin2"), Params(name), Ct);
+
+        var failed = Assert.IsType<ApprovalExecution.Failed>(result);
+        Assert.Equal(("node_action_denied", false), (failed.Code, failed.HiddenFromRequester));
+    }
+
+    [Fact]
+    public async Task The_folder_of_the_view_has_its_whole_path_with_the_unreadable_part_elided()
+    {
+        _world.Grant("Lucía/Fotos/2026", AcePrincipal.User(Id("pablo")), NodeActions.Read);
+
+        async Task<string?> PathFor(string user) => (await Set().DescribeAsync(Pwa(user), Params("admin", node: _world["Lucía/Fotos/2026"]), Ct))
+            .Content.GetProperty("targets")[0].GetProperty("path").GetString();
+
+        Assert.Equal("Lucía/Fotos/2026", await PathFor("lucia"));
+        Assert.Equal("…/2026", await PathFor("pablo"));
+    }
+
+    [Fact]
+    public async Task The_members_of_a_group_are_one_of_the_details()
+    {
+        Group("Familia", "pablo", "admin");
+
+        var view = (await Set().DescribeAsync(Pwa("lucia"), Params("familia", "group"), Ct)).Content;
+
+        Assert.False(view.TryGetProperty("members", out _));
+        Assert.Equal("2", Details(view)["Miembros del grupo"]);
+    }
+
+    [Theory]
+    [InlineData("set")]
+    [InlineData("remove")]
+    public async Task A_deny_that_goes_away_is_warned(string kind)
+    {
+        _world.Grant("Lucía/Fotos", AcePrincipal.User(Id("pablo")), NodeActions.Read, NodeActions.Write);
+
+        var view = kind == "set"
+            ? (await Set().DescribeAsync(Pwa("lucia"), Params("pablo"), Ct)).Content
+            : (await Remove().DescribeAsync(Pwa("lucia"), RemoveParams("pablo"), Ct)).Content;
+
+        var warnings = view.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToArray();
+        Assert.Contains("Se quita una denegación: puede ganar acceso por una carpeta superior o por un grupo.", warnings);
+    }
+
+    [Fact]
+    public async Task A_removal_warns_that_the_inherited_permissions_will_apply()
+    {
+        _world.Grant("Lucía/Fotos", AcePrincipal.User(Id("pablo")), NodeActions.Read);
+
+        var view = (await Remove().DescribeAsync(Pwa("lucia"), RemoveParams("pablo"), Ct)).Content;
+
+        var warnings = view.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToArray();
+        Assert.Equal(["Se le quita acceso.", "Pasarán a valer los permisos heredados."], warnings);
+    }
+
+    [Fact]
+    public async Task A_file_is_rejected_when_asking()
+    {
+        var file = _world.File("Lucía/Fotos/a.jpg");
+
+        var result = await Set().PrepareAsync(Ai("lucia", "Lucía/Fotos"), Params("pablo", node: file), Ct);
+
+        Assert.Equal("not_a_folder", Assert.IsType<ApprovalPreparation.Rejected>(result).Code);
+    }
+
+    private static Dictionary<string, string?> Details(JsonElement view) =>
+        view.GetProperty("details").EnumerateArray().ToDictionary(d => d.GetProperty("label").GetString()!, d => d.GetProperty("value").GetString());
 
     private sealed class CancelAtCommit(CancellationTokenSource source) : IAclMutationHook
     {

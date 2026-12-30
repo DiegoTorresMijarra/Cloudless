@@ -121,6 +121,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
                 identity.AddClaim(new Claim(name, value).SetDestinations(Destinations.AccessToken));
 
         var principal = new ClaimsPrincipal(identity);
+        if ((string?)request["dc_kind"] == "oauth_client")
+            principal.SetScopes("dc.api"); // as every access token of a third-party client that reaches the API (identity.md 6.8)
         if ((string?)request["authorization"] is { Length: > 0 } authorization)
             principal.SetAuthorizationId(authorization); // the real Session (EnsureSessionAsync): OpenIddict validates its entry
         if ((string?)request["lifetime"] is { Length: > 0 } seconds)

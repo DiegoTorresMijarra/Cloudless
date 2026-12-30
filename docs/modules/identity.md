@@ -552,6 +552,12 @@ La PWA se sirve desde el mismo origen que la API: desde E1 el Host sirve la sali
 
 Para clientes OAuth de terceros (MCP) el flujo es el mismo, con un paso de **consentimiento**: si el cliente tiene `RequireConsent` y el usuario no lo ha concedido, el servidor redirige a `/consent` en la PWA, que llama a `POST /api/auth/consent`.
 
+**Consentimiento (implementado en 0032; las pantallas son 0038)**:
+1. `/connect/authorize` de un cliente de terceros (solo `GET`, con `redirect_uri` obligatorio) usa la cookie de login y, sin consentimiento, redirige a `/consent?requestId=<id>`. El `requestId` es un tique cifrado con Data Protection (10 minutos, no se guarda nada) ligado al usuario, su `SecurityStamp`, el cliente, el `redirect_uri`, los scopes y la consulta completa (PKCE y `state` incluidos).
+2. La pantalla llama a `GET /api/auth/consent/{requestId}` (§10.1) para mostrar la petición y a `POST /api/auth/consent` para responder. La respuesta `redirectUri` es `/connect/authorize?<consulta original>&dc_consent=<respuesta>` (con el `PathBase`); la PWA navega a ella.
+3. La respuesta (`dc_consent`, 2 minutos) solo vale para ese usuario y para exactamente esa consulta: si cambia cualquier parámetro, se vuelve a pedir consentimiento. Aprobada, emite el código; denegada, redirige al cliente con `error=access_denied`.
+4. **Recordado**: si el usuario tiene una autorización viva de ese cliente que cubre los scopes pedidos, no se pregunta de nuevo (salvo `prompt=consent`). Revocar las Sesiones del cliente lo olvida. Con `prompt=none` y sin consentimiento, `error=consent_required`.
+
 ### 6.5 Sesiones y refresh rotatorio con detección de reutilización
 - Cada `POST /connect/token` con `grant_type=refresh_token` canjea el refresh token y emite uno nuevo (rotación). La caducidad se renueva en cada uso: `PwaRefreshLifetime` (30 días) para `Pwa` y `OAuthClient`; `DeviceRefreshLifetime` (180 días) para `Device` **(valor por defecto: decisión local)**.
 - **Estado tras el issue 0028**: `ValidateSession` ya cubre la rama `Device` con usuario `Active`, `SecurityStamp` igual, `Device` existente, del usuario y no revocado (`DeviceNotActive`); la comprobación `SessionId == Device.CredentialId` se añadió en el issue 0034.
@@ -744,7 +750,8 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 | `GET /api/setup/status` | - | `200 {setupRequired}` | - |
 | `POST /api/setup` | `{installationCode, userName, displayName, password}` | `201 {userId}` | `400 invalid_username`, `400 password_policy_violation`, `403 installation_code_invalid`, `409 setup_already_completed`, `429` |
 | `POST /api/auth/login` | `{userName, password}` | `204` + cookie `__Host-dc.auth` | `401 invalid_credentials`, `429` |
-| `POST /api/auth/consent` | `{requestId, approve}` (cookie) | `200 {redirectUri}` | `400 consent_request_invalid`, `401` |
+| `GET /api/auth/consent/{requestId}` | - (cookie) | `200 {client: {clientId, displayName, redirectHost}, scopes: [...]}` (`Cache-Control: no-store`) | `404 consent_request_invalid`, `401` |
+| `POST /api/auth/consent` | `{requestId, approve}` (cookie y cabecera `X-DC-Antiforgery`, con cualquier valor) | `200 {redirectUri}` (`Cache-Control: no-store`) | `400 consent_request_invalid` (también sin la cabecera), `401` |
 | `POST /api/auth/logout` | - (bearer) | `204` | `401` |
 | `GET /api/me` | - | `200 {id, userName, displayName, role, principalType, scope?}` (`scope` solo con un Token) | `401` (`invalid_token` con un Token no válido) |
 | `POST /api/me/password` | `{currentPassword, newPassword}` | `204` | `400 invalid_current_password`, `400 password_policy_violation`, `403 interactive_session_required`, `500 session_revocation_failed` (contraseña ya cambiada; se audita `identity.session.revocation_failed`) |
@@ -756,7 +763,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 | Ruta | Uso |
 |---|---|
 | `GET /.well-known/openid-configuration`, `GET /.well-known/oauth-authorization-server`, `GET /.well-known/jwks` | Metadatos y claves públicas |
-| `GET /connect/authorize` | Authorization Code + PKCE (`S256`). Redirige a `/login` o `/consent` de la PWA cuando hace falta |
+| `GET /connect/authorize` | Authorization Code + PKCE (`S256`). Redirige a `/login` o a `/consent?requestId=…` de la PWA cuando hace falta (§6.4) |
 | `POST /connect/token` | `authorization_code`, `refresh_token`, `urn:devicecloud:params:oauth:grant-type:device_link_code`. Errores OAuth estándar (`invalid_grant`, `invalid_client`, `unsupported_grant_type`) |
 | `POST /connect/revoke` | Revocación (RFC 7009) |
 | `GET /connect/userinfo` | `sub`, `name`, `preferred_username`, `dc_role` |
@@ -807,10 +814,12 @@ La ruta `POST /devices/register` de la [arquitectura §6](../research/03-arquite
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `GET /api/admin/oauth-clients` | - | `200 [{clientId, displayName, kind, redirectUris, allowedScopes, createdAt, disabledAt}]` | `403` |
-| `POST /api/admin/oauth-clients` | `{displayName, redirectUris[], allowedScopes[]}` | `201 {clientId}` | `400 invalid_redirect_uri`, `400 invalid_scope`, `403` |
+| `GET /api/admin/oauth-clients` | - | `200 [{clientId, displayName, kind, redirectUris, allowedScopes, createdAt, disabledAt}]` (`kind`: `first_party_pwa`, `first_party_agent`, `third_party`; `createdAt` es `null` en los de primera parte) | `403` |
+| `POST /api/admin/oauth-clients` | `{displayName, redirectUris[], allowedScopes[]}` | `201 {clientId}` | `400 invalid_display_name`, `400 invalid_redirect_uri`, `400 invalid_scope`, `403` |
 | `PATCH /api/admin/oauth-clients/{clientId}` | `{displayName?, redirectUris?, allowedScopes?}` | `204` | `409 client_is_first_party`, `404 client_not_found` |
 | `POST /api/admin/oauth-clients/{clientId}/disable` | - | `204` | `409 client_is_first_party`, `404 client_not_found` |
+
+Las URI *loopback* se guardan y se listan **sin puerto** (el cliente queda como nativo y se acepta cualquier puerto, RFC 8252 §7.3); el puerto de una URI `https`, el host y la ruta deben coincidir exactamente, y `127.0.0.1` y `localhost` no son intercambiables. Deshabilitar es definitivo y repetirlo responde `204`. Un access token de un cliente de terceros sin el scope `dc.api` no sirve en la API (`401`).
 
 E8 amplía esta tabla con los clientes confidenciales y la rotación de su secreto ([§15.9](#159-clientes-oauth-confidenciales-q118), Q118).
 

@@ -130,7 +130,8 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
     public async Task The_consent_endpoints_only_serve_the_signed_in_user_the_request_was_shown_to()
     {
         var clock = new FakeClock();
-        clock.Advance(DateTimeOffset.UtcNow - clock.GetUtcNow());
+        // 11 minutes behind: the login cookie expires by the real time, so after the ticket expires a new login must still work.
+        clock.Advance(DateTimeOffset.UtcNow - clock.GetUtcNow() - TimeSpan.FromMinutes(11));
         await using var host = await StartAsync(clock);
         var (admin, _) = await SuperadminAsync(host);
         await SeedUserAsync(host, "lucia", GlobalRole.User);
@@ -153,6 +154,25 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
         clock.Advance(TimeSpan.FromMinutes(11));
         using var again = await SignedInAsync(host, "diego");
         await AssertInvalidAsync(await ConsentAsync(again, requestId, approve: true), HttpStatusCode.BadRequest);
+    }
+
+    // The approval is bound to the query string: a request sent as a form would carry nothing to bind it to.
+    [Fact]
+    public async Task A_third_party_client_cannot_send_the_authorization_request_as_a_form()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Cliente", [Loopback], ["openid"]);
+        using var browser = await SignedInAsync(host, "diego");
+        var form = new Dictionary<string, string>
+        {
+            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = LoopbackRequest, ["scope"] = "openid",
+            ["state"] = "st", ["code_challenge"] = Pkce().Challenge, ["code_challenge_method"] = "S256",
+        };
+
+        var response = await browser.PostAsync("/connect/authorize", new FormUrlEncodedContent(form));
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
     }
 
     // Escenario: deshabilitar un cliente
@@ -229,7 +249,9 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
         var profile = await browser.GetAsync(AuthorizeUrl(clientId, LoopbackRequest, "profile", Pkce().Challenge));
         Assert.NotEqual("/consent", profile.Headers.Location?.OriginalString.Split('?')[0]);
         var plain = await browser.GetAsync($"/connect/authorize?response_type=code&client_id={clientId}&redirect_uri={Uri.EscapeDataString(LoopbackRequest)}&scope=dc.api&state=st");
-        Assert.Equal("invalid_request", Query(plain.Headers.Location!, "error"));
+        // OpenIddict answers a request without PKCE itself: it never goes back to the redirect_uri.
+        Assert.Equal((HttpStatusCode.BadRequest, (Uri?)null), (plain.StatusCode, plain.Headers.Location));
+        Assert.Contains("error:invalid_request", await plain.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -267,7 +289,8 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
             Assert.Equal("interactive_session_required", await CodeAsync(response));
         }
 
-        Assert.Equal(3, (await AuditAsync(host)).Count(a => a.Action == "identity.access.denied" && a.Outcome == "Denied"));
+        // Identical denials are aggregated into one audit row (AuditAggregation).
+        Assert.Equal("Denied", Assert.Single(await AuditAsync(host), a => a.Action == "identity.access.denied").Outcome);
     }
 
     // Escenarios: admin, redirect inseguro, clientes de primera parte, contrato de administración

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -32,24 +33,33 @@ internal static class OidcEndpoints
         if (tokenRateLimitPolicy is not null)
             token.RequireRateLimiting(tokenRateLimitPolicy);
         endpoints.MapMethods("/connect/userinfo", ["GET", "POST"], UserInfo);
+        ConsentEndpoints.Map(endpoints);
     }
 
     /// <summary>
-    /// Without the login cookie the browser goes to the PWA login page carrying the original request; with it, a Pwa Session (an
-    /// OpenIddict authorization entry) is created and the code is issued. The cookie is re-validated against the user every time.
+    /// Without the login cookie the browser goes to the PWA login page carrying the original request; with it, a Session (an
+    /// OpenIddict authorization entry) is created and the code is issued: Pwa for the first-party clients and OAuthClient for the
+    /// registered ones, which also need the consent of the user (issue 0032). The cookie is re-validated every time.
     /// </summary>
     private static async Task<IResult> Authorize(HttpContext http, IIdentityGrantService grants,
-        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, TimeProvider clock)
+        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IConsentTickets tickets, TimeProvider clock)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
-        // The kind of the Session is decided here from the client, never read from the cookie: only the PWA uses this endpoint
-        // today, in a browser or inside the Android app. Any other client is rejected until issue 0032, which turns third-party
-        // clients into OAuthClient Sessions.
-        if (request.ClientId is not (FirstPartyClients.Pwa or FirstPartyClients.Android))
-            return Error(Errors.UnauthorizedClient, "This client cannot use the authorization endpoint.");
+        var application = await applications.FindByClientIdAsync(request.ClientId!, http.RequestAborted)
+            ?? throw new InvalidOperationException("The client was validated by OpenIddict and must exist.");
+        var (thirdParty, disabled) = await ThirdPartyClients.StateOfAsync(applications, application, http.RequestAborted);
+        var scopes = request.GetScopes();
 
-        var subject = await ReadLoginCookieAsync(http, request, grants);
+        // The kind of the Session is decided here from the client, never read from the cookie.
+        if (!thirdParty && request.ClientId is not (FirstPartyClients.Pwa or FirstPartyClients.Android))
+            return Error(Errors.UnauthorizedClient, "This client cannot use the authorization endpoint.");
+        if (disabled)
+            return Error(Errors.UnauthorizedClient, "This client is disabled.");
+        if (thirdParty && !await ThirdPartyClients.AllowsScopesAsync(applications, application, scopes, http.RequestAborted))
+            return Error(Errors.InvalidScope, "The client is not allowed to request those scopes.");
+
+        var subject = await ReadLoginCookieAsync(http, request, grants, thirdParty ? SessionKind.OAuthClient : SessionKind.Pwa);
         if (subject is null)
         {
             if (request.HasPromptValue(PromptValues.None))
@@ -57,13 +67,13 @@ internal static class OidcEndpoints
             return LoginRedirect(http);
         }
 
-        var application = await applications.FindByClientIdAsync(request.ClientId!)
-            ?? throw new InvalidOperationException("The client was validated by OpenIddict and must exist.");
-        var scopes = request.GetScopes();
+        var applicationId = await applications.GetIdAsync(application, http.RequestAborted);
+        if (thirdParty && await RequireConsentAsync(http, request, subject, applicationId!, authorizations, tickets) is { } pending)
+            return pending;
 
         var descriptor = new OpenIddictAuthorizationDescriptor
         {
-            ApplicationId = await applications.GetIdAsync(application),
+            ApplicationId = applicationId,
             Subject = subject.UserId.Value.ToString(),
             Type = AuthorizationTypes.Permanent,
             Status = Statuses.Valid,
@@ -78,6 +88,43 @@ internal static class OidcEndpoints
         principal.SetAuthorizationId(sessionId);
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
+
+    /// <summary>
+    /// <c>null</c> when the user consents to exactly this request: either now (the answer of <c>POST /api/auth/consent</c> comes in
+    /// <c>dc_consent</c> and is bound to the user and to the rest of the query string: client, redirect_uri, scopes, PKCE and state)
+    /// or before (a live Session of the client covers the scopes). Otherwise, what the client or the browser must get.
+    /// </summary>
+    private static async Task<IResult?> RequireConsentAsync(HttpContext http, OpenIddictRequest request, SessionSubject subject,
+        string applicationId, IOpenIddictAuthorizationManager authorizations, IConsentTickets tickets)
+    {
+        if (string.IsNullOrEmpty(request.RedirectUri))
+            return Error(Errors.InvalidRequest, "The redirect_uri parameter is required.");
+
+        var parts = (http.Request.QueryString.Value ?? "").TrimStart('?').Split('&');
+        const string prefix = GrantConsent.AnswerParameter + "=";
+        var query = string.Join('&', parts.Where(p => !p.StartsWith(prefix, StringComparison.Ordinal)));
+        var answer = parts.FirstOrDefault(p => p.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+
+        var decision = answer is null ? null : tickets.ReadDecision(Uri.UnescapeDataString(answer));
+        if (decision is not null && decision.UserId == subject.UserId && decision.QueryHash == ConsentDecision.HashOf(query))
+            return decision.Approved ? null : Error(Errors.AccessDenied, "The user denied the request.");
+
+        var scopes = request.GetScopes();
+        if (!request.HasPromptValue(PromptValues.Consent))
+        {
+            await foreach (var _ in authorizations.FindAsync(subject.UserId.Value.ToString(), applicationId, Statuses.Valid,
+                AuthorizationTypes.Permanent, scopes, http.RequestAborted))
+                return null;
+        }
+        if (request.HasPromptValue(PromptValues.None))
+            return Error(Errors.ConsentRequired, "The user has not consented to the request.");
+
+        var requestId = tickets.IssueRequest(new ConsentRequest(subject.UserId, subject.SecurityStamp, new ClientId(request.ClientId!),
+            request.RedirectUri, [.. scopes], query));
+        return Results.Redirect($"{ConsentPagePath}?requestId={Uri.EscapeDataString(requestId)}");
+    }
+
+    private const string ConsentPagePath = "/consent";
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
         IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider,
@@ -95,6 +142,11 @@ internal static class OidcEndpoints
         var authentication = await http.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         var stored = authentication.Principal;
         if (stored is null || !SessionClaims.TryReadSubject(stored, request.ClientId, out var subject) || SessionClaims.SessionOf(stored) is not { } session)
+            return Error(Errors.InvalidGrant, "The token is not valid.");
+
+        // A disabled client gets nothing more, not even for a code or a refresh token issued before (issue 0032).
+        var client = await applications.FindByClientIdAsync(request.ClientId!, http.RequestAborted);
+        if (client is not null && (await ThirdPartyClients.StateOfAsync(applications, client, http.RequestAborted)).Disabled)
             return Error(Errors.InvalidGrant, "The token is not valid.");
 
         // The user may have been deactivated, or had the stamp regenerated, since the code or the refresh token was issued; the
@@ -208,13 +260,14 @@ internal static class OidcEndpoints
     }
 
     /// <summary>The subject of the login cookie after validating it against the user, or <c>null</c> when there is no valid login.</summary>
-    private static async Task<SessionSubject?> ReadLoginCookieAsync(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants)
+    private static async Task<SessionSubject?> ReadLoginCookieAsync(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants,
+        SessionKind kind)
     {
         var cookie = await http.AuthenticateAsync(IdentityAuthentication.LoginCookieScheme);
         if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var read))
             return null;
-        // Only the user and the stamp come from the cookie; the kind is Pwa because the client is the PWA (in a browser or in the app; checked by Authorize).
-        var subject = read with { Kind = SessionKind.Pwa, DeviceId = null, Session = null };
+        // Only the user and the stamp come from the cookie; the kind comes from the client (decided by Authorize).
+        var subject = read with { Kind = kind, DeviceId = null, Session = null };
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
     }
 

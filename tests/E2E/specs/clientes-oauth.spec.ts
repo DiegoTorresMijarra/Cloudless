@@ -349,6 +349,64 @@ test.describe('Clientes OAuth y consentimiento', () => {
     await expect(row.getByRole('button')).toHaveCount(0);
   });
 
+  // Issue 0309.
+  test('alta de un cliente confidencial: el secreto se ve una sola vez y no admite loopback', async ({ page }) => {
+    const name = `claude.ai ${uniqueUserName('web')}`;
+    const callback = 'https://claude.ai/api/mcp/auth_callback';
+    const loopback = /no admite 127\.0\.0\.1, \[::1\] ni localhost/;
+    await login(page, superadmin.userName, superadmin.password);
+    await page.goto('/admin/oauth-clients');
+    await expect(page.getByRole('radio', { name: /^Público \(/ })).toBeChecked();
+    await page.getByRole('radio', { name: /^Confidencial \(/ }).check();
+    await page.getByLabel('Nombre visible').fill(name);
+    const uris = page.getByLabel('Direcciones de retorno');
+    await uris.fill('http://127.0.0.1/callback');
+    await expect(uris).toHaveAttribute('aria-invalid', 'true');
+    await expect(uris).toHaveAccessibleDescription(loopback);
+    await expectAccessible(page, 'cliente confidencial con loopback');
+    await uris.fill(callback);
+    await expect(uris).not.toHaveAttribute('aria-invalid');
+    await page.getByRole('button', { name: 'Registrar el cliente' }).click();
+
+    const panel = page.getByTestId('shown-once');
+    await expect(panel).toContainText('No se volverá a mostrar. Si lo pierdes, rota el secreto');
+    await expect(panel).toBeFocused();
+    const clientId = await page.getByTestId('shown-once-clientId').inputValue();
+    const secret = await page.getByTestId('shown-once-clientSecret').inputValue();
+    expect(secret).toMatch(/^dc_cs_/);
+    await expect(page.getByTestId('copy-clientId')).toBeVisible();
+    await expect(page.getByTestId('copy-clientSecret')).toBeVisible();
+    await expectAccessible(page, 'secreto de un cliente confidencial');
+
+    // Leaving without having copied it asks first.
+    await page.getByRole('link', { name: 'Volver a Administración', exact: true }).click();
+    await page.getByRole('alertdialog').getByTestId('stay').click();
+    await expect(page.getByTestId('shown-once-clientSecret')).toHaveValue(secret);
+
+    await panel.getByTestId('close-secret').click();
+    await expect(panel).toHaveCount(0);
+    const row = page.getByTestId('oauth-client-row').filter({ hasText: clientId });
+    await expect(row).toContainText('Confidencial');
+    await expect(row.getByTestId('oauth-client-secret-date')).toBeVisible();
+    const kept = await page.evaluate(
+      (value) =>
+        [document.documentElement.outerHTML, location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some((s) => s.includes(value)) ||
+        [...document.querySelectorAll<HTMLInputElement>('input, textarea')].some((i) => i.value.includes(value)),
+      secret,
+    );
+    expect(kept).toBe(false);
+
+    await row.getByRole('button', { name: 'Editar' }).click();
+    const editUris = row.getByLabel('Direcciones de retorno');
+    await editUris.fill(`${callback}\nhttp://localhost:8080/cb`);
+    await row.getByRole('button', { name: 'Guardar los cambios' }).click();
+    await expect(editUris).toHaveAccessibleDescription(loopback);
+    await expectAccessible(page, 'editar un cliente confidencial con loopback');
+    await page.reload();
+    await expect(row).toContainText(callback);
+    await expect(row).not.toContainText('localhost:8080');
+  });
+
   test('un admin no ve la sección de clientes OAuth ni entra por la URL', async ({ page }) => {
     const admin = await createActiveUser('admin', 'sinclientes');
     await login(page, admin.userName, userPassword);

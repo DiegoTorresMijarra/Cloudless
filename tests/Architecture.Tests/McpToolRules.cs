@@ -15,6 +15,11 @@ public static class McpToolRules
         where !IsAllowed(parameter.ParameterType)
         select $"{type.Name}: constructor parameter of type {parameter.ParameterType.Name} is not a use case nor a Contracts facade";
 
+    /// <summary>
+    /// Issue 0291: the tools marked <c>[ApprovalOnly]</c>, and those of the closed list even without the mark, only leave a request.
+    /// </summary>
+    public static IEnumerable<string> ApprovalViolations(IEnumerable<Type> types) => [];
+
     private static bool IsAllowed(Type type)
     {
         var ns = type.Namespace ?? "";

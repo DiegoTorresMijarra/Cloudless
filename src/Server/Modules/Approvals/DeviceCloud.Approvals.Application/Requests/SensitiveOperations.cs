@@ -10,7 +10,7 @@ public static class SensitiveOperations
 {
     private static readonly HashSet<string> Names = new(StringComparer.Ordinal)
     {
-        "authorization.set_ace", "authorization.remove_ace", "identity.issue_token", "identity.manage_user", "replication.configure",
+        "authorization.set_ace", "authorization.remove_ace", "identity.issue_token", "identity.manage_user", ReservedOperations.ConfigureReplication,
         "backup.create_job", "backup.update_job",
     };
 

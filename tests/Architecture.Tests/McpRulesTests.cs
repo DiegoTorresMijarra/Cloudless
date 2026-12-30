@@ -1,4 +1,8 @@
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Authorization.Application.Acl;
 using DeviceCloud.Mcp;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
 using Xunit;
@@ -45,6 +49,74 @@ public class McpRulesTests
     [InlineData("DeviceCloud.Storage.Domain")]
     public void The_adapter_may_not_reference_shared_contracts_nor_module_internals(string target) =>
         Assert.NotEmpty(ProjectDependencyRules.Violations([("DeviceCloud.Mcp", target)]));
+
+    [Fact]
+    public void The_tools_that_never_execute_only_ask_the_approvals_facade()
+    {
+        var tools = typeof(McpAdapter).Assembly.GetTypes()
+            .Where(t => t.IsDefined(typeof(McpServerToolTypeAttribute), false));
+
+        Assert.Empty(McpToolRules.ApprovalViolations(tools));
+    }
+
+    [Theory]
+    [InlineData(typeof(FixtureApprovalOnlyThatSetsTheAce), "fixture_set_acl")]
+    [InlineData(typeof(FixtureApprovalOnlyThroughAHelper), "fixture_helper")]
+    [InlineData(typeof(FixtureApprovalOnlyThatNeverAsks), "fixture_silent")]
+    [InlineData(typeof(FixtureListedToolWithoutTheMark), "set_acl")]
+    public void A_tool_that_never_executes_and_does_something_else_is_reported_by_name(Type fixture, string tool)
+    {
+        var violations = McpToolRules.ApprovalViolations([fixture]).ToArray();
+
+        Assert.NotEmpty(violations);
+        Assert.All(violations, v => Assert.StartsWith(tool + ":", v));
+    }
+
+    [McpServerToolType]
+    private sealed class FixtureApprovalOnlyThatSetsTheAce
+    {
+        [McpServerTool(Name = "fixture_set_acl"), ApprovalOnly]
+        public async Task<object> Run(RequestContext<CallToolRequestParams> context, CancellationToken ct)
+        {
+            await context.Services!.GetRequiredService<IApprovalsFacade>().RequestAsync(null!, "x", default, null, ct);
+            return await context.Services!.GetRequiredService<AclService>()
+                .SetAceAsync(null!, Guid.Empty, "user", Guid.Empty, [], [], ct);
+        }
+    }
+
+    [McpServerToolType]
+    private sealed class FixtureApprovalOnlyThroughAHelper
+    {
+        [McpServerTool(Name = "fixture_helper"), ApprovalOnly]
+        public Task<object> Run(RequestContext<CallToolRequestParams> context, CancellationToken ct)
+        {
+            Func<Task<object>> later = async () =>
+            {
+                await context.Services!.GetRequiredService<IApprovalsFacade>().RequestAsync(null!, "x", default, null, ct);
+                await RemoveAsync(context.Services!, ct);
+                return "";
+            };
+            return later();
+        }
+
+        private static async Task RemoveAsync(IServiceProvider services, CancellationToken ct) =>
+            await services.GetRequiredService<AclService>().RemoveAceAsync(null!, Guid.Empty, "user", Guid.Empty, ct);
+    }
+
+    [McpServerToolType]
+    private sealed class FixtureApprovalOnlyThatNeverAsks
+    {
+        [McpServerTool(Name = "fixture_silent"), ApprovalOnly]
+        public string Run() => "done";
+    }
+
+    [McpServerToolType]
+    private sealed class FixtureListedToolWithoutTheMark
+    {
+        [McpServerTool(Name = "set_acl")]
+        public async Task Run(RequestContext<CallToolRequestParams> context, CancellationToken ct) =>
+            await context.Services!.GetRequiredService<IApprovalsFacade>().RequestAsync(null!, "x", default, null, ct);
+    }
 
     [McpServerToolType]
     private sealed class FixtureToolWithDbContext(DbContext db)

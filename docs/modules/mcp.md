@@ -373,7 +373,7 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 |---|---|---|---|
 | `Mcp:Enabled` | Ajuste de negocio (Settings) | `true` | Decisión del usuario; edita el superadmin ([settings.md §13](settings.md#13-ampliaciones-de-e8)) |
 | Límites de §8 | Configuración | Ver §8 | Propuesta local |
-| `Mcp:Display:MaxNameChars` / `Mcp:Display:MaxListedTargets` | Configuración | 64 / 20 | Propuesta local (rangos 16–255 / 5–100) |
+| Nombres y objetivos en los textos (§5.5) | Fijo en el código | 64 grafemas / 20 | No son ajustes (0268): los resúmenes se guardan con el recorte ya hecho y la PWA tiene su copia de las reglas |
 | `Mcp:Confirmation:Lifetime` | Configuración | 5 min | Propuesta local (1–30 min) |
 
 ## 11. Seguridad

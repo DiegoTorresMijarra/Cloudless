@@ -37,12 +37,17 @@ export interface GrantScope {
 
 export const EMPTY_SCOPE: GrantScope = { folders: [], actions: [], requireApproval: false };
 
+/** A Node of a grant: the one that no longer exists (or is not visible) comes without name nor path. */
+export type GrantNode =
+  | { readonly id: string; readonly name: string; readonly path: string; readonly missing?: false }
+  | { readonly id: string; readonly missing: true };
+
 /** The grant in force as the server tells it. */
 export interface GrantData {
   readonly scopeNodeIds: readonly string[];
   readonly scopeActions: readonly string[];
   readonly requireOutOfBandApproval: boolean;
-  readonly nodes: readonly { readonly id: string; readonly name: string; readonly path: string }[];
+  readonly nodes: readonly GrantNode[];
 }
 
 export function scopeOfGrant(grant: GrantData): GrantScope {
@@ -50,7 +55,7 @@ export function scopeOfGrant(grant: GrantData): GrantScope {
   return {
     folders: grant.scopeNodeIds.map((id) => {
       const node = nodes.get(id);
-      return node ? { id, path: node.path || node.name } : { id, path: null, problem: 'gone' };
+      return node ? { id, path: (node as { path: string }).path || (node as { name: string }).name } : { id, path: null, problem: 'gone' };
     }),
     actions: TOKEN_ACTIONS.filter((action) => grant.scopeActions.includes(action)),
     requireApproval: grant.requireOutOfBandApproval,

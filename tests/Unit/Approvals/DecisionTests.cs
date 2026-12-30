@@ -215,7 +215,9 @@ public sealed class DecisionTests
 
         Assert.Null(await Reject(Pwa(root, GlobalRole.Superadmin), request));
 
-        Assert.Equal((ApprovalStatus.Rejected, true, root), (request.Status, request.DecidedBySuperadmin, request.DecidedByUserId));
+        var transition = Assert.Single(_repository.Transitions);
+        Assert.Equal((ApprovalStatus.Rejected, (bool?)true, (Guid?)root),
+            (request.Status, (bool?)transition.DecidedBySuperadmin, (Guid?)transition.DecidedByUserId));
         Assert.Empty(_executor.Calls);
         var entry = Assert.Single(_audit.Records);
         Assert.Equal(("approvals.request.rejected_by_superadmin", AuditOutcome.Succeeded), (entry.Action, entry.Outcome));
@@ -245,7 +247,7 @@ public sealed class DecisionTests
 
         Assert.Null(await Reject(Pwa(Ana, GlobalRole.Superadmin), request));
 
-        Assert.False(request.DecidedBySuperadmin);
+        Assert.NotEqual(true, (bool?)Assert.Single(_repository.Transitions).DecidedBySuperadmin);
         Assert.Equal(ApprovalsAuditActions.RequestRejected, Assert.Single(_audit.Records).Action);
     }
 

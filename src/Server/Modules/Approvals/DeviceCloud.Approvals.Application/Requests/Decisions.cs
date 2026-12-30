@@ -87,7 +87,7 @@ public sealed class RejectRequest(IApprovalRepository repository, IApprovalsEven
     public async Task<string?> ExecuteAsync(CurrentPrincipal approver, Guid id, int? version, string? sourceAddress, CancellationToken ct)
     {
         var decision = new Decision(repository, events, audit, time, approver, sourceAddress);
-        var (request, refused) = await decision.LoadAsync(id, version, ct);
+        var (request, refused) = await decision.LoadAsync(id, version, ct, superadminMayDecide: true);
         if (request is null) return refused;
 
         var previous = request.Version;
@@ -97,8 +97,17 @@ public sealed class RejectRequest(IApprovalRepository repository, IApprovalsEven
         if (!await repository.TryTransitionAsync(request.Id, previous, transition, CancellationToken.None))
             return await decision.LostAsync(request.Id);
 
-        await decision.AuditAsync(ApprovalsAuditActions.RequestRejected, AuditOutcome.Succeeded, request,
-            new Dictionary<string, string> { ["operation"] = request.Operation });
+        var foreign = request.OwnerUserId != approver.UserId;
+        var details = new Dictionary<string, string> { ["operation"] = request.Operation };
+        if (foreign)
+        {
+            details["owner"] = request.OwnerUserId.ToString();
+            details["credential"] = request.RequesterCredentialId.ToString();
+            if (request.ClientId is { } client) details["client"] = client;
+        }
+
+        await decision.AuditAsync(foreign ? ApprovalsAuditActions.RequestRejectedBySuperadmin : ApprovalsAuditActions.RequestRejected,
+            AuditOutcome.Succeeded, request, details);
         await events.PublishAsync(
             new ApprovalDecided(request.Id, request.OwnerUserId, nameof(ApprovalStatus.Rejected), transition.DecidedBySuperadmin == true),
             CancellationToken.None);
@@ -106,13 +115,19 @@ public sealed class RejectRequest(IApprovalRepository repository, IApprovalsEven
     }
 }
 
-#pragma warning disable CS9113 // skeleton
-/// <summary>The owner saw that the superadmin rejected a request. Returns the error code, or null.</summary>
+/// <summary>The owner saw that the superadmin rejected a request (Q113). Returns the error code, or null.</summary>
 public sealed class AcknowledgeApprovalNotice(IApprovalRepository repository, IApprovalsEventPublisher events, IAuditLog audit, TimeProvider time)
 {
-    public Task<string?> ExecuteAsync(CurrentPrincipal principal, Guid id, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult<string?>(null);
-#pragma warning restore CS9113
+    public async Task<string?> ExecuteAsync(CurrentPrincipal principal, Guid id, string? sourceAddress, CancellationToken ct)
+    {
+        var decision = new Decision(repository, events, audit, time, principal, sourceAddress);
+        var (request, refused) = await decision.LoadOwnAsync(id, ct);
+        if (request is null) return refused;
+
+        // Changes nothing when there is no notice or it was already seen, and leaves the version alone.
+        await repository.AcknowledgeAsync(request.Id, time.GetUtcNow(), ct);
+        return null;
+    }
 }
 
 /// <summary>The checks that approving and rejecting share.</summary>
@@ -124,21 +139,16 @@ internal sealed class Decision(
     CurrentPrincipal approver,
     string? sourceAddress)
 {
-    public async Task<(ApprovalRequest? Request, string? Code)> LoadAsync(Guid id, int? version, CancellationToken ct)
+    public async Task<(ApprovalRequest? Request, string? Code)> LoadAsync(
+        Guid id, int? version, CancellationToken ct, bool superadminMayDecide = false)
     {
-        // Only a person in the web application decides; never a Token or the Session of an AI.
-        if (approver is not { Type: PrincipalType.User, SessionKind: SessionKind.Pwa, SessionId: not null })
-            return (null, ApprovalErrorCodes.InteractiveSessionRequired);
-
-        var request = await repository.GetAsync(id, ct);
-        if (request is null) return (null, ApprovalErrorCodes.NotFound);
+        var (request, refused) = await FindAsync(id, ct);
+        if (request is null) return (null, refused);
         if (request.OwnerUserId != approver.UserId)
         {
-            // Rejecting a foreign request as the superadmin is issue 0305.
-            var code = approver.Role == GlobalRole.Superadmin ? ApprovalErrorCodes.OwnerOnly : ApprovalErrorCodes.NotFound;
-            await AuditAsync(ApprovalsAuditActions.AccessDenied, AuditOutcome.Denied, request,
-                new Dictionary<string, string> { ["reason"] = code });
-            return (null, code);
+            var superadmin = approver.Role == GlobalRole.Superadmin;
+            if (!superadmin || !superadminMayDecide)
+                return (null, await DenyAsync(request, superadmin ? ApprovalErrorCodes.OwnerOnly : ApprovalErrorCodes.NotFound));
         }
 
         if (version is null) return (null, ApprovalErrorCodes.VersionRequired);
@@ -146,6 +156,31 @@ internal sealed class Decision(
         if (request.Status != ApprovalStatus.Pending) return (null, ApprovalErrorCodes.NotPending);
         if (request.IsExpired(time.GetUtcNow())) return (null, await ExpireAsync(request));
         return request.Version == version ? (request, null) : (null, ApprovalErrorCodes.VersionMismatch);
+    }
+
+    /// <summary>A request of the principal's own: for everybody else, the superadmin included, it does not exist.</summary>
+    public async Task<(ApprovalRequest? Request, string? Code)> LoadOwnAsync(Guid id, CancellationToken ct)
+    {
+        var (request, refused) = await FindAsync(id, ct);
+        if (request is null) return (null, refused);
+        return request.OwnerUserId == approver.UserId ? (request, null) : (null, await DenyAsync(request, ApprovalErrorCodes.NotFound));
+    }
+
+    private async Task<(ApprovalRequest? Request, string? Code)> FindAsync(Guid id, CancellationToken ct)
+    {
+        // Only a person in the web application decides; never a Token or the Session of an AI.
+        if (approver is not { Type: PrincipalType.User, SessionKind: SessionKind.Pwa, SessionId: not null })
+            return (null, ApprovalErrorCodes.InteractiveSessionRequired);
+
+        var request = await repository.GetAsync(id, ct);
+        return request is null ? (null, ApprovalErrorCodes.NotFound) : (request, null);
+    }
+
+    private async Task<string> DenyAsync(ApprovalRequest request, string code)
+    {
+        await AuditAsync(ApprovalsAuditActions.AccessDenied, AuditOutcome.Denied, request,
+            new Dictionary<string, string> { ["reason"] = code });
+        return code;
     }
 
     /// <summary>Stores the expiry that nobody had stored yet.</summary>

@@ -50,7 +50,9 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         }
     }
 
-    public Task AcknowledgeAsync(Guid id, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
+    public Task AcknowledgeAsync(Guid id, DateTimeOffset now, CancellationToken ct) =>
+        db.Requests.Where(x => x.Id == id && x.DecidedBySuperadmin == true && x.OwnerAcknowledgedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.OwnerAcknowledgedAt, now), ct);
 
     public async Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct)
     {

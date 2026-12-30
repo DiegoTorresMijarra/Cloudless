@@ -13,6 +13,7 @@ import { ScopeEditor } from '../../shared/grants/scope-editor';
 import { AuthLayout } from '../../shared/ui/auth-layout';
 import { FormError } from '../../shared/ui/form-error';
 import { untrustedText } from '../../shared/ui/untrusted-text';
+import { closeDialogsOnSignOut } from '../../shared/ui/close-dialogs-on-sign-out';
 import { isSameOriginPath } from './safe-redirect';
 
 const SCOPE_TEXTS: ReadonlyMap<string, string> = new Map([
@@ -216,6 +217,8 @@ export class ConsentPage {
   );
 
   constructor() {
+    // Outside the shell, which does this for every other screen: the folder picker shows one person's folders.
+    closeDialogsOnSignOut();
     void this.load();
   }
 

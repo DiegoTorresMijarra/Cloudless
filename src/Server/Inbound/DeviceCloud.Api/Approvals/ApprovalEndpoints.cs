@@ -47,7 +47,7 @@ public static class ApprovalEndpoints
 
         routes.MapPost("/api/approvals/{id:guid}/approve", async (Guid id, ApproveBody body, HttpContext http, ApproveRequest useCase, CancellationToken ct) =>
             {
-                var result = await useCase.ExecuteAsync(Principal(http), id, IfMatch(http), body.ParamsHash, body.ViewHash, Address(http), ct);
+                var result = await useCase.ExecuteAsync(Principal(http), id, IfMatch(http), body.ParamsHash, body.ViewHash, body.ReauthProof, Address(http), ct);
                 if (result.Code is { } code)
                     return result.View is { } view
                         ? Problem(code, new Dictionary<string, object?> { ["view"] = view.Content, ["viewHash"] = view.ViewHash })

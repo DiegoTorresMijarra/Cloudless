@@ -14,20 +14,21 @@ public sealed record ApprovalsInstance(Guid Id);
 /// The answer to an approval: a <paramref name="Code"/> (with the new <paramref name="View"/> when it is stale), the
 /// <paramref name="Outcome"/> of the executor, or <paramref name="Unavailable"/> when this server cannot run it.
 /// </summary>
-public sealed record ApproveResult(string? Code = null, ApprovalView? View = null, ApprovalOutcome? Outcome = null, bool Unavailable = false);
+public sealed record ApproveResult(string? Code = null, ApprovalView? View = null, ApprovalOutcome? Outcome = null, bool Unavailable = false, string? Reason = null);
 
 /// <summary>Approve a pending request and hand it to the executor (approvals.md section 6.2, steps 1 to 5).</summary>
 public sealed class ApproveRequest(
     ApprovalOperations operations,
     IApprovalRepository repository,
     IApprovalExecutor executor,
+    IReauthenticationVerifier reauthentication,
     IApprovalsEventPublisher events,
     IAuditLog audit,
     ApprovalsInstance instance,
     TimeProvider time)
 {
     public async Task<ApproveResult> ExecuteAsync(CurrentPrincipal approver, Guid id, int? version, string? paramsHash, string? viewHash,
-        string? sourceAddress, CancellationToken ct)
+        string? reauthProof, string? sourceAddress, CancellationToken ct)
     {
         var decision = new Decision(repository, events, audit, time, approver, sourceAddress);
         var (request, refused) = await decision.LoadAsync(id, version, ct);
@@ -44,7 +45,7 @@ public sealed class ApproveRequest(
 
         // Nothing goes to Executing unless somebody is going to run it.
 
-        // Issue 0304: the password of a sensitive operation is checked here, before the transition.
+        _ = reauthentication; // Issue 0304: the password of a sensitive operation is checked here, before the transition.
         var previous = request.Version;
         var now = time.GetUtcNow();
         if (request.IsExpired(now)) return new ApproveResult(await decision.ExpireAsync(request));

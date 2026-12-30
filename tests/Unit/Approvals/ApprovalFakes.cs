@@ -168,7 +168,9 @@ internal sealed class NoopOperation : IApprovalOperation
 {
     public static readonly Guid Node = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
-    public string Operation => "test.noop";
+    public string Operation { get; set; } = "test.noop";
+    public bool RequiresReauthentication { get; set; }
+    public Action? Describing { get; set; }
     public ApprovalOperationKind Kind => ApprovalOperationKind.ApprovalOnly;
     public string? RejectWith { get; set; }
     public List<CurrentPrincipal> PreparedBy { get; } = [];
@@ -188,6 +190,7 @@ internal sealed class NoopOperation : IApprovalOperation
     public Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
     {
         DescribedBy.Add(approver);
+        Describing?.Invoke();
         return Task.FromResult(new ApprovalView(ApprovalFixtures.Json($$"""{"hash":"{{ViewHash}}"}"""), ViewHash));
     }
 
@@ -195,4 +198,17 @@ internal sealed class NoopOperation : IApprovalOperation
 
     public Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>
         throw new NotSupportedException();
+}
+
+internal sealed class FakeVerifier : IReauthenticationVerifier
+{
+    public ReauthenticationCheck Answer { get; set; } = ReauthenticationCheck.Valid;
+    public List<(Guid User, string Purpose, Guid Target, string Proof)> Consumed { get; } = [];
+
+    public Task<ReauthenticationCheck> ConsumeAsync(CurrentPrincipal principal, string purpose, Guid targetId, string proof,
+        CancellationToken ct)
+    {
+        Consumed.Add((principal.UserId, purpose, targetId, proof));
+        return Task.FromResult(Answer);
+    }
 }

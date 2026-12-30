@@ -17,4 +17,6 @@ public static class ApprovalsErrorCodes
     public const string SuperadminRequired = ApprovalErrorCodes.SuperadminRequired;
     public const string InvalidQuery = ApprovalErrorCodes.InvalidQuery;
     public const string InvalidCursor = ApprovalErrorCodes.InvalidCursor;
+    public const string ReauthenticationRequired = "reauthentication_required";
+    public const string ReauthenticationInvalid = "reauthentication_invalid";
 }

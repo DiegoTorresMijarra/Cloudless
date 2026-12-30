@@ -13,8 +13,8 @@ public sealed class AuditActionCoverageTests
 {
     private static readonly string[] Modules = ["Audit", "Authorization", "Backup", "Identity", "Ingest", "Settings", "Storage"];
 
-    /// <summary>Declared for a later phase (identity.md §15.4, E8): no code emits them yet.</summary>
-    private static readonly string[] NotEmittedYet = ["OAuthClientRegistered", "OAuthClientUpdated", "OAuthClientDisabled"];
+    /// <summary>Declared ahead of the code that emits them; none at the moment.</summary>
+    private static readonly string[] NotEmittedYet = [];
 
     private static IReadOnlyList<(string Class, string Name, string Value)> Catalog() =>
         Modules.SelectMany(m => Assembly.Load($"DeviceCloud.{m}.Contracts").GetExportedTypes())

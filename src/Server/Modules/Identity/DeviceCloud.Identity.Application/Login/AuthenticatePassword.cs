@@ -66,7 +66,10 @@ public sealed class AuthenticatePassword(
 
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Anonymous, IdentityAuditActions.LoginSucceeded, AuditOutcome.Succeeded,
             null, user.Id.Value, new Dictionary<string, string>(), login.SourceAddress), ct);
-        return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Pwa, null, login.ClientId, stamp!));
+        return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Pwa, null, login.ClientId, stamp!)
+        {
+            CredentialVersion = ValidateSession.VersionOf(attempt.Credential),
+        });
     }
 
     private async Task<GrantDecision> FailAsync(PasswordLogin login, User? user, string reason, DateTimeOffset now, CancellationToken ct)

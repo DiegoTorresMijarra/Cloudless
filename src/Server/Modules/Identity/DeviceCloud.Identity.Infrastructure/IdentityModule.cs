@@ -1,5 +1,6 @@
 using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Identity.Application.SecurityNotices;
 using DeviceCloud.Identity.Application.Devices;
 using DeviceCloud.Identity.Application.Invitations;
@@ -136,6 +137,12 @@ public static class IdentityModule
         services.AddScoped<ITokenStore, TokenStore>();
         services.AddScoped<IUserDeactivationStore, UserDeactivationStore>();
         services.AddSingleton<ISecretGenerator, SecretGenerator>();
+        services.AddScoped<RegisterOAuthClient>();
+        services.AddScoped<UpdateOAuthClient>();
+        services.AddScoped<DisableOAuthClient>();
+        services.AddScoped<ListOAuthClients>();
+        services.AddScoped<DescribeConsent>();
+        services.AddScoped<GrantConsent>();
         services.AddScoped<IssueToken>();
         services.AddScoped<ValidateToken>();
         services.AddScoped<ListTokens>();

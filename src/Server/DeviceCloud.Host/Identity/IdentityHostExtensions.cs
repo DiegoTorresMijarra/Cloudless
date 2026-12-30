@@ -126,6 +126,7 @@ public static class IdentityHostExtensions
         app.MapSetupEndpoints();
         app.MapAuthEndpoints();
         app.MapUserAdminEndpoints();
+        app.MapOAuthClientAdminEndpoints();
         app.MapInvitationEndpoints();
         app.MapTokenEndpoints();
         app.MapDeviceEndpoints();

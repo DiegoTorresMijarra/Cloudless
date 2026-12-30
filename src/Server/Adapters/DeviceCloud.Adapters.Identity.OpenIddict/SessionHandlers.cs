@@ -106,6 +106,12 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants,
             context.Reject(Errors.InvalidToken, "The token is not a Session of this server.");
             return;
         }
+        // A third-party client reaches the API only with dc.api: signing the user in (openid) is not access to their data.
+        if (subject.Kind == SessionKind.OAuthClient && !principal.HasScope(FirstPartyClients.ApiScope))
+        {
+            context.Reject(Errors.InvalidToken, "The token does not have access to the API.");
+            return;
+        }
         var session = new SessionId(authorization);
         subject = subject with { Session = session };
 

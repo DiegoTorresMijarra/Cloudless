@@ -40,7 +40,7 @@ public static class AuthEndpoints
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder routes)
     {
         // The password is checked here and the result is a short-lived cookie that only /connect/authorize understands.
-        routes.MapPost("/api/auth/login", async (LoginRequest request, SignInWithPassword useCase, HttpContext http, CancellationToken ct) =>
+        routes.MapPost("/api/auth/login", async (LoginRequest request, SignInWithPassword useCase, TimeProvider clock, HttpContext http, CancellationToken ct) =>
         {
             var signIn = await useCase.ExecuteAsync(request.UserName, request.Password, http.Connection.RemoteIpAddress?.ToString(), ct);
             if (signIn is null)
@@ -53,11 +53,12 @@ public static class AuthEndpoints
                 new Claim(IdentityClaims.Role, signIn.Role),
                 new Claim(IdentityClaims.Kind, IdentityClaims.KindPwa),
                 new Claim(IdentityClaims.SecurityStamp, signIn.SecurityStamp),
+                new Claim(IdentityClaims.CredentialVersion, signIn.CredentialVersion),
             ], IdentityAuthentication.LoginCookieScheme);
             await http.SignInAsync(IdentityAuthentication.LoginCookieScheme, new ClaimsPrincipal(identity), new AuthenticationProperties
             {
                 IsPersistent = true,
-                ExpiresUtc = DateTimeOffset.UtcNow + IdentityAuthentication.LoginCookieLifetime,
+                ExpiresUtc = clock.GetUtcNow() + IdentityAuthentication.LoginCookieLifetime,
                 AllowRefresh = false,
             });
             return Results.NoContent();

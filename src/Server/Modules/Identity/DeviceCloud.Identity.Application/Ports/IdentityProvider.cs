@@ -8,7 +8,11 @@ public enum SessionStatus { Active = 0, Revoked = 1 }
 
 /// <summary>A Session as the domain sees it (identity.md 2.2). The adapter owns its storage.</summary>
 public sealed record SessionInfo(SessionId Id, SessionKind Kind, UserId UserId, DeviceId? DeviceId, ClientId ClientId,
-    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, SessionStatus Status, string? UserAgent);
+    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, SessionStatus Status, string? UserAgent)
+{
+    /// <summary>Scopes granted to the Session.</summary>
+    public IReadOnlyList<string> Scopes { get; init; } = [];
+}
 
 /// <summary>Filter of Sessions; every property that is set narrows the result. <see cref="ExceptSessionId"/> keeps one out.</summary>
 public sealed record SessionQuery
@@ -36,7 +40,14 @@ public sealed record SessionQuery
 /// Session does not exist yet. <c>ValidateSession</c> needs it for a Device Session (<c>SessionId == Device.CredentialId</c>, issue 0034).
 /// </summary>
 public sealed record SessionSubject(UserId UserId, GlobalRole Role, SessionKind Kind, DeviceId? DeviceId, ClientId ClientId,
-    string SecurityStamp, SessionId? Session = null);
+    string SecurityStamp, SessionId? Session = null)
+{
+    /// <summary>
+    /// Version of the password that was verified, only for the subject of a login cookie: a later change of the password (not a
+    /// rehash of the same one) leaves the cookie worthless, although an own change keeps the Security Stamp. <c>null</c> for tokens.
+    /// </summary>
+    public string? CredentialVersion { get; init; }
+}
 
 /// <summary>Why a grant or a Session validation was refused. The wire never tells which one (anti-enumeration).</summary>
 public enum GrantDenialReason
@@ -77,7 +88,11 @@ public sealed record DeviceLinkRedemption(string? Code, string? DeviceName, stri
 /// <summary>An OAuth client as the authorization server reports it.</summary>
 public sealed record OAuthClientDescriptor(ClientId ClientId, string DisplayName, OAuthClientKind Kind,
     IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes, bool RequireConsent, DateTimeOffset CreatedAt,
-    DateTimeOffset? DisabledAt);
+    DateTimeOffset? DisabledAt)
+{
+    /// <summary>The disabling of the client is already in the audit log; until then a retry has to record it.</summary>
+    public bool DisableAudited { get; init; }
+}
 
 public sealed record OAuthClientRegistration(string DisplayName, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes,
     bool RequireConsent);
@@ -100,6 +115,9 @@ public interface IIdentityProvider
 
     /// <summary>Disables the client and revokes its Sessions.</summary>
     Task DisableClientAsync(ClientId clientId, CancellationToken ct);
+
+    /// <summary>Remembers that the disabling of the client has been audited (<see cref="OAuthClientDescriptor.DisableAudited"/>).</summary>
+    Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct);
 
     Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct);
 }

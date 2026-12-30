@@ -194,10 +194,20 @@ public sealed class AndroidClientFlowTests(IdentityDatabaseFixture fixture) : IC
     }
 
     // Escenario: el cliente de primera parte no se modifica
-    [Fact(Skip = "The OAuth clients API (issue 0032, blocked by spike S2) is not implemented: there is no way to edit a client yet. " +
-        "0032 must answer 409 client_is_first_party for devicecloud-android.")]
-    public void Editing_a_first_party_client_is_409_client_is_first_party()
+    [Fact]
+    public async Task Editing_a_first_party_client_is_409_client_is_first_party()
     {
+        await using var host = await StartAsync();
+        var admin = await host.MintAsync("pwa", role: "superadmin");
+
+        var edited = await SendAsync(host, HttpMethod.Patch, $"/api/admin/oauth-clients/{AndroidClient}", new { displayName = "Otro" }, admin);
+        var disabled = await SendAsync(host, HttpMethod.Post, $"/api/admin/oauth-clients/{AndroidClient}/disable", null, admin);
+
+        foreach (var response in new[] { edited, disabled })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("client_is_first_party", (await JsonAsync(response)).GetProperty("code").GetString());
+        }
     }
 
     // Escenario: cuenta dueña al vincular (también al revincular, identity.md §14.3)

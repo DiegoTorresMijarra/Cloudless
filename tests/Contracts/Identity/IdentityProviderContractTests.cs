@@ -29,8 +29,6 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         DeviceRefreshReuseLeeway = TimeSpan.FromSeconds(10),
     };
 
-    private const string ClientsPending = "Issue 0032 (pendiente del spike S2): gestión de clientes OAuth en IIdentityProvider.";
-
     /// <summary>The authorization server of the adapter, started with <see cref="SuiteSettings"/> and an empty store.</summary>
     protected abstract Task<IIdentityProviderTestHarness> CreateHarnessAsync(IdentitySettingsSnapshot settings);
 
@@ -283,9 +281,9 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Equal(1, accepted.Count(s => s == HttpStatusCode.OK));
     }
 
-    // ---------------------------------------------------------------- output face: clients (issue 0032, pending S2)
+    // ---------------------------------------------------------------- output face: clients (issue 0032)
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Registers_a_third_party_client_that_can_start_the_Authorization_Code_flow()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
@@ -295,7 +293,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Contains(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == client.ClientId);
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Updates_the_name_redirect_uris_and_scopes_of_a_client()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
@@ -312,7 +310,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Equal(["https://otro.example.org/cb"], updated.RedirectUris);
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Disabling_a_client_revokes_its_Sessions_and_lists_it_as_disabled()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
@@ -328,7 +326,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Empty(await SessionsAsync(Harness, new SessionQuery { ClientId = client.ClientId, Status = SessionStatus.Active }));
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Lists_the_first_party_clients_too()
     {
         var clients = await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct));
@@ -337,7 +335,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Contains(clients, c => c.ClientId.Value == Harness.DeviceClientId);
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Revoking_by_client_revokes_only_the_Sessions_of_that_client()
     {
         var diego = PwaSubject(Harness);

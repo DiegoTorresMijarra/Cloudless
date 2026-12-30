@@ -70,7 +70,7 @@ public sealed record OAuthClient
     {
         if (string.IsNullOrWhiteSpace(value)
             || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
-            || !string.IsNullOrEmpty(uri.Fragment) || value.Contains('#')
+            || !string.IsNullOrEmpty(uri.Fragment) || value.Contains('#') || value.Contains('*')
             || !string.IsNullOrEmpty(uri.UserInfo))
             throw new IdentityDomainException(DomainErrorCodes.InvalidRedirectUri);
 

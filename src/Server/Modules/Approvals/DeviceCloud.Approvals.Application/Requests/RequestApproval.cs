@@ -136,6 +136,7 @@ public sealed class RequestApproval(
     {
         var details = new Dictionary<string, string>
         {
+            [AuditContextKeys.ApprovalId] = request.Id.ToString(),
             ["operation"] = request.Operation,
             ["paramsHash"] = request.ParamsHash,
             ["credential"] = request.RequesterCredentialId.ToString(),

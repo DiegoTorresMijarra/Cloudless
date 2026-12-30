@@ -17,7 +17,7 @@ namespace DeviceCloud.Mcp;
 /// </summary>
 internal static class McpAuditFilter
 {
-    internal const string Action = "mcp.tool.called";
+    internal const string Action = McpAuditActions.ToolCalled;
 
     /// <summary>Key of <c>context.Items</c>: the token of the time limit, set by <see cref="McpLimitFilter"/>.</summary>
     internal const string TimeLimitItem = "devicecloud.mcp.timeLimit";

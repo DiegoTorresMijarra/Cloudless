@@ -47,7 +47,11 @@ public sealed class CancelApproval(IApprovalRepository repository, IAuditLog aud
             return ApprovalErrorCodes.NotPending;
 
         await audit.RecordAsync(OwnRequest.Audit(time, principal, ApprovalsAuditActions.RequestCancelled, AuditOutcome.Succeeded,
-            request, new Dictionary<string, string> { ["operation"] = request.Operation }), CancellationToken.None);
+            request, new Dictionary<string, string>
+            {
+                [AuditContextKeys.ApprovalId] = request.Id.ToString(),
+                ["operation"] = request.Operation,
+            }), CancellationToken.None);
         return null;
     }
 }

@@ -32,7 +32,7 @@ internal sealed class McpCredentialHandler(IOptionsMonitor<McpCredentialOptions>
     IMeterFactory meters)
     : AuthenticationHandler<McpCredentialOptions>(options, logger, encoder)
 {
-    private const string AccessDenied = "mcp.access.denied";
+    private const string AccessDenied = McpAuditActions.AccessDenied;
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {

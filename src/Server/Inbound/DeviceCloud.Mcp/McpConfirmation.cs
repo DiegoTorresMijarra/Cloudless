@@ -25,7 +25,7 @@ namespace DeviceCloud.Mcp;
 public static class McpConfirmation
 {
     private const string Field = "confirm";
-    private const string Action = "mcp.confirmation.rejected";
+    private const string Action = McpAuditActions.ConfirmationRejected;
 
     /// <param name="shown">
     /// What the text tells the person (name, path, counts). It goes in the hash: if it is no longer the same on the retry,

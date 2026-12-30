@@ -203,7 +203,7 @@ internal sealed class McpLimits : IDisposable
         _rejected.Add(1, new KeyValuePair<string, object?>("limit", limit));
         if (services.GetService<IAuditLog>() is { } audit)
         {
-            await audit.RecordAsync(new AuditRecord(_time.GetUtcNow(), who, "mcp.rate_limited", AuditOutcome.Denied, null, null,
+            await audit.RecordAsync(new AuditRecord(_time.GetUtcNow(), who, McpAuditActions.RateLimited, AuditOutcome.Denied, null, null,
                 new Dictionary<string, string> { ["limit"] = limit }, address), CancellationToken.None);
         }
     }

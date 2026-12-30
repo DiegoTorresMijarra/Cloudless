@@ -1,3 +1,5 @@
+import { ApiError } from '../../core/http/api-error';
+import { scopeRejection } from '../../shared/grants/grant-scope';
 import { Dialog } from '@angular/cdk/dialog';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -470,6 +472,23 @@ describe('ConsentPage', () => {
       const call = await post();
       expect(call.request.body).toEqual(expect.objectContaining({ scopeNodeIds: ['n-photos'], ifMatch: 4 }));
       call.flush({ redirectUri: REDIRECT });
+    });
+
+    it('does not show the old grant as current when the reload after a 412 fails', async () => {
+      await open();
+      await answer(request('x', ['openid'], grant()));
+      await permissions('n-docs', ['token.issue']);
+      (await post()).flush({ code: 'grant_version_mismatch' }, { status: 412, statusText: 'Precondition Failed' });
+      await settle(harness.fixture);
+      await answer({ code: 'internal_error' }, 500);
+      expect(one('consent-current-grant')).toBeNull();
+      expect(element().querySelector('[role="alert"]')?.textContent).toContain('no se ha podido volver a leer');
+    });
+
+    it('says that too many folders were chosen', () => {
+      const folders = Array.from({ length: 51 }, (_, i) => ({ id: `n-${i}`, path: `Casa/${i}` }));
+      const rejected = scopeRejection({ status: 400, code: 'invalid_scope' } as ApiError, { folders, actions: ['read'], requireApproval: false });
+      expect(rejected?.foldersError).toContain('demasiadas carpetas');
     });
 
     it('shows the grant created meanwhile after a 412 of a screen opened without one', async () => {

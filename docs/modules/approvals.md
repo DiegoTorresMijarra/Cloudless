@@ -390,8 +390,8 @@ Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutad
 | `approvals.request.approved` / `approvals.request.rejected` | Decisión (`Details.approvalId`; `approved` lleva `Details.reauthenticated`, Q117) | El dueño (Sesión `Pwa`) |
 | `approvals.request.rejected_by_superadmin` | El superadmin rechaza una solicitud ajena (Q113; `Details`: `approvalId`, dueño, operación, credencial, cliente) | Superadmin (Sesión `Pwa`) |
 | `approvals.request.executed` / `approvals.request.failed` | Fin de la ejecución (`failureCode`) | El dueño |
-| `approvals.request.cancelled` | Por la credencial o por credencial no vigente (`reason`) | La credencial o Sistema |
-| `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada) | Sistema |
+| `approvals.request.cancelled` | Por la credencial (`Details.approvalId`) o por credencial no vigente (`reason`; agregado por pasada, sin `approvalId`) | La credencial o Sistema |
+| `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada; no se encadenan por `approvalId`) | Sistema |
 | `approvals.access.denied` | `403`/`404` en la API de aprobaciones (agregado) | Cualquiera |
 | `approvals.superadmin.access` | El superadmin lee el detalle o la lista con `scope=all` de solicitudes ajenas (agregado por solicitud y ventana, como `storage.superadmin.access`; N17) | Superadmin |
 

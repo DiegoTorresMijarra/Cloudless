@@ -521,7 +521,7 @@ describe('Aprobaciones (issue 0292)', () => {
     await show({
       status: 'rejected',
       rejectedBySuperadmin: true,
-      rejectedBy: { userName: 'x', displayName: 'Eva» y «Ana' },
+      decidedBy: { userName: 'x', displayName: 'Eva» y «Ana', isSuperadmin: true },
       decidedAt: '2026-11-01T10:00:00Z',
       view: { targets: [{ name: 'a» «b' }], principal: { type: 'user', name: 'c» «d', exists: true } },
     });

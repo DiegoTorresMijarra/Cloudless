@@ -9,6 +9,7 @@ import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { FormError } from '../../shared/ui/form-error';
 import { TokenList } from '../../shared/tokens/token-list';
 import {
+import { quoted } from '../../shared/ui/untrusted-text';
   TOKEN_ACTION_LABELS,
   TOKEN_DEFAULT_DAYS,
   TOKEN_KIND_LABELS,
@@ -219,7 +220,7 @@ export class TokensPage {
     if (result === null) return;
     const issued = result.value;
     await this.dialogs.showOneTimeLink({
-      title: $localize`Token «${issued.name}»`,
+      title: $localize`Token ${quoted(issued.name)}:name:`,
       label: $localize`Token`,
       url: issued.token,
       expiresAt: issued.expiresAt,
@@ -233,7 +234,7 @@ export class TokensPage {
 
   protected async revoke(token: TokenSummary): Promise<void> {
     const confirmed = await this.dialogs.confirm({
-      title: $localize`¿Revocar el Token «${token.name}»?`,
+      title: $localize`¿Revocar el Token ${quoted(token.name)}:name:?`,
       message: $localize`Dejará de funcionar en cuanto lo confirmes. No se puede deshacer.`,
       confirmLabel: $localize`Revocar`,
     });
@@ -250,7 +251,7 @@ export class TokensPage {
       const require = !token.requireOutOfBandApproval;
       if (!require) {
         const confirmed = await this.dialogs.confirm({
-          title: $localize`¿Dejar de exigir aprobación fuera de banda en «${token.name}»?`,
+          title: $localize`¿Dejar de exigir aprobación fuera de banda en ${quoted(token.name)}:name:?`,
           message: $localize`Las acciones destructivas podrán confirmarse dentro del cliente de IA, sin pasar por Device Cloud`,
           confirmLabel: $localize`Desactivar`,
         });

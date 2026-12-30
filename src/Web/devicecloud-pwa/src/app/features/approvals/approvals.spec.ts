@@ -41,6 +41,7 @@ describe('Aprobaciones (issue 0292)', () => {
   let user: ReturnType<typeof signal<Me | null>>;
   let gone: (() => void)[];
   let refresh: ReturnType<typeof vi.fn>;
+  let rejections: ReturnType<typeof signal<number>>;
 
   const me = (id: string, role: Me['role'] = 'user'): Me => ({ id, userName: id, displayName: id, role, principalType: 'user' });
 
@@ -48,13 +49,14 @@ describe('Aprobaciones (issue 0292)', () => {
     user = signal<Me | null>(me('ana', role));
     gone = [];
     refresh = vi.fn();
+    rejections = signal(0);
     TestBed.configureTestingModule({
       providers: [
         provideRouter(approvalRoutes),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user, onPersonGone: (l: () => void) => (gone.push(l), () => undefined) } },
-        { provide: ApprovalCounter, useValue: { pending: signal(0), watch: () => undefined, refresh } },
+        { provide: ApprovalCounter, useValue: { pending: signal(0), rejectedBySuperadmin: rejections, watch: () => undefined, refresh } },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -215,20 +217,12 @@ describe('Aprobaciones (issue 0292)', () => {
       expect(text()).toContain('Ha caducado');
     });
 
-    it('cannot approve yet what asks for the password', async () => {
-      await open('/approvals/a1');
-      await show({ requiresReauthentication: true });
-      expect(byId('approve')).toBeNull();
-      expect(byId('reject')).not.toBeNull();
-      expect(text()).toContain('todavía no está disponible');
-    });
-
     it('shows someone else’s to the superadmin with its owner and no buttons', async () => {
       await open('/approvals/a1', 'superadmin');
       await show({ canDecide: false, canReject: true, owner: { userName: 'luis', displayName: 'Luis' } });
       expect(text()).toContain('luis');
       expect(byId('approve')).toBeNull();
-      expect(byId('reject')).toBeNull();
+      expect(byId('reject')).not.toBeNull();
     });
 
     it('shows «No encontrada» and nothing else for a request that is not yours', async () => {
@@ -299,6 +293,206 @@ describe('Aprobaciones (issue 0292)', () => {
       await flush(getDetail(), ...problem(404, 'approval_not_found'));
       if (!first.cancelled) await flush(first, detail());
       expect(byId('summary')).toBeNull();
+    });
+  });
+
+  describe('password (issue 0306)', () => {
+    const REAUTH = '/api/auth/reauthenticate';
+    const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };
+    const field = () => byId<HTMLInputElement>('password');
+    const type = async (value: string) => {
+      field()!.value = value;
+      field()!.dispatchEvent(new Event('input'));
+      await tick();
+    };
+    const submit = async (password = 'clave-secreta') => {
+      await type(password);
+      await click('confirm-approve');
+      return backend.expectOne({ method: 'POST', url: REAUTH });
+    };
+    const ask = async (extra: object = {}) => {
+      await open('/approvals/a1');
+      await show({ ...sensitive, ...extra });
+      await click('approve');
+      await click('understood');
+    };
+    const proof = { reauthProof: 'dc_rp_prueba', expiresAt: '2026-11-01T10:05:00Z' };
+    const post = () => backend.expectOne({ method: 'POST', url: `${LIST}/a1/approve` });
+    const leaked = () =>
+      JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, TestBed.inject(Router).url]) + document.body.innerHTML;
+
+    it('asks for it, gets a proof for this request and approves with it', async () => {
+      const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level));
+      await ask();
+      expect(field()!.type).toBe('password');
+      expect(field()!.autocomplete).toBe('current-password');
+      expect(text() + document.body.textContent).toContain('volver a escribir tu contraseña');
+      expect(byId<HTMLButtonElement>('confirm-approve')!.disabled).toBe(true);
+      everyControlIsNamed();
+      const reauth = await submit();
+      expect(reauth.request.body).toEqual({ password: 'clave-secreta', purpose: 'approval', targetId: 'a1' });
+      expect(field()!.value).toBe('');
+      await flush(reauth, proof);
+      const approval = post();
+      expect(approval.request.body).toEqual({ paramsHash: 'params-1', viewHash: 'view-1', reauthProof: 'dc_rp_prueba' });
+      await flush(approval, { status: 'succeeded' });
+      await show({ ...sensitive, status: 'succeeded', canDecide: false, canReject: false });
+      expect(field()).toBeNull();
+      expect(leaked()).not.toContain('clave-secreta');
+      expect(leaked()).not.toContain('dc_rp_prueba');
+      for (const log of logs) expect(log).not.toHaveBeenCalled();
+    });
+
+    it('does not ask for it where it is not needed', async () => {
+      await open('/approvals/a1');
+      await show();
+      await click('approve');
+      expect(field()).toBeNull();
+    });
+
+    it('says «Contraseña incorrecta», empties the field and approves nothing', async () => {
+      await ask();
+      await flush(await submit('mala'), ...problem(400, 'invalid_current_password'));
+      expect(byId('password-error')!.textContent).toContain('Contraseña incorrecta');
+      expect(field()!.value).toBe('');
+      backend.expectNone(`${LIST}/a1/approve`);
+    });
+
+    it('closes the dialog when the account is locked, with the wait of the server', async () => {
+      await ask();
+      (await submit()).flush({ code: 'account_locked', retryAfterSeconds: 601 }, { status: 403, statusText: 'x' });
+      await tick();
+      expect(field()).toBeNull();
+      expect(text()).toContain('Tu cuenta está bloqueada temporalmente; vuelve a intentarlo en 11 minutos');
+      backend.expectNone(`${LIST}/a1/approve`);
+    });
+
+    it('on reauthentication_invalid asks again with an empty field, and does not reuse the proof', async () => {
+      await ask();
+      await flush(await submit(), proof);
+      await flush(post(), ...problem(403, 'reauthentication_invalid'));
+      expect(byId('password-error')!.textContent).toContain('Vuelve a escribir tu contraseña para aprobar');
+      expect(field()!.value).toBe('');
+      expect(byId<HTMLInputElement>('understood')!.checked).toBe(false);
+      backend.expectNone(`${LIST}/a1/approve`);
+      backend.expectNone(REAUTH);
+    });
+
+    it.each([
+      ['approval_not_pending', 409],
+      ['approval_stale', 409],
+      ['approval_version_mismatch', 412],
+    ])('on %s drops the proof, reloads and asks for the password again', async (code, status) => {
+      await ask();
+      await flush(await submit(), proof);
+      await flush(post(), ...problem(status, code));
+      await show(sensitive);
+      backend.expectNone(`${LIST}/a1/approve`);
+      await click('approve');
+      expect(field()!.value).toBe('');
+    });
+
+    it('does not send the proof again after a lost connection', async () => {
+      await ask();
+      await flush(await submit(), proof);
+      post().error(new ProgressEvent('error'));
+      await tick();
+      await show(sensitive);
+      backend.expectNone(`${LIST}/a1/approve`);
+      expect(text()).toContain('Se perdió la conexión');
+    });
+
+    it('empties and closes on cancel, and drops the answer still coming', async () => {
+      await ask();
+      const reauth = await submit();
+      await click('cancel-decision');
+      expect(field()).toBeNull();
+      if (!reauth.cancelled) await flush(reauth, proof);
+      backend.expectNone(`${LIST}/a1/approve`);
+    });
+
+    it.each([
+      ['the account changes', () => user.set(me('luis'))],
+      ['the Session is lost', () => user.set(null)],
+    ])('closes and approves nothing when %s', async (_, change) => {
+      await ask();
+      const reauth = await submit();
+      const input = field()!;
+      input.value = 'resto';
+      change();
+      await tick();
+      expect(field()).toBeNull();
+      expect(input.value).toBe('');
+      if (!reauth.cancelled) await flush(reauth, proof);
+      backend.expectNone(`${LIST}/a1/approve`);
+    });
+
+    it('closes when the screen changes to another request', async () => {
+      await ask();
+      const reauth = await submit();
+      await TestBed.inject(Router).navigateByUrl('/approvals/a2');
+      await tick();
+      expect(field()).toBeNull();
+      if (!reauth.cancelled) await flush(reauth, proof);
+      backend.expectNone(`${LIST}/a1/approve`);
+      backend.expectOne(`${LIST}/a2`);
+    });
+  });
+
+  describe('superadmin rejections (issue 0306)', () => {
+    const by = { userName: 'root', displayName: 'Raíz', isSuperadmin: true };
+    const rejected = { status: 'rejected', canDecide: false, rejectedBySuperadmin: true, decidedBy: by, decidedAt: '2026-11-02T10:00:00Z' };
+    const ACK = `${LIST}/a1/acknowledge`;
+
+    it('lets the superadmin reject another’s, warning, without password', async () => {
+      await open('/approvals/a1', 'superadmin');
+      await show({ canDecide: false, requiresReauthentication: true, owner: { userName: 'luis', displayName: 'Luis' } });
+      await click('reject');
+      expect(document.body.textContent).toContain('no ejecuta nada');
+      expect(document.body.textContent).toContain('el superadmin rechazó su solicitud');
+      expect(byId('password')).toBeNull();
+      await click('confirm-reject');
+      await flush(backend.expectOne(`${LIST}/a1/reject`), null, { status: 204, statusText: 'No Content' });
+      await show({ ...rejected, canReject: false, owner: { userName: 'luis', displayName: 'Luis' } });
+      expect(text()).toContain('Rechazada');
+      expect(byId('approve')).toBeNull();
+      backend.expectNone(ACK);
+    });
+
+    it('tells the owner who rejected it and acknowledges once per visit', async () => {
+      await open('/approvals/a1');
+      await show({ ...rejected, canReject: false });
+      expect(text()).toContain('Rechazada por el superadmin «Raíz» el ');
+      await flush(backend.expectOne({ method: 'POST', url: ACK }), null, { status: 204, statusText: 'No Content' });
+      expect(refresh).toHaveBeenCalled();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tick();
+      for (const read of backend.match(`${LIST}/a1`)) await flush(read, detail({ ...rejected, canReject: false }));
+      backend.expectNone(ACK);
+    });
+
+    it('stays quiet when acknowledge fails and tries on the next visit', async () => {
+      await open('/approvals/a1');
+      await show({ ...rejected, canReject: false });
+      await flush(backend.expectOne(ACK), ...problem(500, 'internal_error'));
+      expect(text()).not.toContain('Algo ha fallado');
+      await TestBed.inject(Router).navigateByUrl('/approvals');
+      backend.expectOne((r) => r.url === LIST);
+      await TestBed.inject(Router).navigateByUrl('/approvals/a1');
+      await tick();
+      await show({ ...rejected, canReject: false });
+      backend.expectOne(ACK);
+    });
+
+    it('announces them on the list and marks them', async () => {
+      await open('/approvals');
+      rejections.set(2);
+      await flush(backend.expectOne((r) => r.url === LIST), { items: [{ ...detail(), ...rejected }], nextCursor: null });
+      expect(byId('superadmin-rejections')!.textContent).toContain('El superadmin rechazó 2 solicitudes de tus IA');
+      expect(byId('approval-row')!.textContent).toContain('Rechazada por el superadmin');
+      rejections.set(0);
+      await tick();
+      expect(byId('superadmin-rejections')).toBeNull();
     });
   });
 

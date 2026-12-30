@@ -15,6 +15,7 @@ export class ApprovalCounter {
   private readonly document = inject(DOCUMENT);
   private readonly count = signal(0);
   readonly pending = this.count.asReadonly();
+  readonly rejectedBySuperadmin = signal(0).asReadonly();
 
   private userId: string | null = null;
   private request: Subscription | null = null;

@@ -78,4 +78,12 @@ describe('ApprovalCounter (issue 0292)', () => {
     backend.expectOne(URL).flush(null, { status: 500, statusText: 'x' });
     expect(counter.pending()).toBe(2);
   });
+
+  it('keeps the unseen rejections of the superadmin apart and forgets them with the account (issue 0306)', () => {
+    counter.watch('u1');
+    backend.expectOne(URL).flush({ pending: 1, rejectedBySuperadmin: 2 });
+    expect(counter.rejectedBySuperadmin()).toBe(2);
+    counter.watch(null);
+    expect(counter.rejectedBySuperadmin()).toBe(0);
+  });
 });

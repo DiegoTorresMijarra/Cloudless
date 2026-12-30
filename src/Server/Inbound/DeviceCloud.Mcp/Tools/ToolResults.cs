@@ -85,11 +85,8 @@ public static class ToolResults
         return error;
     }
 
-    public static CallToolResult NotImplemented() => Error(McpErrorCodes.NotImplemented);
-
     private static string MessageOf(string code) => code switch
     {
-        McpErrorCodes.NotImplemented => "Esta herramienta todavía no está disponible.",
         McpErrorCodes.InvalidArguments => "Hay argumentos que faltan o no son válidos.",
         McpErrorCodes.InternalError => "Se ha producido un error interno.",
         McpErrorCodes.RateLimited => "Se ha superado un límite de uso. Vuelve a intentarlo más tarde.",

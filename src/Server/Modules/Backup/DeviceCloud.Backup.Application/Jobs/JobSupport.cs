@@ -229,7 +229,7 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
     {
         var details = new Dictionary<string, string> { ["revision"] = job.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture), ["name"] = job.Name };
         if (extra is not null) foreach (var (k, v) in extra) details[k] = v;
-        return audit.RecordAsync(new AuditRecord(Now, AuditPrincipal.User(principal.UserId), action, AuditOutcome.Succeeded, job.DeviceRootNodeId.Value, job.Id.Value,
+        return audit.RecordAsync(new AuditRecord(Now, ActorOf(principal), action, AuditOutcome.Succeeded, job.DeviceRootNodeId.Value, job.Id.Value,
             details, sourceAddress), ct);
     }
 

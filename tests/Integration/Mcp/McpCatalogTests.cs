@@ -77,18 +77,6 @@ public sealed class McpCatalogTests(IdentityDatabaseFixture fixture) : IClassFix
     }
 
     [Fact]
-    public async Task A_skeleton_tool_answers_not_implemented()
-    {
-        await using var mcp = await McpHost.StartAsync(fixture);
-        await using var client = await McpTestHarness.ConnectAsync(mcp.Host);
-
-        var result = await client.CallToolAsync("restore_from_trash", new Dictionary<string, object?> { ["nodeId"] = Guid.NewGuid() });
-
-        Assert.True(result.IsError);
-        Assert.Equal("not_implemented", result.StructuredContent?.GetProperty("code").GetString());
-    }
-
-    [Fact]
     public void The_tools_that_never_execute_are_marked_ApprovalOnly()
     {
         var marked = typeof(McpAdapter).Assembly.GetTypes()

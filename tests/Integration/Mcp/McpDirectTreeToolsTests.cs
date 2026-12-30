@@ -30,7 +30,7 @@ public sealed class McpDirectTreeToolsTests(IdentityDatabaseFixture fixture) : I
 
         Assert.False(result.IsError ?? false, result.StructuredContent?.GetRawText());
         Assert.Equal("Facturas", Text(result, "name"));
-        Assert.Equal("Active", await w.StateAsync(result.StructuredContent!.Value.GetProperty("nodeId").GetGuid()));
+        Assert.Equal("active", await w.StateAsync(result.StructuredContent!.Value.GetProperty("nodeId").GetGuid()));
         Assert.Empty(w.Asked);
         Assert.Equal(0, await w.RequestsAsync());
         Assert.Contains("mcpCallId", await w.AuditDetailsAsync("storage.node.created"));
@@ -93,7 +93,7 @@ public sealed class McpDirectTreeToolsTests(IdentityDatabaseFixture fixture) : I
         var result = await RestoreAsync(client, w.Folder);
 
         Assert.False(result.IsError ?? false, result.StructuredContent?.GetRawText());
-        Assert.Equal("Active", await w.StateAsync(w.Folder));
+        Assert.Equal("active", await w.StateAsync(w.Folder));
         Assert.Empty(w.Asked);
         Assert.Equal(0, await w.RequestsAsync());
         Assert.Contains("Token", await w.AuditPrincipalsAsync("storage.node.restored"));
@@ -112,8 +112,8 @@ public sealed class McpDirectTreeToolsTests(IdentityDatabaseFixture fixture) : I
         var result = await RestoreAsync(client, w.Folder, "2024 bis");
 
         Assert.False(result.IsError ?? false, result.StructuredContent?.GetRawText());
-        Assert.Equal("Active", await w.StateAsync(taken));
-        Assert.Equal("Active", await w.StateAsync(w.Folder));
+        Assert.Equal("active", await w.StateAsync(taken));
+        Assert.Equal("active", await w.StateAsync(w.Folder));
     }
 
     [Fact]
@@ -124,6 +124,6 @@ public sealed class McpDirectTreeToolsTests(IdentityDatabaseFixture fixture) : I
         await w.TrashAsync(w.Folder);
 
         Assert.Equal("node_action_denied", Text(await RestoreAsync(client, w.Folder), "code"));
-        Assert.Equal("Trashed", await w.StateAsync(w.Folder));
+        Assert.Equal("trashed", await w.StateAsync(w.Folder));
     }
 }

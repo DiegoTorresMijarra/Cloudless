@@ -43,7 +43,7 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
     }
 
     [Fact]
-    public async Task With_a_real_credential_no_tool_of_the_catalogue_runs_anything_yet()
+    public async Task With_a_real_credential_no_tool_of_the_catalogue_runs_without_its_arguments()
     {
         await using var w = await WorldAsync();
 
@@ -51,7 +51,7 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
 
         Assert.NotEmpty(tools);
         foreach (var tool in tools.Where(t => t.Name is not ("list_roots" or "storage_usage" or "backup_status"))) // implemented, no arguments needed
-            Assert.Contains(Code(await w.CallAsync(tool.Name, [])), (string[])["not_implemented", "invalid_arguments", "node_not_found"]);
+            Assert.Contains(Code(await w.CallAsync(tool.Name, [])), (string[])["invalid_arguments", "node_not_found"]);
     }
 
     [Theory]

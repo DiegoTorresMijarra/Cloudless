@@ -25,7 +25,7 @@ public sealed class MoveNodeApprovalEndToEndTests(IdentityDatabaseFixture fixtur
         var response = await ApproveAsync(w, request.Id, detail);
 
         Assert.DoesNotContain("pablo", request.Summary, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("1 persona más", request.Summary);
+        Assert.Contains("al pedirlo, lo iba a ver 1 persona más", request.Summary);
         Assert.Equal("pablo", detail.GetProperty("view").GetProperty("newReaders")[0].GetProperty("userName").GetString());
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var done = await DetailAsync(w, request.Id);

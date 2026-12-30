@@ -315,7 +315,7 @@ public class WriteInlineFileTests
         var view = (await RestoreOp().DescribeAsync(Person, parameters, default)).Content;
         Assert.IsType<ApprovalExecution.Succeeded>(await RestoreOp().ExecuteAsync(Person, parameters, default));
 
-        Assert.Equal("Restaurar una Versión anterior de «notas.txt» de «Familia»: se perderá 1 Versión anterior", ok.Summary);
+        Assert.Equal("Restaurar una Versión anterior de «notas.txt» de «Familia»: al pedirlo se iba a perder 1 Versión anterior", ok.Summary);
         Assert.Contains("Se perderá 1 Versión anterior de «notas.txt»", view.GetProperty("warnings")[0].GetString());
         Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.VersionRestored && r.Outcome == AuditOutcome.Succeeded);
     }

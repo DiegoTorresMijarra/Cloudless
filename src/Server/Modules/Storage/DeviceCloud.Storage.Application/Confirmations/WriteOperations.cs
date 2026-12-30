@@ -50,7 +50,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
                 var quoted = DisplayText.Quote(file.Name.Value);
                 summary = plan.Replaces
                     ? $"Sustituir el contenido de {quoted}: la carpeta no guarda Versiones y el contenido actual se perderá"
-                    : $"Guardar una Versión nueva de {quoted}" + (plan.Lost.Count > 0 ? $": {ApprovalTexts.Losing(plan.Lost.Count)}" : "");
+                    : $"Guardar una Versión nueva de {quoted}" + (plan.Lost.Count > 0 ? $": {ApprovalTexts.LosingWhenAsked(plan.Lost.Count)}" : "");
             }
             else
             {
@@ -225,7 +225,7 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
                 return new ApprovalPreparation.Rejected(NodeErrorCodes.DeviceRootReadOnlyForAi);
             var target = await describe.DescribeVersionTargetAsync(requester, node, version, null, ct);
             var summary = $"Restaurar una Versión anterior de {DisplayText.Quote(target.File.Name)} de {DisplayText.Quote(target.File.SpaceName)}"
-                + (lost > 0 ? $": {ApprovalTexts.Losing(lost)}" : "");
+                + (lost > 0 ? $": {ApprovalTexts.LosingWhenAsked(lost)}" : "");
             return new ApprovalPreparation.Ok([node], await FingerprintAsync(parameters, ct), summary);
         }
         catch (NodeException e)
@@ -333,6 +333,11 @@ internal static class ApprovalTexts
     public static string Losing(int lost) => lost == 1
         ? "se perderá 1 Versión anterior"
         : $"se perderán {lost.ToString(CultureInfo.InvariantCulture)} Versiones anteriores";
+
+    /// <summary>For the stored summary, which outlives the count: it says when it was true.</summary>
+    public static string LosingWhenAsked(int lost) => lost == 1
+        ? "al pedirlo se iba a perder 1 Versión anterior"
+        : $"al pedirlo se iban a perder {lost.ToString(CultureInfo.InvariantCulture)} Versiones anteriores";
 
     public static string Warning(int lost, string fileName) => $"S{Losing(lost)[1..]} de {DisplayText.Quote(fileName)}";
 

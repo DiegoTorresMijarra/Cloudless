@@ -101,7 +101,7 @@ public class MoveNodeApprovalTests
 
         var prepared = Assert.IsType<ApprovalPreparation.Ok>(await Sut().PrepareAsync(_lucia, Move(), default));
 
-        Assert.Equal("Mover «Fotos» a «Compartido»; lo podrán ver 2 personas más", prepared.Summary);
+        Assert.Equal("Mover «Fotos» a «Compartido»; al pedirlo, lo iban a ver 2 personas más", prepared.Summary);
         var seenByTheAi = JsonSerializer.Serialize(prepared);
         Assert.DoesNotContain("zz-reader", seenByTheAi);
         Assert.DoesNotContain("Secreto", seenByTheAi);
@@ -131,7 +131,7 @@ public class MoveNodeApprovalTests
 
         var prepared = Assert.IsType<ApprovalPreparation.Ok>(await Sut().PrepareAsync(_lucia, Move(), default));
 
-        Assert.EndsWith("; lo podrá ver 1 persona más", prepared.Summary);
+        Assert.EndsWith("; al pedirlo, lo iba a ver 1 persona más", prepared.Summary);
     }
 
     [Fact]

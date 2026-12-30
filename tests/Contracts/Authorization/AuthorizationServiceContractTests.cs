@@ -310,7 +310,7 @@ public abstract class AuthorizationServiceContractTests
     public async Task An_OAuth_session_without_a_grant_reaches_nothing(string action)
     {
         var none = Principal("lucia", SessionKind.OAuthClient);
-        var empty = none with { Scope = new TokenScope([], []) };
+        var empty = none with { SessionId = Guid.NewGuid(), Scope = new TokenScope([], []) };
         var service = await CreateAsync(World);
         var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
 
@@ -625,6 +625,8 @@ public abstract class AuthorizationServiceContractTests
         var service = await CreateAsync(World);
         var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
         var ids = World.Nodes.Select(n => n.Id).Append(World.UnknownNode).ToList();
+        // The batch leaves its decisions in the cache of its service: what is expected comes from another one.
+        var individual = await CreateAsync(World);
 
         var principals = new[]
         {
@@ -642,7 +644,7 @@ public abstract class AuthorizationServiceContractTests
             Assert.Equal(ids.Count, batch.Count);
             foreach (var id in ids)
             {
-                var expected = await service.AuthorizeAsync(principal, action, id, Ct);
+                var expected = await individual.AuthorizeAsync(principal, action, id, Ct);
                 Assert.True(batch.TryGetValue(id, out var actual), $"{principal.Type}/{principal.SessionKind} {action}: node {id} is missing");
                 Assert.Equal(expected, actual);
             }

@@ -92,12 +92,15 @@ internal static class McpTwoLayer
         var approvals = services.GetRequiredService<IApprovalsFacade>();
         var asTask = McpTasks.Declared(context);
         var requested = await approvals.RequestAsync(principal, operation, parameters, callId, ct, asTask);
-        if (asTask && requested is RequestApprovalResult.Created { Approval: var opened })
-            McpTasks.Deliver(context, opened.Id, opened.CreatedAt);
         // A request first answered synchronously never turns into a task (mcp.md 5.7).
-        else if (asTask && requested is RequestApprovalResult.Existing { Approval: var repeated }
-            && await approvals.GetForRequesterAsync(principal, repeated.Id, ct) is { DeliveredAsTask: true } known)
-            McpTasks.Deliver(context, known.ApprovalId, known.CreatedAt);
+        var delivered = requested switch
+        {
+            RequestApprovalResult.Created created => created.Approval,
+            RequestApprovalResult.Existing { DeliveredAsTask: true } existing => existing.Approval,
+            _ => null,
+        };
+        if (asTask && delivered is not null)
+            McpTasks.Deliver(context, delivered.Id, delivered.CreatedAt);
 
         return requested switch
         {

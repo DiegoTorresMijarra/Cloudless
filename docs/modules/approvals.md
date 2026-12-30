@@ -216,7 +216,7 @@ public interface IApprovalsFacade      // la usan el adaptador MCP y la API REST
 {
     Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
                                              string? mcpCallId, CancellationToken ct, bool deliverAsTask = false); // deliverAsTask: Q114, §6.7
-    // RequestApprovalResult = Created(ApprovalSummary) | Existing(ApprovalSummary) | Rejected(code) | TooMany(retryAfter)
+    // RequestApprovalResult = Created(ApprovalSummary) | Existing(ApprovalSummary, deliveredAsTask) | Rejected(code) | TooMany(retryAfter)
     Task<RequesterApproval?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
     // RequesterApproval = {approvalId, operation, status, fechas, result redactado, failureCode, deliveredAsTask}; null si no es suya
     // CancelResult = Cancelled | NotPending | NotFound

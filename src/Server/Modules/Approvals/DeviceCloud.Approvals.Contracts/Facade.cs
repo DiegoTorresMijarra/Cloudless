@@ -56,7 +56,8 @@ public abstract record RequestApprovalResult
 {
     public sealed record Created(ApprovalSummary Approval) : RequestApprovalResult;
 
-    public sealed record Existing(ApprovalSummary Approval) : RequestApprovalResult;
+    /// <param name="DeliveredAsTask">The first call of the request was answered with an MCP task.</param>
+    public sealed record Existing(ApprovalSummary Approval, bool DeliveredAsTask = false) : RequestApprovalResult;
 
     public sealed record Rejected(string Code) : RequestApprovalResult
     {

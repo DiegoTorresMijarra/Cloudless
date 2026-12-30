@@ -245,7 +245,7 @@ public sealed partial class OAuthClientFlowTests
 
         Assert.Equal((true, "rate_limited"), (third.Error, third.Code));
         Assert.InRange(third.RetryAfter!.Value, 1, 60);
-        Assert.Equal("not_implemented", (await CallAsync(client, "list_roots")).Code);
+        Assert.False((await CallAsync(client, "list_roots")).Error);
         Assert.Equal([("Token", "expensive_calls_per_minute")], await RateLimitedEntriesAsync(host));
     }
 
@@ -291,7 +291,7 @@ public sealed partial class OAuthClientFlowTests
         var free = await CallAsync(client, "list_roots");
         for (var i = 0; i < 50 && free.Code == "rate_limited"; i++)
             free = await CallAsync(client, "list_roots"); // the release runs after the tool ends
-        Assert.Equal("not_implemented", free.Code);
+        Assert.False(free.Error);
     }
 
     [Fact]
@@ -312,7 +312,7 @@ public sealed partial class OAuthClientFlowTests
 
         Assert.Equal((true, "busy"), (busy.Error, busy.Code));
         Assert.NotNull(busy.RetryAfter);
-        Assert.Equal("not_implemented", cheap.Code);
+        Assert.False(cheap.Error);
         Assert.Equal("not_implemented", (await CallAsync(second, "search_files", Search())).Code);
     }
 

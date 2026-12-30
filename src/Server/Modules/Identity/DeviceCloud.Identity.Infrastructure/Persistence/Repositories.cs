@@ -88,8 +88,14 @@ internal sealed class UserRepository(IdentityDbContext db) : IUserRepository
 
     public Task UpdateAsync(User user, CancellationToken ct) => PersistenceErrors.SaveUpdateAsync(db, user, ct);
 
-    public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) =>
-        db.UserCredentials.FirstOrDefaultAsync(c => c.UserId == userId && c.Kind == CredentialKind.Password, ct);
+    public async Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct)
+    {
+        // One already tracked by this scope is reread, not returned as it was: the caller asks what is stored now.
+        if (db.ChangeTracker.Entries<UserCredential>().FirstOrDefault(e => e.Entity.UserId == userId && e.Entity.Kind == CredentialKind.Password)
+            is { State: EntityState.Unchanged } tracked)
+            await tracked.ReloadAsync(ct);
+        return await db.UserCredentials.FirstOrDefaultAsync(c => c.UserId == userId && c.Kind == CredentialKind.Password, ct);
+    }
 
     public async Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct)
     {
@@ -137,10 +143,11 @@ internal sealed class UserLockoutStore(IdentityDbContext db) : IUserLockoutStore
         };
     }
 
-    public async Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, string expectedSecret, DateTimeOffset now, CancellationToken ct)
     {
         var updated = await db.Users
-            .Where(u => u.Id == id && u.Status == UserStatus.Active && (u.LockoutEndsAt == null || u.LockoutEndsAt <= now))
+            .Where(u => u.Id == id && u.Status == UserStatus.Active && (u.LockoutEndsAt == null || u.LockoutEndsAt <= now)
+                && db.UserCredentials.Any(c => c.UserId == u.Id && c.Kind == CredentialKind.Password && c.Secret == expectedSecret))
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.FailedLoginCount, 0).SetProperty(u => u.LockoutEndsAt, (DateTimeOffset?)null), ct);
         await RefreshTrackedAsync(id, ct);
         return updated == 1;

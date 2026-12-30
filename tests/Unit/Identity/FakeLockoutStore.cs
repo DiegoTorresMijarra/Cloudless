@@ -27,7 +27,7 @@ internal sealed class FakeLockoutStore(Func<UserId, User?> find) : IUserLockoutS
         return Task.FromResult(user.RegisterFailedLogin(now, lockoutDuration) ? FailedLoginOutcome.LockedNow : FailedLoginOutcome.Counted);
     }
 
-    public Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct)
+    public Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, string expectedSecret, DateTimeOffset now, CancellationToken ct)
     {
         Before("succeeded");
         if (find(id) is not { Status: UserStatus.Active } user || user.IsLockedOut(now)) return Task.FromResult(false);

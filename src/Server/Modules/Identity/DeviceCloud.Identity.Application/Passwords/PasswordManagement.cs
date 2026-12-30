@@ -45,9 +45,11 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
             return new ChangePasswordResult(IdentityErrorCodes.PasswordPolicyViolation, outcome.Reasons);
 
         // Conditional on the account not being locked now: a concurrent lockout wins and nothing changes.
-        if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
+        var attempt = await PasswordAttempts.RegisterSuccessAsync(users, lockout, hasher, credential, verification, currentPassword!, now, ct);
+        if (attempt.Outcome != VerifiedOutcome.Registered)
             return Failed(IdentityErrorCodes.InvalidCurrentPassword);
         // Conditional on the hash still being the verified one: a reset confirmed meanwhile wins and the old password is no longer current.
+        credential = attempt.Credential;
         var verified = credential.Secret;
         credential.ChangePassword(hasher.Hash(outcome.Normalized!), now);
         if (!await users.TryReplacePasswordSecretAsync(credential, verified, ct))

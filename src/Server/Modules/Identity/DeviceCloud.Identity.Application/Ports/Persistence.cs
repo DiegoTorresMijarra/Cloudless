@@ -39,6 +39,7 @@ public interface IUserRepository
     /// <summary>Optimistic concurrency by <c>RowVersion</c>; the user must have been read through this repository's scope. Throws <see cref="IdentityConcurrencyException"/>.</summary>
     Task UpdateAsync(User user, CancellationToken ct);
 
+    /// <summary>Always what is stored now, also when the scope had already read it.</summary>
     Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct);
     Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct);
 
@@ -78,9 +79,10 @@ public interface IUserLockoutStore
 
     /// <summary>
     /// A correct password: resets the counter and an expired lockout, conditional on the user being Active and not locked at
-    /// <paramref name="now"/>. <c>false</c> if a concurrent request locked (or deactivated) the user first: the login must be refused.
+    /// <paramref name="now"/> and on the stored password hash still being <paramref name="expectedSecret"/>, in one statement.
+    /// <c>false</c> if a concurrent request locked or deactivated the user, or replaced the hash, first.
     /// </summary>
-    Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct);
+    Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, string expectedSecret, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>Ends the lockout and resets the counter in one update, whatever else changed concurrently.</summary>
     Task UnlockAsync(UserId id, CancellationToken ct);

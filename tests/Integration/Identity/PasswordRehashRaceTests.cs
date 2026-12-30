@@ -83,8 +83,7 @@ public sealed class PasswordRehashRaceTests(IdentityDatabaseFixture fixture) : I
                 using var json = JsonDocument.Parse(e.DetailsJson);
                 var root = json.RootElement;
                 return (root.GetProperty("outcome").GetString()!,
-                    root.TryGetProperty("details", out var details) && details.TryGetProperty("reason", out var reason) ? reason.GetString()
-                        : root.TryGetProperty("reason", out reason) ? reason.GetString() : null);
+                    root.GetProperty("data").TryGetProperty("reason", out var reason) ? reason.GetString() : null);
             }).ToList();
         }
 
@@ -206,10 +205,10 @@ public sealed class PasswordRehashRaceTests(IdentityDatabaseFixture fixture) : I
         return json.RootElement.GetProperty("code").GetString()!;
     }
 
-    /// <summary>A real reset: an administrator issues the link and somebody accepts it.</summary>
+    /// <summary>A real reset: the superadmin issues the link and somebody accepts it.</summary>
     private static async Task ResetAsync(Seeded s)
     {
-        var admin = await s.Host.MintAsync("pwa", userId: Guid.NewGuid(), sessionId: Guid.NewGuid(), role: "admin");
+        var admin = await s.Host.MintAsync("pwa", userId: Guid.NewGuid(), sessionId: Guid.NewGuid(), role: "superadmin");
         using var issue = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/users/{s.UserId}/password-reset");
         issue.Headers.Authorization = new("Bearer", admin);
         var issued = await s.Host.Client().SendAsync(issue);
@@ -243,7 +242,7 @@ public sealed class PasswordRehashRaceTests(IdentityDatabaseFixture fixture) : I
         Assert.Equal("invalid_credentials", await CodeAsync(response));
         Assert.False(response.Headers.Contains("Set-Cookie"));
         Assert.Empty(await s.AuditAsync("identity.login.succeeded"));
-        Assert.Equal(("failed", "bad_password"), (await s.AuditAsync("identity.login.failed"))[^1]);
+        Assert.Equal(("Failed", "bad_password"), (await s.AuditAsync("identity.login.failed"))[^1]);
         Assert.Equal(failuresBefore, await s.FailedLoginCountAsync());
     }
 
@@ -262,7 +261,7 @@ public sealed class PasswordRehashRaceTests(IdentityDatabaseFixture fixture) : I
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("invalid_current_password", await CodeAsync(response));
         Assert.Empty(await s.AuditAsync("identity.reauthentication.succeeded"));
-        Assert.Equal(("failed", "bad_password"), (await s.AuditAsync("identity.reauthentication.failed"))[^1]);
+        Assert.Equal(("Failed", "bad_password"), (await s.AuditAsync("identity.reauthentication.failed"))[^1]);
     }
 
     [Fact]

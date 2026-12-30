@@ -666,6 +666,16 @@ describe('failed executions (issue 0292)', () => {
   });
 
 
+  describe('what came of it (issue 0292)', () => {
+    it('links to the interrupted request that was the same and shows the final name', async () => {
+      await open('/approvals/a1');
+      await show({ similarInterrupted: { id: 'a0', at: '2026-11-01T09:00:00Z' }, status: 'succeeded', result: { nodeId: 'n-1', finalName: 'informe (2).txt\u202e' } });
+      expect(byId<HTMLAnchorElement>('similar-link')!.getAttribute('href')).toBe('/approvals/a0');
+      expect(byId('final-name')!.textContent!.trim()).toBe('Nombre final: informe (2).txt');
+    });
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

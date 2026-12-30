@@ -255,7 +255,9 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         result.StructuredContent is { } content && content.TryGetProperty(property, out var value) ? value.GetString() : null;
 
     /// <summary>Space "Casa" of ana: a folder with two files, the first with two Versions, and an empty folder beside it.</summary>
-    private async Task<World> WorldAsync(string folderName = "2024")
+    private Task<World> WorldAsync(string folderName = "2024") => WorldAsync(fixture, folderName);
+
+    internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, string folderName)
     {
         var mcp = await McpHost.StartAsync(fixture, harness: false);
         await SeedUserAsync(mcp.Host, "root", IdentityRole.Superadmin);
@@ -280,7 +282,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         return world;
     }
 
-    private sealed class World(IdentityDatabaseFixture fixture, McpHost mcp, string bearer, Guid user) : IAsyncDisposable
+    internal sealed class World(IdentityDatabaseFixture fixture, McpHost mcp, string bearer, Guid user) : IAsyncDisposable
     {
         private readonly List<McpClient> _clients = [];
 

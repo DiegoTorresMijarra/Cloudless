@@ -126,17 +126,14 @@ public sealed partial class OAuthClientFlowTests
 
     // A revocation that only got as far as marking the grant, or a Session issued while it ran.
     [Fact]
-    public async Task With_the_grant_marked_revoked_a_surviving_Session_refreshes_into_a_token_that_is_rejected()
+    public async Task With_the_grant_marked_revoked_a_surviving_Session_cannot_refresh()
     {
         await using var host = await StartAsync();
         var granted = await GrantedAsync(host);
         Assert.True(await MarkRevokedAsync(host, granted.Grant));
 
         var response = await RefreshAsync(host, granted.ClientId, granted.Refresh);
-        if (response.StatusCode == HttpStatusCode.OK)
-            Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(host, (await JsonAsync(response)).GetProperty("access_token").GetString()!));
-        else
-            await AssertInvalidGrantAsync(response);
+        await AssertInvalidGrantAsync(response);
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(host, granted.Access));
     }
 
@@ -150,8 +147,7 @@ public sealed partial class OAuthClientFlowTests
         var response = await browser.GetAsync(AuthorizeUrl(granted.ClientId, Https, GrantScopes, challenge));
         var code = Query(response.Headers.Location!, "code")!;
 
-        await WithAsync<RevokeClientGrant, bool>(host,
-            u => u.ExecuteAsync(granted.Grant.Id.Value, granted.Diego, "user_request", null, CancellationToken.None));
+        Assert.True(await MarkRevokedAsync(host, granted.Grant)); // only the grant: the authorization of the code stays valid
 
         await AssertInvalidGrantAsync(await TokenAsync(host, CodeGrant(granted.ClientId, Https, code, verifier)));
     }
@@ -266,5 +262,19 @@ public sealed partial class OAuthClientFlowTests
         Assert.NotEmpty(logs.Messages);
         var node = Assert.Single(granted.Grant.Scope.ScopeNodeIds).ToString();
         Assert.DoesNotContain(logs.Messages, m => m.Contains(node, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // A revocation left halfway: the grant is marked and the OpenIddict authorization is still valid.
+    [Fact]
+    public async Task A_remembered_approval_without_a_live_grant_asks_again_and_no_code_is_issued()
+    {
+        await using var host = await StartAsync();
+        var granted = await GrantedAsync(host);
+        using var browser = await SignedInAsync(host, "diego");
+        Assert.True(await MarkRevokedAsync(host, granted.Grant));
+
+        await ConsentRequiredAsync(browser, AuthorizeUrl(granted.ClientId, Https, GrantScopes, Pkce().Challenge));
+        var silent = await browser.GetAsync(AuthorizeUrl(granted.ClientId, Https, GrantScopes, Pkce().Challenge) + "&prompt=none");
+        Assert.Equal("consent_required", Query(silent.Headers.Location!, "error"));
     }
 }

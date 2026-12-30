@@ -516,6 +516,21 @@ describe('Aprobaciones (issue 0292)', () => {
     });
   });
 
+  it('quotes foreign names so that they cannot close the quotes (mid-epic review)', async () => {
+    await open('/approvals/a1');
+    await show({
+      status: 'rejected',
+      rejectedBySuperadmin: true,
+      rejectedBy: { userName: 'x', displayName: 'Eva» y «Ana' },
+      decidedAt: '2026-11-01T10:00:00Z',
+      view: { targets: [{ name: 'a» «b' }], principal: { type: 'user', name: 'c» «d', exists: true } },
+    });
+    expect(text()).toContain('«a› ‹b»');
+    expect(text()).toContain('«c› ‹d»');
+    expect(text()).toContain('«Eva› y ‹Ana»');
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

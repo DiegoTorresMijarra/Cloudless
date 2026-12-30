@@ -21,3 +21,8 @@ export function untrustedText(value: string, maxGraphemes: number): string {
   }
   return result;
 }
+
+/** Someone else's text between quotes, as `DisplayText.Quote` of the server does. */
+export function quoted(value: string, maxGraphemes = Infinity): string {
+  return `«${untrustedText(value, maxGraphemes)}»`;
+}

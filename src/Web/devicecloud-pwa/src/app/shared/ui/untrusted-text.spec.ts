@@ -1,4 +1,4 @@
-import { untrustedText } from './untrusted-text';
+import { quoted, untrustedText } from './untrusted-text';
 
 describe('untrustedText', () => {
   it('removes control and format characters, bidirectional ones included', () => {
@@ -22,5 +22,16 @@ describe('untrustedText', () => {
 
   it('keeps markup as plain text', () => {
     expect(untrustedText('<img src=x onerror=alert(1)>', 60)).toBe('<img src=x onerror=alert(1)>');
+  });
+});
+
+describe('invisible characters and quoting (mid-epic review)', () => {
+  it.each([0x061c, 0x00ad, 0xe0000, 0xe0001, 0xe0002, 0xe001f, 0xe0020, 0xe007f])('removes U+%i', (codePoint) => {
+    expect(untrustedText(`a${String.fromCodePoint(codePoint)}b`, 60)).toBe('ab');
+  });
+
+  it('quotes so that the text cannot close the quotes around it', () => {
+    expect(quoted('Fotos» y todo «lo demás')).toBe('«Fotos› y todo ‹lo demás»');
+    expect(quoted('a\u00ad\n»')).toBe('«a ›»');
   });
 });

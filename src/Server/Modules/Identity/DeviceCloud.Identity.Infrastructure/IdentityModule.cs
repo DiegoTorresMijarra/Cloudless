@@ -135,6 +135,9 @@ public static class IdentityModule
         services.AddSingleton<IIdentityMaintenanceLock, IdentityMaintenanceLock>();
         services.AddScoped<PurgeReauthenticationProofs>();
         services.AddScoped<ITokenStore, TokenStore>();
+        services.AddScoped<IClientGrantRepository, ClientGrantRepository>();
+        services.AddScoped<DeviceCloud.Identity.Application.Clients.RevokeClientGrant>();
+        services.AddScoped<DeviceCloud.Identity.Application.Clients.RevokeSessionsWithoutGrant>();
         services.AddScoped<IUserDeactivationStore, UserDeactivationStore>();
         services.AddSingleton<ISecretGenerator, SecretGenerator>();
         services.AddScoped<RegisterOAuthClient>();
@@ -147,6 +150,7 @@ public static class IdentityModule
         services.AddScoped<ValidateToken>();
         services.AddScoped<ListTokens>();
         services.AddScoped<RevokeToken>();
+        services.AddScoped<UpdateToken>();
         return services;
     }
 }

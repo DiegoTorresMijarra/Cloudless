@@ -12,7 +12,10 @@ namespace DeviceCloud.Identity.Application.Tokens;
 
 /// <summary>A Token as listings show it: never the secret nor the hash.</summary>
 public sealed record TokenSummary(Guid Id, string Name, string Kind, string Prefix, IReadOnlyList<Guid> ScopeNodeIds, IReadOnlyList<string> ScopeActions,
-    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? LastUsedAt, DateTimeOffset? RevokedAt);
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? LastUsedAt, DateTimeOffset? RevokedAt)
+{
+    public bool RequireOutOfBandApproval { get; init; }
+}
 
 public sealed record ListTokensResult(IReadOnlyList<TokenSummary>? Tokens, string? ErrorCode)
 {
@@ -61,7 +64,8 @@ public sealed class ListTokens(IUserRepository users, ITokenStore tokens, IAudit
 
         var found = await tokens.ListAsync(new TokenQuery(new UserId(owner), includeRevoked, 0, UserManagementSupport.MaxListed), ct);
         return new ListTokensResult([.. found.Select(t => new TokenSummary(t.Id.Value, t.Name, IssueToken.KindName(t.Kind), t.Prefix.Value, t.Scope.ScopeNodeIds,
-            [.. t.Scope.ScopeActions.Select(a => a.Value)], t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.RevokedAt))], null);
+            [.. t.Scope.ScopeActions.Select(a => a.Value)], t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.RevokedAt)
+            { RequireOutOfBandApproval = t.RequireOutOfBandApproval })], null);
     }
 }
 
@@ -118,6 +122,41 @@ public sealed class RevokeToken(IUserRepository users, ITokenStore tokens, IIden
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.TokenRevoked, AuditOutcome.Succeeded, null,
             token.Id.Value, new Dictionary<string, string> { ["prefix"] = token.Prefix.Value, ["owner"] = token.OwnerUserId.Value.ToString() }, sourceAddress), ct);
         await events.PublishAsync(new TokenRevoked(token.Id.Value, token.OwnerUserId.Value), ct);
+        return new RevokeTokenResult(null);
+    }
+}
+
+/// <summary><c>PATCH /api/tokens/{id}</c>: only the owner changes a Token; to anybody else it does not exist.</summary>
+public sealed class UpdateToken(IUserRepository users, ITokenStore tokens, IAuditLog audit, TimeProvider clock)
+{
+    private const string Operation = "token.update";
+
+    public async Task<RevokeTokenResult> ExecuteAsync(Guid actorUserId, Guid tokenId, bool requireOutOfBandApproval, string? sourceAddress,
+        CancellationToken ct)
+    {
+        var actor = await UserManagementSupport.ActiveActorAsync(users, actorUserId, ct);
+        var token = actor is null ? null : await tokens.FindByIdAsync(new TokenId(tokenId), ct);
+        if (token is null || token.OwnerUserId != actor!.Id || token.IsRevoked)
+        {
+            await AccessDenied.RecordAsync(audit, clock, actorUserId, IdentityErrorCodes.TokenNotFound, Operation, tokenId, sourceAddress, ct);
+            return new RevokeTokenResult(IdentityErrorCodes.TokenNotFound);
+        }
+
+        token.SetRequireOutOfBandApproval(requireOutOfBandApproval);
+        try
+        {
+            await tokens.UpdateAsync(token, ct);
+        }
+        catch (IdentityConcurrencyException)
+        {
+            return new RevokeTokenResult(IdentityErrorCodes.ConcurrentUpdate);
+        }
+
+        await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.TokenUpdated,
+            AuditOutcome.Succeeded, null, token.Id.Value, new Dictionary<string, string>
+            {
+                ["requireOutOfBandApproval"] = token.RequireOutOfBandApproval ? "true" : "false",
+            }, sourceAddress), ct);
         return new RevokeTokenResult(null);
     }
 }

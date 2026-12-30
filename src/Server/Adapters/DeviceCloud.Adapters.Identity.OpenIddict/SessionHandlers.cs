@@ -119,6 +119,14 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants,
         if (decision is GrantDecision.Granted granted)
         {
             principal.SetClaim(IdentityClaims.Role, granted.Subject.Role.ToString().ToLowerInvariant());
+            if (granted.Subject.Grant is { } grant)
+            {
+                // The scope of this request is the one stored now, never one carried by the token.
+                principal.SetClaim(IdentityClaims.ClientId, subject.ClientId.Value);
+                principal.SetClaims(IdentityClaims.ScopeNode, [.. grant.Scope.ScopeNodeIds.Select(n => n.ToString())]);
+                principal.SetClaims(IdentityClaims.ScopeAction, [.. grant.Scope.ScopeActions.Select(a => a.Value)]);
+                principal.SetClaim(IdentityClaims.RequireOutOfBandApproval, grant.RequireOutOfBandApproval ? "true" : null);
+            }
             return;
         }
 

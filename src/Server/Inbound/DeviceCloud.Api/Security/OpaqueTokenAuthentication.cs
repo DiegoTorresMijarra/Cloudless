@@ -52,6 +52,12 @@ internal sealed class OpaqueTokenHandler(IOptionsMonitor<AuthenticationSchemeOpt
         };
         claims.AddRange(principal.Scope!.ScopeNodeIds.Select(n => new Claim(IdentityClaims.ScopeNode, n.ToString())));
         claims.AddRange(principal.Scope.ScopeActions.Select(a => new Claim(IdentityClaims.ScopeAction, a)));
+        if (principal.RequireOutOfBandApproval)
+            claims.Add(new Claim(IdentityClaims.RequireOutOfBandApproval, "true"));
+        if (principal.CredentialExpiresAt is { } expires)
+            claims.Add(new Claim(IdentityClaims.CredentialExpiresAt, expires.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+        if (principal.TokenKind is { } kind)
+            claims.Add(new Claim(IdentityClaims.TokenKind, kind.ToString()));
         var identity = new ClaimsIdentity(claims, Scheme.Name);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
     }

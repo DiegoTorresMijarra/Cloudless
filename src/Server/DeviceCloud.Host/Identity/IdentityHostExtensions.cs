@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Host.Settings;
 using DeviceCloud.Jobs.Maintenance;
 using System.Reflection;
@@ -64,6 +65,9 @@ public static class IdentityHostExtensions
             o.DataProtectionCertificatePath = builder.Configuration[CertificatePathKey] is { Length: > 0 } path ? path : DataProtectionCertificateLoader.DefaultPath;
             o.DataProtectionPreviousCertificatePaths = builder.Configuration.GetSection(PreviousCertificatePathsKey).Get<string[]>() ?? [];
         });
+        // After the oidc_* migrations: closes the third-party Sessions that have no grant (issue 0259).
+        if (applyMigrations)
+            builder.Services.AddHostedService<ClientGrantMigrationHostedService>();
         builder.Services.AddCurrentPrincipalAccessor();
         builder.Services.AddAuthentication(ApiAuthenticationScheme)
             .AddPolicyScheme(ApiAuthenticationScheme, "Device Cloud API", o =>
@@ -171,6 +175,18 @@ internal sealed class InstallationCodeHostedService(
 internal sealed class IdentityMigrationHostedService(IdentityMigrator migrator) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken) => migrator.MigrateAsync(cancellationToken);
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary><c>grant_migration</c>: third-party Sessions issued before grants existed are closed before the Host serves.</summary>
+internal sealed class ClientGrantMigrationHostedService(IServiceScopeFactory scopes) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<RevokeSessionsWithoutGrant>().ExecuteAsync(cancellationToken);
+    }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

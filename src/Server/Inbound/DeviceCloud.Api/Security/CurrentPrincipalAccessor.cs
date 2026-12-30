@@ -59,7 +59,17 @@ public static class CurrentPrincipalMapper
         // dc_role is informative: the authorization re-reads the role from the database (issue 0024). Unknown means least privilege.
         var role = MapRole(user);
 
-        return new CurrentPrincipal(type, principalId, userId, role, Scope: null, sessionId, kind);
+        if (kind != SessionKind.OAuthClient)
+            return new CurrentPrincipal(type, principalId, userId, role, Scope: null, sessionId, kind);
+
+        // A third-party client is never unlimited: without the claims of a live grant its scope is empty.
+        if (ScopeOf(user) is not { } scope) return null;
+        return new CurrentPrincipal(type, principalId, userId, role, scope, sessionId, kind)
+        {
+            ClientId = user.FindFirstValue(IdentityClaims.ClientId),
+            GrantId = Guid.TryParse(user.FindFirstValue(IdentityClaims.GrantId), out var grant) ? grant : null,
+            RequireOutOfBandApproval = user.HasClaim(IdentityClaims.RequireOutOfBandApproval, "true"),
+        };
     }
 
     /// <summary>An opaque Token (issue 0030): the Token is the principal, its owner the User, and it has no Session.</summary>
@@ -67,15 +77,26 @@ public static class CurrentPrincipalMapper
     {
         if (!Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var tokenId)) return null;
 
+        if (ScopeOf(user) is not { } scope) return null;
+
+        return new CurrentPrincipal(PrincipalType.Token, tokenId, ownerId, MapRole(user), scope, SessionId: null, SessionKind: null)
+        {
+            TokenKind = Enum.TryParse<TokenCredentialKind>(user.FindFirstValue(IdentityClaims.TokenKind), out var tokenKind) ? tokenKind : null,
+            CredentialExpiresAt = DateTimeOffset.TryParse(user.FindFirstValue(IdentityClaims.CredentialExpiresAt),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var expires) ? expires : null,
+            RequireOutOfBandApproval = user.HasClaim(IdentityClaims.RequireOutOfBandApproval, "true"),
+        };
+    }
+
+    private static TokenScope? ScopeOf(ClaimsPrincipal user)
+    {
         var nodes = new List<Guid>();
         foreach (var raw in user.FindAll(IdentityClaims.ScopeNode).Select(c => c.Value))
         {
             if (!Guid.TryParse(raw, out var node)) return null;
             nodes.Add(node);
         }
-
-        return new CurrentPrincipal(PrincipalType.Token, tokenId, ownerId, MapRole(user), new TokenScope(nodes,
-            [.. user.FindAll(IdentityClaims.ScopeAction).Select(c => c.Value)]), SessionId: null, SessionKind: null);
+        return new TokenScope(nodes, [.. user.FindAll(IdentityClaims.ScopeAction).Select(c => c.Value)]);
     }
 
     // dc_role is informative for Sessions (the authorization re-reads it); for Tokens the handler writes the current one. Unknown means least privilege.

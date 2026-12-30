@@ -16,6 +16,8 @@ internal static class SessionClaims
     /// <summary>Name of the authorization property that stores the Device of a Device Session.</summary>
     public const string DeviceProperty = "dc_device";
 
+    public const string GrantProperty = "dc_grant";
+
     public static string KindName(SessionKind kind) => kind switch
     {
         SessionKind.Pwa => IdentityClaims.KindPwa,
@@ -55,7 +57,10 @@ internal static class SessionClaims
         // The role carried by a code, a token or the cookie is informative: ValidateSession returns the current one.
         _ = Enum.TryParse<GlobalRole>(principal.FindFirst(IdentityClaims.Role)?.Value, ignoreCase: true, out var role);
         DeviceId? device = Guid.TryParse(principal.FindFirst(IdentityClaims.Device)?.Value, out var deviceId) ? new DeviceId(deviceId) : null;
-        subject = new SessionSubject(new UserId(userId), role, kind, device, new ClientId(clientId), stamp, SessionOf(principal));
+        subject = new SessionSubject(new UserId(userId), role, kind, device, new ClientId(clientId), stamp, SessionOf(principal))
+        {
+            GrantId = Guid.TryParse(principal.FindFirst(IdentityClaims.GrantId)?.Value, out var grant) ? grant : null,
+        };
         return true;
     }
 
@@ -76,6 +81,9 @@ internal static class SessionClaims
         identity.AddClaim(new Claim(IdentityClaims.SecurityStamp, subject.SecurityStamp).SetDestinations(OpenIddictConstants.Destinations.AccessToken));
         if (subject.DeviceId is { } device)
             identity.AddClaim(new Claim(IdentityClaims.Device, device.Value.ToString()).SetDestinations(OpenIddictConstants.Destinations.AccessToken));
+
+        if (subject.GrantId is { } grantId)
+            identity.AddClaim(new Claim(IdentityClaims.GrantId, grantId.ToString()).SetDestinations(OpenIddictConstants.Destinations.AccessToken));
 
         var principal = new ClaimsPrincipal(identity);
         principal.SetScopes(scopes);

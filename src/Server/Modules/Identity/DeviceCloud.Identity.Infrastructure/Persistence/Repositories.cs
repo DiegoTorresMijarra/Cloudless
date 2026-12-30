@@ -387,3 +387,75 @@ public sealed class ReauthenticationProofRepository(IdentityDbContext db) : IRea
             .Take(limit)
             .ExecuteDeleteAsync(ct);
 }
+
+internal sealed class ClientGrantRepository(IdentityDbContext db) : IClientGrantRepository
+{
+    public Task<ClientGrant?> GetAsync(ClientGrantId id, CancellationToken ct) =>
+        db.ClientGrants.AsNoTracking().SingleOrDefaultAsync(g => g.Id == id, ct);
+
+    public Task<ClientGrant?> GetActiveAsync(UserId userId, string clientId, CancellationToken ct) =>
+        db.ClientGrants.AsNoTracking().SingleOrDefaultAsync(g => g.UserId == userId && g.ClientId == clientId && g.RevokedAt == null, ct);
+
+    public async Task<IReadOnlyList<ClientGrant>> ListActiveByUserAsync(UserId userId, CancellationToken ct) =>
+        await db.ClientGrants.AsNoTracking().Where(g => g.UserId == userId && g.RevokedAt == null).OrderBy(g => g.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ClientGrant>> ListActiveByClientAsync(string clientId, CancellationToken ct) =>
+        await db.ClientGrants.AsNoTracking().Where(g => g.ClientId == clientId && g.RevokedAt == null).OrderBy(g => g.Id).ToListAsync(ct);
+
+    public async Task<bool> AddAsync(ClientGrant grant, CancellationToken ct)
+    {
+        db.ClientGrants.Add(grant);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException e) when (PersistenceErrors.IsUniqueViolation(e, "ux_client_grants_live"))
+        {
+            return false;
+        }
+        finally
+        {
+            PersistenceErrors.Detach(db, grant);
+        }
+    }
+
+    public async Task<bool> UpdateIfVersionAsync(ClientGrant grant, int expectedVersion, CancellationToken ct)
+    {
+        var entry = db.ClientGrants.Update(grant);
+        entry.Property(g => g.Version).OriginalValue = expectedVersion;
+        // Revocation does not move the version: these columns must never be written back from a stale read.
+        entry.Property(g => g.RevokedAt).IsModified = false;
+        entry.Property(g => g.RevokedByUserId).IsModified = false;
+        entry.Property(g => g.LastUsedAt).IsModified = false;
+        try
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.SaveChangesAsync(ct);
+            // The row is now locked by the update: a concurrent revocation is either visible here or waits for the commit.
+            if (await db.ClientGrants.AsNoTracking().AnyAsync(g => g.Id == grant.Id && g.RevokedAt != null, ct))
+                return false;
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+        finally
+        {
+            PersistenceErrors.Detach(db, grant);
+        }
+    }
+
+    public async Task<bool> RevokeAsync(ClientGrantId id, UserId by, DateTimeOffset now, CancellationToken ct) =>
+        await db.ClientGrants.Where(g => g.Id == id && g.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, now).SetProperty(g => g.RevokedByUserId, by), ct) == 1;
+
+    public async Task TouchLastUsedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct)
+    {
+        var threshold = now - TimeSpan.FromMinutes(1);
+        await db.ClientGrants.Where(g => g.Id == id && (g.LastUsedAt == null || g.LastUsedAt <= threshold))
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.LastUsedAt, now), ct);
+    }
+}

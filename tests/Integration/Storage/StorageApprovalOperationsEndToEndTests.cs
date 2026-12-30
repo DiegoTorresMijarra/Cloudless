@@ -36,6 +36,8 @@ public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixtu
         await using var scope = w.Host.Factory.Services.CreateAsyncScope();
         var entry = Assert.Single(await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
             .Where(e => e.Action == "storage.node.trashed").ToListAsync());
+        // The approver, not the AI credential that asked, which acts for the same user.
+        Assert.Equal(("user", (Guid?)w.User), (entry.PrincipalType.ToLowerInvariant(), entry.PrincipalId));
         Assert.Equal(w.User, entry.PrincipalUserId);
         Assert.Contains(request.Id.ToString(), System.Text.Json.JsonSerializer.Serialize(entry.DetailsJson));
     }

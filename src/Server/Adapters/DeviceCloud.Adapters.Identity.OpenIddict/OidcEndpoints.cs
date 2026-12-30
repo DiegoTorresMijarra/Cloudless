@@ -294,7 +294,12 @@ internal static class OidcEndpoints
     private static async Task<IResult> UserInfo(HttpContext http, GetCurrentUser currentUser)
     {
         var result = await http.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-        if (!result.Succeeded || result.Principal is null || !Guid.TryParse(result.Principal.GetClaim(Claims.Subject), out var id))
+        if (result.Principal is not null && SessionClaims.IsForMcp(result.Principal))
+            return Results.Challenge(
+                new AuthenticationProperties(new Dictionary<string, string?> { [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InvalidToken }),
+                [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+        if (!result.Succeeded || result.Principal is null
+            || !Guid.TryParse(result.Principal.GetClaim(Claims.Subject), out var id))
             return Results.Challenge(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
         var user = await currentUser.ExecuteAsync(id, http.RequestAborted);

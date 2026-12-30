@@ -106,6 +106,12 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants,
             context.Reject(Errors.InvalidToken, "The token is not a Session of this server.");
             return;
         }
+        // A token issued for the MCP resource is never a credential of the REST API (identity.md 15.3); /mcp arrives with 0265.
+        if (SessionClaims.IsForMcp(principal))
+        {
+            context.Reject(Errors.InvalidToken, "The token is for the MCP resource.");
+            return;
+        }
         // A third-party client reaches the API only with dc.api: signing the user in (openid) is not access to their data.
         if (subject.Kind == SessionKind.OAuthClient && !principal.HasScope(FirstPartyClients.ApiScope))
         {

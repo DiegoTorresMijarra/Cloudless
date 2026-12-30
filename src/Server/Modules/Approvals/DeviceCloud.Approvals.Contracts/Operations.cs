@@ -22,6 +22,12 @@ public interface IApprovalOperation
 
     bool RequiresReauthentication => false;
 
+    /// <summary>How many requests of this operation a credential may have pending; null, only the general limits.</summary>
+    int? MaxPendingPerCredential => null;
+
+    /// <summary>The code of the request over <see cref="MaxPendingPerCredential"/>.</summary>
+    string? TooManyPendingCode => null;
+
     /// <summary>Validates the request with the AI principal and describes its targets.</summary>
     Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct);
 

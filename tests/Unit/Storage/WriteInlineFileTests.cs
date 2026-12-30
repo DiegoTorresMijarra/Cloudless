@@ -266,6 +266,14 @@ public class WriteInlineFileTests
     }
 
     [Fact]
+    public void The_write_operation_declares_its_own_pending_limit()
+    {
+        IApprovalOperation operation = WriteOp();
+
+        Assert.Equal((2, "write_too_many_pending"), (operation.MaxPendingPerCredential, operation.TooManyPendingCode));
+    }
+
+    [Fact]
     public async Task The_write_operation_refuses_a_missing_Blob_a_DeviceRoot_and_malformed_parameters()
     {
         var parameters = await Staged("a.txt", "x", "fail");

@@ -42,6 +42,9 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
     public Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct) =>
         Task.FromResult(Pending(credentialId, ownerUserId).Count());
 
+    public Task<int> CountPendingOfOperationAsync(Guid credentialId, string operation, CancellationToken ct) =>
+        Task.FromResult(Pending(credentialId, null).Count(x => x.Operation == operation));
+
     public Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct)
     {
         Items.Add(request);
@@ -230,6 +233,8 @@ internal sealed class NoopOperation : IApprovalOperation
 
     public string Operation { get; set; } = "test.noop";
     public bool RequiresReauthentication { get; set; }
+    public int? MaxPendingPerCredential { get; set; }
+    public string? TooManyPendingCode { get; set; }
     public Action? Describing { get; set; }
     public ApprovalOperationKind Kind => ApprovalOperationKind.ApprovalOnly;
     public string? RejectWith { get; set; }

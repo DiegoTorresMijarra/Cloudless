@@ -138,6 +138,22 @@ public class RequestApprovalTests
         Assert.Contains(new ApprovalExpired(first.Approval.Id, Owner), _events.Published);
     }
 
+    [Fact]
+    public async Task An_operation_limit_rejects_with_its_code_without_counting_repeated_or_expired_requests()
+    {
+        (_noop.MaxPendingPerCredential, _noop.TooManyPendingCode) = (2, "noop_too_many_pending");
+        await Ask("""{"x":1}""");
+        await Ask("""{"x":2}""");
+
+        Assert.IsType<RequestApprovalResult.Existing>(await Ask("""{"x":1}"""));
+        Assert.Equal("noop_too_many_pending", Assert.IsType<RequestApprovalResult.Rejected>(await Ask("""{"x":3}""")).Code);
+        Assert.Equal(2, _repository.Items.Count);
+        Assert.IsType<RequestApprovalResult.Created>(await Ask("""{"x":3}""", Ai with { PrincipalId = Guid.NewGuid() }));
+
+        _time.Now = Ten.AddHours(1);
+        Assert.IsType<RequestApprovalResult.Created>(await Ask("""{"x":4}"""));
+    }
+
     public static TheoryData<CurrentPrincipal, string> NotAiCredentials => new()
     {
         { new CurrentPrincipal(PrincipalType.User, Owner, Owner, GlobalRole.User, null, Session, SessionKind.Pwa), "interactive_session_not_allowed" },

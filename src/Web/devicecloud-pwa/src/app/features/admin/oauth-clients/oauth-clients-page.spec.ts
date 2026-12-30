@@ -463,4 +463,100 @@ describe('OAuthClientsPage', () => {
       expect(byId('oauth-client-created')).toBeNull();
     });
   });
+
+  describe('MCP scope (issue 0309)', () => {
+    const box = (prefix: string, scope: string) =>
+      element().querySelector<HTMLInputElement>(`[id="${prefix}-client-scope-${scope}"]`);
+    const scopesError = (prefix: string) =>
+      element().querySelector(`[id="${prefix}-client-scopes-error"]`)?.textContent ?? '';
+    const TOGETHER = 'dc.api y dc.mcp no pueden ir juntos';
+
+    it('offers dc.mcp, explained and not selected by default', async () => {
+      await open([]);
+      expect(box('new', 'dc.mcp')?.checked).toBe(false);
+      expect(box('new', 'dc.api')?.checked).toBe(true);
+      expect(box('new', 'dc.mcp')!.closest('label')!.textContent).toContain(
+        'Usar Device Cloud como herramienta de una IA',
+      );
+    });
+
+    it('warns about dc.mcp with dc.api before sending, unchecking nothing', async () => {
+      await open([]);
+      await click(box('new', 'dc.mcp')!);
+      expect(scopesError('new')).toContain(TOGETHER);
+      await fill('claude.ai', 'https://claude.ai/cb');
+      backend.expectNone(URL_);
+      expect(box('new', 'dc.mcp')!.checked).toBe(true);
+      expect(box('new', 'dc.api')!.checked).toBe(true);
+
+      await click(box('new', 'dc.api')!);
+      expect(scopesError('new')).toBe('');
+      submit(harness.fixture);
+      await settle(harness.fixture);
+      const post = backend.expectOne(URL_);
+      expect(post.request.body.allowedScopes).toEqual([
+        'openid',
+        'profile',
+        'offline_access',
+        'dc.mcp',
+      ]);
+      post.flush({ clientId: 'c-3' }, { status: 201, statusText: 'Created' });
+      await settle(harness.fixture);
+      await list([]);
+    });
+
+    it('keeps dc.mcp of an edited client when something else is saved', async () => {
+      await open([client({ clientId: 'c-4', allowedScopes: ['openid', 'dc.mcp'] })]);
+      await click(rows()[0].querySelector('button')!);
+      expect(box('edit', 'dc.mcp')?.checked).toBe(true);
+      expect(box('edit', 'dc.api')?.checked).toBe(false);
+      expect(box('edit', 'dc.mcp')!.closest('label')!.textContent).toContain(
+        'herramienta de una IA',
+      );
+      type(harness.fixture, '#edit-client-name', 'Renamed');
+      element()
+        .querySelector('#edit-client-name')!
+        .closest('form')!
+        .dispatchEvent(new Event('submit'));
+      await settle(harness.fixture);
+      const patch = backend.expectOne(`${URL_}/c-4`);
+      expect(patch.request.body.allowedScopes).toEqual(['openid', 'dc.mcp']);
+      patch.flush({});
+      await settle(harness.fixture);
+      await list([]);
+    });
+  });
+
+  describe('confidential registration without an answer (issue 0309)', () => {
+    const MAYBE = 'Puede que se haya registrado';
+
+    async function send(kind: 'public' | 'confidential') {
+      await open([PWA]);
+      await click(element().querySelector<HTMLElement>(`#new-client-type-${kind}`)!);
+      await fill('claude.ai', 'https://claude.ai/cb');
+      return backend.expectOne(URL_);
+    }
+
+    it.each([
+      ['the network is down', 0],
+      ['the gateway times out', 504],
+    ])('reads the list again and says so when %s', async (_name, status) => {
+      const post = await send('confidential');
+      if (status === 0) post.error(new ProgressEvent('error'));
+      else post.flush(null, { status, statusText: 'Gateway Timeout' });
+      await settle(harness.fixture);
+      await list([PWA, WEB]);
+      expect(rows()).toHaveLength(2);
+      expect(element().textContent).toContain(MAYBE);
+      expect(element().textContent).toContain('su secreto se ha perdido');
+    });
+
+    it('does not say it for a public client', async () => {
+      const post = await send('public');
+      post.error(new ProgressEvent('error'));
+      await settle(harness.fixture);
+      expect(element().textContent).toContain('No se puede conectar con el servidor');
+      expect(element().textContent).not.toContain(MAYBE);
+    });
+  });
 });

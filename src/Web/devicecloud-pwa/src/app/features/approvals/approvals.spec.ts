@@ -21,7 +21,7 @@ function detail(extra: object = {}) {
     operation: 'storage.trash_node',
     status: 'pending',
     summary: 'Enviar a la papelera la carpeta «Fotos»',
-    requester: { kind: 'Token', label: 'agente' },
+    requester: { kind: 'token', label: 'agente' },
     createdAt: '2026-11-01T10:00:00Z',
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     view: { targets: [{ role: 'target', kind: 'folder', name: 'Fotos', path: 'Casa/Fotos', fileCount: 12 }] },
@@ -110,6 +110,16 @@ describe('Aprobaciones (issue 0292)', () => {
       expect(rows()[0]).toContain('Caduca');
       expect(byId('scope-all')).toBeNull();
       everyControlIsNamed();
+    });
+
+    it.each([
+      ['token', 'Token de IA'],
+      ['clientGrant', 'Cliente OAuth'],
+      ['otraCosa', 'Credencial de IA'],
+    ])('names the requester kind %s in words', async (kind, label) => {
+      await open('/approvals');
+      await flush(request(), { items: [item('a', 'pending', { requester: { kind, label: 'agente' } })] });
+      expect(rows()[0]).toContain(`Lo pide agente (${label})`);
     });
 
     it('explains an empty inbox', async () => {
@@ -238,7 +248,7 @@ describe('Aprobaciones (issue 0292)', () => {
         operation: 'backup.create_job',
         summary: 'Crear un Job con el nombre indicado por la IA',
         aiText: [{ label: 'Nombre', value: 'Aprobado\u202e por el administrador' }],
-        requester: { kind: 'Token', label: '<b>x</b>' },
+        requester: { kind: 'token', label: '<b>x</b>' },
         view: { targets: [{ role: 'target', kind: 'folder', name: '<img src=x onerror=alert(1)>' }], warnings: ['Sin retención'] },
       });
       expect(byId('ai-text')!.textContent).toContain('Texto proporcionado por la IA');
@@ -263,8 +273,18 @@ describe('Aprobaciones (issue 0292)', () => {
         },
         similarInterrupted: { id: 'a0', at: '2026-11-01T09:00:00Z' },
       });
-      for (const part of ['pepe', 'no existe', '2 KB', 'ab12', 'hola', 'eva', 'quedó interrumpida']) expect(text()).toContain(part);
+      for (const part of ['pepe', 'no existe', '2 KB', 'ab12', 'hola', 'eva', 'no se sabe si llegó a completarse']) expect(text()).toContain(part);
       expect(harness.routeNativeElement!.querySelector('[data-highlight]')!.textContent).toContain('share');
+    });
+
+    it.each([
+      ['token', 'Token de IA'],
+      ['clientGrant', 'Cliente OAuth'],
+      ['otraCosa', 'Credencial de IA'],
+    ])('names the requester kind %s in words', async (kind, label) => {
+      await open('/approvals/a1');
+      await show({ requester: { kind, label: 'agente' } });
+      expect(text()).toContain(`Lo pide agente (${label})`);
     });
 
     it.each([

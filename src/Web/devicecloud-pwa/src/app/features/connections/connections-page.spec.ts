@@ -210,4 +210,10 @@ describe('ConnectionsPage (/account/connections, issue 0294)', () => {
     const paths = routes.flatMap((route) => (route.children ?? [route]).map((child) => child.path));
     expect(paths).toContain('account/connections');
   });
+
+  it('paints a connection with the fields the server omits', async () => {
+    await flushList(connection({ lastUsedAt: undefined, nodes: [{ id: 'n-photos', missing: true }] }));
+    expect(text(rows()[0])).toContain('Sin usar todavía');
+    expect(text(rows()[0])).toContain('Ya no existe');
+  });
 });

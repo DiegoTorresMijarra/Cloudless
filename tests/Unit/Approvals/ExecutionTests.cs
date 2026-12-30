@@ -46,6 +46,8 @@ public sealed class ExecutionTests : IExecutionLog
         var approver = Approver();
         request.Approve(Ana, approver.SessionId!.Value, _instance.Id, reauthenticated: false, Now);
         _repository.Items.Add(request);
+        // A copy, as ApproveRequest holds: the stored one only changes through the repository.
+        request = (await _repository.GetAsync(request.Id, CancellationToken.None))!;
         var executor = new ApprovalExecutor(new ApprovalOperations([_operation]), _repository, _identity, _settings, _audit, _context,
             _events, this, _instance, new FakeTime(Now));
         var outcome = await executor.ExecuteAsync(request, approver, new CancellationToken(canceled: true))

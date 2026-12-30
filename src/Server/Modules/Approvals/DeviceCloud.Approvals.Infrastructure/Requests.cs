@@ -5,6 +5,7 @@ using DeviceCloud.Identity.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace DeviceCloud.Approvals.Infrastructure;
 
@@ -33,6 +34,8 @@ public static class ApprovalsUseCases
     {
         services.TryAddScoped<IRequesterLabelSource, NoRequesterLabels>();
         services.AddScoped<IApprovalsFacade, RequestApproval>();
+        services.TryAddSingleton<IExecutionLog, LoggerExecutionLog>();
+        services.AddScoped<IApprovalExecutor, ApprovalExecutor>();
         services.AddScoped<ApproveRequest>();
         services.AddScoped<RejectRequest>();
         services.AddScoped<ListApprovals>();
@@ -42,4 +45,10 @@ public static class ApprovalsUseCases
         services.AddSingleton(new ApprovalsInstance(Guid.CreateVersion7()));
         return services;
     }
+}
+
+internal sealed class LoggerExecutionLog(ILogger<LoggerExecutionLog> logger) : IExecutionLog
+{
+    public void Warn(Guid approvalId, string operation, string problem, string? errorType = null) =>
+        logger.LogWarning("Approval {ApprovalId} ({Operation}): {Problem} {ErrorType}", approvalId, operation, problem, errorType);
 }

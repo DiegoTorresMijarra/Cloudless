@@ -36,8 +36,8 @@ public sealed class DecisionTests
     }
 
     private Task<ApproveResult> Approve(CurrentPrincipal approver, ApprovalRequest request, int? version = 1, string? paramsHash = null,
-        string? viewHash = "view-1", bool executor = true) =>
-        new ApproveRequest(new ApprovalOperations([_operation]), _repository, executor ? [_executor] : [], _events, _audit,
+        string? viewHash = "view-1") =>
+        new ApproveRequest(new ApprovalOperations([_operation]), _repository, _executor, _events, _audit,
                 new ApprovalsInstance(Instance), _time)
             .ExecuteAsync(approver, request.Id, version, paramsHash ?? request.ParamsHash, viewHash, "10.0.0.1", CancellationToken.None);
 
@@ -176,18 +176,6 @@ public sealed class DecisionTests
 
         Assert.Equal(code, result.Code);
         Assert.Empty(_executor.Calls);
-    }
-
-    [Fact]
-    public async Task Without_an_executor_nothing_is_approved()
-    {
-        var request = Add();
-
-        var result = await Approve(Pwa(Ana), request, executor: false);
-
-        Assert.True(result.Unavailable);
-        AssertUntouched(request);
-        Assert.Empty(_audit.Records);
     }
 
     [Fact]

@@ -189,17 +189,4 @@ public sealed class DecisionEndpointTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal(2, stored.Version);
         Assert.Equal(stored.Status == ApprovalStatus.Executing ? 1 : 0, api.Probe.Executions.Count);
     }
-
-    [Fact]
-    public async Task Without_an_executor_the_approval_answers_503_and_stays_pending()
-    {
-        await using var api = await ApprovalApiHost.StartAsync(fixture, executor: false);
-        var users = await SeedAsync(api);
-        var id = (await api.RequestAsync(users.Ana)).Id;
-
-        var response = await api.ApproveAsync(id, users.AnaBearer);
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        await AssertPendingAsync(api, id);
-    }
 }

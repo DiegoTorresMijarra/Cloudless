@@ -20,7 +20,7 @@ public sealed record ApproveResult(string? Code = null, ApprovalView? View = nul
 public sealed class ApproveRequest(
     ApprovalOperations operations,
     IApprovalRepository repository,
-    IEnumerable<IApprovalExecutor> executors,
+    IApprovalExecutor executor,
     IApprovalsEventPublisher events,
     IAuditLog audit,
     ApprovalsInstance instance,
@@ -43,7 +43,6 @@ public sealed class ApproveRequest(
             return new ApproveResult(ApprovalErrorCodes.Stale, view);
 
         // Nothing goes to Executing unless somebody is going to run it.
-        if (executors.LastOrDefault() is not { } executor) return new ApproveResult(Unavailable: true);
 
         // Issue 0304: the password of a sensitive operation is checked here, before the transition.
         var previous = request.Version;

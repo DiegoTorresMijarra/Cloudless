@@ -265,6 +265,13 @@ Reglas transversales:
 7. **Ejecución** con `ExecuteAsync(approver)` dentro del contexto de auditoría con `approvalId` (§8), en una transacción o un único caso de uso y con `Approvals:ExecutionTimeout` (N7). El resultado `Public` se guarda en `ResultJson`; `ShownOnce` solo viaja en esta respuesta y nunca se guarda ni se audita.
 8. `Executing → Succeeded | Failed` (condicional por `Status ∈ {Executing, Interrupted}`). Audita `approvals.request.approved` (con `Details.reauthenticated`) y `approvals.request.executed` o `approvals.request.failed`; publica `ApprovalDecided`.
 
+**Límites de la ejecución (issue 0300).**
+- La desconexión del navegador no cancela nada; solo corta `ExecutionTimeout`, que termina en `Failed(timeout)`. Una excepción de la operación termina en `Failed(execution_failed)`.
+- Una operación que ignora la cancelación se abandona pasado el límite más un margen (el menor entre el propio límite y 5 s): la respuesta dice `executing`, no se guarda ni se audita un desenlace y la solicitud la recoge el trabajo de §6.5 como `Interrupted`. Su resultado tardío no se registra.
+- Si la operación se ejecutó y su resultado no se puede guardar (JSON no canónico o demasiado grande), queda `Succeeded` con `{"unavailable":"result_not_storable"}` y un aviso en el log sin el contenido.
+- Guardar el cierre se intenta 3 veces. Si no se consigue, la solicitud sigue `Executing` hasta que la recoja §6.5 y no se publica el evento; un éxito se responde como `succeeded` (con `ShownOnce`) y un fallo como `executing`.
+- En la auditoría `approvals.request.failed` el código va en `Details.reason`, porque el saneador rechaza claves que contienen `code`.
+
 ### 6.3 Rechazar
 `POST /api/approvals/{id}/reject` con `If-Match`: `Pending → Rejected`, auditado y con evento. Mismos errores que aprobar, salvo los de reautenticación (rechazar nunca la pide).
 

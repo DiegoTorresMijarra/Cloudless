@@ -398,6 +398,77 @@ public class WriteInlineFileTests
     }
 
     /// <summary>Changes something right before the transaction starts: what a concurrent writer would do between the check and the lock.</summary>
+    private static JsonElement Preview(ConfirmationPreview preview, out string question)
+    {
+        var ok = Assert.IsType<ConfirmationPreview.Ok>(preview);
+        question = ok.Question;
+        return ok.Shown;
+    }
+
+    [Theory]
+    [InlineData(true, 3, 3, "Se perderá 1 Versión anterior de «notas.txt»", 1, false)]
+    [InlineData(false, null, 0, "Sustituir el contenido de «notas.txt»: la carpeta no guarda Versiones y el contenido actual se perderá", 1, true)]
+    [InlineData(false, null, 1, "Sustituir el contenido de «notas.txt»: la carpeta no guarda Versiones y el contenido actual se perderá; además, se perderá 1 Versión anterior", 2, true)]
+    [InlineData(true, null, 0, "Guardar una Versión nueva de «notas.txt»", 0, false)]
+    public async Task The_write_question_says_what_is_lost_without_needing_the_Blob(bool enabled, int? maxVersions, int old, string expected, int lost, bool replaces)
+    {
+        Notes(old);
+        Policy(enabled, maxVersions);
+        var parameters = Json(new { parentId = _docs.Id.Value, name = "notas.txt", onConflict = "new_version", sha256 = HashOf("nuevo").Value, size = 5 });
+
+        var shown = Preview(await ((IConfirmableOperation)WriteOp()).PreviewAsync(Ai, parameters, default), out var question);
+
+        Assert.Equal(expected, question);
+        Assert.Equal((expected, lost, replaces), (shown.GetProperty("question").GetString(),
+            shown.GetProperty("affectedVersions").GetInt32(), shown.GetProperty("replaces").GetBoolean()));
+    }
+
+    [Theory]
+    [InlineData(true, 3, "Restaurar una Versión anterior de «notas.txt» de «Familia»: se perderá 1 Versión anterior", 1)]
+    [InlineData(false, null, "Restaurar una Versión anterior de «notas.txt» de «Familia»: la carpeta no guarda Versiones y el contenido actual se perderá", 1)]
+    public async Task The_restore_question_says_what_is_lost(bool enabled, int? maxVersions, string expected, int lost)
+    {
+        var file = Notes(old: enabled ? 3 : 1);
+        Policy(enabled, maxVersions);
+        var parameters = OfVersion(file, await Oldest(file));
+
+        var shown = Preview(await ((IConfirmableOperation)RestoreOp()).PreviewAsync(Ai, parameters, default), out var question);
+
+        Assert.Equal(expected, question);
+        Assert.Equal(lost, shown.GetProperty("affectedVersions").GetInt32());
+    }
+
+    [Fact]
+    public async Task No_question_about_what_an_AI_may_not_write_or_restore()
+    {
+        var file = Notes(old: 1);
+        var restore = OfVersion(file, await Oldest(file));
+        var write = Json(new { parentId = _docs.Id.Value, name = "notas.txt", onConflict = "new_version", sha256 = HashOf("nuevo").Value, size = 5 });
+        MoveDocsUnderADeviceRoot();
+
+        var refused = new[]
+        {
+            await ((IConfirmableOperation)WriteOp()).PreviewAsync(Ai, write, default),
+            await ((IConfirmableOperation)RestoreOp()).PreviewAsync(Ai, restore, default),
+        };
+
+        Assert.All(refused, r => Assert.Equal("device_root_read_only_for_ai", Assert.IsType<ConfirmationPreview.Rejected>(r).Code));
+    }
+
+    [Theory]
+    [InlineData(3, false)]
+    [InlineData(10, true)]
+    public async Task Restoring_without_loss_runs_only_if_nothing_would_be_lost(int maxVersions, bool runs)
+    {
+        var file = Notes(old: 3);
+        Policy(enabled: true, maxVersions);
+
+        var restored = await Management().RestoreWithoutLossAsync(Ai, file.Id.Value, (await Oldest(file)).Id.Value, null, default);
+
+        Assert.Equal(runs, restored is not null);
+        Assert.Equal(runs ? 5 : 4, (await _versions.ListAsync(file.Id, default)).Count);
+    }
+
     private sealed class HookedUnitOfWork(IStorageUnitOfWork inner, Action before) : IStorageUnitOfWork
     {
         public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)

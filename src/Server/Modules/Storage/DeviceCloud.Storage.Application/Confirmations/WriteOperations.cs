@@ -16,7 +16,7 @@ namespace DeviceCloud.Storage.Application.Confirmations;
 /// <c>storage.write_inline_file</c>: <see cref="WriteInlineFile"/> with the content already stored (storage.md 14.1, N9). The parameters are built by
 /// the server from <see cref="WriteInlineFile.StoreAsync"/>, never from a hash that the AI sends.
 /// </summary>
-public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IApprovalOperation
+public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IConfirmableOperation
 {
     /// <summary>The limit of mcp.md 6.3 (N9).</summary>
     public const int MaxPendingPerCredential = 2;
@@ -32,6 +32,9 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
 
     public string Operation => "storage.write_inline_file";
     public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
+
+    public Task<ConfirmationPreview> PreviewAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) =>
+        Task.FromResult<ConfirmationPreview>(new ConfirmationPreview.Rejected("not_implemented"));
 
     public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
     {
@@ -208,10 +211,13 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
 }
 
 /// <summary><c>storage.restore_version</c>: <see cref="VersionManagement.RestoreAsync"/> after its preview.</summary>
-public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, VersionManagement versions) : IApprovalOperation
+public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, VersionManagement versions) : IConfirmableOperation
 {
     public string Operation => "storage.restore_version";
     public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
+
+    public Task<ConfirmationPreview> PreviewAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) =>
+        Task.FromResult<ConfirmationPreview>(new ConfirmationPreview.Rejected("not_implemented"));
 
     public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
     {

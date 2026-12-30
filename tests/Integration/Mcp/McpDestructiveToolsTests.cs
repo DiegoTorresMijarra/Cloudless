@@ -257,9 +257,10 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
     /// <summary>Space "Casa" of ana: a folder with two files, the first with two Versions, and an empty folder beside it.</summary>
     private Task<World> WorldAsync(string folderName = "2024") => WorldAsync(fixture, folderName);
 
-    internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, string folderName)
+    internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, string folderName,
+        Dictionary<string, string>? settings = null, Action<IServiceCollection>? configure = null)
     {
-        var mcp = await McpHost.StartAsync(fixture, harness: false);
+        var mcp = await McpHost.StartAsync(fixture, harness: false, settings: settings, configure: configure);
         await SeedUserAsync(mcp.Host, "root", IdentityRole.Superadmin);
         var ana = await SeedUserAsync(mcp.Host, "ana", IdentityRole.User);
         var space = await SendAsync(mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Casa", ownerUserId = ana.Value },
@@ -287,6 +288,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         private readonly List<McpClient> _clients = [];
 
         public McpHost Mcp => mcp;
+        public Guid User => user;
         public string Bearer => bearer;
         public Guid Root { get; init; }
         public Guid Folder { get; set; }
@@ -386,6 +388,11 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
 
         public async Task<string> RequestCallIdsAsync() =>
             string.Join(" ", await RowsAsync("""SELECT "McpCallId" FROM approvals.approval_requests""", null));
+
+        public Task<long> BlobsAsync() => CountAsync("SELECT count(*) FROM storage.blobs", null);
+
+        public async Task<string> AllAuditAsync() =>
+            string.Join(" ", await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries""", null));
 
         public async Task<string> AuditDetailsAsync(string action) =>
             string.Join(" ", await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries WHERE "Action" = $1""", action));

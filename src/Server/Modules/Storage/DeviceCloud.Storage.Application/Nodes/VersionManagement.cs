@@ -38,11 +38,11 @@ public sealed class VersionManagement(
 
     /// <summary>A new Version with the Blob of <paramref name="versionId"/>, current, counted for the quota. Needs <c>restore</c> on the File.</summary>
     public Task<RestoredVersion> RestoreAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress, CancellationToken ct) =>
-        RestoreCheckedAsync(principal, nodeId, versionId, null, sourceAddress, ct);
+        RestoreCheckedAsync(principal, nodeId, versionId, null, refuseDeviceRoot: false, sourceAddress, ct);
 
     /// <summary><see cref="RestoreAsync"/> with a last check, under the lock of the File, of the Versions it would lose.</summary>
     internal async Task<RestoredVersion> RestoreCheckedAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, Action<IReadOnlyList<Guid>>? check,
-        string? sourceAddress, CancellationToken ct)
+        bool refuseDeviceRoot, string? sourceAddress, CancellationToken ct)
     {
         await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await RequireFileAsync(principal, nodeId, [NodeActions.Restore], sourceAddress, ct);
@@ -51,7 +51,7 @@ public sealed class VersionManagement(
         Restored restored;
         try
         {
-            restored = await unitOfWork.ExecuteAsync(token => RestoreCoreAsync(node.Id, new FileVersionId(versionId), by, check, token), ct);
+            restored = await unitOfWork.ExecuteAsync(token => RestoreCoreAsync(node.Id, new FileVersionId(versionId), by, check, refuseDeviceRoot, token), ct);
         }
         catch (QuotaRejectedException rejected)
         {
@@ -93,12 +93,14 @@ public sealed class VersionManagement(
         return new RestoredVersion(stored.Id.Value, file.Id.Value);
     }
 
-    private async Task<Restored> RestoreCoreAsync(NodeId nodeId, FileVersionId sourceId, PrincipalRef by, Action<IReadOnlyList<Guid>>? check, CancellationToken ct)
+    private async Task<Restored> RestoreCoreAsync(NodeId nodeId, FileVersionId sourceId, PrincipalRef by, Action<IReadOnlyList<Guid>>? check, bool refuseDeviceRoot, CancellationToken ct)
     {
         var now = time.GetUtcNow();
 
         // 1. The Node of the File, FOR UPDATE: it serializes this restore with the commits, the deletions and the trash of the same File.
         var file = await LockActiveFileAsync(nodeId, ct);
+        if (refuseDeviceRoot && await IsUnderDeviceRootAsync(file.Id.Value, ct))
+            throw new NodeException(NodeErrorCodes.DeviceRootReadOnlyForAi);
 
         // 2. Decide with the Versions of the File (they cannot change: it is locked) and the effective policy.
         var existing = await versions.ListAsync(file.Id, ct);
@@ -134,6 +136,10 @@ public sealed class VersionManagement(
             throw new NodeException(e.Code);
         }
     }
+
+    /// <summary>Whether the Node lives under a <c>DeviceRoot</c>, which the AI only reads (storage.md 14.1). It authorizes nothing.</summary>
+    internal async Task<bool> IsUnderDeviceRootAsync(Guid nodeId, CancellationToken ct) =>
+        (await nodes.GetAncestorsAsync(new NodeId(nodeId), ct)).Any(a => a.Node.Kind == NodeKind.DeviceRoot);
 
     /// <summary>The Versions that restoring would lose, read without locks. It authorizes nothing.</summary>
     internal async Task<IReadOnlyList<Guid>> LostByRestoreAsync(Guid nodeId, Guid versionId, CancellationToken ct)

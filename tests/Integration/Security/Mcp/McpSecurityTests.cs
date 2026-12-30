@@ -5,6 +5,7 @@ using DeviceCloud.Contracts.Backup.V1;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Integration.Tests.Identity;
 using DeviceCloud.Integration.Tests.Mcp;
+using StorageNodeKind = DeviceCloud.Storage.Domain.NodeKind;
 using Xunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -24,11 +25,12 @@ namespace DeviceCloud.Integration.Tests.Security.Mcp;
 
 /// <summary>
 /// The abuse cases of mcp.md §11 (issue 0296), row -> test. Here: 1, 4, 7/8, 10, 12, 13, 14/17, 15, 19 and the tasks of 0307.
+/// 14/17 cover every tool with an id (foreign ids and ids out of the scope), with the Q159 DeviceRoots.
 /// Row 20: <c>OAuthClientFlowTests.McpSecurity</c>. Already covered elsewhere: 2, 3 (OAuthClientFlowTests.McpEndpoint),
 /// 5 (Approvals.DecisionEndpointTests), 6, 16 (McpDestructiveToolsTests, McpReadTextToolTests), 9 (Identity.TokenFlowTests.Ai),
 /// 11 (McpWriteToolsTests), 18 (Approvals.ReauthenticationEndpointTests), foreign and unknown task (McpTasksTests).
-/// Pending the tools of 0295: the folder ids of create_folder, move_node, restore_from_trash and run_backup_job (14/17), and
-/// the broader readers of move_node (0302). Misleading consent: 0297.
+/// Broader readers of move_node: McpMoveNodeToolTests (0302). Misleading consent: tests/E2E/specs/conexion-ia.spec.ts (0297).
+/// Also: Q159 refusals in McpWriteToolsTests; run_backup_job without backup.manage in McpBackupToolsTests.
 /// </summary>
 public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
@@ -177,7 +179,14 @@ public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFi
         var version = await ScalarAsync(w.ConnectionString, $"""SELECT "Id" FROM storage.file_versions WHERE "NodeId" = '{file}'""");
         var (job, run) = await JobAndRunAsync(w.Mcp, luis.Value, bearer, folder);
         var approval = Data(await own.CallToolAsync("delete_node", Args(("nodeId", file)))).GetProperty("approvalId").GetGuid();
-        var ai = await w.ClientAsync(oob: false, confirm: true, actions: ["read", "write", "delete"]);
+        // A DeviceRoot with something inside (Q159: not readable is still not found) and a folder in the trash, both of luis.
+        var deviceRoot = await McpWriteToolsTests.AddAsync(w.Mcp, space, "movil-luis", StorageNodeKind.DeviceRoot, Guid.NewGuid());
+        var inDevice = await McpWriteToolsTests.AddAsync(w.Mcp, deviceRoot, "fotos-luis", StorageNodeKind.Folder);
+        var trashed = await McpWriteToolsTests.AddAsync(w.Mcp, space, "vieja-luis", StorageNodeKind.Folder);
+        var trash = await SendAsync(w.Mcp.Host, HttpMethod.Delete, $"/api/nodes/{trashed}", null, bearer);
+        Assert.True(trash.IsSuccessStatusCode, await trash.Content.ReadAsStringAsync());
+        var nodes = await NodesAsync(w.ConnectionString);
+        var ai = await w.ClientAsync(oob: false, confirm: true, actions: Everything);
 
         var probes = new (string Tool, Func<Guid, Guid, Guid, Guid, Guid, Dictionary<string, object?>> Args)[]
         {
@@ -203,10 +212,16 @@ public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFi
             ("cancel_backup_run", (_, _, _, r, _) => Args(("runId", r))),
             ("get_approval", (_, _, _, _, a) => Args(("approvalId", a))),
             ("cancel_approval", (_, _, _, _, a) => Args(("approvalId", a))),
+            ("create_folder", (n, _, _, _, _) => Args(("parentId", n), ("name", "x"))),
+            ("move_node", (n, _, _, _, _) => Args(("nodeId", n), ("newName", "x"))),
+            ("move_node", (n, _, _, _, _) => Args(("nodeId", n), ("newParentId", w.Folder))),
+            ("move_node", (n, _, _, _, _) => Args(("nodeId", w.File), ("newParentId", n))),
+            ("restore_from_trash", (n, _, _, _, _) => Args(("nodeId", n))),
+            ("run_backup_job", (_, _, j, _, _) => Args(("jobId", j))),
         };
         var seen = new List<string>();
         foreach (var (tool, args) in probes)
-            foreach (var node in new[] { space, folder, file })
+            foreach (var node in new[] { space, folder, file, deviceRoot, inDevice, trashed })
             {
                 var foreign = await ai.CallToolAsync(tool, args(node, version, job, run, approval));
                 var unknown = await ai.CallToolAsync(tool, args(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
@@ -228,6 +243,46 @@ public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFi
             Assert.DoesNotContain(space.ToString(), s);
         });
         Assert.Equal(1, await w.RequestsAsync());
+        Assert.Equal(nodes, await NodesAsync(w.ConnectionString));
+    }
+
+    [Fact]
+    public async Task A_token_scoped_elsewhere_learns_nothing_through_the_tree_and_backup_tools()
+    {
+        await using var w = await DestructiveAsync("2024", settings: new() { ["Mcp:RateLimit:RequestsPerMinute"] = "1000" });
+        var elsewhere = w.Other;
+        var (job, _) = await JobAndRunAsync(w.Mcp, w.User, w.Bearer, await w.FolderAsync("Copias"));
+        var disabled = await SendAsync(w.Mcp.Host, HttpMethod.Post, $"/api/backup/jobs/{job}/disable", null, w.Bearer);
+        Assert.True(disabled.IsSuccessStatusCode, await disabled.Content.ReadAsStringAsync());
+        var deviceRoot = await McpWriteToolsTests.AddAsync(w.Mcp, w.Folder, "movil", StorageNodeKind.DeviceRoot, Guid.NewGuid());
+        var trashed = await McpWriteToolsTests.AddAsync(w.Mcp, w.Folder, "vieja", StorageNodeKind.Folder);
+        var trash = await SendAsync(w.Mcp.Host, HttpMethod.Delete, $"/api/nodes/{trashed}", null, w.Bearer);
+        Assert.True(trash.IsSuccessStatusCode, await trash.Content.ReadAsStringAsync());
+        var nodes = await NodesAsync(w.ConnectionString);
+        var ai = await w.ClientAsync(oob: false, confirm: true, actions: Everything, scope: elsewhere);
+
+        var probes = new (string Tool, Func<Guid, Dictionary<string, object?>> Args, Guid Id, string Code)[]
+        {
+            ("create_folder", n => Args(("parentId", n), ("name", "x")), w.Folder, "node_not_found"),
+            ("create_folder", n => Args(("parentId", n), ("name", "x")), deviceRoot, "node_not_found"),
+            ("move_node", n => Args(("nodeId", n), ("newName", "x")), w.File, "node_not_found"),
+            ("move_node", n => Args(("nodeId", n), ("newName", "x")), deviceRoot, "node_not_found"),
+            ("move_node", n => Args(("nodeId", elsewhere), ("newParentId", n)), w.Folder, "node_not_found"),
+            ("move_node", n => Args(("nodeId", elsewhere), ("newParentId", n)), deviceRoot, "node_not_found"),
+            ("restore_from_trash", n => Args(("nodeId", n)), trashed, "node_not_found"),
+            // Disabled, and the Token does not reach its DeviceRoot: nothing of the Job is told.
+            ("run_backup_job", j => Args(("jobId", j)), job, "job_not_found"),
+        };
+        foreach (var (tool, args, id, code) in probes)
+        {
+            var outside = await ai.CallToolAsync(tool, args(id));
+            var unknown = await ai.CallToolAsync(tool, args(Guid.NewGuid()));
+            Assert.True((outside.IsError is true, Str(Data(outside), "code")) == (true, code), $"{tool}: {Raw(outside)}");
+            Assert.True(Raw(unknown) == Raw(outside), $"{tool}: {Raw(outside)} / {Raw(unknown)}");
+        }
+
+        Assert.Equal(nodes, await NodesAsync(w.ConnectionString));
+        Assert.Equal(0, await w.RequestsAsync());
     }
 
     [Fact]
@@ -357,6 +412,15 @@ public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.TooManyRequests, refused?.StatusCode);
         Assert.InRange(answered, 1, 9);
         Assert.Contains("requests_per_minute", await w.AuditDetailsAsync("mcp.rate_limited"));
+    }
+
+    private static readonly string[] Everything = ["read", "write", "delete", "move", "restore", "history", "backup.manage"];
+
+    private static async Task<string> NodesAsync(string connectionString)
+    {
+        await using var db = NpgsqlDataSource.Create(connectionString);
+        await using var command = db.CreateCommand("""SELECT string_agg(t::text, chr(10) ORDER BY t."Id") FROM storage.nodes t""");
+        return (string)(await command.ExecuteScalarAsync())!;
     }
 
     private Task<DestructiveWorld> DestructiveAsync(string folder, Action<IServiceCollection>? configure = null,

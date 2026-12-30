@@ -20,7 +20,7 @@ public sealed partial class OAuthClientFlowTests
 {
     private const string OutOfBandCode = "out_of_band_approval_required";
 
-    private static readonly string[] AllGrantActions = ["read", "write", "delete", "history", "restore"];
+    private static readonly string[] AllGrantActions = ["read", "write", "move", "delete", "history", "restore"];
 
     private static async Task SetOutOfBandAsync(OidcTestHost host, string diego, Granted granted, bool required, int version)
     {
@@ -147,12 +147,12 @@ public sealed partial class OAuthClientFlowTests
         Assert.Equal(2, await VersionCountAsync(host, lost));
 
         // Without loss, nothing changes for the client.
-        Assert.Equal(HttpStatusCode.OK, (await Patch(kept, new { name = "renombrado.txt" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Patch(kept, new { name = "renombrado.txt" })).StatusCode);
         Assert.Equal(HttpStatusCode.Created,
             (await SendAsync(host, HttpMethod.Post, $"/api/nodes/{kept}/versions/{keptOld}/restore", null, granted.Access)).StatusCode);
 
         await SetOutOfBandAsync(host, diego, granted, required: false, version: 2);
-        Assert.Equal(HttpStatusCode.OK, (await Patch(kept, new { parentId = flat, confirm = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Patch(kept, new { parentId = flat, confirm = true })).StatusCode);
     }
 
     /// <summary>The DELETE routes without the rule, each with the answer that already closes it to an OAuth client that requires approval.</summary>

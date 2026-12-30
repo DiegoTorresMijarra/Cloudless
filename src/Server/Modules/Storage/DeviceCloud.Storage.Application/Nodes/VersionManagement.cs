@@ -41,11 +41,11 @@ public sealed class VersionManagement(
         RestoreCheckedAsync(principal, nodeId, versionId, null, refuseDeviceRoot: false, sourceAddress, ct);
 
     /// <summary>
-    /// The restore of an AI that nobody has been asked about: <c>null</c>, and nothing done, if a Version would be lost. It is decided under the
-    /// lock of the File.
+    /// The restore of a caller that nobody has been asked about: <c>null</c>, and nothing done, if a Version would be lost. It is decided under the
+    /// lock of the File. <paramref name="refuseDeviceRoot"/> keeps an AI out of the root of a Device; the REST route does not.
     /// </summary>
     public async Task<RestoredVersion?> RestoreWithoutLossAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress,
-        CancellationToken ct)
+        CancellationToken ct, bool refuseDeviceRoot = true)
     {
         try
         {
@@ -53,7 +53,7 @@ public sealed class VersionManagement(
             {
                 if (lost.Count > 0)
                     throw new LossException();
-            }, refuseDeviceRoot: true, sourceAddress, ct);
+            }, refuseDeviceRoot, sourceAddress, ct);
         }
         catch (LossException)
         {

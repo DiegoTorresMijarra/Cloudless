@@ -335,7 +335,14 @@ public static class ContentEndpoints
         routes.MapPost("/api/nodes/{id:guid}/versions/{versionId:guid}/restore", (Guid id, Guid versionId, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
-                var restored = await management.RestoreAsync(accessor.Current!, id, versionId, Source(http), ct);
+                // A restore destroys only if the policy drops a Version: a client that must be approved gets the restore that does not (Q160).
+                var principal = accessor.Current!;
+                var restored = principal.MustApproveOutOfBand()
+                    ? await management.RestoreWithoutLossAsync(principal, id, versionId, Source(http), ct, refuseDeviceRoot: false)
+                    : await management.RestoreAsync(principal, id, versionId, Source(http), ct);
+                if (restored is null)
+                    return OutOfBandApprovalRule.Refusal();
+
                 return Results.Created($"/api/nodes/{restored.NodeId}/versions", new RestoredVersionResponse(restored.VersionId));
             })).RequireCurrentPrincipal().HideUnreadable();
 
@@ -344,7 +351,7 @@ public static class ContentEndpoints
             {
                 await management.DeleteAsync(accessor.Current!, id, versionId, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal().HideUnreadable();
+            })).RequireCurrentPrincipal().RequireApprovalForNode().HideUnreadable();
 
         return routes;
     }

@@ -26,3 +26,18 @@ export async function settled(what: string, read: () => Promise<string | null>, 
     timeoutMs,
   );
 }
+
+type Shell = (command: string) => Promise<string>;
+
+/** `pm clear`, and the wait for what goes with it. */
+export async function clearData(shell: Shell, app: string, timeoutMs = 60_000): Promise<void> {
+  await shell(`pm clear ${app}`);
+  await shell('am wait-for-broadcast-idle');
+}
+
+/** After an update installed over the app. */
+export async function installSettled(shell: Shell, app: string, timeoutMs = 60_000): Promise<void> {
+  await shell('pm wait-for-handler --timeout 60000');
+  await shell('pm wait-for-background-handler --timeout 60000');
+  await shell('am wait-for-broadcast-idle');
+}

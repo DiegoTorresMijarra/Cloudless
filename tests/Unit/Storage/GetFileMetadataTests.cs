@@ -315,16 +315,16 @@ public class GetFileMetadataTests
         Assert.Equal(NodeErrorCodes.NotAFile, error.Code);
     }
 
-    // Escenario: fuera del alcance
+    // Escenario: fuera del alcance. The use case denies as the download does; the adapter hides it as node_not_found (mcp.md 8, Q90).
     [Fact]
-    public async Task Out_of_scope_is_node_not_found_and_nothing_is_read()
+    public async Task Without_permission_it_is_denied_and_nothing_is_read()
     {
         var world = new World();
         world.Add([1, 2, 3]);
 
         var error = await Assert.ThrowsAnyAsync<NodeException>(() => world.Get(user: Guid.NewGuid()));
 
-        Assert.Equal(NodeErrorCodes.NodeNotFound, error.Code);
+        Assert.Equal(StorageAuthorizationErrorCodes.NodeActionDenied, error.Code);
         Assert.Empty(world.Blobs.Ranges);
     }
 

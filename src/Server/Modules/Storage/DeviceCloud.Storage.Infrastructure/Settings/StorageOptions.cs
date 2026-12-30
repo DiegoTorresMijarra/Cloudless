@@ -178,6 +178,7 @@ public sealed class StorageOptions
             ProcessThumbnailsPollInterval = Maintenance.ProcessThumbnailsPollInterval,
         },
         Health = new() { FreeSpaceWarnPercent = Health.FreeSpaceWarnPercent },
+        Metadata = new(Metadata.MaxHeaderBytes),
         BlobStore = new()
         {
             // An unknown name maps to an undefined value, which the validator rejects naming the admitted providers.

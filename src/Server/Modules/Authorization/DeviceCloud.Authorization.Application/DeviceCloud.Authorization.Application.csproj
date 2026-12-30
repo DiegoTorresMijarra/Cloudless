@@ -10,5 +10,7 @@
     <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
     <ProjectReference Include="../../Storage/DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
     <ProjectReference Include="../../Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
+    <!-- The approvable operations over ACEs (issue 0287, ADR-0036): Contracts only. -->
+    <ProjectReference Include="../../Approvals/DeviceCloud.Approvals.Contracts/DeviceCloud.Approvals.Contracts.csproj" />
   </ItemGroup>
 </Project>

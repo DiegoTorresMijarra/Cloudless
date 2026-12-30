@@ -164,7 +164,9 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
         if (job is null) return code;
         var root = job.DeviceRootNodeId.Value;
         if (await support.AuthorizeAsync(principal, NodeActions.BackupManage, root, ct) is not AuthorizationDecision.Denied denied) return null;
-        var refusal = denied.Reason == DenialReason.NodeNotFound ? JobErrorCodes.JobNotFound : JobErrorCodes.NodeActionDenied;
+        // The rule of the 404 (mcp.md 7.1): a DeviceRoot that the AI cannot read hides its Job; with read, the action is denied.
+        var refusal = await support.AuthorizeAsync(principal, NodeActions.Read, root, ct) is AuthorizationDecision.Allowed
+            ? JobErrorCodes.NodeActionDenied : JobErrorCodes.JobNotFound;
         await support.DeniedAsync(principal, operation, refusal, root, jobId, sourceAddress, ct);
         return refusal;
     }

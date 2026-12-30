@@ -36,6 +36,8 @@ internal sealed class McpContentWorld : IAsyncDisposable
         values["Mcp:RateLimit:ExpensiveCallsPerMinute"] = "200";
         world._mcp = await McpHost.StartAsync(fixture, harness: false, settings: values, clock: new MidWindowClock(), configure: services =>
         {
+            // The tests count the reads of the tools: the thumbnail job reads the images of the world whenever it gets to them.
+            services.Remove(services.Single(d => d.ImplementationType == typeof(DeviceCloud.Jobs.Maintenance.ThumbnailWorkerService)));
             var real = services.Last(d => d.ServiceType == typeof(IBlobStore));
             services.Remove(real);
             services.AddSingleton<IBlobStore>(sp => world.Blobs = new SpyBlobStore((IBlobStore)(real.ImplementationInstance

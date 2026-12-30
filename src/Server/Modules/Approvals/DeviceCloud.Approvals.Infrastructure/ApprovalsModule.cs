@@ -19,6 +19,10 @@ public static class ApprovalsModule
         services.AddSingleton<IValidateOptions<ApprovalsOptions>, ApprovalsOptionsValidator>();
         services.AddOptions<ApprovalsOptions>().ValidateOnStart();
         services.AddSingleton<IApprovalsSettings, ApprovalsSettingsProvider>();
+        services.AddOptions<ConfirmationOptions>()
+            .Validate(o => o.Lifetime >= TimeSpan.FromMinutes(1) && o.Lifetime <= TimeSpan.FromMinutes(30),
+                "Mcp:Confirmation:Lifetime must be between 1 and 30 minutes.")
+            .ValidateOnStart();
         services.AddScoped<IApprovalsEventPublisher, InProcessApprovalsEventPublisher>();
         services.AddScoped<ApprovalOperations>();
         services.AddHostedService<ApprovalOperationsStartupCheck>();

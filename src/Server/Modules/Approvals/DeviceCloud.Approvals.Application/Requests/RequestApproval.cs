@@ -17,7 +17,7 @@ public sealed class RequestApproval(
     IRequesterLabelSource labels,
     IAuditLog audit,
     IApprovalsSettings settings,
-    TimeProvider time) : IApprovalsFacade
+    TimeProvider time)
 {
     private static readonly TimeSpan InterruptedWindow = TimeSpan.FromHours(24);
 
@@ -150,7 +150,7 @@ public sealed class RequestApproval(
     }
 
     // The order of the checks is the one of the scenarios of issue 0271; what is not recognized is refused.
-    private static string? CredentialOf(CurrentPrincipal requester, out AiCredentialRef credential)
+    internal static string? CredentialOf(CurrentPrincipal requester, out AiCredentialRef credential)
     {
         credential = default!;
         if (requester.SessionKind == SessionKind.Pwa)

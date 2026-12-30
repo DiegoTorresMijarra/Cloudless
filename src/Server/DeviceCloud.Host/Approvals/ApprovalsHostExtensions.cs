@@ -20,6 +20,7 @@ public static class ApprovalsHostExtensions
     {
         builder.Services.AddApprovalsModule();
         builder.Services.Configure<ApprovalsOptions>(builder.Configuration.GetSection(ApprovalsOptions.SectionName));
+        builder.Services.Configure<ConfirmationOptions>(builder.Configuration.GetSection(ConfirmationOptions.SectionName));
 
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))

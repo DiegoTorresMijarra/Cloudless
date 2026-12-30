@@ -85,7 +85,8 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
     public string Database => new NpgsqlConnectionStringBuilder(_connectionString).Database!;
 
     public static async Task<ApprovalApiHost> StartAsync(IdentityDatabaseFixture fixture, bool executor = true,
-        TimeProvider? time = null, Action<IServiceCollection>? configure = null, string? restartOver = null)
+        TimeProvider? time = null, Action<IServiceCollection>? configure = null, string? restartOver = null,
+        IReadOnlyDictionary<string, string>? settings = null)
     {
         var database = restartOver ?? $"approvals_api_{Guid.NewGuid():N}";
         if (restartOver is null)
@@ -99,7 +100,7 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
         var probe = new ApprovalProbe();
         var connectionString = fixture.ConnectionStringFor(database);
         var host = await OidcTestHost.StartAsync(connectionString,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" },
+            settings: new Dictionary<string, string>(settings ?? new Dictionary<string, string>()) { ["Identity:RateLimitPerMinute"] = "1000" },
             configureServices: services =>
             {
                 services.AddSingleton(probe);

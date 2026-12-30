@@ -24,3 +24,9 @@ public interface IApprovalsSettings
 {
     ApprovalsSettingsSnapshot Current { get; }
 }
+
+/// <summary>The life of a confirmation token (approvals.md section 6.6), from <c>Mcp:Confirmation:Lifetime</c>.</summary>
+public interface IConfirmationSettings
+{
+    TimeSpan Lifetime { get; }
+}

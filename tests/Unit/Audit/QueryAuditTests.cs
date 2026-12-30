@@ -42,6 +42,9 @@ public class QueryAuditTests
 
     private sealed class FakeIdentity(params IdentityUserSummary[] users) : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
         public int Calls { get; private set; }
 

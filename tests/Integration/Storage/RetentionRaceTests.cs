@@ -35,6 +35,9 @@ public sealed class RetentionRaceTests(StorageDatabaseFixture fixture) : IClassF
 
     private sealed class NoIdentity : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();

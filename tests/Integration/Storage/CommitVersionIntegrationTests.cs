@@ -103,6 +103,9 @@ public sealed partial class CommitVersionIntegrationTests(StorageDatabaseFixture
     /// <summary>Answers nothing about users: the policy only asks for the owner of a Space and for an Admin's reach.</summary>
     private sealed class NoIdentity : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();

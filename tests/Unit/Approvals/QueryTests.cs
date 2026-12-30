@@ -202,6 +202,9 @@ public sealed class QueryTests
 
     private sealed class FakeIdentity : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct)
         {
             var name = userId == Ana ? "ana" : userId == Luis ? "luis" : "root";

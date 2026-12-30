@@ -22,6 +22,8 @@ internal sealed class FixedMetadataUrls : IOpenIddictServerHandler<HandleConfigu
     {
         context.TokenEndpointAuthenticationMethods.Add(OpenIddictConstants.ClientAuthenticationMethods.None);
 
+        context.RevocationEndpointAuthenticationMethods.Add(OpenIddictConstants.ClientAuthenticationMethods.None);
+
         if (context.Issuer is not { } issuer)
             return ValueTask.CompletedTask;
 

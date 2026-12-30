@@ -215,8 +215,26 @@ public sealed partial class OAuthClientFlowTests
         Assert.False(refused.IsSuccessStatusCode);
         Assert.DoesNotContain("access_token", await refused.Content.ReadAsStringAsync());
         var revocation = new Dictionary<string, string> { ["client_id"] = c.ClientId, ["token"] = token ?? "whatever" };
-        Assert.False((await AuthenticatedAsync(host, "/connect/revoke", revocation, c.ClientId, c.Secret, basic: true)).IsSuccessStatusCode);
-        Assert.Empty(await SessionsAsync(host, c.ClientId));
+        // As for a public client: the Sessions are already dead and RFC 7009 answers 200.
+        Assert.Equal(HttpStatusCode.OK, (await AuthenticatedAsync(host, "/connect/revoke", revocation, c.ClientId, c.Secret, basic: true)).StatusCode);
+        Assert.All(await SessionsAsync(host, c.ClientId), s => Assert.Equal(DeviceCloud.Identity.Application.Ports.SessionStatus.Revoked, s.Status));
+    }
+
+    // What OpenIddict does with a public client that sends a secret: it is refused (no behaviour of ours).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_public_client_that_sends_a_secret_is_refused(bool basic)
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = (await JsonAsync(await PostClientAsync(host, admin, "public"))).GetProperty("clientId").GetString()!;
+        await SeedConsentFoldersAsync(host);
+        var form = await AuthorizedCodeAsync(host, new Confidential(clientId, "not-a-secret", admin));
+
+        var response = await AuthenticatedAsync(host, "/connect/token", form, clientId, "not-a-secret", basic);
+
+        Assert.False(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
     }
 
     // Escenarios: no se edita el tipo; redirecciones locales no en confidenciales
@@ -262,7 +280,7 @@ public sealed partial class OAuthClientFlowTests
         await SeedConsentFoldersAsync(host);
         foreach (var (kind, status, code) in new[]
         {
-            ("api", HttpStatusCode.Forbidden, "interactive_session_required"),
+            ("api_key", HttpStatusCode.Forbidden, "interactive_session_required"),
             ("ai", HttpStatusCode.Unauthorized, "token_kind_not_allowed"),
         })
         {
@@ -271,6 +289,7 @@ public sealed partial class OAuthClientFlowTests
                 ["name"] = kind, ["kind"] = kind, ["scopeNodeIds"] = new[] { ConsentFolders[diego.Value] }, ["scopeActions"] = new[] { "read" },
                 ["expiresAt"] = DateTimeOffset.UtcNow.AddDays(30),
             }, login);
+            Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
             var bearer = (await JsonAsync(issued)).GetProperty("token").GetString()!;
             await AssertProblemAsync(await PostClientAsync(host, bearer, "confidential"), status, code);
         }

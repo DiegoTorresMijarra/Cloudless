@@ -21,6 +21,9 @@ public sealed record OAuthClientView(string ClientId, string DisplayName, string
 
 public sealed record RegisterOAuthClientResult(string? ErrorCode, string? ClientId)
 {
+    /// <summary>What an <c>invalid_redirect_uri</c> refers to, when there is more to say.</summary>
+    public string? Reason { get; init; }
+
     /// <summary>Only for a confidential client, and only in the answer of its registration.</summary>
     public string? ClientSecret { get; init; }
 
@@ -60,57 +63,75 @@ internal static class ThirdPartyClientRules
     }
 
     public static Task AuditAsync(IAuditLog audit, TimeProvider clock, CurrentPrincipal actor, string action, ClientId client,
-        string? sourceAddress, CancellationToken ct) =>
+        string? sourceAddress, CancellationToken ct, IReadOnlyDictionary<string, string>? details = null) =>
         audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.UserId), action, AuditOutcome.Succeeded,
-            null, Guid.TryParse(client.Value, out var id) ? id : null, new Dictionary<string, string>(), sourceAddress), ct);
+            null, Guid.TryParse(client.Value, out var id) ? id : null, details ?? new Dictionary<string, string>(), sourceAddress), ct);
+
+    /// <summary>The domain only admits plain HTTP towards a loopback address, which a confidential client may not use.</summary>
+    public static bool HasLoopback(OAuthClient client) => client.RedirectUris.Any(u => u.IsLoopback);
 }
 
-#pragma warning disable CS9113 // skeleton
 public sealed class RegisterOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock,
     ISecretGenerator secrets)
 {
+    private const string Public = "public";
+    private const string Confidential = "confidential";
+
     public Task<RegisterOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string? displayName, IReadOnlyList<string>? redirectUris,
-        IReadOnlyList<string>? allowedScopes, string? clientType, string? sourceAddress, CancellationToken ct) =>
-        ExecuteAsync(actor, displayName, redirectUris, allowedScopes, sourceAddress, ct);
+        IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct) =>
+        ExecuteAsync(actor, displayName, redirectUris, allowedScopes, null, sourceAddress, ct);
 
     public async Task<RegisterOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string? displayName, IReadOnlyList<string>? redirectUris,
-        IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct)
+        IReadOnlyList<string>? allowedScopes, string? clientType, string? sourceAddress, CancellationToken ct)
     {
         if (await roles.ExecuteAsync(actor, ContractsRole.Superadmin, "oauth_client.register", sourceAddress, ct) is { } denied)
             return new(denied, null);
+        if (clientType is not (null or Public or Confidential))
+            return new(IdentityErrorCodes.InvalidRequest, null);
 
         // The id is assigned by the authorization server; this one only satisfies the validation.
         var (error, client) = ThirdPartyClientRules.Validate("pending", displayName, redirectUris, allowedScopes, clock.GetUtcNow(), new UserId(actor.UserId));
         if (client is null)
             return new(error, null);
+        var confidential = clientType == Confidential;
+        if (confidential && ThirdPartyClientRules.HasLoopback(client))
+            return new(IdentityErrorCodes.InvalidRedirectUri, null) { Reason = IdentityErrorCodes.LoopbackNotAllowedForConfidential };
 
+        var secret = confidential ? secrets.NewClientSecret() : null;
         var registered = await provider.RegisterClientAsync(new OAuthClientRegistration(client.DisplayName,
-            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes, client.RequireConsent, actor.UserId), ct);
-        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientRegistered, registered.ClientId, sourceAddress, CancellationToken.None);
-        return new(null, registered.ClientId.Value);
+            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes, client.RequireConsent, actor.UserId)
+        { ClientSecret = secret }, ct);
+        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientRegistered, registered.ClientId,
+            sourceAddress, CancellationToken.None, new Dictionary<string, string> { ["clientType"] = confidential ? Confidential : Public });
+        return new(null, registered.ClientId.Value) { ClientSecret = secret };
     }
 }
 
 public sealed class UpdateOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
 {
-    public async Task<UpdateOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string clientId, string? displayName,
-        IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? allowedScopes, string? clientType, string? sourceAddress, CancellationToken ct) =>
-        new(await ExecuteAsync(actor, clientId, displayName, redirectUris, allowedScopes, sourceAddress, ct));
-
     public async Task<string?> ExecuteAsync(CurrentPrincipal actor, string clientId, string? displayName, IReadOnlyList<string>? redirectUris,
-        IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct)
+        IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct) =>
+        (await ExecuteAsync(actor, clientId, displayName, redirectUris, allowedScopes, null, sourceAddress, ct)).ErrorCode;
+
+    public async Task<UpdateOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string clientId, string? displayName,
+        IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? allowedScopes, string? clientType, string? sourceAddress, CancellationToken ct)
     {
         if (await roles.ExecuteAsync(actor, ContractsRole.Superadmin, "oauth_client.update", sourceAddress, ct) is { } denied)
-            return denied;
+            return new(denied);
 
         var (notFound, existing) = await ThirdPartyClientRules.FindAsync(provider, clientId, ct);
         if (existing is null)
-            return notFound;
+            return new(notFound);
+
+        if (clientType is not null)
+            return new(IdentityErrorCodes.ClientTypeImmutable);
 
         var (error, client) = ThirdPartyClientRules.Validate(clientId, displayName ?? existing.DisplayName,
             redirectUris ?? existing.RedirectUris, allowedScopes ?? existing.AllowedScopes, existing.CreatedAt, new UserId(actor.UserId));
         if (client is null)
-            return error;
+            return new(error);
+        if (existing.Confidential && ThirdPartyClientRules.HasLoopback(client))
+            return new(IdentityErrorCodes.InvalidRedirectUri, IdentityErrorCodes.LoopbackNotAllowedForConfidential);
 
         try
         {
@@ -119,7 +140,7 @@ public sealed class UpdateOAuthClient(IIdentityProvider provider, CheckGlobalRol
         }
         catch (IdentityConcurrencyException)
         {
-            return IdentityErrorCodes.ConcurrentUpdate;
+            return new(IdentityErrorCodes.ConcurrentUpdate);
         }
         // The change is written: nothing from here on can be cancelled halfway.
         await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientUpdated, existing.ClientId,
@@ -135,7 +156,7 @@ public sealed class UpdateOAuthClient(IIdentityProvider provider, CheckGlobalRol
                 await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), session.Id, session.Kind,
                     "client_scopes_reduced", sourceAddress, CancellationToken.None);
         }
-        return null;
+        return new(null);
     }
 }
 
@@ -195,7 +216,8 @@ public sealed class ListOAuthClients(IIdentityProvider provider, CheckGlobalRole
 
         var clients = await provider.ListClientsAsync(ct);
         return new(null, [.. clients.Select(c => new OAuthClientView(c.ClientId.Value, c.DisplayName, KindName(c.Kind), c.RedirectUris,
-            c.AllowedScopes, c.Kind == OAuthClientKind.ThirdParty ? c.CreatedAt : null, c.DisabledAt))]);
+            c.AllowedScopes, c.Kind == OAuthClientKind.ThirdParty ? c.CreatedAt : null, c.DisabledAt)
+        { ClientType = c.Confidential ? "confidential" : "public", SecretRotatedAt = c.SecretRotatedAt })]);
     }
 
     private static string KindName(OAuthClientKind kind) => kind switch

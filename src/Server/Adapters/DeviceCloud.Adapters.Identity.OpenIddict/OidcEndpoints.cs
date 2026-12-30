@@ -32,6 +32,11 @@ internal static class OidcEndpoints
         var token = endpoints.MapPost("/connect/token", Token);
         if (tokenRateLimitPolicy is not null)
             token.RequireRateLimiting(tokenRateLimitPolicy);
+        // OpenIddict answers revocation inside the authentication middleware; the route exists to carry the rate limit,
+        // since a client secret can be guessed against it too (identity.md 15.9).
+        if (tokenRateLimitPolicy is not null)
+            endpoints.MapPost("/connect/revoke", () => Results.BadRequest()).AllowAnonymous().ExcludeFromDescription()
+                .RequireRateLimiting(tokenRateLimitPolicy);
         endpoints.MapMethods("/connect/userinfo", ["GET", "POST"], UserInfo);
         ConsentEndpoints.Map(endpoints);
     }

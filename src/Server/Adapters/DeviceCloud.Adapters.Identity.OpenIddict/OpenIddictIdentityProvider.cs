@@ -103,7 +103,9 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
         {
             ClientId = Guid.NewGuid().ToString("N"),
             DisplayName = registration.DisplayName,
-            ClientType = ClientTypes.Public,
+            ClientType = registration.ClientSecret is null ? ClientTypes.Public : ClientTypes.Confidential,
+            // The manager stores only its hash.
+            ClientSecret = registration.ClientSecret,
             ConsentType = registration.RequireConsent ? ConsentTypes.Explicit : ConsentTypes.Implicit,
         };
         descriptor.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);
@@ -204,6 +206,9 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
             Date(descriptor, ThirdPartyClients.CreatedAtProperty) ?? DateTimeOffset.MinValue,
             Date(descriptor, ThirdPartyClients.DisabledAtProperty))
         {
+            Confidential = descriptor.ClientType == ClientTypes.Confidential,
+            // Nothing rotates a secret yet: it dates from the registration.
+            SecretRotatedAt = descriptor.ClientType == ClientTypes.Confidential ? Date(descriptor, ThirdPartyClients.CreatedAtProperty) : null,
             DisableAudited = descriptor.Properties.ContainsKey(ThirdPartyClients.DisableAuditedProperty),
             CreatedByUserId = descriptor.Properties.TryGetValue(ThirdPartyClients.CreatedByProperty, out var by) ? by.GetGuid() : null,
         };

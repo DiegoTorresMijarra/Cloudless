@@ -93,9 +93,12 @@ public static class OpenIddictIdentityExtensions
                 // The valid resources are the configured PublicUrls, known at run time: the endpoints compare them (RFC 8707).
                 o.DisableResourceValidation();
                 o.IgnoreResourcePermissions();
-                // Public clients only: they send no credentials, and no client has keys to sign a private_key_jwt with.
+                // Public clients send no credentials; confidential ones a secret. No client has keys to sign a private_key_jwt with.
                 o.Configure(options => options.ClientAuthenticationMethods.Remove(OpenIddictConstants.ClientAuthenticationMethods.PrivateKeyJwt));
 
+                o.AddEventHandler(RefuseOtherGrantsOfConfidentialClients.Descriptor);
+                o.AddEventHandler(AuditClientAuthenticationFailure.TokenDescriptor);
+                o.AddEventHandler(AuditClientAuthenticationFailure.RevocationDescriptor);
                 o.AddEventHandler(BurnCodeOnWrongVerifier.Descriptor);
                 o.AddEventHandler(FixedMetadataUrls.Descriptor);
                 o.AddEventHandler(McpScopeRules.Descriptor);

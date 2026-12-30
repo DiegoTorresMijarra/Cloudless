@@ -242,8 +242,8 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
         {
             var root = job.DeviceRootNodeId.Value;
             // The names of the folders above the DeviceRoot may be outside what an AI credential reads.
-            var path = "";
-            if (!ai && !paths.TryGetValue(root, out path!)) paths[root] = path = await support.PathOfAsync(root, ct);
+            if (!paths.TryGetValue(root, out var path))
+                paths[root] = path = ai ? await support.TrimmedPathOfAsync(principal, root, ct) : await support.PathOfAsync(root, ct);
             var view = JobView.Of(job, path, true, Summary(latest.GetValueOrDefault(job.Id)));
             views.Add(foreign || ai ? Hidden(view) : view);
         }
@@ -251,7 +251,8 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
     }
 
     /// <summary>The Job to its owner; to an admin who manages the owner (or the superadmin) without the client paths; otherwise <c>job_not_found</c>. To an AI credential, the
-    /// Jobs of its user whose DeviceRoot it can read, without client paths nor the path of the DeviceRoot.</summary>
+    /// Jobs of its user whose DeviceRoot it can read, without client paths and with the path of the DeviceRoot trimmed to
+    /// what it can read.</summary>
     public async Task<JobOutcome<JobView>> GetAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
     {
         var job = await jobs.GetAsync(new BackupJobId(jobId), ct);
@@ -269,7 +270,7 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
                 await support.DeniedAsync(principal, "jobs.get", JobErrorCodes.JobNotFound, root, jobId, sourceAddress, ct);
                 return JobOutcome.Fail<JobView>(JobErrorCodes.JobNotFound);
             }
-            return JobOutcome.Ok(Hidden(JobView.Of(own, "", true, await LastRunAsync(own, ct))));
+            return JobOutcome.Ok(Hidden(JobView.Of(own, await support.TrimmedPathOfAsync(principal, root, ct), true, await LastRunAsync(own, ct))));
         }
         return JobOutcome.Ok(JobView.Of(own, await support.PathOfAsync(own.DeviceRootNodeId.Value, ct), true, await LastRunAsync(own, ct)));
     }

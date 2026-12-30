@@ -136,9 +136,13 @@ Todos los identificadores de Nodo de los argumentos siguen la regla del `404` (�
 | `read_text` | sí/no/sí | `nodeId`, `versionId?`, `offset?` (por defecto 0), `length?` (4 KiB–1 MiB, por defecto 1 MiB), `expectedVersionId?` | `ReadTextContent` (Storage, nuevo, §6.1) | `read` (actual) o `history` (anterior) | `node_not_found`, `version_not_found`, `not_a_file`, `not_text`, `offset_out_of_range`, `version_changed`, `invalid_arguments`, `blob_missing`, `rate_limited` |
 | `get_metadata` | sí/no/sí | `nodeId`, `versionId?`, `includeLocation?` (por defecto `false`) | `GetFileMetadata` (Storage, nuevo, §6.2) | `read` o `history` | `node_not_found`, `version_not_found`, `not_a_file`, `blob_missing` (el Blob de la Versión no está; se registra como en [storage.md §6.9](storage.md)), `rate_limited` |
 | `backup_status` | sí/no/sí | `deviceId?` | `GetBackupOverview` (Backup, nuevo, [backup.md §17.1](backup.md#171-lectura-y-ejecutar-ahora-desde-una-ia)) | Dueño del Dispositivo y `read` sobre su `DeviceRoot` dentro del alcance | `device_not_found` |
-| `list_backup_runs` | sí/no/sí | `jobId`, `cursor?` | `ListRuns` | Igual, sobre el `DeviceRoot` del Job | `job_not_found` |
+| `list_backup_runs` | sí/no/sí | `jobId`, `cursor?` | `ListRuns` | Igual, sobre el `DeviceRoot` del Job | `job_not_found`, `invalid_cursor` |
 | `get_backup_run` | sí/no/sí | `runId` | `GetRun` + `GetRunIssues` | Igual | `run_not_found` |
 | `get_approval` | sí/no/sí | `approvalId` | `GetApprovalForRequester` (Approvals) | La misma credencial que la pidió | `approval_not_found` |
+
+En `list_children` y `search_files`, un `limit` por encima del máximo devuelve como mucho el máximo (con `nextCursor` si hay más); menor que 1 es `invalid_arguments`. Si la búsqueda corta por `SearchMaxScan`, la página puede venir corta o vacía con `nextCursor` y hay que seguir con él.
+
+En las tools de Backup van marcados los nombres de Dispositivo, Job y origen y, en `get_backup_run`, el origen, la ruta y el código de cada incidencia; un código que no sea `[a-z0-9_]{1,64}` (lo escribe el agente) sale como `client_other`, también en `errorsByCode` y `warningsByCode`. El cursor de `list_backup_runs` va protegido y ligado al Job: manipulado o de otro Job es `invalid_cursor`.
 
 ### 4.2 Operación directa
 

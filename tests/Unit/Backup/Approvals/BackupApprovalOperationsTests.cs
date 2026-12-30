@@ -77,6 +77,19 @@ public class BackupApprovalOperationsTests
         Assert.DoesNotContain("Camera", done.Public.GetRawText());
     }
 
+    // Issue 0280: the view writes the path trimmed for whoever approves; the fingerprint keeps the whole one.
+    [Fact]
+    public async Task The_destination_of_the_view_hides_the_folders_the_approver_cannot_read()
+    {
+        _w.Rule = (_, _, node) => node == _w.Space ? new AuthorizationDecision.Denied(DenialReason.OutOfTokenScope) : new AuthorizationDecision.Allowed(false);
+
+        var view = await Create.DescribeAsync(_w.Pwa, NewJob(), default);
+
+        var destination = Assert.Single(view.Content.GetProperty("targets").EnumerateArray());
+        Assert.Equal(("Móvil", "/…/Móvil"), (destination.GetProperty("name").GetString(), destination.GetProperty("path").GetString()));
+        Assert.Equal("Familia/Móvil", (await Create.FingerprintAsync(NewJob(), default))[0].GetProperty("targetPath").GetString());
+    }
+
     [Theory]
     [InlineData("/home/lucia/.SSH")]
     [InlineData("/home/lucia/.config/gcloud/x")]

@@ -239,8 +239,8 @@ public sealed partial class OAuthClientFlowTests
         await using var host = await StartLimitsAsync(new() { ["Mcp:RateLimit:ExpensiveCallsPerMinute"] = "2" });
         await using var client = await ConnectAsync(host, await AiTokenAsync(host, await DiegoAsync(host)));
 
-        Assert.Equal("not_implemented", (await CallAsync(client, "search_files", Search())).Code);
-        Assert.Equal("not_implemented", (await CallAsync(client, "search_files", Search())).Code);
+        Assert.Equal("node_not_found", (await CallAsync(client, "search_files", Search())).Code);
+        Assert.Equal("node_not_found", (await CallAsync(client, "search_files", Search())).Code);
         var third = await CallAsync(client, "search_files", Search());
 
         Assert.Equal((true, "rate_limited"), (third.Error, third.Code));
@@ -313,7 +313,7 @@ public sealed partial class OAuthClientFlowTests
         Assert.Equal((true, "busy"), (busy.Error, busy.Code));
         Assert.NotNull(busy.RetryAfter);
         Assert.False(cheap.Error);
-        Assert.Equal("not_implemented", (await CallAsync(second, "search_files", Search())).Code);
+        Assert.Equal("node_not_found", (await CallAsync(second, "search_files", Search())).Code);
     }
 
     [Fact]

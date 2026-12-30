@@ -121,11 +121,13 @@ public sealed class AiBackupReadTests
     [Theory]
     [InlineData(Kind.AiToken)]
     [InlineData(Kind.OAuthClient)]
-    public async Task ListJobs_and_GetJob_give_an_AI_credential_no_client_path_nor_path_of_the_DeviceRoot(Kind kind)
+    public async Task ListJobs_and_GetJob_give_an_AI_credential_no_client_path_and_only_the_trimmed_path_of_the_DeviceRoot(Kind kind)
     {
         var w = new JobWorld();
         var job = await w.StoredJobAsync();
         AddRun(w, job);
+        // The credential reads the DeviceRoot but not the root of its Space.
+        w.Rule = (_, _, node) => node == w.Space ? new AuthorizationDecision.Denied(DenialReason.OutOfTokenScope) : new AuthorizationDecision.Allowed(false);
 
         var list = await w.QueryJobs().ListAsync(Ai(kind, w.Owner), null, null, null, default);
         var one = await w.QueryJobs().GetAsync(Ai(kind, w.Owner), job.Id.Value, null, default);
@@ -136,7 +138,7 @@ public sealed class AiBackupReadTests
         {
             Assert.True(view.ClientPathsHidden);
             Assert.Equal("", Assert.Single(view.Sources).ClientPath);
-            Assert.Equal("", view.DeviceRootPath);
+            Assert.Equal("/…/Móvil", view.DeviceRootPath);
             Assert.NotNull(view.LastRun);
         }
     }

@@ -50,8 +50,8 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
         var tools = (await w.Client.ListToolsAsync()).Where(t => !t.Name.StartsWith("probe_", StringComparison.Ordinal)).ToList();
 
         Assert.NotEmpty(tools);
-        foreach (var tool in tools)
-            Assert.Contains(Code(await w.CallAsync(tool.Name, [])), (string[])["not_implemented", "invalid_arguments"]);
+        foreach (var tool in tools.Where(t => t.Name is not ("list_roots" or "storage_usage"))) // implemented, no arguments needed
+            Assert.Contains(Code(await w.CallAsync(tool.Name, [])), (string[])["not_implemented", "invalid_arguments", "node_not_found"]);
     }
 
     [Theory]

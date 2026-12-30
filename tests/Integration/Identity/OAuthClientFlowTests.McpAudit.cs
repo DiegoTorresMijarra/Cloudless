@@ -84,7 +84,7 @@ public sealed partial class OAuthClientFlowTests
         var (entry, data) = Assert.Single(await EntriesAsync(host, Called));
         Assert.Equal("Token", entry.PrincipalType);
         Assert.Equal(node, entry.NodeId);
-        Assert.Equal(("get_node", "failed", "not_implemented"), (data["tool"], data["outcome"], data["code"]));
+        Assert.Equal(("get_node", "failed", "node_not_found"), (data["tool"], data["outcome"], data["code"]));
         Assert.Equal(entry.PrincipalId.ToString(), data["tokenId"]);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($$"""{"nodeId":"{{node}}"}"""))), data["paramsHash"]);
         Assert.True(long.Parse(data["durationMs"]) >= 0);

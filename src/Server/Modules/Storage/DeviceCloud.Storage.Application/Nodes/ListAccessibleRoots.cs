@@ -1,6 +1,9 @@
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
+using PrincipalType = DeviceCloud.Identity.Contracts.PrincipalType;
 
 namespace DeviceCloud.Storage.Application.Nodes;
 
@@ -13,9 +16,34 @@ public sealed record AccessibleRootView(Guid Id, string Kind, string Name, strin
 /// </summary>
 public sealed class ListAccessibleRoots(INodeRepository nodes, ISpaceRepository spaces, NodeAccessGuard guard)
 {
-    public Task<IReadOnlyList<AccessibleRootView>> ExecuteAsync(CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
+    public async Task<IReadOnlyList<AccessibleRootView>> ExecuteAsync(CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
     {
-        _ = (nodes, spaces, guard);
-        return Task.FromResult<IReadOnlyList<AccessibleRootView>>([]);
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
+        // Only scoped credentials have roots of their own; the PWA Session of a user starts at its Spaces.
+        if (principal is { Type: PrincipalType.User, SessionKind: not SessionKind.OAuthClient })
+            throw new NodeException(StorageAuthorizationErrorCodes.SessionKindNotAllowed);
+
+        var readable = new Dictionary<NodeId, (Node Node, IReadOnlyList<NodeAncestor> Chain)>();
+        foreach (var id in (principal.Scope?.ScopeNodeIds ?? []).Distinct())
+        {
+            var node = await nodes.GetAsync(new NodeId(id), ct);
+            if (node is null || node.State != NodeState.Active || !await guard.CanReadAsync(principal, id, ct))
+                continue;
+            readable[node.Id] = (node, await nodes.GetAncestorsAsync(node.Id, ct));
+        }
+
+        var roots = new List<AccessibleRootView>(readable.Count);
+        foreach (var (node, chain) in readable.Values)
+        {
+            if (chain.Any(a => a.Depth > 0 && readable.ContainsKey(a.Node.Id)))
+                continue;
+            var space = await spaces.GetAsync(node.SpaceId, ct);
+            if (space is null)
+                continue;
+            var path = TrimmedPath.Of(chain.Count > 1 ? [null, node.Name.Value] : [node.Name.Value]);
+            roots.Add(new AccessibleRootView(node.Id.Value, node.Kind.ToString().ToLowerInvariant(), node.Name.Value, space.Name.Value, path));
+        }
+
+        return roots.OrderBy(r => r.SpaceName, StringComparer.Ordinal).ThenBy(r => r.Name, StringComparer.Ordinal).ThenBy(r => r.Id).ToList();
     }
 }

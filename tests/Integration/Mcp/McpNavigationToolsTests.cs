@@ -118,7 +118,7 @@ public sealed class McpNavigationToolsTests(IdentityDatabaseFixture fixture) : I
 
     private static Dictionary<string, object?> Args(params (string Name, object? Value)[] values) => values.ToDictionary(v => v.Name, v => v.Value);
 
-    /// <summary>Space "Casa" of ana: Docs, and Fotos with 2024 (one file of 5 bytes), a folder with a hostile name and "Privado", denied to ana.</summary>
+    /// <summary>Space "Casa" of eva, where ana works: Docs, and Fotos with 2024 (one file of 5 bytes), a folder with a hostile name and "Privado", denied to ana.</summary>
     private async Task<World> WorldAsync()
     {
         var mcp = await McpHost.StartAsync(fixture, harness: false);
@@ -127,9 +127,14 @@ public sealed class McpNavigationToolsTests(IdentityDatabaseFixture fixture) : I
         var rootBearer = await LoginAsync(mcp.Host, "root");
         var adminBearer = await LoginAsync(mcp.Host, "ana");
 
-        var space = await JsonAsync(await SendAsync(mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Casa", ownerUserId = ana.Value }, rootBearer));
+        var space = await JsonAsync(await SendAsync(mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Casa", ownerUserId = (await SeedUserAsync(mcp.Host, "eva", IdentityRole.User)).Value }, rootBearer));
         var root = space.GetProperty("rootNodeId").GetGuid();
         var mine = await JsonAsync(await SendAsync(mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Root", ownerUserId = await UserIdAsync(mcp.Database, "root") }, rootBearer));
+
+        // ana is not the owner: a deny does not apply to the owner of a Space.
+        var allow = await SendAsync(mcp.Host, HttpMethod.Put, $"/api/nodes/{root}/acl/entries/user/{ana.Value}",
+            new { allow = new[] { "read", "write", "delete", "history", "token.issue" }, deny = Array.Empty<string>() }, rootBearer);
+        Assert.True(allow.IsSuccessStatusCode, allow.StatusCode.ToString());
 
         async Task<Guid> FolderAsync(Guid parent, string name) =>
             (await JsonAsync(await SendAsync(mcp.Host, HttpMethod.Post, $"/api/nodes/{parent}/folders", new { name }, adminBearer))).GetProperty("id").GetGuid();
@@ -159,7 +164,7 @@ public sealed class McpNavigationToolsTests(IdentityDatabaseFixture fixture) : I
         return (Guid)(await command.ExecuteScalarAsync())!;
     }
 
-    /// <summary><see cref="Admin"/> is the bearer of ana, the owner; <see cref="Root_"/> that of the superadmin.</summary>
+    /// <summary><see cref="Admin"/> is the bearer of ana; <see cref="Root_"/> that of the superadmin.</summary>
     private sealed record World(McpHost Mcp, string Root_, string Admin, Guid Root, Guid AdminRoot, Guid Photos, Guid Docs, Guid Year, Guid Private,
         Guid File, Guid Version) : IAsyncDisposable
     {
@@ -177,7 +182,7 @@ public sealed class McpNavigationToolsTests(IdentityDatabaseFixture fixture) : I
             {
                 Endpoint = new Uri("https://localhost/mcp"),
                 TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {created.GetProperty("token").GetString()}" },
+                AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {(created.TryGetProperty("token", out var token) ? token.GetString() : throw new InvalidOperationException(created.GetRawText()))}" },
             }, Mcp.Host.SecureClient());
             return await McpClient.CreateAsync(transport);
         }

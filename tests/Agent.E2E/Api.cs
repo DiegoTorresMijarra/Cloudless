@@ -18,6 +18,11 @@ public sealed class Api
 
     public Guid UserId { get; set; }
 
+    public string UserName { get; set; } = "";
+
+    /// <summary>The client with the Bearer of the Session, for requests that need their own headers.</summary>
+    public HttpClient Http => _http;
+
     public static Api Anonymous(string url) => new(url);
 
     /// <summary>Password, Authorization Code with PKCE and token, as the PWA does.</summary>

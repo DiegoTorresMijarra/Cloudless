@@ -18,6 +18,12 @@
     <PackageReference Include="tusdotnet" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The server image with its PostgreSQL and the REST client are the ones of the agent end-to-end suite. -->
+    <Compile Include="../Agent.E2E/Api.cs" Link="Mcp/Linked/Api.cs" />
+    <Compile Include="../Agent.E2E/Host.cs" Link="Mcp/Linked/Host.cs" />
+    <Compile Include="../Agent.E2E/ServerStack.cs" Link="Mcp/Linked/ServerStack.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>

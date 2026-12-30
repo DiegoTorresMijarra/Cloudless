@@ -70,6 +70,8 @@ public static class StoragePersistenceModule
         // The approvable operations of the destructive actions (issue 0284, approvals.md 3.2).
         services.AddScoped<DeviceCloud.Storage.Application.Confirmations.DescribeApprovalTargets>();
         services.AddScoped<DeviceCloud.Storage.Application.Confirmations.NodeApprovalChecks>();
+        services.TryAddSingleton(new DeviceCloud.Storage.Application.Confirmations.SharingDeltaSettings());
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.MoveNodeApproval>();
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.TrashNodeApproval>();
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.DeleteVersionApproval>();
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.PurgeTrashedNodeApproval>();

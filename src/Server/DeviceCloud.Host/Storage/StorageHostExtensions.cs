@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Application.Confirmations;
 using DeviceCloud.Host.Settings;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Api.Storage;
@@ -32,6 +33,10 @@ public static class StorageHostExtensions
         if (string.IsNullOrWhiteSpace(connectionString))
             return builder;
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
+        var sharing = new SharingDeltaSettings(builder.Configuration.GetValue("Mcp:SharingDelta:MaxPrincipals", new SharingDeltaSettings().MaxPrincipals));
+        if (sharing.MaxPrincipals is < SharingDeltaSettings.MinPrincipals or > SharingDeltaSettings.MaxAllowedPrincipals)
+            throw new InvalidOperationException("Mcp:SharingDelta:MaxPrincipals must be between 10 and 5000.");
+        builder.Services.AddSingleton(sharing);
         builder.Services.AddStoragePersistence(o =>
         {
             o.ConnectionString = connectionString;

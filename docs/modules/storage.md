@@ -1388,6 +1388,8 @@ Reglas **(decisiones locales)**:
 - La vista de la escritura lleva `content {size, sha256, preview, previewTruncated}`; `preview` son hasta 500 caracteres saneados y solo existe si el inicio del contenido es texto UTF-8. El nombre de un fichero nuevo va en `aiText`.
 - El límite de 2 escrituras pendientes por credencial (`write_too_many_pending`) lo declara `WriteInlineFileApproval` y lo aplica Approvals ([approvals.md §3.2](approvals.md#32-operaciones-aprobables)).
 
+**Implementado en 0302** (`storage.move_node`, de dos capas; la tool y MRTR quedan para el adaptador). Parámetros estrictos `{nodeId, newParentId?, newName?}` (al menos uno de los dos últimos). Prepara y ejecuta pidiendo `move` sobre el Nodo y `write` sobre el destino; una denegación sobre un Nodo sin `read` es `node_not_found`; destino en otro Espacio, `cross_space_move_not_allowed`. Mover y renombrar van en una sola transacción. El resumen solo lleva el **número** de lectores nuevos; los nombres van en `newReaders` de la vista (como mucho 20) y entran en `viewHash`, no en la huella. Un fallo, un tiempo límite o una lista truncada del cálculo se muestran como «puede que lo vea más gente». `affectedVersions` se avisa en el resumen y en `warnings`. Resultado: `{nodeId, parentId, name}`.
+
 ### 14.2 EXIF (Q108)
 
 **Resuelta** [Q108](../research/05-preguntas-resueltas.md#q108) (decisión del usuario, 2026-11-11): se aprueba **`MetadataExtractor`** (Apache-2.0, sin dependencias nativas) **solo en `DeviceCloud.Storage.Infrastructure`**, detrás de `IImageMetadataReader`.

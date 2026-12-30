@@ -13,6 +13,9 @@ public interface INodeAclRepository
     /// <summary>One query with <c>NodeId = ANY(path)</c>: the marks and the ACEs of the user and of the groups on the Nodes of the path.</summary>
     Task<AclSlice> GetSliceAsync(IReadOnlyList<Guid> path, Guid user, IReadOnlyCollection<Guid> groups, CancellationToken ct);
 
+    /// <summary>The slice of <paramref name="path"/> with the ACEs of every principal: the Nodes with a cut or with any ACE, in path order.</summary>
+    Task<AclSlice> GetPathAcesAsync(IReadOnlyList<Guid> path, CancellationToken ct);
+
     /// <summary>Locks the row (<c>FOR UPDATE</c>), creating it empty when missing (<c>INSERT ... ON CONFLICT DO NOTHING</c>). Needs an open transaction.</summary>
     Task<NodeAcl> LockForUpdateAsync(Guid node, Guid space, CancellationToken ct);
 

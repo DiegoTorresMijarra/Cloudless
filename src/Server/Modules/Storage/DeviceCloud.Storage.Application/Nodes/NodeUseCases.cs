@@ -13,6 +13,8 @@ namespace DeviceCloud.Storage.Application.Nodes;
 /// <summary>Failures of the Node use cases that are not domain rules. <see cref="StorageDomainException"/> is translated to this type so adapters map one type.</summary>
 public static class NodeErrorCodes
 {
+    /// <summary>A move by <c>storage.move_node</c> never leaves the Space (mcp.md 4.2).</summary>
+    public const string CrossSpaceMoveNotAllowed = "cross_space_move_not_allowed";
     public const string NodeNotFound = "node_not_found";
     public const string NotAFolder = "not_a_folder";
     public const string InvalidCursor = "invalid_cursor";

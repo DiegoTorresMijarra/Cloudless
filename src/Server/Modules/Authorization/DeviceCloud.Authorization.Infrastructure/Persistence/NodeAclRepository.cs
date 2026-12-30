@@ -41,6 +41,26 @@ internal sealed class NodeAclRepository(AuthorizationDbContext db, TimeProvider 
             r => (Node: r.GetGuid(0), Cut: r.GetBoolean(1), Ace: r.IsDBNull(2) ? null : ReadAce(r, 2)),
             ct, ("user", user), ("groups", groups.ToArray()), ("path", path.ToArray()));
 
+        return ToSlice(path, rows);
+    }
+
+    public async Task<AclSlice> GetPathAcesAsync(IReadOnlyList<Guid> path, CancellationToken ct)
+    {
+        if (path.Count == 0) return new AclSlice([]);
+        var rows = await Sql.QueryAsync(db,
+            $"""
+            SELECT n."NodeId", n."InheritanceCut", a."PrincipalType", a."UserId", a."GroupId", a."Allow", a."Deny"
+            FROM {Schema}.node_acls n
+            LEFT JOIN {Schema}.aces a ON a."NodeId" = n."NodeId"
+            WHERE n."NodeId" = ANY(@path) AND (n."InheritanceCut" OR a."Id" IS NOT NULL)
+            """,
+            r => (Node: r.GetGuid(0), Cut: r.GetBoolean(1), Ace: r.IsDBNull(2) ? null : ReadAce(r, 2)),
+            ct, ("path", path.ToArray()));
+        return ToSlice(path, rows);
+    }
+
+    private static AclSlice ToSlice(IReadOnlyList<Guid> path, IEnumerable<(Guid Node, bool Cut, Ace? Ace)> rows)
+    {
         var byNode = rows.GroupBy(r => r.Node).ToDictionary(g => g.Key);
         var nodes = new List<PathNode>();
         foreach (var id in path)

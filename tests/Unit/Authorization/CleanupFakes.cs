@@ -33,6 +33,7 @@ internal sealed class CleanupAcls : INodeAclRepository
         Task.FromResult<IReadOnlyList<Guid>>(Rows.Keys.Where(k => after is null || k.CompareTo(after.Value) > 0).Take(take).ToList());
 
     public Task<NodeAcl?> GetAsync(Guid node, CancellationToken ct) => throw new NotSupportedException();
+    public Task<AclSlice> GetPathAcesAsync(IReadOnlyList<Guid> path, CancellationToken ct) => throw new NotSupportedException();
     public Task<AclSlice> GetSliceAsync(IReadOnlyList<Guid> path, Guid user, IReadOnlyCollection<Guid> groups, CancellationToken ct) => throw new NotSupportedException();
     public Task<NodeAcl> LockForUpdateAsync(Guid node, Guid space, CancellationToken ct) => throw new NotSupportedException();
     public Task SaveAsync(NodeAcl acl, CancellationToken ct) => throw new NotSupportedException();

@@ -124,7 +124,7 @@ public interface IConfirmationNonceStore
 public interface IConfirmationProtector              // Data Protection, propósito "Approvals.Confirmation.v1"
 {
     string Protect(ConfirmationPayload payload, TimeSpan lifetime);
-    ConfirmationPayload? Unprotect(string token);    // null si la firma no vale o caducó
+    UnprotectedConfirmation? Unprotect(string token);  // null si la firma no vale; la caducidad viaja dentro
 }
 
 public interface IApprovalsSettings { ApprovalsSettingsSnapshot Current { get; } }
@@ -214,7 +214,7 @@ Más los eventos de §9 y su interfaz de manejadores `IApprovalsEventHandler<T>`
 | Adaptador | Proyecto | Puerto | Notas |
 |---|---|---|---|
 | Persistencia EF Core + PostgreSQL | `DeviceCloud.Approvals.Infrastructure` | `IApprovalRepository`, `IConfirmationNonceStore`, `IApprovalsUnitOfWork` | `ApprovalsDbContext`, esquema `approvals` |
-| Firma de tokens de confirmación | `DeviceCloud.Approvals.Infrastructure` | `IConfirmationProtector` | `IDataProtector` con límite de tiempo (`ToTimeLimitedDataProtector`), anillo de Data Protection en PostgreSQL (Q28); sin dependencias nuevas |
+| Firma de tokens de confirmación | `DeviceCloud.Approvals.Infrastructure` | `IConfirmationProtector` | `IDataProtector` con la caducidad dentro del contenido protegido, anillo de Data Protection en PostgreSQL (Q28); sin dependencias nuevas |
 | Ajustes desde configuración | `DeviceCloud.Approvals.Infrastructure` | `IApprovalsSettings` | `IOptionsMonitor` validado al arrancar (§11) |
 | Publicador de eventos en proceso | `DeviceCloud.Approvals.Infrastructure` | `IApprovalsEventPublisher` | Tras el commit, sin outbox (Q36) |
 | API REST | `DeviceCloud.Api` | casos de uso | §10 |
@@ -315,6 +315,13 @@ Decisión del usuario del 2026-11-11 (resuelve [Q114](../research/05-preguntas-r
 - Approvals no sabe nada de MCP: el adaptador usa `IApprovalsFacade` (`RequestAsync` con `deliverAsTask: true`, `GetForRequesterAsync`, `CancelByRequesterAsync`). `RequestAsync` gana ese parámetro de forma aditiva.
 - La solicitud se confirma en la base de datos antes de devolver la tarea (la consistencia fuerte que pide el SDK a un almacén de tareas), y sus transiciones ya son condicionales e idempotentes en los estados finales.
 - El aislamiento lo da la credencial: en modo sin estado no hay sesión MCP que separe las tareas, así que una tarea solo la ve la credencial que la pidió (la misma regla que `get_approval`).
+
+Cómo quedó (issue 0283, parte de Approvals):
+- `Unprotect` devuelve `UnprotectedConfirmation(Payload, ExpiresAt)`: la caducidad va dentro del contenido protegido y la comprueba el caso de uso, para distinguir `expired` de `bad_signature`.
+- El canje comprueba, en este orden, firma, caducidad, credencial, tool y parámetros; solo si todo coincide consume el nonce, que se guarda 1 minuto más que la vida del token.
+- `Mcp:Confirmation:Lifetime` la enlaza el Host con `ConfirmationOptions` de Approvals (de 1 a 30 minutos, validado al arrancar); Approvals no referencia el adaptador MCP.
+- `IssueConfirmationAsync` lanza `InvalidOperationException` si quien la pide no es una credencial IA.
+- **Pendiente** (al integrar el adaptador MCP, issues 0265 y 0268): el ayudante `McpConfirmation` y la auditoría `mcp.confirmation.rejected`.
 
 ## 7. Concurrencia y cambios entre la solicitud y la aprobación
 

@@ -312,6 +312,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         };
         var created = await Harness.UseProviderAsync(p => p.RegisterClientAsync(registration, Ct));
 
+        Harness.Clock.Advance(TimeSpan.FromSeconds(2));
         var rotation = await Harness.UseProviderAsync(p => p.RotateClientSecretAsync(created.ClientId, "dc_cs_" + new string('b', 43), Ct));
 
         var rotated = Assert.Single(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == created.ClientId);

@@ -169,10 +169,15 @@ public sealed partial class OAuthClientFlowTests
         var denied = await AuditEntriesAsync(host, "identity.access.denied");
         Assert.Contains(denied, e => e.Outcome == "Denied" && JsonSerializer.Serialize(e).Contains("oauth_client.rotate_secret"));
 
-        var key = await host.MintAsync("api_key", (await SeedUserAsync(host, "marta", DeviceCloud.Identity.Domain.GlobalRole.Superadmin)).Value);
+        var issued = await SendAsync(host, HttpMethod.Post, "/api/tokens", new Dictionary<string, object?>
+        {
+            ["name"] = "asistente", ["kind"] = "api_key", ["scopeNodeIds"] = new[] { ConsentFolders.Values.Single() },
+            ["scopeActions"] = new[] { "read" }, ["expiresAt"] = DateTimeOffset.UtcNow.AddDays(30),
+        }, c.Admin);
+        var key = (await JsonAsync(issued)).GetProperty("token").GetString()!;
         await AssertProblemAsync(await RotateAsync(host, c.ClientId, key), HttpStatusCode.Forbidden, "interactive_session_required");
 
-        await DisableAsync(host, c.ClientId, c.Admin);
+        await DisableAsync(host, c.Admin, c.ClientId);
         await AssertProblemAsync(await RotateAsync(host, c.ClientId, c.Admin), HttpStatusCode.Conflict, "client_disabled");
         Assert.Empty(await AuditEntriesAsync(host, SecretRotated));
     }

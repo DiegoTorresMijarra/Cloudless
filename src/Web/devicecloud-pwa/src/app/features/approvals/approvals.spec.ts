@@ -104,7 +104,7 @@ describe('Aprobaciones (issue 0292)', () => {
       const first = request();
       expect(first.request.params.get('scope')).toBe('mine');
       await flush(first, { items: [item('old', 'succeeded'), item('new', 'pending')], nextCursor: null });
-      expect(rows().map((r) => /resumen (\w+)/.exec(r)![1])).toEqual(['new', 'old']);
+      expect(rows().map((r) => /resumen (old|new)/.exec(r)![1])).toEqual(['new', 'old']);
       expect(rows()[0]).toContain('Caduca');
       expect(byId('scope-all')).toBeNull();
       everyControlIsNamed();
@@ -269,7 +269,7 @@ describe('Aprobaciones (issue 0292)', () => {
         },
         similarInterrupted: { id: 'a0', at: '2026-11-01T09:00:00Z' },
       });
-      for (const part of ['pepe', 'no existe', '2,0', 'ab12', 'hola', 'eva', 'quedó interrumpida']) expect(text()).toContain(part);
+      for (const part of ['pepe', 'no existe', '2 KB', 'ab12', 'hola', 'eva', 'quedó interrumpida']) expect(text()).toContain(part);
       expect(harness.routeNativeElement!.querySelector('[data-highlight]')!.textContent).toContain('share');
     });
 
@@ -334,8 +334,9 @@ describe('Aprobaciones (issue 0292)', () => {
       window.dispatchEvent(unload);
       expect(unload.defaultPrevented).toBe(true);
       const leaving = TestBed.inject(Router).navigateByUrl('/approvals');
-      await tick();
-      await click('stay');
+      // Not `tick`: the application is not stable while the guard waits for the answer.
+      await vi.waitFor(() => expect(byId('stay')).not.toBeNull());
+      byId('stay')!.click();
       expect(await leaving).toBe(false);
       expect(secret()).toBe('dct_secreto');
     });

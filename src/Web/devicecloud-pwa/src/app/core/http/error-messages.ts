@@ -17,6 +17,11 @@ const MESSAGES: Readonly<Record<string, string>> = {
   invitation_invalid: $localize`El enlace no es válido o ha caducado`,
   invalid_current_password: $localize`La contraseña actual no es correcta`,
   password_policy_violation: $localize`La contraseña no cumple la política`,
+  approval_expired: $localize`La solicitud ha caducado`,
+  approval_not_pending: $localize`La solicitud ya se ha decidido`,
+  approval_params_mismatch: $localize`La solicitud ha cambiado; vuelve a abrirla`,
+  approval_stale: $localize`Ha cambiado desde que la abriste; revísala otra vez`,
+  approval_owner_only: $localize`Solo su dueño puede decidir esta solicitud`,
   session_revocation_failed:
     $localize`La contraseña se cambió, pero no se pudieron cerrar tus demás sesiones. Ciérralas desde la lista de sesiones.`,
   session_not_found: $localize`Esa sesión ya no existe`,

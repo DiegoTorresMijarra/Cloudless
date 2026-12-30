@@ -337,6 +337,12 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
 
     private sealed class RecordingFacade(IApprovalsFacade real, Recorder recorder) : IApprovalsFacade
     {
+        public Task<RequesterApproval?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct) =>
+            real.GetForRequesterAsync(requester, approvalId, ct);
+
+        public Task<CancelResult> CancelByRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct) =>
+            real.CancelByRequesterAsync(requester, approvalId, ct);
+
         public Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
             string? mcpCallId, CancellationToken ct, bool deliverAsTask = false) =>
             real.RequestAsync(requester, operation, parameters, mcpCallId, ct, deliverAsTask);

@@ -74,7 +74,7 @@ public sealed class RequestApproval(
             {
                 var winner = await repository.FindPendingDuplicateAsync(credential.Id, operation, key.ParamsHash, token)
                              ?? throw new InvalidOperationException("The duplicate request disappeared while it was being read.");
-                return new RequestApprovalResult.Existing(await SummaryAsync(winner, token));
+                return new RequestApprovalResult.Existing(await SummaryAsync(winner, token), winner.DeliveredAsTask);
             }
 
             added = request;
@@ -100,7 +100,7 @@ public sealed class RequestApproval(
             expired = await repository.ExpirePendingOfOwnerAsync(key.Owner, now, token);
 
             if (await repository.FindPendingDuplicateAsync(key.Credential, key.Operation, key.ParamsHash, token) is { } duplicate)
-                return new RequestApprovalResult.Existing(await SummaryAsync(duplicate, token));
+                return new RequestApprovalResult.Existing(await SummaryAsync(duplicate, token), duplicate.DeliveredAsTask);
 
             var limits = settings.Current;
             if (await repository.CountPendingAsync(key.Credential, null, token) >= limits.MaxPendingPerCredential)

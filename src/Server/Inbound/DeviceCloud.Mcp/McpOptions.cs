@@ -19,6 +19,14 @@ public sealed class McpOptions
     public int MaxConcurrentExpensiveCalls { get; set; } = 8;
 
     public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    public McpTasksOptions Tasks { get; set; } = new();
+}
+
+public sealed class McpTasksOptions
+{
+    /// <summary>How often a client is asked to read a task again.</summary>
+    public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(10);
 }
 
 public sealed class McpRateLimitOptions

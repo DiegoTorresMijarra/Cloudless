@@ -158,7 +158,7 @@ public sealed partial class OAuthClientFlowTests
     {
         await using var host = await StartAsync();
         var c = await RegisterConfidentialAsync(host);
-        var diegoFolder = ConsentFolders.Values.Single(); // before anybody else is seeded
+        var diegoFolder = ConsentFolders[c.AdminId]; // the dictionary is shared by every test of the class
         var publicId = (await JsonAsync(await PostClientAsync(host, c.Admin, "public"))).GetProperty("clientId").GetString()!;
 
         await AssertProblemAsync(await RotateAsync(host, publicId, c.Admin), HttpStatusCode.Conflict, "client_not_confidential");

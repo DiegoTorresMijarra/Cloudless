@@ -171,7 +171,7 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
 
     private static Dictionary<string, object?> Args(string target) => new() { ["target"] = target };
 
-    private static ElicitResult Accept(bool yes) => Answer("accept", yes ? "true" : "false");
+    internal static ElicitResult Accept(bool yes) => Answer("accept", yes ? "true" : "false");
 
     private static ElicitResult Answer(string action, string? confirm) => new()
     {
@@ -179,7 +179,7 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
         Content = confirm is null ? null : new Dictionary<string, JsonElement> { ["confirm"] = JsonElement.Parse(confirm) },
     };
 
-    private static CallToolRequestParams Retry(string target, string token, ElicitResult answer) => new()
+    internal static CallToolRequestParams Retry(string target, string token, ElicitResult answer) => new()
     {
         Name = Tool,
         Arguments = new Dictionary<string, JsonElement> { ["target"] = JsonSerializer.SerializeToElement(target) },
@@ -194,10 +194,12 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
     private static string? Text(CallToolResult result, string property) =>
         result.StructuredContent is { } content && content.TryGetProperty(property, out var value) ? value.GetString() : null;
 
-    private async Task<World> WorldAsync()
+    private Task<World> WorldAsync() => WorldAsync(fixture);
+
+    internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, Dictionary<string, string>? settings = null)
     {
         var world = new World(fixture, new ProbeState(), new Recorder(), new SkewClock());
-        await world.StartAsync(database: null);
+        await world.StartAsync(database: null, settings);
         await SeedUserAsync(world.Mcp.Host, "root", IdentityRole.Superadmin);
         var ana = await SeedUserAsync(world.Mcp.Host, "ana", IdentityRole.User);
         var space = await SendAsync(world.Mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Ana", ownerUserId = ana.Value },
@@ -207,7 +209,7 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
         return world;
     }
 
-    private sealed class World(IdentityDatabaseFixture fixture, ProbeState state, Recorder recorder, SkewClock clock) : IAsyncDisposable
+    internal sealed class World(IdentityDatabaseFixture fixture, ProbeState state, Recorder recorder, SkewClock clock) : IAsyncDisposable
     {
         private readonly List<McpClient> _clients = [];
 
@@ -219,8 +221,8 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
         public List<string> Secrets { get; } = [];
         public List<string> Asked { get; } = [];
 
-        public async Task StartAsync(string? database) =>
-            Mcp = await McpHost.StartAsync(fixture, harness: false, clock: clock, database: database, configure: services =>
+        public async Task StartAsync(string? database, Dictionary<string, string>? settings = null) =>
+            Mcp = await McpHost.StartAsync(fixture, harness: false, settings: settings, clock: clock, database: database, configure: services =>
             {
                 services.AddSingleton(state);
                 services.AddMcpServer().WithTools<ConfirmTools>();

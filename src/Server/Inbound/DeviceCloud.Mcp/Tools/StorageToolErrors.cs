@@ -23,7 +23,7 @@ internal static class StorageToolErrors
         catch (Exception e) when (StorageRefusal.CodeOf(e) is { } code)
         {
             var services = context.Services!;
-            return await ToolResults.RefusalAsync(code, (e as NodeException)?.Extensions, "node_not_found",
+            return await ToolResults.RefusalAsync(code, (e as NodeException)?.Extensions,
                 services.GetRequiredService<IAuthorizationService>(), services.GetRequiredService<ICurrentPrincipalAccessor>().Current!,
                 ct, nodeIds);
         }

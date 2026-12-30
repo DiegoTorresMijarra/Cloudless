@@ -319,9 +319,12 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task<Guid> AddAsync(World w, Guid parentId, string name, StorageNodeKind kind, Guid? deviceId = null)
+    private static Task<Guid> AddAsync(World w, Guid parentId, string name, StorageNodeKind kind, Guid? deviceId = null) =>
+        AddAsync(w.Mcp, parentId, name, kind, deviceId);
+
+    internal static async Task<Guid> AddAsync(McpHost mcp, Guid parentId, string name, StorageNodeKind kind, Guid? deviceId = null)
     {
-        await using var scope = w.Mcp.Host.Factory.Services.CreateAsyncScope();
+        await using var scope = mcp.Host.Factory.Services.CreateAsyncScope();
         var nodes = scope.ServiceProvider.GetRequiredService<INodeRepository>();
         return await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
         {

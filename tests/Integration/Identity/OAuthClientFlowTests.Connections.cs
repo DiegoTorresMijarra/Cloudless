@@ -119,8 +119,10 @@ public sealed partial class OAuthClientFlowTests
             ["expiresAt"] = DateTimeOffset.UtcNow.AddDays(30),
         }, diego);
         var token = (await JsonAsync(issued)).GetProperty("token").GetString()!;
-        foreach (var bearer in new[] { token, granted.Access })
-            await AssertProblemAsync(await SendAsync(host, HttpMethod.Get, Connections, null, bearer),
-                HttpStatusCode.Forbidden, "interactive_session_required");
+        await AssertProblemAsync(await SendAsync(host, HttpMethod.Get, Connections, null, granted.Access),
+            HttpStatusCode.Forbidden, "interactive_session_required");
+        // An ai Token does not even reach the route (issue 0261).
+        await AssertProblemAsync(await SendAsync(host, HttpMethod.Get, Connections, null, token),
+            HttpStatusCode.Unauthorized, "token_kind_not_allowed");
     }
 }

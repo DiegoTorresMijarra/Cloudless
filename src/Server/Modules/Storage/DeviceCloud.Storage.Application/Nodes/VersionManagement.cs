@@ -83,8 +83,8 @@ public sealed class VersionManagement(
                 ["blobHash"] = stored.BlobHash.Value,
                 ["size"] = stored.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["spaceId"] = file.SpaceId.Value.ToString(),
-            }, sourceAddress), ct);
-        await writer.PublishVersionEventsAsync(file, stored, replaced, written, ct);
+            }, sourceAddress), CancellationToken.None);
+        await writer.PublishVersionEventsAsync(file, stored, replaced, written, CancellationToken.None);
         return new RestoredVersion(stored.Id.Value, file.Id.Value);
     }
 
@@ -140,11 +140,11 @@ public sealed class VersionManagement(
                 ["size"] = version.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["spaceId"] = file.SpaceId.Value.ToString(),
                 ["uploadedByUserId"] = version.UploadedByUserId.Value.ToString(),
-            }, sourceAddress), ct);
+            }, sourceAddress), CancellationToken.None);
         await events.PublishAsync(new FileVersionPurged(version.Id.Value, file.Id.Value, file.SpaceId.Value, version.BlobHash.Value, FilePurgeReason.Manual,
-            ancestorIds, file.Name.Value, version.IsCurrent), ct);
+            ancestorIds, file.Name.Value, version.IsCurrent), CancellationToken.None);
         foreach (var warning in warnings)
-            await events.PublishAsync(warning, ct);
+            await events.PublishAsync(warning, CancellationToken.None);
     }
 
     private async Task<Deleted> DeleteCoreAsync(NodeId nodeId, FileVersionId versionId, CancellationToken ct)

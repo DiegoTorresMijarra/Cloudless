@@ -196,7 +196,7 @@ public sealed class StorageIngestion(
             return new CommitVersionResult.Invalid(e.Code);
         }
 
-        await PublishAsync(principal, committed, ct);
+        await PublishAsync(principal, committed, CancellationToken.None);
         return new CommitVersionResult.Created(committed.Stored.Id.Value, committed.File.Id.Value, committed.Stored.IsCurrent, committed.File.Name.Value);
     }
 

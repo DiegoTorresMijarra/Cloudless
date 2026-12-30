@@ -62,6 +62,7 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeTrash>();
         services.AddScoped<DeviceCloud.Storage.Application.Versions.VersioningPolicies>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeContent>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.ReadTextContent>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.IRestoreTreeReads, RestoreTreeReads>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageRestoreReads, DeviceCloud.Storage.Application.Nodes.RestoreReads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ContentTickets>();

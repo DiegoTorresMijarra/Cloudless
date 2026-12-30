@@ -11,5 +11,7 @@
     <!-- Storage asks Authorization for decisions and writes the audit of the denials (issue 0049): Contracts only. -->
     <ProjectReference Include="../../Authorization/DeviceCloud.Authorization.Contracts/DeviceCloud.Authorization.Contracts.csproj" />
     <ProjectReference Include="../../Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
+    <!-- The approvable operations of Storage (issue 0284, ADR-0036): Contracts only. -->
+    <ProjectReference Include="../../Approvals/DeviceCloud.Approvals.Contracts/DeviceCloud.Approvals.Contracts.csproj" />
   </ItemGroup>
 </Project>

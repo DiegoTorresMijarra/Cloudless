@@ -16,14 +16,13 @@ public class ScopedStorageTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Only the batch method answers: asking one root at a time fails the test.</summary>
-    private sealed class BatchAuthorization : IAuthorizationService
+    /// <summary>The batch port only: the use case cannot ask one root at a time.</summary>
+    private sealed class BatchAuthorization : IAuthorizationQueries
     {
         public HashSet<Guid> Readable { get; } = [];
         public List<(string Action, IReadOnlyCollection<Guid> Nodes)> Batches { get; } = [];
 
-        public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct) =>
-            throw new InvalidOperationException("The roots are authorized in one batch.");
+        public Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
         {

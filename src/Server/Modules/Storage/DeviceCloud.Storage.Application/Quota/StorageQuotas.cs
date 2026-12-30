@@ -8,6 +8,8 @@ using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 using IdentityRole = DeviceCloud.Identity.Contracts.GlobalRole;
+using PrincipalType = DeviceCloud.Identity.Contracts.PrincipalType;
+using UserId = DeviceCloud.Storage.Domain.UserId;
 
 namespace DeviceCloud.Storage.Application.Quota;
 
@@ -46,17 +48,29 @@ public sealed class StorageQuotas(
     StorageAdministrationGate gate,
     IAuditLog audit,
     TimeProvider time,
-    IAuthorizationService authorization)
+    IAuthorizationQueries authorization)
 {
     public const string UserNotFound = "user_not_found";
 
-    /// <summary>Any principal sees the data of its own user (the trash counts, storage.md 2.6).</summary>
+    /// <summary>
+    /// Any principal sees the totals of its own user (the trash counts, storage.md 2.6). A scoped credential (Q152) sees only the own Spaces
+    /// whose root it can read, the rule of <c>SpaceUseCases.ListAsync</c>; filtering is not a denied access, so nothing is audited.
+    /// </summary>
     public async Task<UserStorageView> GetMyStorageAsync(CurrentPrincipal principal, CancellationToken ct)
     {
         if (await DeviceSessionRefusal.CheckAsync(audit, time, principal, null, ct) is { } refused)
             throw new Nodes.NodeException(refused);
-        _ = authorization;
-        return UserStorageView.From(await queries.GetUserStorageSummaryAsync(principal.UserId, ct));
+        var view = UserStorageView.From(await queries.GetUserStorageSummaryAsync(principal.UserId, ct));
+
+        // Fails closed: only the PWA Session of the user is unscoped, whatever the principal says about its scope.
+        if (principal is { Type: PrincipalType.User, SessionKind: SessionKind.Pwa })
+            return view;
+
+        var owned = await spaces.ListAsync(new SpaceQuery(new UserId(principal.UserId), SpaceState.Active, null), ct);
+        var decisions = await authorization.AuthorizeManyAsync(principal, NodeActions.Read, owned.Select(s => s.RootNodeId.Value).ToList(), ct);
+        var readable = owned.Where(s => decisions.GetValueOrDefault(s.RootNodeId.Value) is AuthorizationDecision.Allowed)
+            .Select(s => s.Id.Value).ToHashSet();
+        return view with { Spaces = view.Spaces.Where(s => readable.Contains(s.Id)).ToList() };
     }
 
     public Task<UserStorageView> GetUserStorageAsync(CurrentPrincipal principal, Guid userId, string? sourceAddress, CancellationToken ct) =>

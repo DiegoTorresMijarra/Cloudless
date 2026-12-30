@@ -190,19 +190,66 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         .FirstOrDefaultAsync(ct);
 
     // The maintenance statements skip the rows that somebody else is changing: the next pass takes them.
-    public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
-        UPDATE approvals.approval_requests SET "Status" = 'Expired', "FinishedAt" = {now}, "Version" = "Version" + 1
-        WHERE "Id" IN (
-            SELECT "Id" FROM approvals.approval_requests WHERE "Status" = 'Pending' AND "ExpiresAt" <= {now}
-            ORDER BY "ExpiresAt" LIMIT {batch} FOR UPDATE SKIP LOCKED)
-        """, ct);
+    public async Task<IReadOnlyList<ApprovalRef>> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) =>
+        await db.Database.SqlQuery<ApprovalRef>($"""
+            UPDATE approvals.approval_requests SET "Status" = 'Expired', "FinishedAt" = {now}, "Version" = "Version" + 1
+            WHERE "Id" IN (
+                SELECT "Id" FROM approvals.approval_requests WHERE "Status" = 'Pending' AND "ExpiresAt" <= {now}
+                ORDER BY "ExpiresAt" LIMIT {batch} FOR UPDATE SKIP LOCKED)
+            RETURNING "Id", "OwnerUserId"
+            """).ToListAsync(ct);
 
-    public Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
-        UPDATE approvals.approval_requests SET "Status" = 'Interrupted', "FinishedAt" = {time.GetUtcNow()}, "Version" = "Version" + 1
-        WHERE "Id" IN (
-            SELECT "Id" FROM approvals.approval_requests WHERE "Status" = 'Executing' AND "ExecutingSince" < {executingBefore}
-            ORDER BY "ExecutingSince" LIMIT {batch} FOR UPDATE SKIP LOCKED)
-        """, ct);
+    public async Task<IReadOnlyList<ApprovalRef>> MarkInterruptedOfOtherInstancesAsync(Guid instanceId, int batch, CancellationToken ct) =>
+        await db.Database.SqlQuery<ApprovalRef>($"""
+            UPDATE approvals.approval_requests SET "Status" = 'Interrupted', "FinishedAt" = {time.GetUtcNow()}, "Version" = "Version" + 1
+            WHERE "Id" IN (
+                SELECT "Id" FROM approvals.approval_requests
+                WHERE "Status" = 'Executing' AND "ExecutingInstanceId" IS DISTINCT FROM {instanceId}
+                ORDER BY "ExecutingSince" LIMIT {batch} FOR UPDATE SKIP LOCKED)
+            RETURNING "Id", "OwnerUserId"
+            """).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+        CancellationToken ct) =>
+        await db.Database.SqlQuery<ApprovalRef>($"""
+            UPDATE approvals.approval_requests SET "Status" = 'Interrupted', "FinishedAt" = {time.GetUtcNow()}, "Version" = "Version" + 1
+            WHERE "Id" IN (
+                SELECT "Id" FROM approvals.approval_requests
+                WHERE "Status" = 'Executing' AND "ExecutingInstanceId" = {instanceId} AND "ExecutingSince" < {executingBefore}
+                ORDER BY "ExecutingSince" LIMIT {batch} FOR UPDATE SKIP LOCKED)
+            RETURNING "Id", "OwnerUserId"
+            """).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<PendingRequester>> ListPendingRequestersAsync(Guid after, int batch, CancellationToken ct)
+    {
+        var rows = await db.Database.SqlQuery<RequesterRow>($"""
+            SELECT DISTINCT "RequesterCredentialId" AS "CredentialId", "RequesterKind" AS "Kind"
+            FROM approvals.approval_requests WHERE "Status" = 'Pending' AND "RequesterCredentialId" > {after}
+            ORDER BY "CredentialId" LIMIT {batch}
+            """).ToListAsync(ct);
+        return [.. rows.Select(x => new PendingRequester(Enum.Parse<RequesterKind>(x.Kind), x.CredentialId))];
+    }
+
+    private sealed record RequesterRow(Guid CredentialId, string Kind);
+
+    public async Task<IReadOnlyList<ApprovalRef>> CancelPendingAsync(PendingSelector selector, string reason, DateTimeOffset now,
+        int batch, CancellationToken ct)
+    {
+        if (selector is { CredentialId: null, OwnerUserId: null, ClientId: null })
+            throw new ArgumentException("The selector selects everything.", nameof(selector));
+        return await db.Database.SqlQuery<ApprovalRef>($"""
+            UPDATE approvals.approval_requests
+            SET "Status" = 'Cancelled', "FailureCode" = {reason}, "FinishedAt" = {now}, "Version" = "Version" + 1
+            WHERE "Id" IN (
+                SELECT "Id" FROM approvals.approval_requests
+                WHERE "Status" = 'Pending' AND "ExpiresAt" > {now}
+                  AND ({selector.CredentialId}::uuid IS NULL OR "RequesterCredentialId" = {selector.CredentialId}::uuid)
+                  AND ({selector.OwnerUserId}::uuid IS NULL OR "OwnerUserId" = {selector.OwnerUserId}::uuid)
+                  AND ({selector.ClientId}::text IS NULL OR "ClientId" = {selector.ClientId}::text)
+                LIMIT {batch} FOR UPDATE SKIP LOCKED)
+            RETURNING "Id", "OwnerUserId"
+            """).ToListAsync(ct);
+    }
 
     public Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
         DELETE FROM approvals.approval_requests

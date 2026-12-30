@@ -82,13 +82,15 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
     public OidcTestHost Host { get; }
     public ApprovalProbe Probe { get; }
     public string ConnectionString => _connectionString;
+    public string Database => new NpgsqlConnectionStringBuilder(_connectionString).Database!;
 
     public static async Task<ApprovalApiHost> StartAsync(IdentityDatabaseFixture fixture, bool executor = true,
-        TimeProvider? time = null, Action<IServiceCollection>? configure = null)
+        TimeProvider? time = null, Action<IServiceCollection>? configure = null, string? restartOver = null)
     {
-        var database = $"approvals_api_{Guid.NewGuid():N}";
-        await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        var database = restartOver ?? $"approvals_api_{Guid.NewGuid():N}";
+        if (restartOver is null)
         {
+            await using var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres"));
             await admin.OpenAsync();
             await using var create = new NpgsqlCommand($"CREATE DATABASE {database}", admin);
             await create.ExecuteNonQueryAsync();

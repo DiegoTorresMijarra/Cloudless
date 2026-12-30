@@ -61,6 +61,15 @@ public interface IApprovalCursorProtector
 
 public sealed record ApprovalPage(IReadOnlyList<ApprovalRequest> Items, string? NextCursor);
 
+/// <summary>A request changed by a periodic job or an event handler: what its event needs.</summary>
+public sealed record ApprovalRef(Guid Id, Guid OwnerUserId);
+
+/// <summary>A credential that has pending requests.</summary>
+public sealed record PendingRequester(RequesterKind Kind, Guid CredentialId);
+
+/// <summary>Which pending requests to cancel; the values that are set must all match, and one must be set.</summary>
+public sealed record PendingSelector(Guid? CredentialId = null, Guid? OwnerUserId = null, string? ClientId = null);
+
 public interface IApprovalRepository
 {
     Task<ApprovalRequest?> GetAsync(Guid id, CancellationToken ct);
@@ -84,7 +93,7 @@ public interface IApprovalRepository
     /// <summary>Pending requests not yet due, and rejections by the superadmin that the owner has not acknowledged (Q113).</summary>
     Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct);
 
-    Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);
+    Task<IReadOnlyList<ApprovalRef>> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);
 
     /// <summary>Serializes the requests of one owner until the current transaction ends, so the limits cannot be exceeded.</summary>
     Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct);
@@ -98,7 +107,19 @@ public interface IApprovalRepository
     Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since,
         DateTimeOffset stuckBefore, CancellationToken ct);
 
-    Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct);
+    /// <summary>Interrupts the executions of every instance but <paramref name="instanceId"/>, however recent.</summary>
+    Task<IReadOnlyList<ApprovalRef>> MarkInterruptedOfOtherInstancesAsync(Guid instanceId, int batch, CancellationToken ct);
+
+    /// <summary>Interrupts the executions of <paramref name="instanceId"/> started before <paramref name="executingBefore"/>.</summary>
+    Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+        CancellationToken ct);
+
+    /// <summary>The credentials with pending requests, by id, after <paramref name="after"/>.</summary>
+    Task<IReadOnlyList<PendingRequester>> ListPendingRequestersAsync(Guid after, int batch, CancellationToken ct);
+
+    /// <summary>Cancels the pending requests that are not due; the due ones are left to the expiry.</summary>
+    Task<IReadOnlyList<ApprovalRef>> CancelPendingAsync(PendingSelector selector, string reason, DateTimeOffset now, int batch,
+        CancellationToken ct);
 
     Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
 }

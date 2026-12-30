@@ -121,9 +121,47 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
             Items.Count(x => x.OwnerUserId == ownerUserId && x.Status == ApprovalStatus.Pending && !x.IsExpired(now)),
             Items.Count(x => x.OwnerUserId == ownerUserId && x.Status == ApprovalStatus.Rejected && x.DecidedBySuperadmin
                              && x.OwnerAcknowledgedAt is null)));
-    public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => throw new NotSupportedException();
-    public Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct) => throw new NotSupportedException();
-    public Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<ApprovalRef>> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) =>
+        Change(x => x.Status == ApprovalStatus.Pending && x.IsExpired(now), batch, x => x.Expire(now));
+
+    public Task<IReadOnlyList<ApprovalRef>> MarkInterruptedOfOtherInstancesAsync(Guid instanceId, int batch, CancellationToken ct) =>
+        Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingInstanceId != instanceId, batch,
+            x => x.Interrupt(x.ExecutingSince!.Value));
+
+    public Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+        CancellationToken ct) =>
+        Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingInstanceId == instanceId && x.ExecutingSince < executingBefore,
+            batch, x => x.Interrupt(executingBefore));
+
+    public Task<IReadOnlyList<PendingRequester>> ListPendingRequestersAsync(Guid after, int batch, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PendingRequester>>([.. Items
+            .Where(x => x.Status == ApprovalStatus.Pending && x.RequesterCredentialId.CompareTo(after) > 0)
+            .Select(x => new PendingRequester(x.RequesterKind, x.RequesterCredentialId)).Distinct()
+            .OrderBy(x => x.CredentialId).Take(batch)]);
+
+    public Task<IReadOnlyList<ApprovalRef>> CancelPendingAsync(PendingSelector selector, string reason, DateTimeOffset now, int batch,
+        CancellationToken ct) =>
+        Change(x => x.Status == ApprovalStatus.Pending && !x.IsExpired(now)
+                    && (selector.CredentialId is null || x.RequesterCredentialId == selector.CredentialId)
+                    && (selector.OwnerUserId is null || x.OwnerUserId == selector.OwnerUserId)
+                    && (selector.ClientId is null || x.ClientId == selector.ClientId), batch, x => x.Cancel(reason, now));
+
+    public Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct)
+    {
+        var purged = Items.Where(x => x.Status is not (ApprovalStatus.Pending or ApprovalStatus.Executing)
+                                      && x.FinishedAt < finishedBefore).Take(batch).ToList();
+        foreach (var request in purged)
+            Items.Remove(request);
+        return Task.FromResult(purged.Count);
+    }
+
+    private Task<IReadOnlyList<ApprovalRef>> Change(Func<ApprovalRequest, bool> which, int batch, Action<ApprovalRequest> change)
+    {
+        var changed = Items.Where(which).Take(batch).ToList();
+        foreach (var request in changed)
+            change(request);
+        return Task.FromResult<IReadOnlyList<ApprovalRef>>([.. changed.Select(x => new ApprovalRef(x.Id, x.OwnerUserId))]);
+    }
 
     private IEnumerable<ApprovalRequest> Pending(Guid? credentialId, Guid? ownerUserId) => Items.Where(x =>
         x.Status == ApprovalStatus.Pending && (credentialId is null || x.RequesterCredentialId == credentialId)

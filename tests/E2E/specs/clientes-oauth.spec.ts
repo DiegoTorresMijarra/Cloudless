@@ -63,6 +63,14 @@ class LoopbackClient {
     });
   }
 
+  refresh(clientId: string, refreshToken: string): Promise<Response> {
+    return fetch(`${pwaUrl}/connect/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken }),
+    });
+  }
+
   close(): Promise<void> {
     this.server.closeAllConnections();
     return new Promise((resolve) => this.server.close(() => resolve()));
@@ -92,23 +100,6 @@ async function registerClient(page: Page, displayName: string): Promise<string> 
 }
 
 // Issues 0038 and 0293: OAuth client administration, the consent screen and the choice of scope.
-/** An item of `GET /api/me/connections` for the client just authorized (identity.md 15.5). */
-function connectionStub(clientId: string, displayName: string, redirectHost: string) {
-  const id = '00000000-0000-4000-8000-000000000001';
-  return {
-    grantId: '00000000-0000-4000-8000-000000000002',
-    client: { clientId, displayName, redirectHost },
-    scopeNodeIds: [id],
-    scopeActions: ['read'],
-    requireOutOfBandApproval: false,
-    nodes: [{ id, name: 'Documentos', path: 'Casa/Documentos' }],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    activeSessions: 1,
-    version: 1,
-  };
-}
-
 test.describe('Clientes OAuth y consentimiento', () => {
   let client: LoopbackClient;
 
@@ -120,15 +111,15 @@ test.describe('Clientes OAuth y consentimiento', () => {
     await client.close();
   });
 
-  test('alta de un cliente y aprobación sin Sesión previa de la PWA: se inicia, se elige una carpeta y el cliente recibe el código y lo canjea', async ({ page, browser }) => {
+  test('alta de un cliente y aprobación sin Sesión previa de la PWA: se inicia, se elige una carpeta y el cliente recibe el código y lo canjea; después se edita y se revoca la conexión', async ({ page, browser }) => {
+    test.slow();
     const name = `Asistente ${uniqueUserName('claude')}`;
     const clientId = await registerClient(page, name);
     await expect(page.getByTestId('oauth-client-row').filter({ hasText: clientId }).getByTestId('oauth-client-name')).toHaveText(name);
     await expectAccessible(page, 'clientes OAuth');
     const user = await createActiveUser('user', 'consent');
 
-    // Playwright only routes requests the service worker does not make (the connections stub below).
-    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const context = await browser.newContext();
     try {
       const guest = await context.newPage();
       const consentRequests: Record<string, string>[] = [];
@@ -165,23 +156,81 @@ test.describe('Clientes OAuth y consentimiento', () => {
       expect(code).toBeTruthy();
       const token = await client.redeem(clientId, code!);
       expect(token.status).toBe(200);
-      expect(await token.json()).toEqual(expect.objectContaining({ access_token: expect.any(String) }));
+      const tokens = (await token.json()) as { access_token: string; refresh_token: string };
+      expect(tokens).toEqual({ ...tokens, access_token: expect.any(String), refresh_token: expect.any(String) });
 
-      // Screens of E8 that the grant just given fills: connections, its editor and the approval inbox (issues 0294, 0292).
-      // `GET /api/me/connections` (identity.md 15.5) is not on the server yet (it answers 404), so its answer is supplied
-      // here to let axe see the list and the editor. This does NOT test the connections against the server.
-      test.info().annotations.push({ type: 'stub', description: 'GET /api/me/connections: endpoint missing on the server' });
-      await guest.route('**/api/me/connections', (route) => route.fulfill({ json: [connectionStub(clientId, name, new URL(client.redirectUri).host)] }));
+      // The connection that the grant has just created (issue 0294).
       await guest.goto(`${pwaUrl}/account/connections`);
-      await expect(guest.getByTestId('connection')).toHaveCount(1);
+      const connection = guest.getByTestId('connection');
+      await expect(connection).toHaveCount(1);
+      await expect(connection.getByRole('heading', { level: 2 })).toHaveText(name);
+      await expect(connection.getByText('Ver y descargar', { exact: true })).toBeVisible();
+      await expect(connection.getByText('Crear y modificar', { exact: true })).toHaveCount(0);
+      await expect(connection.getByText('Sesiones activas: 1', { exact: true })).toBeVisible();
+      await expect(connection.getByText('Ya no existe', { exact: true })).toHaveCount(0);
       await expectAccessible(guest, 'conexiones de IA');
-      await guest.getByTestId('connection-edit').click();
-      await expect(guest.getByRole('dialog').getByTestId('scope-folder')).toHaveCount(1);
+
+      const approvalNotice = 'Las acciones destructivas exigen tu aprobación en Device Cloud.';
+      const editor = (tab: Page) => tab.getByRole('dialog');
+      const openEditor = async (tab: Page) => {
+        await tab.getByTestId('connection-edit').click();
+        await expect(editor(tab).getByTestId('scope-folder')).toHaveCount(1);
+        await expect(editor(tab).getByTestId('connection-save')).toBeEnabled();
+      };
+      const write = (tab: Page) => editor(tab).getByRole('checkbox', { name: 'Crear y modificar', exact: true });
+      const approval = (tab: Page) => editor(tab).getByTestId('scope-require-approval');
+
+      // A second tab keeps the editor open with the version that the first one is about to replace.
+      const other = await context.newPage();
+      await other.goto(`${pwaUrl}/account/connections`);
+      await openEditor(other);
+
+      await openEditor(guest);
       await expectAccessible(guest, 'editar una conexión');
-      await guest.getByRole('dialog').getByRole('button', { name: 'Cancelar', exact: true }).click();
+      await write(guest).check();
+      await approval(guest).check();
+      await editor(guest).getByTestId('connection-save').click();
+      await expect(guest.getByText('Cambios guardados', { exact: true })).toBeVisible();
+      await guest.reload();
+      await expect(connection.getByText('Crear y modificar', { exact: true })).toBeVisible();
+      await expect(connection.getByText(approvalNotice, { exact: true })).toBeVisible();
+      await openEditor(guest);
+      await expect(write(guest)).toBeChecked();
+      await expect(approval(guest)).toBeChecked();
+      await editor(guest).getByRole('button', { name: 'Cancelar', exact: true }).click();
+
+      // The other tab gets the warning, keeps what was chosen and saves over the version it has just read.
+      await write(other).check();
+      await editor(other).getByTestId('connection-save').click();
+      await expect(editor(other).getByTestId('connection-error')).toContainText('Otra persona cambió esta conexión; revisa los datos');
+      await expect(write(other)).toBeChecked();
+      await expect(approval(other)).not.toBeChecked();
+      await editor(other).getByTestId('connection-save').click();
+      await expect(other.getByText('Cambios guardados', { exact: true })).toBeVisible();
+      await expect(other.getByTestId('connection').getByText(approvalNotice, { exact: true })).toHaveCount(0);
+      await other.close();
+      await guest.reload();
+      await expect(connection.getByText('Crear y modificar', { exact: true })).toBeVisible();
+      await expect(connection.getByText(approvalNotice, { exact: true })).toHaveCount(0);
+
       await guest.goto(`${pwaUrl}/approvals`);
       await expect(guest.getByText('No hay solicitudes')).toBeVisible();
       await expectAccessible(guest, 'bandeja de aprobaciones');
+
+      // The client can renew its token until the connection is revoked, and no longer afterwards.
+      const renewed = await client.refresh(clientId, tokens.refresh_token);
+      expect(renewed.status).toBe(200);
+      const { refresh_token: latest } = (await renewed.json()) as { refresh_token: string };
+      await guest.goto(`${pwaUrl}/account/connections`);
+      await guest.getByTestId('connection-revoke').click();
+      await guest.getByRole('alertdialog').getByRole('button', { name: 'Revocar', exact: true }).click();
+      await expect(guest.getByText('Conexión revocada', { exact: true })).toBeVisible();
+      await expect(connection).toHaveCount(0);
+      await guest.reload();
+      await expect(guest.getByText('No has dado acceso a ninguna aplicación de IA.', { exact: true })).toBeVisible();
+      const refused = await client.refresh(clientId, latest);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toEqual(expect.objectContaining({ error: 'invalid_grant' }));
 
       // The request is read and answered with the cookie of the login alone.
       expect(consentRequests.length).toBeGreaterThanOrEqual(2);

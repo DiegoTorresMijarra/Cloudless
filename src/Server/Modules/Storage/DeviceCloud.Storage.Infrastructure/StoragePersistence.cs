@@ -73,7 +73,12 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.TrashNodeApproval>();
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.DeleteVersionApproval>();
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.PurgeTrashedNodeApproval>();
-        services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion, DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
+        services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion>(provider =>
+            provider.GetRequiredService<DeviceCloud.Storage.Application.Nodes.StorageIngestion>());
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.WriteInlineFile>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.WriteInlineFileApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.RestoreVersionApproval>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.IDeviceRootRepository, DeviceRootRepository>();
         services.AddScoped<DeviceCloud.Storage.Application.Devices.DeviceRoots>();

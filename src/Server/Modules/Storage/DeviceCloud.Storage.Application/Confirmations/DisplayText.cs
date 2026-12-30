@@ -8,8 +8,8 @@ internal static class DisplayText
 {
     private const int MaxGraphemes = 64;
 
-    /// <summary>Without control, bidirectional and zero width characters, in one line, at most 64 graphemes.</summary>
-    public static string Clean(string text)
+    /// <summary>Without control, bidirectional and zero width characters, in one line, at most 64 graphemes (or <paramref name="max"/>).</summary>
+    public static string Clean(string text, int max = MaxGraphemes, string ellipsis = "…")
     {
         var clean = new StringBuilder(text.Length);
         foreach (var c in text.ReplaceLineEndings(" "))
@@ -22,7 +22,7 @@ internal static class DisplayText
         }
         var result = clean.ToString();
         var graphemes = new StringInfo(result);
-        return graphemes.LengthInTextElements <= MaxGraphemes ? result : graphemes.SubstringByTextElements(0, MaxGraphemes) + "…";
+        return graphemes.LengthInTextElements <= max ? result : graphemes.SubstringByTextElements(0, max) + ellipsis;
     }
 
     /// <summary><see cref="Clean"/> between angle quotes; the ones inside the name cannot close them.</summary>

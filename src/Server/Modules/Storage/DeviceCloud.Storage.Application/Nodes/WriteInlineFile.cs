@@ -1,6 +1,8 @@
-#pragma warning disable CS9113 // skeleton
 using DeviceCloud.Identity.Contracts;
+using System.Security.Cryptography;
+using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Storage.Application.Nodes;
 
@@ -22,11 +24,74 @@ public sealed class WriteInlineFile(StorageIngestion ingestion)
 {
     public const long DefaultMaxBytes = 10 * 1024 * 1024;
 
-    public Task<InlineWriteResult> WriteAsync(CurrentPrincipal principal, InlineWriteRequest request, ReadOnlyMemory<byte> content, bool confirm,
-        string? sourceAddress, CancellationToken ct, long maxBytes = DefaultMaxBytes) =>
-        Task.FromResult<InlineWriteResult>(new InlineWriteResult.Written(Guid.Empty, Guid.Empty, "", false, false));
+    /// <summary>
+    /// The direct write. Without <paramref name="confirm"/>, a write that would lose a Version answers <c>ConfirmationRequired</c> and stores
+    /// nothing. The hash is computed here from the content: a caller cannot name a Blob it has not sent.
+    /// </summary>
+    public async Task<InlineWriteResult> WriteAsync(CurrentPrincipal principal, InlineWriteRequest request, ReadOnlyMemory<byte> content, bool confirm,
+        string? sourceAddress, CancellationToken ct, long maxBytes = DefaultMaxBytes)
+    {
+        var (hash, plan) = await CheckAsync(principal, request, content, IsAi(principal), sourceAddress, ct, maxBytes);
+        if (!confirm && plan.Lost.Count > 0)
+            return Ask(plan.File!.Name.Value, plan.Lost.Count);
+        await StoreBlobAsync(hash, content, ct);
 
-    public Task<StoredContent> StoreAsync(CurrentPrincipal principal, InlineWriteRequest request, ReadOnlyMemory<byte> content,
-        string? sourceAddress, CancellationToken ct, long maxBytes = DefaultMaxBytes) =>
-        Task.FromResult(new StoredContent("", 0));
+        var lost = 0;
+        var fileName = request.Name;
+        try
+        {
+            return await ingestion.CommitInlineAsync(principal, request, hash, content.Length, IsAi(principal), locked =>
+            {
+                if (confirm || locked.Lost.Count == 0)
+                    return;
+                (lost, fileName) = (locked.Lost.Count, locked.File.Name.Value);
+                throw new NodeException(NodeErrorCodes.ConfirmationRequired);
+            }, ct);
+        }
+        catch (NodeException e) when (e.Code == NodeErrorCodes.ConfirmationRequired)
+        {
+            return Ask(fileName, lost);
+        }
+    }
+
+    /// <summary>
+    /// Stores the content of a write that waits for an approval (N9): the request of the approval carries only the hash and the size that this
+    /// returns. It applies the refusals of the write of an AI first, so nothing refused is stored.
+    /// </summary>
+    public async Task<StoredContent> StoreAsync(CurrentPrincipal principal, InlineWriteRequest request, ReadOnlyMemory<byte> content,
+        string? sourceAddress, CancellationToken ct, long maxBytes = DefaultMaxBytes)
+    {
+        var (hash, _) = await CheckAsync(principal, request, content, fromAi: true, sourceAddress, ct, maxBytes);
+        await StoreBlobAsync(hash, content, ct);
+        return new StoredContent(hash.Value, content.Length);
+    }
+
+    private async Task<(BlobHash, InlinePlan)> CheckAsync(CurrentPrincipal principal, InlineWriteRequest request, ReadOnlyMemory<byte> content,
+        bool fromAi, string? sourceAddress, CancellationToken ct, long maxBytes)
+    {
+        if (content.Length > maxBytes)
+            throw new NodeException(NodeErrorCodes.ContentTooLarge);
+        var hash = new BlobHash(Convert.ToHexStringLower(SHA256.HashData(content.Span)));
+        return (hash, await ingestion.CheckInlineAsync(principal, request, hash, content.Length, fromAi, sourceAddress, ct));
+    }
+
+    private async Task StoreBlobAsync(BlobHash hash, ReadOnlyMemory<byte> content, CancellationToken ct)
+    {
+        using var stream = new MemoryStream(content.ToArray(), writable: false);
+        switch (await ingestion.StoreBlobAsync(hash.Value, stream, content.Length, ct))
+        {
+            case BlobStoreResult.Stored or BlobStoreResult.AlreadyPresent:
+                return;
+            case BlobStoreResult.Busy:
+                throw new StorageBusyException("The content could not be stored now.");
+            default:
+                throw new NodeException(NodeErrorCodes.BlobUnavailable);
+        }
+    }
+
+    private static bool IsAi(CurrentPrincipal principal) =>
+        principal.Type == DeviceCloud.Identity.Contracts.PrincipalType.Token || principal.SessionKind == SessionKind.OAuthClient;
+
+    private static InlineWriteResult.ConfirmationRequired Ask(string fileName, int lost) => new(
+        $"Sustituir el contenido de {Confirmations.DisplayText.Quote(fileName)} hará que se pierdan Versiones: {lost.ToString(System.Globalization.CultureInfo.InvariantCulture)}", lost);
 }

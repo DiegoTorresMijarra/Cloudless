@@ -115,7 +115,7 @@ public class WriteInlineFileTests
 
     private WriteInlineFile Write => new(Ingestion());
     private WriteInlineFileApproval WriteOp(IStorageUnitOfWork? uow = null) => new(Ingestion(uow), Describe, _store);
-    private RestoreVersionApproval RestoreOp(IStorageUnitOfWork? uow = null) => new(Ingestion(uow), Describe, Management(uow));
+    private RestoreVersionApproval RestoreOp(IStorageUnitOfWork? uow = null) => new(Describe, Management(uow));
 
     private Task<InlineWriteResult> Run(string name, string text, NamePolicy policy = NamePolicy.FailIfExists, bool confirm = false, CurrentPrincipal? by = null, Node? parent = null) =>
         Write.WriteAsync(by ?? Ai, new((parent ?? _docs).Id.Value, name, policy), Bytes(text), confirm, null, default);

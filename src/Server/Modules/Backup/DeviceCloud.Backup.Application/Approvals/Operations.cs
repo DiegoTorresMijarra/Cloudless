@@ -132,8 +132,6 @@ internal static class JobApprovals
         }
     }
 
-    public static string DeleteModeText(string mode) => mode == "propagate" ? "se propagan (propagate)" : "se conservan (keep)";
-
     public static object Detail(string label, string value) => new { label, value };
 
     public static object Destination(string name, string path) => new { role = "destination", kind = "folder", name, path };
@@ -223,7 +221,7 @@ public sealed class CreateJobApproval(JobSupport support, CreateJob create) : IA
             JobApprovals.Detail("Filtros", JobApprovals.FiltersText(p.Filters)),
             .. p.Sources!.Where(s => s.Filters is not null)
                 .Select(s => JobApprovals.Detail($"Filtros de {JobApprovals.Quoted(s.ClientPath)}", JobApprovals.FiltersText(s.Filters))),
-            JobApprovals.Detail("Borrados", JobApprovals.DeleteModeText(p.DeleteMode ?? "keep")),
+            JobApprovals.Detail("Borrados", ReadableWords.DeleteMode(p.DeleteMode ?? "keep")),
             JobApprovals.Detail("Activado", p.Enabled == false ? "no" : "sí"),
         ];
         return JobApprovals.View([await JobApprovals.DestinationAsync(support, approver, target, ct)], details,
@@ -340,7 +338,7 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
         }
         Change("Pauta", JobApprovals.ScheduleText(before.Schedule), JobApprovals.ScheduleText(after.Schedule));
         Change("Filtros", JobApprovals.FiltersText(before.Filters), JobApprovals.FiltersText(after.Filters));
-        Change("Borrados", JobApprovals.DeleteModeText(before.DeleteMode), JobApprovals.DeleteModeText(after.DeleteMode));
+        Change("Borrados", ReadableWords.DeleteMode(before.DeleteMode), ReadableWords.DeleteMode(after.DeleteMode));
         Change("Activado", before.Enabled == true ? "sí" : "no", after.Enabled == true ? "sí" : "no");
 
         foreach (var (when, definition) in new (string, JobDefinition)[] { ("antes", before), ("después", after) })

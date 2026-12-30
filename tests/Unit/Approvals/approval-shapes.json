@@ -273,7 +273,7 @@
           },
           {
             "label": "Acciones",
-            "value": "read"
+            "value": "Leer"
           },
           {
             "label": "Caduca",
@@ -313,7 +313,7 @@
           },
           {
             "label": "Acciones",
-            "value": "read"
+            "value": "Leer"
           },
           {
             "label": "Caduca",
@@ -330,7 +330,7 @@
     {
       "name": "create_user",
       "operation": "identity.manage_user",
-      "summary": "Crear un usuario con rol user",
+      "summary": "Crear un usuario con rol Usuario",
       "aiText": [
         {
           "label": "Nombre de usuario",
@@ -352,7 +352,7 @@
         "details": [
           {
             "label": "Operación",
-            "value": "crear con rol user"
+            "value": "crear con rol Usuario"
           },
           {
             "label": "Nombre visible nuevo",
@@ -433,7 +433,7 @@
           },
           {
             "label": "Borrados",
-            "value": "se conservan (keep)"
+            "value": "se conservan"
           },
           {
             "label": "Activado",
@@ -487,7 +487,7 @@
           },
           {
             "label": "Borrados",
-            "value": "se conservan (keep)"
+            "value": "se conservan"
           },
           {
             "label": "Activado",

@@ -1,0 +1,10 @@
+namespace DeviceCloud.Approvals.Application;
+
+/// <summary>Audit actions of the module (approvals.md section 8).</summary>
+public static class ApprovalsAuditActions
+{
+    public const string RequestCreated = "approvals.request.created";
+    public const string RequestApproved = "approvals.request.approved";
+    public const string RequestRejected = "approvals.request.rejected";
+    public const string AccessDenied = "approvals.access.denied";
+}

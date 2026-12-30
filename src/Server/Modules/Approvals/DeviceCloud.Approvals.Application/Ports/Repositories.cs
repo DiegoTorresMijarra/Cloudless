@@ -55,6 +55,17 @@ public interface IApprovalRepository
 
     Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);
 
+    /// <summary>Serializes the requests of one owner until the current transaction ends, so the limits cannot be exceeded.</summary>
+    Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct);
+
+    /// <summary>Expires the due pending requests of one owner and returns their ids.</summary>
+    Task<IReadOnlyList<Guid>> ExpirePendingOfOwnerAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>The nearest expiry among the pending requests of a credential or of an owner; null without any.</summary>
+    Task<DateTimeOffset?> FindNextExpiryAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
+
+    Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since, CancellationToken ct);
+
     Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct);
 
     Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);

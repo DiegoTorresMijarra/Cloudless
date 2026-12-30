@@ -1,0 +1,53 @@
+using System.Text.Json;
+using DeviceCloud.Identity.Contracts;
+
+namespace DeviceCloud.Approvals.Contracts;
+
+/// <summary><c>TwoLayer</c> operations also need a confirmation before the request (ADR-0012).</summary>
+public enum ApprovalOperationKind
+{
+    TwoLayer,
+    ApprovalOnly,
+}
+
+/// <summary>
+/// A sensitive action that an AI may only ask for (approvals.md section 3.2). The module that owns the action registers one
+/// implementation per <see cref="Operation"/> in DI; two with the same name stop the Host from starting.
+/// </summary>
+public interface IApprovalOperation
+{
+    string Operation { get; }
+
+    ApprovalOperationKind Kind { get; }
+
+    bool RequiresReauthentication => false;
+
+    /// <summary>Validates the request with the AI principal and describes its targets.</summary>
+    Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct);
+
+    /// <summary>What the approver is shown, computed now.</summary>
+    Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
+
+    Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct);
+
+    Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
+}
+
+public abstract record ApprovalPreparation
+{
+    public sealed record Ok(IReadOnlyList<Guid> TargetNodeIds, JsonElement Targets, string Summary, JsonElement? AiText = null)
+        : ApprovalPreparation;
+
+    public sealed record Rejected(string Code) : ApprovalPreparation;
+}
+
+/// <summary><see cref="ViewHash"/> is the SHA-256 (lowercase hex) of what is shown to the approver.</summary>
+public sealed record ApprovalView(JsonElement Content, string ViewHash);
+
+public abstract record ApprovalExecution
+{
+    /// <summary><see cref="ShownOnce"/> goes only to the approver: it is never stored, audited or logged.</summary>
+    public sealed record Succeeded(JsonElement Public, JsonElement? ShownOnce = null) : ApprovalExecution;
+
+    public sealed record Failed(string Code, JsonElement? Details = null) : ApprovalExecution;
+}

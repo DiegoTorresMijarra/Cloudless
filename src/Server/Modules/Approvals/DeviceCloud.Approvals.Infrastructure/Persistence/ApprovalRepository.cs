@@ -107,6 +107,17 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         return new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode());
     }
 
+    public Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct) => throw new NotImplementedException();
+
+    public Task<IReadOnlyList<Guid>> ExpirePendingOfOwnerAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct) =>
+        throw new NotImplementedException();
+
+    public Task<DateTimeOffset?> FindNextExpiryAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct) =>
+        throw new NotImplementedException();
+
+    public Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since,
+        CancellationToken ct) => throw new NotImplementedException();
+
     // The maintenance statements skip the rows that somebody else is changing: the next pass takes them.
     public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
         UPDATE approvals.approval_requests SET "Status" = 'Expired', "FinishedAt" = {now}, "Version" = "Version" + 1

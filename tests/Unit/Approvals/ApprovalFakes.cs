@@ -1,0 +1,132 @@
+using System.Text.Json;
+using DeviceCloud.Approvals.Application.Ports;
+using DeviceCloud.Approvals.Application.Settings;
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Approvals.Domain;
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Contracts;
+
+namespace DeviceCloud.Unit.Tests.Approvals;
+
+internal sealed class FakeApprovalRepository : IApprovalRepository
+{
+    public List<ApprovalRequest> Items { get; } = [];
+
+    public Task<ApprovalRequest?> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Items.SingleOrDefault(x => x.Id == id));
+
+    public Task<ApprovalRequest?> FindPendingDuplicateAsync(Guid credentialId, string operation, string paramsHash, CancellationToken ct) =>
+        Task.FromResult(Items.SingleOrDefault(x => x.RequesterCredentialId == credentialId && x.Operation == operation
+                                                   && x.ParamsHash == paramsHash && x.Status == ApprovalStatus.Pending));
+
+    public Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct) =>
+        Task.FromResult(Pending(credentialId, ownerUserId).Count());
+
+    public Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        Items.Add(request);
+        return Task.FromResult(true);
+    }
+
+    public Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<Guid>> ExpirePendingOfOwnerAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct)
+    {
+        var due = Pending(null, ownerUserId).Where(x => x.IsExpired(now)).ToList();
+        foreach (var request in due)
+            request.Expire(now);
+        return Task.FromResult<IReadOnlyList<Guid>>([.. due.Select(x => x.Id)]);
+    }
+
+    public Task<DateTimeOffset?> FindNextExpiryAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct) =>
+        Task.FromResult(Pending(credentialId, ownerUserId).Min(x => (DateTimeOffset?)x.ExpiresAt));
+
+    public Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since,
+        CancellationToken ct) =>
+        Task.FromResult(Items.Where(x => x.RequesterCredentialId == credentialId && x.Operation == operation && x.ParamsHash == paramsHash
+                                         && x.Status == ApprovalStatus.Interrupted && x.FinishedAt >= since)
+            .Select(x => (Guid?)x.Id).LastOrDefault());
+
+    public Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => throw new NotSupportedException();
+
+    private IEnumerable<ApprovalRequest> Pending(Guid? credentialId, Guid? ownerUserId) => Items.Where(x =>
+        x.Status == ApprovalStatus.Pending && (credentialId is null || x.RequesterCredentialId == credentialId)
+                                           && (ownerUserId is null || x.OwnerUserId == ownerUserId));
+}
+
+internal sealed class FakeUnitOfWork : IApprovalsUnitOfWork
+{
+    public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct) => work(ct);
+}
+
+internal sealed class FakeEvents : IApprovalsEventPublisher
+{
+    public List<IApprovalsEvent> Published { get; } = [];
+
+    public Task PublishAsync(IApprovalsEvent @event, CancellationToken ct)
+    {
+        Published.Add(@event);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeAudit : IAuditLog
+{
+    public List<AuditRecord> Records { get; } = [];
+
+    public Task RecordAsync(AuditRecord record, CancellationToken ct)
+    {
+        DeviceCloud.Audit.Application.AuditDetailsSanitizer.EnsureNoSecrets(record.Details);
+        Records.Add(record);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeLabels(string? label = "Asistente") : IRequesterLabelSource
+{
+    public Task<string?> GetAsync(AiCredentialRef credential, CancellationToken ct) => Task.FromResult(label);
+}
+
+internal sealed class FakeApprovalsSettings : IApprovalsSettings
+{
+    public ApprovalsSettingsSnapshot Current { get; set; } = new();
+}
+
+internal sealed class FakeTime(DateTimeOffset now) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = now;
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
+/// <summary>The operation <c>test.noop</c> of the tests: it prepares without touching anything.</summary>
+internal sealed class NoopOperation : IApprovalOperation
+{
+    public static readonly Guid Node = Guid.Parse("55555555-5555-5555-5555-555555555555");
+
+    public string Operation => "test.noop";
+    public ApprovalOperationKind Kind => ApprovalOperationKind.ApprovalOnly;
+    public string? RejectWith { get; set; }
+    public List<CurrentPrincipal> PreparedBy { get; } = [];
+
+    public Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        PreparedBy.Add(requester);
+        return Task.FromResult<ApprovalPreparation>(RejectWith is { } code
+            ? new ApprovalPreparation.Rejected(code)
+            : new ApprovalPreparation.Ok([Node], ApprovalFixtures.Json($$"""[{"id":"{{Node}}","version":1}]"""), "Operación de prueba",
+                ApprovalFixtures.Json("""{"reason":"porque sí"}""")));
+    }
+
+    public Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>
+        throw new NotSupportedException();
+}

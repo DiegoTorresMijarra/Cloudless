@@ -539,6 +539,8 @@ describe('OAuthClientsPage', () => {
     it.each([
       ['the network is down', 0],
       ['the gateway times out', 504],
+      ['the server fails after it may have committed', 500],
+      ['the proxy loses the answer', 502],
     ])('reads the list again and says so when %s', async (_name, status) => {
       const post = await send('confidential');
       if (status === 0) post.error(new ProgressEvent('error'));
@@ -675,6 +677,8 @@ describe('OAuthClientsPage', () => {
     it.each([
       ['the network is down', 0],
       ['the gateway times out', 504],
+      ['the server fails after it may have committed', 500],
+      ['the proxy loses the answer', 502],
     ])('reads the list again and says what may have happened when %s', async (_name, status) => {
       const post = await request();
       if (status === 0) post.error(new ProgressEvent('error'));

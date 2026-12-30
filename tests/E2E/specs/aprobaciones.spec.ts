@@ -13,7 +13,7 @@ const approveButton = (page: Page) => page.getByRole('button', { name: 'Aprobar'
 
 /** A request to send the folder to the trash: a short summary and no password. */
 async function askToTrash(page: Page, prefix: string): Promise<{ connection: Connection; approvalId: string }> {
-  const connection = await connectAi(page, prefix, ['Ver y descargar', 'Enviar a la papelera']);
+  const connection = await connectAi(page, prefix, ['Ver y descargar', 'Enviar a la papelera y borrar definitivamente']);
   const approvalId = await connection.client.ask('delete_node', { nodeId: connection.folderId });
   return { connection, approvalId };
 }

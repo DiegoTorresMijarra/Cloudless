@@ -11,7 +11,7 @@ describe('action groups of a grant (issue 0293)', () => {
       'Ver Versiones anteriores',
       'Crear y modificar',
       'Mover y renombrar',
-      'Enviar a la papelera',
+      'Enviar a la papelera y borrar definitivamente',
       'Restaurar',
       'Gestionar copias de seguridad',
     ]);

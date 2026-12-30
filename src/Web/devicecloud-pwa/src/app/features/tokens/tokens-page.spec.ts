@@ -191,6 +191,29 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     expect(text(harness.fixture, '[role="alert"]')).toBe('La caducidad supera el máximo que permite el servidor');
   });
 
+  it.each([
+    ['the network is down', 0],
+    ['the server fails after it may have committed', 500],
+    ['the proxy loses the answer', 502],
+    ['the gateway times out', 504],
+  ])('reads the list again and says the Token may have been issued when %s (issue 0293)', async (_name, status) => {
+    await open([]);
+    type(harness.fixture, '#token-name', 'Copias');
+    check('read');
+    type(harness.fixture, '#token-node-ids', NODE);
+    submit(harness.fixture);
+    await settle(harness.fixture);
+    const post = backend.expectOne('/api/tokens');
+    if (status === 0) post.error(new ProgressEvent('error'));
+    else post.flush(null, { status, statusText: 'x' });
+    await settle(harness.fixture);
+    await flushList([token()]);
+    expect(rows()).toHaveLength(1);
+    expect(text(harness.fixture, '[role="alert"]')).toContain('Puede que se haya emitido');
+    expect(text(harness.fixture, '[role="alert"]')).toContain('su secreto se ha perdido; revócalo y emite otro');
+    expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
+  });
+
   it('shows forbidden_scope_action if the server refuses an action', async () => {
     await open([]);
     type(harness.fixture, '#token-name', 'Copias');

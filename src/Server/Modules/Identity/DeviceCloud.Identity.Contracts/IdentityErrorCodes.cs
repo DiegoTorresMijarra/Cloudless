@@ -67,6 +67,9 @@ public static class IdentityErrorCodes
     public const string PasswordPolicyViolation = "password_policy_violation";
     public const string InvalidCredentials = "invalid_credentials";
     public const string InteractiveSessionRequired = "interactive_session_required";
+
+    /// <summary>Q160: an OAuth client with "require out-of-band approval" cannot destroy over REST.</summary>
+    public const string OutOfBandApprovalRequired = "out_of_band_approval_required";
     public const string SessionKindNotAllowed = "session_kind_not_allowed";
     public const string SessionNotFound = "session_not_found";
     public const string NoticeNotFound = "notice_not_found";

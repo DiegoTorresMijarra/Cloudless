@@ -462,7 +462,7 @@ public sealed class CancelRunApproval(JobSupport support, IBackupRunRepository r
         var run = runId is { } id ? await runs.GetAsync(new BackupRunId(id), ct) : null;
         return run is null
             ? JobApprovals.Print(new { runId, missing = true })
-            : JobApprovals.Print(new { runId = run.Id.Value, status = JobView.Snake(run.State) });
+            : JobApprovals.Print(new { runId = run.Id.Value, active = run.IsActive });
     }
 
     public async Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)

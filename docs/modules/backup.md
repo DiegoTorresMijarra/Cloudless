@@ -983,7 +983,7 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 | `backup.delete_job` | Igual que `update_job` | `DeleteJob` |
 | `backup.cancel_run` | Ejecución activa de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read` | `CancelRun` como propietario |
 
-- La huella de objetivos de un Job es (`JobId`, `Revision`, `TargetNodeId`, `Enabled`) y la de una Ejecución, (`RunId`, `Status`) **(decisión local)**.
+- La huella de objetivos de un Job es (`JobId`, `Revision`, `TargetNodeId`, `Enabled`) y la de una Ejecución, (`RunId`, activa o terminada: pasar de planificar a subir no impide cancelar) **(decisión local)**.
 - El resumen (`Summary`) muestra el Dispositivo, los orígenes **con su `clientPath`** (el aprobador es el dueño del equipo) y la pauta, saneados; el nombre del Job y los nombres de los orígenes, que escribe la IA, van aparte en `aiText` (N5).
 - **Avisos del resumen** (revisión del PR #18, N4):
   - si el destino del Job está en el alcance de la credencial de la IA, destaca «La IA que lo pide podrá leer lo que copie este Job»;

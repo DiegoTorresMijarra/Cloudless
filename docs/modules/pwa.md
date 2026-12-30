@@ -539,8 +539,8 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 
 | Ruta | Pantalla | Quién | API principal | Issue |
 |---|---|---|---|---|
-| `/approvals` | Bandeja de aprobaciones: pendientes primero, con su caducidad; filtro por estado; el superadmin además «Todas» (solo lectura) | Todos (las suyas); superadmin (todas) | `GET /api/approvals`, `GET /api/approvals/summary` | 0292 |
-| `/approvals/:id` | Detalle: qué pide la IA (resumen del servidor), quién la pide (Token o cliente, con su nombre), objetivos con su estado actual y rutas recortadas, caducidad; «Aprobar» y «Rechazar» | El dueño; el superadmin la ve sin botones | `GET`, `POST …/approve`, `POST …/reject` | 0292 |
+| `/approvals` | Bandeja de aprobaciones: pendientes primero, con su caducidad; filtro por estado; el superadmin además «Todas» (puede rechazar las ajenas, no aprobarlas: Q113) | Todos (las suyas); superadmin (todas) | `GET /api/approvals`, `GET /api/approvals/summary` | 0292 |
+| `/approvals/:id` | Detalle: qué pide la IA (resumen del servidor), quién la pide (Token o cliente, con su nombre), objetivos con su estado actual y rutas recortadas, caducidad; «Aprobar» y «Rechazar» | El dueño; el superadmin ve las ajenas solo con «Rechazar» (Q113) | `GET`, `POST …/approve`, `POST …/reject` | 0292 |
 | `/consent` (E1) | Consentimiento con la selección de carpetas y acciones | Usuario que autoriza | `GET /api/auth/consent/{requestId}`, `POST /api/auth/consent` | 0293 |
 | `/account/connections` | Conexiones de IA: clientes con su alcance, último uso y Sesiones; editar el alcance y «exigir aprobación fuera de banda»; revocar; cómo conectar un cliente (URL de `/mcp`) | Todos | `/api/me/connections` | 0294 |
 | Tokens (E1, 0037) | Emisión de un Token de IA con la casilla «Exigir aprobación fuera de banda», marcada por defecto, y su cambio en Tokens ya emitidos (U3) | Todos | `POST /api/tokens`, `PATCH /api/tokens/{id}` | 0301 |

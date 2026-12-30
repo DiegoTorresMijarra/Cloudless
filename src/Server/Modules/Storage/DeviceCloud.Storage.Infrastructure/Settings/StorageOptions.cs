@@ -72,6 +72,11 @@ public sealed class BlobStoreOptions
     public S3BlobStoreSettingsOptions S3 { get; set; } = new();
 }
 
+public sealed class MetadataOptions
+{
+    public int MaxHeaderBytes { get; set; } = new DeviceCloud.Storage.Application.Nodes.ImageMetadataSettings().MaxHeaderBytes;
+}
+
 public sealed class HealthOptions
 {
     public int FreeSpaceWarnPercent { get; set; } = new HealthSettings().FreeSpaceWarnPercent;
@@ -119,6 +124,7 @@ public sealed class StorageOptions
     public MaintenanceOptions Maintenance { get; set; } = new();
     public BlobStoreOptions BlobStore { get; set; } = new();
     public HealthOptions Health { get; set; } = new();
+    public MetadataOptions Metadata { get; set; } = new();
 
     public StorageSettingsSnapshot ToSnapshot() => new()
     {
@@ -172,6 +178,7 @@ public sealed class StorageOptions
             ProcessThumbnailsPollInterval = Maintenance.ProcessThumbnailsPollInterval,
         },
         Health = new() { FreeSpaceWarnPercent = Health.FreeSpaceWarnPercent },
+        Metadata = new(Metadata.MaxHeaderBytes),
         BlobStore = new()
         {
             // An unknown name maps to an undefined value, which the validator rejects naming the admitted providers.

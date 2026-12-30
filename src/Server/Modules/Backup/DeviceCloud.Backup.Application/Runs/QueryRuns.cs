@@ -31,13 +31,16 @@ public sealed class QueryRuns(JobSupport support, IBackupJobRepository jobs, IBa
     public const int MaxLimit = 200;
     private const int DefaultLimit = 50;
 
-    /// <summary>The Runs of a Job, newest first, with their stats. The owner and the managers of the owner; anyone else gets <c>job_not_found</c> and an audit.</summary>
+    /// <summary>The Runs of a Job, newest first, with their stats. The owner, the managers of the owner and an AI credential of the owner that reads the DeviceRoot; anyone else gets <c>job_not_found</c> and an audit.</summary>
     public async Task<JobOutcome<RunPageView>> ListRunsAsync(CurrentPrincipal principal, Guid jobId, string? cursor, int? limit, string? sourceAddress, CancellationToken ct)
     {
         var job = await jobs.GetAsync(new BackupJobId(jobId), ct);
         if (job is null || job.IsDeleted) return JobOutcome.Fail<RunPageView>(JobErrorCodes.JobNotFound);
-        var allowed = job.OwnerUserId.Value == principal.UserId && principal is { Type: PrincipalType.User, SessionKind: SessionKind.Pwa }
-            || await RunAccess.ManagesAsync(scope, principal, job.OwnerUserId.Value, ct);
+        var allowed = AiAccess.IsAi(principal)
+            ? job.OwnerUserId.Value == principal.UserId
+                && await support.AuthorizeAsync(principal, NodeActions.Read, job.DeviceRootNodeId.Value, ct) is AuthorizationDecision.Allowed
+            : job.OwnerUserId.Value == principal.UserId && principal is { Type: PrincipalType.User, SessionKind: SessionKind.Pwa }
+                || await RunAccess.ManagesAsync(scope, principal, job.OwnerUserId.Value, ct);
         if (!allowed)
         {
             await support.DeniedAsync(principal, "runs.list", JobErrorCodes.JobNotFound, job.DeviceRootNodeId.Value, jobId, sourceAddress, ct);
@@ -64,7 +67,7 @@ public sealed class QueryRuns(JobSupport support, IBackupJobRepository jobs, IBa
     /// <summary>The incidents of a Run (source, path, code, severity) with <c>truncated</c>; the same access as reading the Run.</summary>
     public async Task<JobOutcome<RunIssuesView>> GetIssuesAsync(CurrentPrincipal principal, Guid runId, string? sourceAddress, CancellationToken ct)
     {
-        var (run, _, code) = await RunAccess.FindForViewAsync(support, runs, scope, principal, runId, "runs.issues", sourceAddress, ct);
+        var (run, _, code) = await RunAccess.FindForViewAsync(support, runs, scope, principal, runId, "runs.issues", sourceAddress, ct, allowAi: true);
         if (run is null) return JobOutcome.Fail<RunIssuesView>(code!);
         var issues = await plans.ListIssuesAsync(run.Id, ct);
         var report = RunReports.Of(run, issues);

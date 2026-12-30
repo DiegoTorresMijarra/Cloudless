@@ -37,17 +37,27 @@ internal static class RunAccess
         && ownerUserId != principal.UserId
         && await scope.CanManageUserAsync(principal, ownerUserId, ct);
 
-    /// <summary>Like <see cref="FindAsync"/> but a manager (admin with the owner assigned, or the superadmin) also sees the Run; the relation says how.</summary>
+    /// <summary>
+    /// Like <see cref="FindAsync"/> but a manager (admin with the owner assigned, or the superadmin) also sees the Run; the relation says how. With
+    /// <paramref name="allowAi"/>, an AI credential sees the Runs of its user whose DeviceRoot it can read.
+    /// </summary>
     public static async Task<(BackupRun? Run, RunRelation Relation, string? Code)> FindForViewAsync(JobSupport support, IBackupRunRepository runs,
-        IAdministrationScope scope, CurrentPrincipal principal, Guid runId, string operation, string? sourceAddress, CancellationToken ct)
+        IAdministrationScope scope, CurrentPrincipal principal, Guid runId, string operation, string? sourceAddress, CancellationToken ct, bool allowAi = false)
     {
         var device = principal is { Type: PrincipalType.Device, SessionKind: SessionKind.Device };
         var pwa = principal is { Type: PrincipalType.User, SessionKind: SessionKind.Pwa };
-        if (!device && !pwa) return (null, RunRelation.Owner, JobErrorCodes.InteractiveSessionRequired);
+        var ai = allowAi && AiAccess.IsAi(principal);
+        if (!device && !pwa && !ai) return (null, RunRelation.Owner, JobErrorCodes.InteractiveSessionRequired);
 
         var run = await runs.GetAsync(new BackupRunId(runId), ct);
         if (run is null) return (null, RunRelation.Owner, JobErrorCodes.RunNotFound);
-        if (device) 
+        if (ai)
+        {
+            if (run.UserId.Value == principal.UserId
+                && await support.AuthorizeAsync(principal, NodeActions.Read, run.DeviceRootNodeId.Value, ct) is AuthorizationDecision.Allowed)
+                return (run, RunRelation.Owner, null);
+        }
+        else if (device) 
         {
             if (run.DeviceId.Value == principal.PrincipalId) return (run, RunRelation.Device, null);
         }
@@ -69,10 +79,10 @@ public sealed class GetRun(JobSupport support, IBackupRunRepository runs, IAdmin
         return run is null ? JobOutcome.Fail<RunView>(code!) : JobOutcome.Ok(RunViews.Of(run, false, false));
     }
 
-    /// <summary>The Run with its stats, for the PWA.</summary>
+    /// <summary>The Run with its stats, for the PWA and the AI credentials.</summary>
     public async Task<JobOutcome<RunDetailView>> GetDetailAsync(CurrentPrincipal principal, Guid runId, string? sourceAddress, CancellationToken ct)
     {
-        var (run, _, code) = await RunAccess.FindForViewAsync(support, runs, scope, principal, runId, "runs.get", sourceAddress, ct);
+        var (run, _, code) = await RunAccess.FindForViewAsync(support, runs, scope, principal, runId, "runs.get", sourceAddress, ct, allowAi: true);
         return run is null ? JobOutcome.Fail<RunDetailView>(code!) : JobOutcome.Ok(new RunDetailView(RunViews.Of(run, false, false), RunReports.StatsOf(run)));
     }
 }

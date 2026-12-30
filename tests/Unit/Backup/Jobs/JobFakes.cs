@@ -156,6 +156,20 @@ internal sealed class JobWorld
 
     public CurrentPrincipal Pwa => new(PrincipalType.User, Owner, Owner, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
+    /// <summary>Every Device that Identity lists as not revoked (backup overview, issue 0280).</summary>
+    public List<IdentityDeviceSummary> OtherDevices { get; } = [];
+    public MemoryPendings Pendings { get; } = new();
+    public GetBackupOverview Overview() => new(Support(), AuthorizationQueries(), Identity(), Jobs, Runs, Pendings, States);
+
+    public IIdentityQueries Identity()
+    {
+        var (identity, i) = Fake<IIdentityQueries>.Create();
+        i.Members[nameof(IIdentityQueries.ListActiveDevicesAsync)] = a => (IReadOnlyList<IdentityDeviceSummary>)
+            [.. OtherDevices.Prepend(new IdentityDeviceSummary(DeviceId, DeviceOwner ?? Owner, "Móvil", IdentityDevicePlatform.Android, DeviceStatus, RelinkedAt))
+                .Where(d => d.Status != IdentityDeviceStatus.Revoked).Skip((int)a[0]!).Take((int)a[1]!)];
+        return identity;
+    }
+
     public JobSupport Support()
     {
         var (identity, i) = Fake<IIdentityQueries>.Create();
@@ -193,8 +207,20 @@ internal sealed class JobWorld
             Authorized.Add(((CurrentPrincipal)a[0]!, (string)a[1]!, (Guid)a[2]!));
             return Rule((CurrentPrincipal)a[0]!, (string)a[1]!, (Guid)a[2]!);
         };
-
         return new JobSupport(identity, authorization, storage, ingestion, roots, Settings, Audit, Clock);
+    }
+
+    /// <summary>The batched decision: the same <see cref="Rule"/> Node by Node.</summary>
+    public IAuthorizationQueries AuthorizationQueries()
+    {
+        var (queries, q) = Fake<IAuthorizationQueries>.Create();
+        q.Members[nameof(IAuthorizationQueries.AuthorizeManyAsync)] = a =>
+        {
+            var ids = (IReadOnlyCollection<Guid>)a[2]!;
+            foreach (var id in ids) Authorized.Add(((CurrentPrincipal)a[0]!, (string)a[1]!, id));
+            return (IReadOnlyDictionary<Guid, AuthorizationDecision>)ids.Distinct().ToDictionary(id => id, id => Rule((CurrentPrincipal)a[0]!, (string)a[1]!, id));
+        };
+        return queries;
     }
 
     public RunTerminator Terminator()
@@ -219,7 +245,7 @@ internal sealed class JobWorld
     public FakeAdministrationScope Scope { get; } = new();
     public long ReleasedBytes { get; set; }
     public GetRun Get() => new(Support(), Runs, Scope);
-    public QueryJobs QueryJobs() => new(Support(), Jobs, Runs, Scope);
+    public QueryJobs QueryJobs() => new(Support(), Jobs, Runs, Scope, AuthorizationQueries());
     public QueryRuns Query() => new(Support(), Jobs, Runs, Plan, States, Scope, Releases);
     public MemoryPlan Plan { get; } = new();
     public MemoryStates States { get; } = new();
@@ -346,6 +372,12 @@ internal sealed class MemoryPendings : IPendingDeletionRepository
 
     public Task<PendingDeletion?> GetAsync(PendingDeletionId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(p => p.Id == id));
     public Task<PendingDeletion?> LockAsync(PendingDeletionId id, CancellationToken ct) => GetAsync(id, ct);
+    public int BatchReads { get; private set; }
+    public Task<IReadOnlyList<PendingDeletion>> ListPendingByJobsAsync(IReadOnlyCollection<BackupJobId> jobs, CancellationToken ct)
+    {
+        BatchReads++;
+        return Task.FromResult<IReadOnlyList<PendingDeletion>>([.. Stored.Where(p => jobs.Contains(p.JobId) && p.State == PendingDeletionState.Pending)]);
+    }
     public Task<PendingDeletion?> FindPendingByJobAsync(BackupJobId job, CancellationToken ct) =>
         Task.FromResult(Stored.FirstOrDefault(p => p.JobId == job && p.State == PendingDeletionState.Pending));
     public Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct)

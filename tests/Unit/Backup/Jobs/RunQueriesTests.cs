@@ -162,7 +162,7 @@ public sealed class RunQueriesTests
     }
 
     [Fact]
-    public async Task GetIssues_is_not_found_for_a_foreign_user_audited_and_needs_an_interactive_Session()
+    public async Task GetIssues_is_not_found_for_a_foreign_user_audited_and_an_ApiKey_needs_an_interactive_Session()
     {
         var w = new JobWorld();
         var job = await w.StoredJobAsync();
@@ -170,7 +170,8 @@ public sealed class RunQueriesTests
 
         Assert.Equal("run_not_found", (await w.Query().GetIssuesAsync(Stranger(), run.Id.Value, null, default)).Code);
         Assert.Equal([(BackupAuditActions.AccessDenied, AuditOutcome.Denied)], Actions(w));
-        Assert.Equal("interactive_session_required", (await w.Query().GetIssuesAsync(Token(w), run.Id.Value, null, default)).Code);
+        var apiKey = new CurrentPrincipal(PrincipalType.Token, Guid.NewGuid(), w.Owner, GlobalRole.User, null, null, null) { TokenKind = TokenCredentialKind.ApiKey };
+        Assert.Equal("interactive_session_required", (await w.Query().GetIssuesAsync(apiKey, run.Id.Value, null, default)).Code);
     }
 
     // --- Device status ---

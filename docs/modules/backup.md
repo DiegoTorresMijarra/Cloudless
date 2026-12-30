@@ -261,6 +261,7 @@ public interface IPendingDeletionRepository
     Task<PendingDeletion?> GetAsync(PendingDeletionId id, CancellationToken ct);
     Task<PendingDeletion?> LockAsync(PendingDeletionId id, CancellationToken ct);
     Task<PendingDeletion?> FindPendingByJobAsync(JobId job, CancellationToken ct);
+    Task<IReadOnlyList<PendingDeletion>> ListPendingByJobsAsync(IReadOnlyCollection<JobId> jobs, CancellationToken ct);
     Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct);
     Task UpdateAsync(PendingDeletion value, CancellationToken ct);
     Task<IReadOnlyList<PendingDeletionItem>> ListItemsAsync(PendingDeletionId id, int offset, int limit, CancellationToken ct);

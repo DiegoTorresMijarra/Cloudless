@@ -109,4 +109,24 @@ public class PackageDependencyTests : IDisposable
     [Fact]
     public void Host_with_web_sdk_is_not_restricted() =>
         Assert.Empty(Evaluate(Csproj("DeviceCloud.Host", sdk: "Microsoft.NET.Sdk.Web")));
+
+    // Issue 0279: escenario "la biblioteca fuera de su proyecto".
+    [Theory]
+    [InlineData("DeviceCloud.Storage.Application", "MetadataExtractor")]
+    [InlineData("DeviceCloud.Storage.Application", "XmpCore")]
+    [InlineData("DeviceCloud.Backup.Infrastructure", "MetadataExtractor")]
+    [InlineData("DeviceCloud.Host", "MetadataExtractor")]
+    [InlineData("DeviceCloud.Agent.Pc.Core", "XmpCore")]
+    [InlineData("DeviceCloud.Mcp", "XmpCore")]
+    public void The_EXIF_library_outside_Storage_Infrastructure_fails(string project, string package)
+    {
+        var v = Evaluate(Csproj(project, $"<PackageReference Include=\"{package}\" />"));
+
+        Assert.Contains(v, m => m.Contains(project) && m.Contains(package) && m.Contains("only in DeviceCloud.Storage.Infrastructure"));
+    }
+
+    [Fact]
+    public void The_EXIF_library_in_Storage_Infrastructure_is_allowed() =>
+        Assert.Empty(Evaluate(Csproj("DeviceCloud.Storage.Infrastructure",
+            "<PackageReference Include=\"MetadataExtractor\" /><PackageReference Include=\"XmpCore\" />")));
 }

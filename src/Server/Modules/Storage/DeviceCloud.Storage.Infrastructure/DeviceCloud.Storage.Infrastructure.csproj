@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- EF Core and Npgsql as in the other modules (ADR-0006): already approved packages. -->
+    <PackageReference Include="MetadataExtractor" />
+    <PackageReference Include="XmpCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">

@@ -24,6 +24,7 @@ public static class PackageDependencyRules
     public static readonly string[] SharedForbidden = ServerPackages;
 
     /// <summary>The MCP SDK lives in the inbound adapter (mcp.md 2.2): no module layer may use it.</summary>
+    private static readonly string[] ExifLibrary = ["MetadataExtractor*", "XmpCore*"];
     public static readonly string[] McpSdkForbidden = ["ModelContextProtocol*"];
 
     /// <summary>OpenTelemetry lives only in the Host (issue 0011): no module layer and no Shared project may use it.</summary>
@@ -74,6 +75,13 @@ public static class PackageDependencyRules
         {
             foreach (var r in project.References.Where(r => Matches(r.Name, McpSdkForbidden)))
                 yield return $"{project.Name}: {Describe(r)}: the MCP SDK must be referenced only by DeviceCloud.Mcp";
+        }
+
+        // Issue 0279 (Q108): the EXIF library only lives in the adapter that reads hostile images.
+        if (project.Name != "DeviceCloud.Storage.Infrastructure")
+        {
+            foreach (var r in project.References.Where(r => Matches(r.Name, ExifLibrary)))
+                yield return $"{project.Name}: {Describe(r)}: allowed only in DeviceCloud.Storage.Infrastructure";
         }
 
         if (component.Kind == ComponentKind.Agent)

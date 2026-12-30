@@ -24,6 +24,9 @@ public static class StorageModule
         services.AddSingleton<DeviceCloud.Storage.Application.Ports.IContentTicketStore, Content.InMemoryContentTicketStore>();
         services.AddSingleton<DeviceCloud.Storage.Application.Nodes.ZipDownloadLimiter>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, StorageSettingCatalog>());
+        // Ahead of the persistence defaults (TryAdd): the real EXIF reader with the configured limit (issue 0279).
+        services.AddScoped(sp => sp.GetRequiredService<IStorageSettings>().Current.Metadata);
+        services.AddScoped<DeviceCloud.Storage.Application.Ports.IImageMetadataReader, Imaging.ExifImageMetadataReader>();
         services.AddScoped<IStorageEventPublisher, InProcessStorageEventPublisher>();
         return services;
     }

@@ -1101,7 +1101,7 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
 
 ### 15.11 Operaciones aprobables `identity.issue_token` e `identity.manage_user`
 
-`IssueTokenApproval` (`Identity.Application`, `ApprovalOnly`, pide la contraseña; Identity depende para ello de `Approvals.Contracts`). Parámetros: `name`, `kind?` (`ai` por defecto), `scopeNodeIds[]`, `scopeActions[]`, `expiresAt`. No admite elegir la aprobación fuera de banda (`invalid_request`): un Token `ai` emitido así nace siempre con ella activada y la vista lo dice.
+`IssueTokenApproval` (`Identity.Application`, `ApprovalOnly`, pide la contraseña; Identity depende para ello de `Approvals.Contracts`). Parámetros: `name`, `kind?` (`ai` por defecto), `scopeNodeIds[]`, `scopeActions[]`, `expiresAt` y `requireOutOfBandApproval?` (`true` si falta, U3; con `api_key` no aplica, como en `IssueToken`). Si es `false` en un Token `ai`, la vista dice «desactivada» y el resumen y `warnings` avisan de que el Token podrá confirmar operaciones destructivas en la conversación, sin pasar por la PWA.
 
 Al pedir: acciones sensibles `forbidden_scope_action`; acciones fuera de las de la IA `scope_exceeds_requester`; `expiresAt` posterior a `CredentialExpiresAt` (o, para una concesión, a ahora + `ApiTokenMaxLifetime`) `expiration_exceeds_requester`; carpeta que la IA no puede leer `node_not_found`. Al ejecutar emite `IssueToken` con quien aprueba (`Public` = `{tokenId, prefix, kind, expiresAt}`, `ShownOnce` = `{secret}`). La vista enseña carpetas, acciones, caducidad y, para una API key, el aviso de que vale en la API REST; el nombre que escribe la IA va en `aiText` como `[{label, value}]`; cada carpeta de `targets` lleva `role` = `target`.
 

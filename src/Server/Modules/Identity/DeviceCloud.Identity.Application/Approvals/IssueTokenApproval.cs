@@ -25,6 +25,9 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
     private const string ApiKeyWarning =
         "Esta API key valdrá en la API REST, donde nada pide confirmación; no vale en MCP.";
 
+    private const string NoOutOfBandWarning =
+        "Este Token podrá confirmar operaciones destructivas en la conversación, sin pasar por la PWA.";
+
     private static readonly JsonSerializerOptions Strict = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -32,10 +35,13 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
     };
 
     private sealed record Parameters(string? Name, string? Kind, IReadOnlyList<string>? ScopeNodeIds,
-        IReadOnlyList<string>? ScopeActions, DateTimeOffset? ExpiresAt);
+        IReadOnlyList<string>? ScopeActions, DateTimeOffset? ExpiresAt, bool? RequireOutOfBandApproval);
 
-    private sealed record Request(string Name, TokenKind Kind, TokenScope Scope, DateTimeOffset ExpiresAt)
+    private sealed record Request(string Name, TokenKind Kind, TokenScope Scope, DateTimeOffset ExpiresAt, bool OutOfBand)
     {
+        /// <summary>An AI Token that will confirm destructive operations inside the conversation.</summary>
+        public bool SkipsTheApproval => Kind == TokenKind.Ai && !OutOfBand;
+
         public string KindName => IssueToken.KindName(Kind);
     }
 
@@ -76,6 +82,7 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
 
         var summary = request.Kind == TokenKind.Ai
             ? $"Emitir un Token de IA para {request.Scope.ScopeNodeIds.Count} carpeta(s)."
+              + (request.SkipsTheApproval ? $" {NoOutOfBandWarning}" : "")
             : $"Emitir una API key para {request.Scope.ScopeNodeIds.Count} carpeta(s). {ApiKeyWarning}";
         return new ApprovalPreparation.Ok(request.Scope.ScopeNodeIds, await FingerprintAsync(parameters, ct), summary,
             JsonSerializer.SerializeToElement(new[] { new { label = "Nombre", value = DisplayText.Clean(request.Name) } }));
@@ -98,8 +105,8 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
             new { label = "Caduca", value = request.ExpiresAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture) },
         };
         if (request.Kind == TokenKind.Ai)
-            details.Add(new { label = "Aprobación fuera de banda", value = "activada" });
-        string[] warnings = request.Kind == TokenKind.ApiKey ? [ApiKeyWarning] : [];
+            details.Add(new { label = "Aprobación fuera de banda", value = request.OutOfBand ? "activada" : "desactivada" });
+        string[] warnings = request.Kind == TokenKind.ApiKey ? [ApiKeyWarning] : request.SkipsTheApproval ? [NoOutOfBandWarning] : [];
 
         var content = JsonSerializer.SerializeToElement(new { targets, details, warnings });
         return new ApprovalView(content, Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(content))));
@@ -121,7 +128,7 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
 
         var result = await issue.ExecuteAsync(new IssueTokenCommand(approver.UserId, request.Name, request.KindName,
             [.. request.Scope.ScopeNodeIds.Select(id => id.ToString())], [.. request.Scope.ScopeActions.Select(a => a.Value)],
-            request.ExpiresAt, SourceAddress: null), ct);
+            request.ExpiresAt, SourceAddress: null) { RequireOutOfBandApproval = request.OutOfBand }, ct);
         if (result.Token is not { } token) return new ApprovalExecution.Failed(result.ErrorCode!);
 
         return new ApprovalExecution.Succeeded(
@@ -170,7 +177,7 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
             return (null, e.Code);
         }
         return p.ExpiresAt is { } expiresAt
-            ? (new Request(p.Name, kind, scope, expiresAt), null)
+            ? (new Request(p.Name, kind, scope, expiresAt, p.RequireOutOfBandApproval ?? true), null)
             : (null, DomainErrorCodes.ExpirationRequired);
     }
 

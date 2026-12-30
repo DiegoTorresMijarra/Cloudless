@@ -26,6 +26,18 @@ public static class McpAdapter
     private const long MiB = 1024 * 1024;
     private const long EnvelopeMargin = 64 * 1024;
 
+    /// <summary>
+    /// The scheme and the policy of <c>/mcp</c>, for a server that has something to authenticate against.
+    /// <paramref name="apiScheme"/> is the scheme that validates the credential.
+    /// </summary>
+    public static IServiceCollection AddMcpCredential(this IServiceCollection services, string apiScheme)
+    {
+        services.AddAuthentication().AddScheme<McpCredentialOptions, McpCredentialHandler>(PolicyName, o => o.ApiScheme = apiScheme);
+        services.AddAuthorization(o => o.AddPolicy(PolicyName,
+            p => p.AddAuthenticationSchemes(PolicyName).RequireAuthenticatedUser()));
+        return services;
+    }
+
     public static IServiceCollection AddMcpAdapter(this IServiceCollection services)
     {
         services.AddMcpServer()
@@ -40,9 +52,9 @@ public static class McpAdapter
             // the errors (issue 0268), so that limits and audit see the final result.
             .WithRequestFilters(f => f.AddCallToolFilter(McpLimitFilter.Apply).AddCallToolFilter(McpAuditFilter.Apply).AddCallToolFilter(ToolErrorFilter.Apply));
 
-        services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, McpCredentialHandler>(PolicyName, configureOptions: null);
-        services.AddAuthorization(o => o.AddPolicy(PolicyName,
-            p => p.AddAuthenticationSchemes(PolicyName).RequireAuthenticatedUser()));
+        // Program always adds both middlewares; the scheme of /mcp itself is AddMcpCredential.
+        services.AddAuthentication();
+        services.AddAuthorization();
 
         services.AddMetrics();
         services.TryAddSingleton(TimeProvider.System);

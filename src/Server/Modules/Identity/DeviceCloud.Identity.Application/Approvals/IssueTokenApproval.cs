@@ -101,7 +101,7 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
         var details = new List<object>
         {
             new { label = "Tipo", value = request.Kind == TokenKind.Ai ? "Token de IA" : "API key" },
-            new { label = "Acciones", value = string.Join(", ", request.Scope.ScopeActions.Select(a => a.Value)) },
+            new { label = "Acciones", value = ReadableWords.Actions(request.Scope.ScopeActions.Select(a => a.Value)) },
             new { label = "Caduca", value = request.ExpiresAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture) },
         };
         if (request.Kind == TokenKind.Ai)

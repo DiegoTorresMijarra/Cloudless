@@ -59,31 +59,34 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
         return new RunEnding(run, true);
     }
 
-    /// <summary>The steps after the commit; never throws (except for the cancellation of the caller).</summary>
-    public async Task FinishAsync(RunEnding ending, AuditPrincipal actor, string? sourceAddress, CancellationToken ct, Func<long, Task>? afterRelease = null)
+    /// <summary>
+    /// The steps after the commit; never throws. It takes no token on purpose: the end of the Run is already saved, so a caller that gives up
+    /// must not lose the cleanup, the event or the audit.
+    /// </summary>
+    public async Task FinishAsync(RunEnding ending, AuditPrincipal actor, string? sourceAddress, Func<long, Task>? afterRelease = null)
     {
         var run = ending.Run;
         if (run.CleanupCompletedAt is not null || !run.IsTerminal) return;
         var reason = run.EndReason ?? CompletedReason;
         var clean = true;
 
-        clean &= await StepAsync(async () => await uploads.CancelAsync(run.Id.Value, reason, ct), ct);
+        clean &= await StepAsync(async () => await uploads.CancelAsync(run.Id.Value, reason, CancellationToken.None));
         long released = 0;
-        clean &= await StepAsync(async () => released = await ingestion.ReleaseQuotaReservationAsync(HolderKind, run.Id.Value, ReleaseReasonOf(reason), ct), ct);
+        clean &= await StepAsync(async () => released = await ingestion.ReleaseQuotaReservationAsync(HolderKind, run.Id.Value, ReleaseReasonOf(reason), CancellationToken.None));
         if (ending.Transitioned)
         {
             if (run.State is RunState.Completed or RunState.CompletedWithErrors)
                 await StepAsync(async () => await events.PublishAsync(new BackupRunCompleted(run.Id.Value, run.JobId.Value, run.DeviceId.Value, run.UserId.Value,
-                    run.State == RunState.Completed ? BackupRunFinalStatus.Completed : BackupRunFinalStatus.CompletedWithErrors, RunReports.SummaryOf(run)), ct), ct);
+                    run.State == RunState.Completed ? BackupRunFinalStatus.Completed : BackupRunFinalStatus.CompletedWithErrors, RunReports.SummaryOf(run)), CancellationToken.None));
             else
             await StepAsync(async () => await events.PublishAsync(new BackupRunFailed(run.Id.Value, run.JobId.Value, run.DeviceId.Value, run.UserId.Value,
                 run.State switch { RunState.Cancelled => BackupRunFailureState.Cancelled, RunState.Abandoned => BackupRunFailureState.Abandoned, _ => BackupRunFailureState.Failed },
-                reason, SeverityOf(reason)), ct), ct);
+                reason, SeverityOf(reason)), CancellationToken.None));
             await StepAsync(async () => await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), actor, BackupAuditActions.RunFinished, AuditOutcome.Succeeded,
                 run.DeviceRootNodeId.Value, run.Id.Value,
                 AuditDetails(run, reason),
-                sourceAddress), ct), ct);
-            if (afterRelease is not null) await StepAsync(async () => await afterRelease(released), ct);
+                sourceAddress), CancellationToken.None));
+            if (afterRelease is not null) await StepAsync(async () => await afterRelease(released));
         }
         if (!clean) return;
 
@@ -94,7 +97,7 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
             locked.MarkCleanupCompleted(clock.GetUtcNow());
             await runs.UpdateAsync(locked, t);
             return true;
-        }, ct), ct);
+        }, CancellationToken.None));
         run.MarkCleanupCompleted(clock.GetUtcNow());
     }
 
@@ -104,7 +107,7 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
     {
         var ending = await unitOfWork.ExecuteAsync(t => EndInTransactionAsync(new BackupRunId(runId), reason, t, stillApplies), ct);
         if (ending is null) return false;
-        await FinishAsync(ending, actor, sourceAddress, ct, afterRelease is null ? null : bytes => afterRelease(ending.Run, bytes));
+        await FinishAsync(ending, actor, sourceAddress, afterRelease is null ? null : bytes => afterRelease(ending.Run, bytes));
         return ending.Transitioned;
     }
 
@@ -114,16 +117,12 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
     public static BackupEventSeverity SeverityOf(string reason) =>
         reason is EndReasons.MaxDuration or EndReasons.UserStopped or EndReasons.CancelledBySuperadmin ? BackupEventSeverity.Warning : BackupEventSeverity.Error;
 
-    private static async Task<bool> StepAsync(Func<Task> step, CancellationToken ct)
+    private static async Task<bool> StepAsync(Func<Task> step)
     {
         try
         {
             await step();
             return true;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
         }
         catch (Exception)
         {

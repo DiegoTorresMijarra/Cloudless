@@ -15,7 +15,8 @@ internal static class Transactions
             return await body();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var result = await body();
-        await tx.CommitAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        await tx.CommitAsync(CancellationToken.None); // a cancelled COMMIT has an unknown outcome
         return result;
     }
 
@@ -57,7 +58,9 @@ internal sealed class StorageUnitOfWork(StorageDbContext db, IStorageSettings se
                 await using var tx = await db.Database.BeginTransactionAsync(ct);
                 var result = await work(ct);
                 await db.SaveChangesAsync(ct);
-                await tx.CommitAsync(ct);
+                // Last moment at which a cancellation can still save nothing. A COMMIT cancelled half way has an unknown outcome, so it is not.
+                ct.ThrowIfCancellationRequested();
+                await tx.CommitAsync(CancellationToken.None);
                 return result;
             }
             catch (Exception e)

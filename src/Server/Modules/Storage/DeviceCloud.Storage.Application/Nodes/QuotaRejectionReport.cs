@@ -29,7 +29,7 @@ internal sealed class QuotaRejectionReport(IAuditLog audit, IStorageUnitOfWork u
                 }, null), ct);
             var first = await unitOfWork.ExecuteAsync(token => counters.SetWarnedAsync(rejection.Scope, UsageCounter.FullPercent, token), ct);
             if (first)
-                await events.PublishAsync(new QuotaThresholdReached(scope, rejection.Scope.Id, UsageCounter.FullPercent, rejection.UsedBytes, rejection.QuotaBytes), ct);
+                await events.PublishAsync(new QuotaThresholdReached(scope, rejection.Scope.Id, UsageCounter.FullPercent, rejection.UsedBytes, rejection.QuotaBytes), CancellationToken.None);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

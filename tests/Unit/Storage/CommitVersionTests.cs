@@ -804,10 +804,10 @@ public class CommitVersionTests
     private UsageScope SpaceScope => UsageScope.ForSpace(_space.Id);
     private static UsageScope UserScope(Guid user) => UsageScope.ForUser(new UserId(user));
 
-    private async Task<CommitVersionResult> CommitSizedAsync(StorageIngestion sut, string name, char hash, long size, Guid? user = null, DateTimeOffset? mtime = null)
+    private async Task<CommitVersionResult> CommitSizedAsync(StorageIngestion sut, string name, char hash, long size, Guid? user = null, DateTimeOffset? mtime = null, CancellationToken ct = default)
     {
         Present(H(hash), size);
-        return await sut.CommitVersionAsync(Principal(user), Request(_docs, name, H(hash), size, mtime ?? T10), default);
+        return await sut.CommitVersionAsync(Principal(user), Request(_docs, name, H(hash), size, mtime ?? T10), ct);
     }
 
     // Escenario: Versión rechazada por la cuota del Espacio
@@ -1061,6 +1061,46 @@ public class CommitVersionTests
         _counters.SetWarnedFault = new OperationCanceledException();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CommitSizedAsync(Sut(), "a.bin", 'a', 10 * MB));
+    }
+
+    [Fact]
+    public async Task A_cancellation_after_the_commit_of_a_version_still_succeeds_audits_and_publishes()
+    {
+        Present(H('a'), 100);
+        var uow = new CancellingUnitOfWork(_uow);
+
+        var result = await Sut(uow).CommitVersionAsync(Principal(), Request(_docs, "a.jpg", H('a'), 100, T10), uow.Token);
+
+        Assert.IsType<CommitVersionResult.Created>(result);
+        Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.VersionCreated);
+        Assert.Contains(_events.Published, e => e is NodeCreated);
+        Assert.Contains(_events.Published, e => e is FileVersionCreated);
+    }
+
+    [Fact]
+    public async Task A_cancellation_before_the_commit_of_a_version_leaves_nothing()
+    {
+        Present(H('a'), 100);
+        var uow = new CancellingUnitOfWork(_uow, beforeCommit: true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Sut(uow).CommitVersionAsync(Principal(), Request(_docs, "a.jpg", H('a'), 100, T10), uow.Token));
+
+        Assert.Empty(_versions.All);
+        Assert.Empty(_audit.Records);
+        Assert.Empty(_events.Published);
+    }
+
+    [Fact]
+    public async Task A_cancellation_after_the_quota_warning_is_stored_still_publishes_it()
+    {
+        _space.SetQuota(1000 * MB, Now);
+        _counters.Used[SpaceScope] = 950 * MB;
+        var uow = new CancellingUnitOfWork(_uow); // the refused write rolls back: the first commit is the stored warning
+
+        var result = await CommitSizedAsync(Sut(uow), "big.bin", 'a', 100 * MB, ct: uow.Token);
+
+        Assert.IsType<CommitVersionResult.QuotaExceeded>(result);
+        Assert.Contains(_events.Published, e => e is QuotaThresholdReached);
     }
 }
 

@@ -138,22 +138,22 @@ public sealed class NodeMoves(
                 details["bytes"] = transfer.Bytes.ToString(CultureInfo.InvariantCulture);
             }
             var moved = new AuditRecord(at, who, StorageAuditActions.NodeMoved, AuditOutcome.Succeeded, id.Value, null, details, sourceAddress);
-            await audit.RecordAsync(outcome.CrossedSpaces ? moved with { SpaceId = outcome.OldSpace.Value } : moved, ct);
+            await audit.RecordAsync(outcome.CrossedSpaces ? moved with { SpaceId = outcome.OldSpace.Value } : moved, CancellationToken.None);
             if (outcome.CrossedSpaces)
-                await audit.RecordAsync(moved with { Action = StorageAuditActions.NodeMovedIn, SpaceId = outcome.NewSpace.Value }, ct);
+                await audit.RecordAsync(moved with { Action = StorageAuditActions.NodeMovedIn, SpaceId = outcome.NewSpace.Value }, CancellationToken.None);
             await events.PublishAsync(new NodeMoved(id.Value, outcome.OldParent.Value, outcome.NewParent.Value)
             {
                 OldSpaceId = outcome.OldSpace.Value,
                 NewSpaceId = outcome.NewSpace.Value,
-            }, ct);
+            }, CancellationToken.None);
             foreach (var warning in outcome.Warnings)
-                await events.PublishAsync(warning, ct);
+                await events.PublishAsync(warning, CancellationToken.None);
         }
         if (outcome.Renamed)
         {
             await audit.RecordAsync(new AuditRecord(at, who, StorageAuditActions.NodeRenamed, AuditOutcome.Succeeded, id.Value, null,
-                new Dictionary<string, string> { ["oldName"] = outcome.OldName, ["newName"] = outcome.NewName }, sourceAddress), ct);
-            await events.PublishAsync(new NodeRenamed(id.Value, outcome.OldName, outcome.NewName), ct);
+                new Dictionary<string, string> { ["oldName"] = outcome.OldName, ["newName"] = outcome.NewName }, sourceAddress), CancellationToken.None);
+            await events.PublishAsync(new NodeRenamed(id.Value, outcome.OldName, outcome.NewName), CancellationToken.None);
         }
     }
 

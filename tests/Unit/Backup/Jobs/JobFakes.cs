@@ -147,6 +147,7 @@ internal sealed class JobWorld
     public List<(CurrentPrincipal Principal, string Action, Guid Node)> Authorized { get; } = [];
     public int EnsureCalls { get; private set; }
     public FakeAuditLog Audit { get; } = new();
+    public IBackupUnitOfWork UnitOfWork { get; set; } = new InlineUnitOfWork();
     public FakeReleases Releases { get; } = new();
     public MemoryJobs Jobs { get; } = new();
     public RecordingDeviceLock Lock { get; } = new();
@@ -211,7 +212,7 @@ internal sealed class JobWorld
             Released.Add(((string)a[0]!, (Guid)a[1]!, (string)a[2]!));
             return ReleasedBytes;
         };
-        return new RunTerminator(Runs, new InlineUnitOfWork(), uploads, ingestion, Events, Audit, Clock);
+        return new RunTerminator(Runs, UnitOfWork, uploads, ingestion, Events, Audit, Clock);
     }
 
     public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator(), Plan);
@@ -239,10 +240,10 @@ internal sealed class JobWorld
     }
 
     public CancelRun Cancel() => new(Support(), Runs, Terminator(), Scope);
-    public ManageJob Manage() => new(Support(), Jobs, new InlineUnitOfWork(), Runs, Terminator());
+    public ManageJob Manage() => new(Support(), Jobs, UnitOfWork, Runs, Terminator());
     public CurrentPrincipal DevicePrincipal => new(PrincipalType.Device, DeviceId, Owner, GlobalRole.User, null, null, SessionKind.Device);
 
-    public CreateJob Create() => new(Support(), Jobs, new InlineUnitOfWork(), Lock);
+    public CreateJob Create() => new(Support(), Jobs, UnitOfWork, Lock);
 
     public CreateJobCommand Command(string name = "Fotos", params string[] sources) => new(DeviceId,
         new JobDefinition(name, Target, [.. (sources.Length == 0 ? ["DCIM"] : sources).Select(n => new SourceInput(n, "/storage/emulated/0/" + n))],
@@ -264,6 +265,7 @@ internal sealed class RecordingEvents : IBackupEventPublisher
 
     public Task PublishAsync(IBackupEvent @event, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         Published.Add(@event);
         return Task.CompletedTask;
     }

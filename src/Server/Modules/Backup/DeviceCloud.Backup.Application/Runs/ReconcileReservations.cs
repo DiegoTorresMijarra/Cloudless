@@ -27,9 +27,10 @@ public sealed class ReconcileReservations(IBackupRunRepository runs, IStorageIng
         await foreach (var run in runs.ListTerminalWithPendingCleanupAsync(ct).WithCancellation(ct)) pending.Add(run);
         foreach (var run in pending)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
-                await terminator.FinishAsync(new RunEnding(run, false), AuditPrincipal.System, null, ct);
+                await terminator.FinishAsync(new RunEnding(run, false), AuditPrincipal.System, null);
                 if (run.CleanupCompletedAt is not null) cleanups++; else errors++;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

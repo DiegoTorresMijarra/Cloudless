@@ -41,10 +41,10 @@ internal sealed class ConsentTickets(IDataProtectionProvider protection, TimePro
     }
 
     public string IssueRequest(ConsentRequest request) => Issue(_requests, new RequestData(Guid.NewGuid(), request.UserId.Value, request.SecurityStamp,
-        request.ClientId.Value, request.RedirectUri, request.Scopes, request.Query), RequestLifetime);
+        request.ClientId.Value, request.RedirectUri, request.Scopes, request.Query, request.Resource), RequestLifetime);
 
     public ConsentRequest? ReadRequest(string? ticket) => Read<RequestData>(_requests, ticket) is { } data
-        ? new ConsentRequest(new UserId(data.UserId), data.SecurityStamp, new ClientId(data.ClientId), data.RedirectUri, data.Scopes, data.Query)
+        ? new ConsentRequest(new UserId(data.UserId), data.SecurityStamp, new ClientId(data.ClientId), data.RedirectUri, data.Scopes, data.Query, data.Resource)
         : null;
 
     public string IssueDecision(ConsentDecision decision) => Issue(_decisions, decision, DecisionLifetime);
@@ -70,7 +70,7 @@ internal sealed class ConsentTickets(IDataProtectionProvider protection, TimePro
     }
 
     private sealed record RequestData(Guid Id, Guid UserId, string SecurityStamp, string ClientId, string RedirectUri, IReadOnlyList<string> Scopes,
-        string Query);
+        string Query, string? Resource);
 
     private sealed record Ticket<T>(T Value, DateTimeOffset ExpiresAt);
 }

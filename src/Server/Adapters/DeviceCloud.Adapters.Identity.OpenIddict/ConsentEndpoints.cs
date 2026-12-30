@@ -30,7 +30,7 @@ internal static class ConsentEndpoints
             if (result.ErrorCode is { } code)
                 return Problem(StatusCodes.Status404NotFound, code);
             http.Response.Headers.CacheControl = "no-store";
-            return Results.Json(new { client = result.Client, scopes = result.Scopes, user = result.User, existingGrant = result.ExistingGrant },
+            return Results.Json(new { client = result.Client, scopes = result.Scopes, user = result.User, existingGrant = result.ExistingGrant, resource = result.Resource },
                 OmitNulls);
         });
 

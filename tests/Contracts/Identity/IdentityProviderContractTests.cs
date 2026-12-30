@@ -302,7 +302,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         const string callback = "https://cliente.example.org/cb";
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
             new OAuthClientRegistration("Claude", [callback], ["dc.mcp"], RequireConsent: true), Ct));
-        var resource = path is null ? "" : $"&resource={Uri.EscapeDataString(Harness.Settings.PublicUrls[0].TrimEnd('/') + path)}";
+        var resource = path is null ? "" : $"&resource={Uri.EscapeDataString(new Uri(Harness.PwaRedirectUri).GetLeftPart(UriPartial.Authority) + path)}";
 
         var response = await Harness.Client().GetAsync(
             $"{Harness.AuthorizationPath}?response_type=code&client_id={client.ClientId.Value}&redirect_uri={Uri.EscapeDataString(callback)}" +

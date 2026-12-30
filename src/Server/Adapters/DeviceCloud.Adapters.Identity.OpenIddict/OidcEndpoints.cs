@@ -43,7 +43,7 @@ internal static class OidcEndpoints
     /// </summary>
     private static async Task<IResult> Authorize(HttpContext http, IIdentityGrantService grants,
         IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens,
-        IConsentTickets tickets, TimeProvider clock)
+        IConsentTickets tickets, TimeProvider clock, IIdentitySettings settings)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
@@ -64,6 +64,20 @@ internal static class OidcEndpoints
             return Results.Text("error:invalid_request\nerror_description:The redirect_uri is not registered for this client.\n",
                 statusCode: StatusCodes.Status400BadRequest);
 
+        // dc.mcp is a third party's way into /mcp: alone among the API scopes and always for one MCP resource of this server.
+        string? resource = null;
+        var resources = request.GetResources();
+        if (scopes.Contains(McpResources.Scope))
+        {
+            resource = resources.Length == 1 ? McpResources.Match(resources[0], settings.Current.PublicUrls) : null;
+            if (resource is null)
+                return Error(Errors.InvalidTarget, "dc.mcp requires the resource parameter with the MCP address of this server.");
+        }
+        else if (resources.Length > 0)
+        {
+            return Error(Errors.InvalidTarget, "A resource can only be requested with dc.mcp.");
+        }
+
         var subject = await ReadLoginCookieAsync(http, request, grants, thirdParty ? SessionKind.OAuthClient : SessionKind.Pwa);
         if (subject is null)
         {
@@ -79,7 +93,7 @@ internal static class OidcEndpoints
             // issued, whatever the answer or the remembered approval says (identity.md 15.2).
             var grant = await grants.FindLiveGrantAsync(subject.UserId, new ClientId(request.ClientId!), http.RequestAborted);
             var covered = grant is not null && !request.GetScopes().Except(grant.GrantedScopes).Any();
-            if (RequireConsent(http, request, subject, covered, tickets) is { } pending)
+            if (RequireConsent(http, request, subject, covered, resource, tickets) is { } pending)
                 return pending;
             subject = subject with { GrantId = grant!.Id.Value };
         }
@@ -101,6 +115,8 @@ internal static class OidcEndpoints
 
         var principal = SessionClaims.BuildPrincipal(subject, sessionId!, scopes);
         principal.SetAuthorizationId(sessionId);
+        if (resource is not null)
+            principal.SetResources(resource);
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
@@ -112,7 +128,7 @@ internal static class OidcEndpoints
     /// the requested scopes. Otherwise, what the client or the browser must get.
     /// </summary>
     private static IResult? RequireConsent(HttpContext http, OpenIddictRequest request, SessionSubject subject,
-        bool covered, IConsentTickets tickets)
+        bool covered, string? resource, IConsentTickets tickets)
     {
         if (string.IsNullOrEmpty(request.RedirectUri))
             return Error(Errors.InvalidRequest, "The redirect_uri parameter is required.");
@@ -138,7 +154,7 @@ internal static class OidcEndpoints
             return Error(Errors.ConsentRequired, "The user has not consented to the request.");
 
         var requestId = tickets.IssueRequest(new ConsentRequest(subject.UserId, subject.SecurityStamp, new ClientId(request.ClientId!),
-            request.RedirectUri, [.. scopes], query));
+            request.RedirectUri, [.. scopes], query, resource));
         return Results.Redirect($"{ConsentPagePath}?requestId={Uri.EscapeDataString(requestId)}");
     }
 
@@ -172,6 +188,17 @@ internal static class OidcEndpoints
                 return Error(Errors.InvalidGrant, "The token is not valid.");
         }
 
+        // Refused before signing in, so neither the code nor the refresh token is redeemed (RFC 8707 2.2). Compared here: the
+        // resource is mandatory for the code and, when absent from a refresh, the one of the Session stays.
+        var authorized = stored.GetResources();
+        var asked = request.GetResources();
+        var sameResource = asked.Length == 0
+            ? authorized.Length == 0 || request.IsRefreshTokenGrantType()
+            : asked.Length == 1 && authorized.Length == 1
+                && McpResources.Match(asked[0], settings.Current.PublicUrls) == authorized[0];
+        if (!sameResource)
+            return Error(Errors.InvalidTarget, "The resource is not the one that was authorized.");
+
         // The user may have been deactivated, or had the stamp regenerated, since the code or the refresh token was issued; the
         // role is the current one, not the one the token carries.
         var decision = await grants.ValidateSessionAsync(subject, http.RequestAborted);
@@ -188,6 +215,7 @@ internal static class OidcEndpoints
 
         var principal = SessionClaims.BuildPrincipal(granted.Subject, session.Value.ToString(), stored.GetScopes());
         principal.SetAuthorizationId(session.Value.ToString());
+        principal.SetResources(authorized);
         if (granted.Subject.Kind == SessionKind.Device)
         {
             principal.SetRefreshTokenLifetime(settings.Current.DeviceRefreshLifetime);

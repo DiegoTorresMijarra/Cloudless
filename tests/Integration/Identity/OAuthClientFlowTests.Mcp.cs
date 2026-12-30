@@ -75,12 +75,21 @@ public sealed partial class OAuthClientFlowTests
             new { allowedScopes = body.allowedScopes }, admin), HttpStatusCode.BadRequest, "invalid_scope");
 
         var both = await browser.GetAsync(McpAuthorizeUrl(clientId, "dc.mcp dc.api", Pkce().Challenge, McpResource));
-        Assert.Equal("invalid_scope", Query(both.Headers.Location!, "error"));
+        await AssertInvalidScopeAsync(both);
         const string pwa = "https://nube.example.org/auth/callback";
         var firstParty = await browser.GetAsync(
             $"/connect/authorize?response_type=code&client_id=devicecloud-pwa&redirect_uri={Uri.EscapeDataString(pwa)}&scope=dc.mcp&state=st" +
             $"&code_challenge={Pkce().Challenge}&code_challenge_method=S256&resource={Uri.EscapeDataString(McpResource)}");
-        Assert.Equal("invalid_scope", Query(firstParty.Headers.Location!, "error"));
+        await AssertInvalidScopeAsync(firstParty);
+    }
+
+    /// <summary>The error goes back to the client when its redirect_uri is already trusted, and stays here when not.</summary>
+    private static async Task AssertInvalidScopeAsync(HttpResponseMessage response)
+    {
+        if (response.Headers.Location is { } location)
+            Assert.Equal("invalid_scope", Query(location, "error"));
+        else
+            Assert.Contains("error:invalid_scope", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

@@ -241,7 +241,7 @@ public interface IClientGrantRepository
     Task<ClientGrant?> GetActiveAsync(UserId userId, string clientId, CancellationToken ct);
 
     Task<IReadOnlyList<ClientGrant>> ListActiveByUserAsync(UserId userId, CancellationToken ct);
-    Task<IReadOnlyList<ClientGrant>> ListActiveByClientAsync(string clientId, CancellationToken ct);
+    Task<IReadOnlyList<ClientGrant>> ListToRevokeByClientAsync(string clientId, CancellationToken ct);
 
     /// <summary>False when the pair already has a live grant (the unique index decides a race).</summary>
     Task<bool> AddAsync(ClientGrant grant, CancellationToken ct);

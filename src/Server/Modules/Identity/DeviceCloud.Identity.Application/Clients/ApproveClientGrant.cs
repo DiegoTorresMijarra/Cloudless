@@ -59,7 +59,8 @@ public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepos
         }
 
         var existing = await grants.GetActiveAsync(userId, clientId.Value, ct);
-        if (scope.IfMatch is { } expected && existing?.Version != expected)
+        // Widening a grant in force needs the version the user saw: a stale tab must not remove what was set since.
+        if (scope.IfMatch is { } expected ? existing?.Version != expected : existing is not null)
             return new(IdentityErrorCodes.GrantVersionMismatch);
 
         if (existing is null)
@@ -67,7 +68,7 @@ public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepos
             // False: another consent created the grant in between, and this user never saw it.
             if (!await grants.AddAsync(candidate, ct))
                 return new(IdentityErrorCodes.GrantVersionMismatch);
-            await RecordAsync(candidate, IdentityAuditActions.ClientGrantCreated, Details(candidate), now, sourceAddress, ct);
+            await RecordAsync(candidate, IdentityAuditActions.ClientGrantCreated, Details(candidate), now, sourceAddress);
             return new(null);
         }
 
@@ -75,6 +76,7 @@ public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepos
         var previousNodes = Join(existing.Scope.ScopeNodeIds);
         var previousActions = Join(existing.Scope.ScopeActions.Select(a => a.Value));
         var previousOutOfBand = existing.RequireOutOfBandApproval;
+        var previousScopes = Join(existing.GrantedScopes);
         existing.Update(nodes, scope.ScopeActions!, grantedScopes, scope.RequireOutOfBandApproval ?? previousOutOfBand, maxNodes, now);
         if (!await grants.UpdateIfVersionAsync(existing, version, ct))
             return new(IdentityErrorCodes.GrantVersionMismatch);
@@ -82,7 +84,8 @@ public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepos
         details["previousScopeNodeIds"] = previousNodes;
         details["previousScopeActions"] = previousActions;
         details["previousRequireOutOfBandApproval"] = previousOutOfBand ? "true" : "false";
-        await RecordAsync(existing, IdentityAuditActions.ClientGrantUpdated, details, now, sourceAddress, ct);
+        details["previousGrantedScopes"] = previousScopes;
+        await RecordAsync(existing, IdentityAuditActions.ClientGrantUpdated, details, now, sourceAddress);
         return new(null);
     }
 
@@ -102,13 +105,13 @@ public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepos
     private static Dictionary<string, string> Details(ClientGrant grant) => new()
     {
         ["clientId"] = grant.ClientId,
+        ["grantedScopes"] = Join(grant.GrantedScopes),
         ["scopeNodeIds"] = Join(grant.Scope.ScopeNodeIds),
         ["scopeActions"] = Join(grant.Scope.ScopeActions.Select(a => a.Value)),
         ["requireOutOfBandApproval"] = grant.RequireOutOfBandApproval ? "true" : "false",
     };
 
-    private Task RecordAsync(ClientGrant grant, string action, Dictionary<string, string> details, DateTimeOffset now, string? sourceAddress,
-        CancellationToken ct) =>
+    private Task RecordAsync(ClientGrant grant, string action, Dictionary<string, string> details, DateTimeOffset now, string? sourceAddress) =>
         audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(grant.UserId.Value), action, AuditOutcome.Succeeded, null, grant.Id.Value,
-            details, sourceAddress), ct);
+            details, sourceAddress), CancellationToken.None);
 }

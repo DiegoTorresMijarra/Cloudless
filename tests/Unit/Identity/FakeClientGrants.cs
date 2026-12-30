@@ -29,8 +29,8 @@ internal sealed class FakeClientGrants : IClientGrantRepository
     public Task<IReadOnlyList<ClientGrant>> ListActiveByUserAsync(UserId userId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ClientGrant>>([.. Stored.Where(g => g.UserId == userId && !g.IsRevoked)]);
 
-    public Task<IReadOnlyList<ClientGrant>> ListActiveByClientAsync(string clientId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ClientGrant>>([.. Stored.Where(g => g.ClientId == clientId && !g.IsRevoked)]);
+    public Task<IReadOnlyList<ClientGrant>> ListToRevokeByClientAsync(string clientId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ClientGrant>>([.. Stored.Where(g => g.ClientId == clientId && (!g.IsRevoked || g.RevocationAuditedAt is null))]);
 
     public async Task<bool> AddAsync(ClientGrant grant, CancellationToken ct)
     {

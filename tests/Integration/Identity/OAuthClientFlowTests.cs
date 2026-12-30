@@ -656,9 +656,15 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
     {
         object body = new { requestId, approve };
         var shown = await browser.GetAsync($"/api/auth/consent/{requestId}");
-        if (approve && shown.IsSuccessStatusCode
-            && ConsentFolders.TryGetValue((await JsonAsync(shown)).GetProperty("user").GetProperty("id").GetGuid(), out var folder))
-            body = new { requestId, approve, scopeNodeIds = new[] { folder }, scopeActions = new[] { "read" } };
+        if (approve && shown.IsSuccessStatusCode)
+        {
+            var view = await JsonAsync(shown);
+            // Like the screen: an approval over a grant in force says which version it saw (identity.md 15.2).
+            var ifMatch = view.TryGetProperty("existingGrant", out var grant) && grant.ValueKind == JsonValueKind.Object
+                ? grant.GetProperty("version").GetInt32() : (int?)null;
+            if (ConsentFolders.TryGetValue(view.GetProperty("user").GetProperty("id").GetGuid(), out var folder))
+                body = new { requestId, approve, scopeNodeIds = new[] { folder }, scopeActions = new[] { "read" }, ifMatch };
+        }
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/consent") { Content = JsonContent.Create(body) };
         request.Headers.Add(AntiforgeryHeader, "1");
         return await browser.SendAsync(request);

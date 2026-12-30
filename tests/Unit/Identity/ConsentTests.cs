@@ -39,7 +39,7 @@ public sealed class ConsentTests
     private GrantConsent Grant() => new(_provider, _tickets,
         new ApproveClientGrant(_grants, _users, new ApproveClientGrantTests.Validator(), new ApproveClientGrantTests.Reads(),
             new ApproveClientGrantTests.Settings(), _audit, TimeProvider.System), _audit, TimeProvider.System, _users,
-        new RevokeClientGrant(_grants, _provider, new FakeGrantEvents(), _audit, TimeProvider.System));
+        new RevokeClientGrant(_grants, _provider, new FakeGrantEvents(), _audit, TimeProvider.System), _grants);
 
     public ConsentTests()
     {

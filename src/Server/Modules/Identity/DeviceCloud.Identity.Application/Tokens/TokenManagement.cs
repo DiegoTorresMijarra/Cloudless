@@ -120,8 +120,8 @@ public sealed class RevokeToken(IUserRepository users, ITokenStore tokens, IIden
         }
 
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.TokenRevoked, AuditOutcome.Succeeded, null,
-            token.Id.Value, new Dictionary<string, string> { ["prefix"] = token.Prefix.Value, ["owner"] = token.OwnerUserId.Value.ToString() }, sourceAddress), ct);
-        await events.PublishAsync(new TokenRevoked(token.Id.Value, token.OwnerUserId.Value), ct);
+            token.Id.Value, new Dictionary<string, string> { ["prefix"] = token.Prefix.Value, ["owner"] = token.OwnerUserId.Value.ToString() }, sourceAddress), CancellationToken.None);
+        await events.PublishAsync(new TokenRevoked(token.Id.Value, token.OwnerUserId.Value), CancellationToken.None);
         return new RevokeTokenResult(null);
     }
 }

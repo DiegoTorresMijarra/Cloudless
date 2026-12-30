@@ -37,8 +37,14 @@ public sealed class TokenManagementTests
         public Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct) => Task.FromResult<IReadOnlyList<Token>>(
             [.. Stored.Where(t => (query.Owner is null || t.OwnerUserId == query.Owner) && (query.IncludeRevoked || !t.IsRevoked)).OrderByDescending(t => t.CreatedAt)]);
 
-        public Task UpdateAsync(Token token, CancellationToken ct) =>
-            FailUpdate ? throw new IdentityConcurrencyException("conflict") : Task.CompletedTask;
+        public Action? AfterUpdate { get; set; }
+
+        public Task UpdateAsync(Token token, CancellationToken ct)
+        {
+            if (FailUpdate) throw new IdentityConcurrencyException("conflict");
+            AfterUpdate?.Invoke();
+            return Task.CompletedTask;
+        }
 
         public Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct) => throw new NotSupportedException();
     }
@@ -46,7 +52,7 @@ public sealed class TokenManagementTests
     private sealed class FakeEvents : IIdentityEventPublisher
     {
         public List<IIdentityEvent> Published { get; } = [];
-        public Task PublishAsync(IIdentityEvent @event, CancellationToken ct) { Published.Add(@event); return Task.CompletedTask; }
+        public Task PublishAsync(IIdentityEvent @event, CancellationToken ct) { ct.ThrowIfCancellationRequested(); Published.Add(@event); return Task.CompletedTask; }
     }
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
@@ -84,6 +90,24 @@ public sealed class TokenManagementTests
 
     private Task<RevokeTokenResult> Revoke(User actor, Token token) =>
         Revoker().ExecuteAsync(actor.Id.Value, token.Id.Value, "192.0.2.7", CancellationToken.None);
+
+    [Fact]
+    public async Task A_caller_cancelling_once_the_revocation_is_saved_does_not_lose_its_audit_or_event()
+    {
+        var diego = Add("diego", GlobalRole.User);
+        var token = AddToken(diego);
+        using var gone = new CancellationTokenSource();
+        _tokens.AfterUpdate = gone.Cancel;
+
+        RevokeTokenResult? result = null;
+
+        Assert.Null(await Record.ExceptionAsync(async () => result = await Revoker().ExecuteAsync(diego.Id.Value, token.Id.Value, null, gone.Token)));
+
+
+        Assert.Null(result!.ErrorCode);
+        Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.TokenRevoked);
+        Assert.Single(_events.Published);
+    }
 
     // Issue 0080: Tokens de un usuario no asignado
     [Fact]

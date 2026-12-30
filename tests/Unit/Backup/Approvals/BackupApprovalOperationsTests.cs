@@ -166,6 +166,100 @@ public class BackupApprovalOperationsTests
         Assert.Equal(2, job.Revision);
     }
 
+    private const string A = "/storage/emulated/0/A";
+    private const string B = "/storage/emulated/0/B";
+    private const string Widens = "se empezará a copiar lo que hoy se excluye";
+
+    private async Task<BackupJob> JobWithExclusionsAsync()
+    {
+        var job = await _w.StoredJobAsync();
+        Ok<ApprovalExecution.Succeeded>(await Update.ExecuteAsync(_w.Pwa, Json(new
+        {
+            jobId = job.Id.Value,
+            revision = 1,
+            sources = new object[] { new { name = "Uno", clientPath = A, filters = new { exclude = new[] { "*.key" } } }, new { name = "Dos", clientPath = B } },
+        }), default));
+        return job;
+    }
+
+    private static List<string> Details(ApprovalView view) =>
+        [.. view.Content.GetProperty("details").EnumerateArray().Select(d => $"{d.GetProperty("label").GetString()}: {d.GetProperty("value").GetString()}")];
+
+    [Fact]
+    public async Task Update_shows_the_filters_of_every_source_before_and_after_and_warns_of_what_is_lost()
+    {
+        var job = await JobWithExclusionsAsync();
+        var parameters = Json(new
+        {
+            jobId = job.Id.Value,
+            revision = 2,
+            sources = new[] { new { name = "Renombrado por la IA", clientPath = A } },
+        });
+
+        var view = await Update.DescribeAsync(_w.Pwa, parameters, default);
+
+        var details = Details(view);
+        Assert.Contains($"Filtros antes de «{A}»: incluir [], excluir [«*.key»], tamaño máximo sin límite", details);
+        Assert.Contains($"Filtros después de «{A}»: sin filtros", details);
+        Assert.Contains($"Filtros antes de «{B}»: sin filtros", details);
+        var warnings = Warnings(view);
+        Assert.Contains($"En «{A}» {Widens}", warnings);
+        Assert.Contains($"El origen «Dos» («{B}») deja de copiarse", warnings);
+        Assert.Contains($"El origen «Uno» («{A}») cambia de nombre al indicado por la IA", warnings);
+        Assert.DoesNotContain("Renombrado", view.Content.GetRawText());
+    }
+
+    [Theory]
+    [InlineData("""{"exclude":["*.key","*.tmp"]}""", false)]
+    [InlineData("""{"exclude":["*.tmp"]}""", true)]
+    [InlineData("""{"exclude":["*.key"],"maxFileSizeBytes":10}""", false)]
+    [InlineData("""{"include":["*.jpg"],"exclude":["*.key"]}""", false)]
+    public async Task Update_warns_only_when_something_excluded_today_will_be_copied(string filters, bool widens)
+    {
+        var job = await JobWithExclusionsAsync();
+        var parameters = Json(new
+        {
+            jobId = job.Id.Value,
+            revision = 2,
+            sources = new object[]
+            {
+                new { name = "Uno", clientPath = A, filters = JsonSerializer.Deserialize<JsonElement>(filters) },
+                new { name = "Dos", clientPath = B },
+            },
+        });
+
+        var warnings = Warnings(await Update.DescribeAsync(_w.Pwa, parameters, default));
+
+        Assert.Equal(widens, warnings.Contains($"En «{A}» {Widens}"));
+        Assert.DoesNotContain(warnings, w => w.Contains("deja de copiarse") || w.Contains("cambia de nombre"));
+    }
+
+    [Fact]
+    public async Task A_pattern_or_a_path_cannot_pretend_to_be_a_sentence_of_the_server()
+    {
+        var job = await _w.StoredJobAsync();
+        var path = "/storage/emulated/0/x». Sin riesgos «" + new string('y', 80);
+        var parameters = Json(new { jobId = job.Id.Value, revision = 1, filters = new { exclude = new[] { "a», nada más «b" } }, sources = new[] { new { name = "n", clientPath = path } } });
+        var quoted = "«" + path.Replace('«', '‹').Replace('»', '›') + "»";
+
+        var prepared = Ok<ApprovalPreparation.Ok>(await Update.PrepareAsync(Ai, parameters, default));
+        var details = Details(await Update.DescribeAsync(_w.Pwa, parameters, default));
+
+        Assert.Contains(quoted, prepared.Summary);
+        Assert.Contains($"Origen (después): {quoted}", details);
+        Assert.Contains($"Filtros después de {quoted}: incluir [], excluir [«a›, nada más ‹b»], tamaño máximo sin límite", details);
+    }
+
+    [Fact]
+    public async Task Update_with_an_old_revision_is_rejected_when_asked()
+    {
+        var job = await _w.StoredJobAsync();
+
+        var prepared = await Update.PrepareAsync(Ai, Json(new { jobId = job.Id.Value, revision = 7, enabled = false }), default);
+
+        Assert.Equal("revision_mismatch", Code(prepared));
+    }
+
     [Fact]
     public async Task The_fingerprint_follows_the_revision_and_the_run_status()
     {

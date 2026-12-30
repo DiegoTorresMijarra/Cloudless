@@ -145,13 +145,36 @@ public sealed class ClientGrantTests
     }
 
     private Task<CurrentPrincipal?> Principal(Guid grant) =>
-        new IdentityQueries(_users, null!, null!, null!, null!, _clock, _grants).GetAiCredentialPrincipalAsync(AiCredentialRef.ClientGrant(grant), Ct);
+        new IdentityQueries(_users, null!, null!, _provider, null!, _clock, _grants).GetAiCredentialPrincipalAsync(AiCredentialRef.ClientGrant(grant), Ct);
+
+    private void RegisterAiClient(params string[] scopes)
+    {
+        _provider.Clients.RemoveAll(c => c.ClientId == Client);
+        _provider.Clients.Add(new(Client, "IA", OAuthClientKind.ThirdParty, ["http://127.0.0.1/callback"], scopes, true, DateTimeOffset.UnixEpoch, null));
+    }
+
+    // A disabling cut halfway leaves the grant alive: the client is what says nobody speaks for it any more.
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("without_dc_mcp")]
+    [InlineData("gone")]
+    public async Task A_grant_of_a_client_that_can_no_longer_act_as_an_AI_has_no_current_principal(string situation)
+    {
+        var grant = _grants.Seed(_ana.Id, Client, _clock.GetUtcNow());
+        RegisterAiClient(situation == "without_dc_mcp" ? ["openid", "dc.api"] : ["openid", "dc.mcp"]);
+        var index = _provider.Clients.FindIndex(c => c.ClientId == Client);
+        if (situation == "disabled") _provider.Clients[index] = _provider.Clients[index] with { DisabledAt = _clock.GetUtcNow() };
+        if (situation == "gone") _provider.Clients.RemoveAt(index);
+
+        Assert.Null(await Principal(grant.Id.Value));
+    }
 
     [Fact]
     public async Task A_live_grant_has_a_current_principal_and_a_revoked_one_or_one_of_a_deactivated_user_has_none()
     {
         var node = Guid.NewGuid();
         var grant = _grants.Seed(_ana.Id, Client, _clock.GetUtcNow(), [node], ["read"]);
+        RegisterAiClient("openid", "dc.mcp");
 
         var principal = (await Principal(grant.Id.Value))!;
 

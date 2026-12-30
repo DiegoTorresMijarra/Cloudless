@@ -55,6 +55,34 @@ public sealed class MoveNodeApprovalEndToEndTests(IdentityDatabaseFixture fixtur
         Assert.Equal(w.Root, await ParentAsync(w));
     }
 
+    [Fact]
+    public async Task A_file_added_to_the_folder_asks_to_look_again_and_then_it_is_moved()
+    {
+        await using var w = await WorldAsync();
+        var request = await RequestMoveAsync(w);
+        var seen = await DetailAsync(w, request.Id);
+        await AddFileAsync(w);
+
+        var stale = await ApproveAsync(w, request.Id, seen);
+
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Contains("approval_stale", await stale.Content.ReadAsStringAsync());
+        var again = await DetailAsync(w, request.Id);
+        Assert.Equal(HttpStatusCode.OK, (await ApproveAsync(w, request.Id, again)).StatusCode);
+        var done = await DetailAsync(w, request.Id);
+        Assert.True(done.GetProperty("status").GetString() == "succeeded", done.GetRawText());
+        Assert.Equal(w.Shared, await ParentAsync(w));
+    }
+
+    private static async Task AddFileAsync(World w)
+    {
+        await using var scope = w.Host.Factory.Services.CreateAsyncScope();
+        var ai = await AiAsync(w, ["read", "write"]);
+        await scope.ServiceProvider.GetRequiredService<DeviceCloud.Storage.Application.Nodes.WriteInlineFile>().WriteAsync(ai,
+            new DeviceCloud.Storage.Application.Nodes.InlineWriteRequest(w.Folder, "nuevo.txt", DeviceCloud.Storage.Contracts.NamePolicy.FailIfExists),
+            "hola"u8.ToArray(), confirm: false, null, CancellationToken.None);
+    }
+
     private sealed record World(OidcTestHost Host, string Bearer, Guid Folder, Guid Shared, Guid Root, Guid User, Guid Pablo) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Host.DisposeAsync();

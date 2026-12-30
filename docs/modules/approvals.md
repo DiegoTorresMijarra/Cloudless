@@ -186,6 +186,8 @@ public interface IApprovalOperation
 // Failed.HiddenFromRequester (init; cierto por defecto en principal_not_found y user_not_found): el resultado
 //   público es execution_failed y el código real solo lo ve quien aprueba. IApprovalOperation.HidesTargetChange
 //   (falso por defecto) hace lo mismo con approval_target_changed.
+// Rejected.TargetChanged (init; falso): el rechazo dice que el objetivo ya no es el de la solicitud (p. ej. la
+//   `revision` de update_job). Al pedir se responde `code`; al aprobar, approval_target_changed.
 ```
 
 Operaciones de E8:
@@ -346,7 +348,7 @@ Cómo quedó (issue 0283, parte de Approvals):
 | Credencial revocada, concesión retirada, Token caducado o dueño desactivado | `Failed(requester_revoked)` al aprobar; las pendientes se cancelan por el trabajo de §6.5 |
 | El objetivo salió del alcance de la IA (concesión reducida, ACE retirada) | `PrepareAsync` repetido con el principal actual da `Rejected` → `Failed(out_of_requester_scope)` (N1) |
 | La IA perdió la acción que pedía (concesión reducida) o, en `issue_token`, una acción que pedía para el Token nuevo | `PrepareAsync` repetido → `Failed(node_action_denied)` o `Failed(scope_exceeds_requester)` (N1) |
-| Cambió lo que se mostró pero no la identidad de los objetivos (nº de ficheros de una carpeta) | `409 approval_stale`; sigue `Pending` hasta que el humano la revise otra vez (N6) |
+| Cambió lo que se mostró pero no la identidad ni el sitio de los objetivos (nº de ficheros de una carpeta, tamaños) | `409 approval_stale`; sigue `Pending` hasta que el humano la revise otra vez (N6), y entonces se puede aprobar: los recuentos y tamaños no están en la huella, sino en `viewHash` ([Q154](../research/04-handoff-especificador.md#q154), decisión provisional) |
 | El aprobador perdió el permiso | El caso de uso deniega → `Failed(node_action_denied)` (o el código del caso de uso) |
 | Caída del proceso durante la ejecución | `Interrupted` (§2.2) |
 | Dos solicitudes iguales a la vez | Índice único parcial: una se inserta, la otra devuelve la existente |

@@ -87,7 +87,8 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
             seen["fileCount"] = files;
         if ((version?.SizeBytes ?? node.SizeBytes) is { } size)
             seen["sizeBytes"] = size;
-        return View(new[] { seen }, details, Warning);
+        // The Nodes below are not listed, but a change in how many there are shows the request again (approval_stale).
+        return View(new[] { seen }, details, Warning, node.NodeCount);
     }
 
     public async Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct)
@@ -130,12 +131,12 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
     }
 
     /// <summary>Nothing is told about a target that is gone or that the approver cannot read.</summary>
-    private static ApprovalView Gone() => View(Array.Empty<object>(), [], "El elemento ya no existe o no tienes acceso a él.");
+    private static ApprovalView Gone() => View(Array.Empty<object>(), [], "El elemento ya no existe o no tienes acceso a él.", 0);
 
-    private static ApprovalView View(object targets, List<object> details, string warning)
+    private static ApprovalView View(object targets, List<object> details, string warning, int nodeCount)
     {
         var content = JsonSerializer.SerializeToElement(new { targets, details, warnings = new[] { warning } });
-        return new ApprovalView(content, Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(content))));
+        return new ApprovalView(content, Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { content, nodeCount }))));
     }
 
     protected static string Date(DateTimeOffset date) => date.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);

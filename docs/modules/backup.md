@@ -979,7 +979,7 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 | Operación | `PrepareAsync` (principal de la IA) | `ExecuteAsync` (aprobador en Sesión `Pwa`) |
 |---|---|---|
 | `backup.create_job` | Valida el cuerpo como `POST /api/backup/jobs` (nombres, pauta, filtros, rutas con Q100); Dispositivo del dueño; `targetFolderId` en el alcance con `read` | `CreateJob` (Q72, Q73) |
-| `backup.update_job` | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read`; destino nuevo, igual; `revision` obligatoria | `UpdateJob` con esa `revision` (si cambió, `Failed(revision_mismatch)`) y con `enabled` en **el mismo caso de uso**: `UpdateJob` gana `enabled?` (aditivo), para que todo sea una transacción (N7) |
+| `backup.update_job` | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read`; destino nuevo, igual; `revision` obligatoria | `UpdateJob` con esa `revision` (si cambió antes de aprobar, `Failed(approval_target_changed)`; si cambia durante la ejecución, `Failed(revision_mismatch)`) y con `enabled` en **el mismo caso de uso**: `UpdateJob` gana `enabled?` (aditivo), para que todo sea una transacción (N7) |
 | `backup.delete_job` | Igual que `update_job` | `DeleteJob` |
 | `backup.cancel_run` | Ejecución activa de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read` | `CancelRun` como propietario |
 
@@ -989,7 +989,7 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
   - si el destino del Job está en el alcance de la credencial de la IA, destaca «La IA que lo pide podrá leer lo que copie este Job»;
   - si un `clientPath` coincide con una ruta conocida como sensible, lo avisa: «Este origen suele contener credenciales o datos privados». Lista **(decisión local)**, sin distinguir mayúsculas y en cualquier segmento: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.config/gcloud`, `.password-store`, `AppData\Roaming\Microsoft\Credentials`, `AppData\Local\Microsoft\Credentials`, `AppData\Roaming\Microsoft\Protect`, perfiles de navegador (`AppData\Local\Google\Chrome\User Data`, `AppData\Roaming\Mozilla\Firefox\Profiles`, `.mozilla`, `.config/google-chrome`, `.config/chromium`), ficheros `*.kdbx`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `/etc`, la raíz de una unidad (`C:\`) o `/`. Es un aviso, no un bloqueo.
 - La auditoría de la ejecución es la de §8.2 (`backup.job.created`…) con el aprobador como principal y el `approvalId` del contexto ([authorization.md §16.3](authorization.md#163-contexto-de-auditoría)).
-- Implementación: los parámetros son estrictos (`invalid_request`); `update_job` es parcial (lo omitido se conserva y `sources` sustituye la lista entera). La vista del aprobador no recibe el principal solicitante, así que el aviso de lectura de la IA sale siempre en `create_job` y `update_job`. Los `clientPath` ya guardados solo aparecen en la vista.
+- Implementación: los parámetros son estrictos (`invalid_request`); `update_job` es parcial (lo omitido se conserva y `sources` sustituye la lista entera). La vista del aprobador no recibe el principal solicitante, así que el aviso de lectura de la IA sale siempre en `create_job` y `update_job`. Los `clientPath` ya guardados solo aparecen en la vista. Una `revision` que ya no es la actual se rechaza al pedir (`revision_mismatch`). La vista de `update_job` enseña los filtros efectivos de cada origen antes y después (incluido «sin filtros») y avisa si se empezará a copiar lo que hoy se excluye, si un origen deja de copiarse o si cambia de nombre.
 
 ### 17.3 Tests de E8
 

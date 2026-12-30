@@ -85,7 +85,7 @@ public class MoveNodeApprovalTests
         var reads = new StorageApprovalOperationsTests.FileCounter(_nodes);
         var moves = new NodeMoves(_nodes, _spaces, _versions, _versions, new FakeUsageCounters(), new FakeUnitOfWork(), new FixedStorageSettings(),
             guard, _audit, _events, time);
-        return new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard), moves, _nodes, reads, _readers,
+        return new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard), moves, _nodes, _readers,
             new SharingDeltaSettings());
     }
 
@@ -224,7 +224,7 @@ public class MoveNodeApprovalTests
         var reads = new StorageApprovalOperationsTests.FileCounter(_nodes);
         var moves = new NodeMoves(_nodes, _spaces, _versions, _versions, new FakeUsageCounters(), new FakeUnitOfWork(), new FixedStorageSettings(),
             guard, audit, _events, time);
-        var sut = new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard), moves, _nodes, reads, _readers, new SharingDeltaSettings());
+        var sut = new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard), moves, _nodes, _readers, new SharingDeltaSettings());
 
         var done = await sut.ExecuteAsync(_lucia, Move(), cancel.Token);
 

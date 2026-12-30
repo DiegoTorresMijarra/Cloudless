@@ -104,11 +104,8 @@ public class AiDeviceRootTests
     [Fact]
     public async Task A_destination_put_in_a_DeviceRoot_before_the_lock_gets_no_folder_from_an_AI()
     {
-        _nodes.OnLock = _ =>
-        {
-            _nodes.OnLock = null;
-            Reparent(_docs, _phone);
-        };
+        // It moves once authorized: only the check of the insert transaction can see it.
+        _authorization.OnCheck = (_, _) => Reparent(_docs, _phone);
 
         Assert.Equal(Refused, await Fails(() => _useCases.CreateFolderAsync(Ai(false), _docs.Id.Value, "Nueva", null, default)));
         Assert.DoesNotContain(_nodes.Nodes.Values, n => n.Name.Value == "Nueva");

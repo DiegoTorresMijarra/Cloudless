@@ -55,6 +55,7 @@ internal static class McpAuditFilter
             var node = Id(arguments, "nodeId") ?? Id(arguments, "parentId");
 
             auditContext.Set(AuditContextKeys.McpCallId, details[AuditContextKeys.McpCallId]);
+            context.Items[AuditContextKeys.McpCallId] = details[AuditContextKeys.McpCallId];
             if (details.TryGetValue(AuditContextKeys.Client, out var client))
                 auditContext.Set(AuditContextKeys.Client, client);
 

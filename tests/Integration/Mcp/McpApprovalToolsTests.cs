@@ -40,8 +40,8 @@ public sealed class McpApprovalToolsTests(IdentityDatabaseFixture fixture) : ICl
 
         await AskDeleteAsync(ai, w.Folder);
 
-        var call = JsonDocument.Parse(await w.AuditDetailsAsync("mcp.tool.called")).RootElement.GetProperty("mcpCallId").GetString();
-        var created = JsonDocument.Parse(await w.AuditDetailsAsync("approvals.request.created")).RootElement;
+        var call = JsonDocument.Parse(await w.AuditDetailsAsync("mcp.tool.called")).RootElement.GetProperty("data").GetProperty("mcpCallId").GetString();
+        var created = JsonDocument.Parse(await w.AuditDetailsAsync("approvals.request.created")).RootElement.GetProperty("data");
         Assert.True(created.TryGetProperty("mcpCallId", out var linked), created.GetRawText());
         Assert.Equal(call, linked.GetString());
     }

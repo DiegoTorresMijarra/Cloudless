@@ -16,7 +16,7 @@ namespace DeviceCloud.Mcp.Tools;
 /// </summary>
 public static class ToolResults
 {
-    private const string UntrustedMetaKey = "devicecloud/untrusted";
+    internal const string UntrustedMetaKey = "devicecloud/untrusted";
     private const string DeniedCode = "node_action_denied";
 
     private static readonly JsonSerializerOptions Json = McpJsonUtilities.DefaultOptions;

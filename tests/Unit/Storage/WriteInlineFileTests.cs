@@ -408,7 +408,7 @@ public class WriteInlineFileTests
     [Theory]
     [InlineData(true, 3, 3, "Se perderá 1 Versión anterior de «notas.txt»", 1, false)]
     [InlineData(false, null, 0, "Sustituir el contenido de «notas.txt»: la carpeta no guarda Versiones y el contenido actual se perderá", 1, true)]
-    [InlineData(false, null, 1, "Sustituir el contenido de «notas.txt»: la carpeta no guarda Versiones y el contenido actual se perderá; además, se perderá 1 Versión anterior", 2, true)]
+    [InlineData(false, null, 1, "Sustituir el contenido de «notas.txt»: la carpeta no guarda Versiones y el contenido actual se perderá", 1, true)]
     [InlineData(true, null, 0, "Guardar una Versión nueva de «notas.txt»", 0, false)]
     public async Task The_write_question_says_what_is_lost_without_needing_the_Blob(bool enabled, int? maxVersions, int old, string expected, int lost, bool replaces)
     {

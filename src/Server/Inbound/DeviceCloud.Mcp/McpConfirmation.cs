@@ -53,7 +53,7 @@ public static class McpConfirmation
         InputResponse? answer = null;
         request.InputResponses?.TryGetValue(Field, out answer);
 
-        if (request.RequestState is null && request.InputResponses is null or { Count: 0 })
+        if (!IsRetry(context))
             throw Question(message, await approvals.IssueConfirmationAsync(principal, tool, hash, ct));
 
         // Half of a confirmation is none: refused, never asked again (that could loop).
@@ -66,6 +66,10 @@ public static class McpConfirmation
 
         return IsYes(answer) ? null : ToolResults.Ok(new { status = "cancelled_by_user" });
     }
+
+    /// <summary>Whether the call brings the answer, or half of it, to a question of an earlier one.</summary>
+    public static bool IsRetry(RequestContext<CallToolRequestParams> context) =>
+        context.Params!.RequestState is not null || context.Params.InputResponses is { Count: > 0 };
 
     // MRTR and, in this very request, elicitation by form (an elicitation without modes means form).
     private static bool CanAsk(RequestContext<CallToolRequestParams> context)

@@ -14,6 +14,9 @@ public static class McpErrorCodes
 
     public const string Busy = "busy";
 
+    /// <summary>The content of <c>write_file</c> is not the base64 or the UTF-8 it says it is (mcp.md 6.3).</summary>
+    public const string InvalidContent = "invalid_content";
+
     public const string Timeout = "timeout";
 
     /// <summary>A <c>requestState</c> that does not confirm this very call (mcp.md 5.2).</summary>

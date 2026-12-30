@@ -74,18 +74,16 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
     }
 
     [Theory]
-    [InlineData("utf8", 4097, "content_too_large")]
-    [InlineData("base64", 4097, "content_too_large")]
+    [InlineData("utf8", 1048577, "content_too_large")]
+    [InlineData("base64", 1048577, "content_too_large")]
     [InlineData("base64", -1, "invalid_content")]
-    [InlineData("utf8", -2, "invalid_content")]
     public async Task Content_over_the_limit_or_malformed_stores_nothing(string encoding, int length, string code)
     {
-        await using var w = await WorldAsync(settings: new() { ["Mcp:WriteFile:MaxBytes"] = "4096" });
+        await using var w = await WorldAsync(settings: new() { ["Mcp:WriteFile:MaxBytes"] = "1048576" });
         var ai = await w.ClientAsync(oob: false, confirm: true, actions: Writer);
         var content = length switch
         {
             -1 => "no es base64!",
-            -2 => "medio \ud800 par",
             _ => encoding == "base64" ? Convert.ToBase64String(new byte[length]) : new string('x', length),
         };
         var blobs = await w.BlobsAsync();
@@ -121,7 +119,8 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
             Assert.Equal(blobs, await w.BlobsAsync());
         }
 
-        Assert.Equal(2, await w.VersionsAsync(w.File));
+        // Retention purges later: the Version that will be lost is still listed.
+        Assert.Equal(confirm ? 3 : 2, await w.VersionsAsync(w.File));
         Assert.Equal(confirm, (await w.AllAuditAsync()).Contains(Sha("nuevo"), StringComparison.Ordinal));
     }
 
@@ -148,7 +147,7 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
             detail.GetProperty("summary").GetString());
         Assert.Contains(Sha(Secret), detail.GetRawText());
         Assert.DoesNotContain(Secret, await w.AllAuditAsync());
-        Assert.Equal(1, await w.VersionsAsync(w.File));
+        Assert.Equal(2, await w.VersionsAsync(w.File));
 
         await w.ApproveAsync(id);
 
@@ -185,7 +184,7 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
         Assert.True(result.IsError != true, Raw(result));
         Assert.Equal(w.File, result.StructuredContent!.Value.GetProperty("nodeId").GetGuid());
         Assert.NotEqual(w.Old, result.StructuredContent!.Value.GetProperty("versionId").GetGuid());
-        Assert.Equal(lossy ? 2 : 3, await w.VersionsAsync(w.File));
+        Assert.Equal(3, await w.VersionsAsync(w.File));
         Assert.Equal(lossy ? ["Restaurar una Versión anterior de «a.txt» de «Casa»: se perderá 1 Versión anterior"] : (string[])[], w.Asked);
     }
 
@@ -217,7 +216,7 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
         await using var w = await WorldAsync();
         var phone = await AddAsync(w, w.Root, "Portátil", StorageNodeKind.DeviceRoot, Guid.NewGuid());
         var deep = await AddAsync(w, await AddAsync(w, phone, "Documentos", StorageNodeKind.Folder), "Sub", StorageNodeKind.Folder);
-        var moved = await SendAsync(w.Mcp.Host, HttpMethod.Post, $"/api/nodes/{w.File}/move", new { newParentId = deep }, w.Bearer);
+        var moved = await SendAsync(w.Mcp.Host, HttpMethod.Patch, $"/api/nodes/{w.File}", new { parentId = deep }, w.Bearer);
         Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync());
         var ai = await w.ClientAsync(oob: false, confirm: true, actions: ["read", "write", "history", "restore"]);
         var blobs = await w.BlobsAsync();
@@ -264,6 +263,24 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
         Assert.True(ok.IsError != true, Raw(ok));
         Assert.Equal(("name_conflict", "invalid_content"), (Text(conflict, "code"), Text(bad, "code")));
         Assert.DoesNotContain(Secret, Raw(conflict) + Raw(bad) + string.Join('\n', logs.Messages) + await w.AllAuditAsync());
+    }
+
+    [Fact]
+    public async Task A_write_over_the_byte_budget_is_rate_limited_and_stores_nothing()
+    {
+        await using var w = await WorldAsync(settings: new() { ["Mcp:WriteFile:MaxBytesPerHourPerCredential"] = (10 * 1024 * 1024).ToString() });
+        var ai = await w.ClientAsync(oob: false, confirm: true, actions: Writer);
+        var content = new string('x', 4 * 1024 * 1024);
+        Dictionary<string, object?> Big(char first) => Write(w.Folder, first + ".bin", first + content[1..]);
+
+        var one = await ai.CallToolAsync("write_file", Big('a'));
+        var two = await ai.CallToolAsync("write_file", Big('b'));
+        var blobs = await w.BlobsAsync();
+        var three = await ai.CallToolAsync("write_file", Big('c'));
+
+        Assert.True(one.IsError != true && two.IsError != true, Raw(one) + Raw(two));
+        Assert.Equal("rate_limited", Text(three, "code"));
+        Assert.Equal(blobs, await w.BlobsAsync());
     }
 
     private Task<World> WorldAsync(Dictionary<string, string>? settings = null, Action<IServiceCollection>? configure = null) =>

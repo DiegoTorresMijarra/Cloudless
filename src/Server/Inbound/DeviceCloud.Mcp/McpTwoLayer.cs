@@ -23,8 +23,9 @@ internal static class McpTwoLayer
     /// <param name="parameters">Exactly the parameters of the operation.</param>
     /// <param name="nodeIds">The Nodes of the call, to answer as not found the ones the credential cannot read.</param>
     /// <param name="notFoundCode">The code of an id that is not of a Node, such as <c>version_not_found</c>.</param>
+    /// <param name="store">Puts in place what the parameters only name, once the operation is going to run or to be requested.</param>
     public static async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string operation,
-        object parameters, Guid[] nodeIds, CancellationToken ct, string notFoundCode = "node_not_found")
+        object parameters, Guid[] nodeIds, CancellationToken ct, string notFoundCode = "node_not_found", Func<Task>? store = null)
     {
         var services = context.Services!;
         var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
@@ -42,11 +43,15 @@ internal static class McpTwoLayer
 
         var stop = await McpConfirmation.AskAsync(context, shown, question, async () =>
         {
+            if (store is not null)
+                await store();
             return await RequestApprovalAsync(context, operation, json, ct, RefusedAsync);
         }, ct);
         if (stop is not null)
             return stop;
 
+        if (store is not null)
+            await store();
         return await handler.ExecuteAsync(principal, json, ct) switch
         {
             ApprovalExecution.Succeeded done => ToolResults.Ok(done.Public),

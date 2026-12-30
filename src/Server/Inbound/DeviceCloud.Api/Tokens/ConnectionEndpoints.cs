@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Identity.Contracts;
-using DeviceCloud.Identity.Domain;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -24,14 +23,14 @@ public static class ConnectionEndpoints
     public static IEndpointRouteBuilder MapConnectionEndpoints(this IEndpointRouteBuilder routes)
     {
         routes.MapGet("/api/me/connections", async (ICurrentPrincipalAccessor accessor, ListConnections useCase, CancellationToken ct) =>
-            Results.Json(await useCase.ExecuteAsync(new UserId(accessor.Current!.UserId), ct), Json))
+            Results.Json(await useCase.ExecuteAsync(accessor.Current!.UserId, ct), Json))
             .RequireInteractiveSession("connection.list");
 
         routes.MapPut("/api/me/connections/{grantId:guid}", async (Guid grantId, UpdateConnectionRequest request,
             ICurrentPrincipalAccessor accessor, UpdateConnection useCase, HttpContext http, CancellationToken ct) =>
         {
             var scope = new ConsentScope(request.ScopeNodeIds, request.ScopeActions, request.RequireOutOfBandApproval, IfMatch(http));
-            var result = await useCase.ExecuteAsync(new UserId(accessor.Current!.UserId), grantId, scope,
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, grantId, scope,
                 http.Connection.RemoteIpAddress?.ToString(), ct);
             return result.ErrorCode is { } code ? Problem(code, result.NodeId) : Results.Ok(new { version = result.Version });
         }).RequireInteractiveSession("connection.update");
@@ -39,7 +38,7 @@ public static class ConnectionEndpoints
         routes.MapDelete("/api/me/connections/{grantId:guid}", async (Guid grantId, ICurrentPrincipalAccessor accessor,
             RevokeConnection useCase, HttpContext http, CancellationToken ct) =>
         {
-            var code = await useCase.ExecuteAsync(new UserId(accessor.Current!.UserId), grantId,
+            var code = await useCase.ExecuteAsync(accessor.Current!.UserId, grantId,
                 http.Connection.RemoteIpAddress?.ToString(), ct);
             return code is null ? Results.NoContent() : Problem(code, nodeId: null);
         }).RequireInteractiveSession("connection.revoke");

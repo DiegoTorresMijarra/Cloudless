@@ -62,29 +62,38 @@ public sealed class DescribeConsent(IIdentityProvider provider, IConsentTickets 
     }
 
     /// <summary>The domain in ASCII, so that a look-alike name is not shown as the one it imitates, and the port.</summary>
-    private static string RedirectHost(string redirectUri)
+    internal static string RedirectHost(string redirectUri)
     {
         var uri = new Uri(redirectUri);
         var host = uri.HostNameType == UriHostNameType.IPv6 ? uri.Host : uri.IdnHost;
         return uri.IsDefaultPort ? host : $"{host}:{uri.Port}";
     }
 
-    private async Task<ConsentGrantView> DescribeGrantAsync(User account, ClientGrant grant, CancellationToken ct)
+    private async Task<ConsentGrantView> DescribeGrantAsync(User account, ClientGrant grant, CancellationToken ct) =>
+        new([.. grant.Scope.ScopeNodeIds], [.. grant.Scope.ScopeActions.Select(a => a.Value)], grant.Version, grant.RequireOutOfBandApproval,
+            await GrantNodes.DescribeAsync(storage, authorization, account, grant.Scope.ScopeNodeIds, ct));
+}
+
+/// <summary>The Nodes of a grant as their owner sees them now, for the consent screen and the connections.</summary>
+internal static class GrantNodes
+{
+    public static async Task<IReadOnlyList<ConsentNodeView>> DescribeAsync(IStorageQueries storage, IAuthorizationService authorization,
+        User account, IEnumerable<Guid> nodeIds, CancellationToken ct)
     {
         var principal = new CurrentPrincipal(PrincipalType.User, account.Id.Value, account.Id.Value,
             UserManagementSupport.ToContracts(account.Role), null, null, SessionKind.Pwa);
         var nodes = new List<ConsentNodeView>();
-        foreach (var id in grant.Scope.ScopeNodeIds)
-            nodes.Add(await DescribeNodeAsync(principal, id, ct));
-        return new ConsentGrantView([.. grant.Scope.ScopeNodeIds], [.. grant.Scope.ScopeActions.Select(a => a.Value)], grant.Version,
-            grant.RequireOutOfBandApproval, nodes);
+        foreach (var id in nodeIds)
+            nodes.Add(await DescribeNodeAsync(storage, authorization, principal, id, ct));
+        return nodes;
     }
 
     /// <summary><c>/a/…/b</c>: each run of ancestors the user cannot read is one <c>…</c>, as in the breadcrumbs (storage.md 12.2).</summary>
-    private async Task<ConsentNodeView> DescribeNodeAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct)
+    private static async Task<ConsentNodeView> DescribeNodeAsync(IStorageQueries storage, IAuthorizationService authorization,
+        CurrentPrincipal principal, Guid nodeId, CancellationToken ct)
     {
         if (await storage.GetNodeLocationAsync(nodeId, ct) is not { State: StorageNodeState.Active }
-            || !await CanReadAsync(principal, nodeId, ct))
+            || !await CanReadAsync(authorization, principal, nodeId, ct))
             return new(nodeId, Missing: true);
         var chain = await storage.GetAncestorIdsAsync(nodeId, ct);
         var names = await storage.GetNodeNamesAsync([.. chain], ct);
@@ -92,7 +101,7 @@ public sealed class DescribeConsent(IIdentityProvider provider, IConsentTickets 
         var previousHidden = false;
         foreach (var id in chain.Reverse())
         {
-            var visible = id == nodeId || await CanReadAsync(principal, id, ct);
+            var visible = id == nodeId || await CanReadAsync(authorization, principal, id, ct);
             if (visible || !previousHidden)
                 segments.Add(visible ? names.GetValueOrDefault(id, "…") : "…");
             previousHidden = !visible;
@@ -100,7 +109,7 @@ public sealed class DescribeConsent(IIdentityProvider provider, IConsentTickets 
         return new(nodeId, names.GetValueOrDefault(nodeId), "/" + string.Join('/', segments));
     }
 
-    private async Task<bool> CanReadAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
+    private static async Task<bool> CanReadAsync(IAuthorizationService authorization, CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
         await authorization.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is AuthorizationDecision.Allowed;
 }
 

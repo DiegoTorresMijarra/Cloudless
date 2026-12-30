@@ -11,7 +11,11 @@ namespace DeviceCloud.Identity.Application.Clients;
 
 /// <summary>What the user marked on the consent screen (identity.md 15.2), as it arrives.</summary>
 public sealed record ConsentScope(IReadOnlyList<string>? ScopeNodeIds, IReadOnlyList<string>? ScopeActions,
-    bool? RequireOutOfBandApproval = null, int? IfMatch = null);
+    bool? RequireOutOfBandApproval = null, int? IfMatch = null)
+{
+    /// <summary>Set when a grant is changed by id (15.5): it must still be the one in force, and none is ever created.</summary>
+    public Guid? OnlyGrantId { get; init; }
+}
 
 public sealed record ApproveClientGrantResult(string? ErrorCode, Guid? NodeId = null);
 
@@ -19,8 +23,6 @@ public sealed record ApproveClientGrantResult(string? ErrorCode, Guid? NodeId = 
 public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepository users, ITokenScopeValidator scopes,
     IAuthorizationService authorization, IIdentitySettings settings, IAuditLog audit, TimeProvider clock)
 {
-    private const string Operation = "client_grant.consent";
-
     public async Task<ApproveClientGrantResult> ExecuteAsync(UserId userId, ClientId clientId, IReadOnlyList<string> grantedScopes,
         ConsentScope scope, string? sourceAddress, CancellationToken ct)
     {
@@ -53,12 +55,14 @@ public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepos
         switch (await scopes.ValidateAsync(principal, candidate.Scope.ScopeNodeIds, ct))
         {
             case TokenScopeValidation.InvalidScope invalid:
-                return await RefuseAsync(principal, invalid.NodeId, IdentityErrorCodes.InvalidScope, sourceAddress, ct);
+                return await RefuseAsync(principal, invalid.NodeId, IdentityErrorCodes.InvalidScope, scope, sourceAddress, ct);
             case TokenScopeValidation.Denied denied:
-                return await RefuseAsync(principal, denied.NodeId, IdentityErrorCodes.NodeActionDenied, sourceAddress, ct);
+                return await RefuseAsync(principal, denied.NodeId, IdentityErrorCodes.NodeActionDenied, scope, sourceAddress, ct);
         }
 
         var existing = await grants.GetActiveAsync(userId, clientId.Value, ct);
+        if (scope.OnlyGrantId is { } only && existing?.Id.Value != only)
+            return new(IdentityErrorCodes.GrantNotFound);
         // Widening a grant in force needs the version the user saw: a stale tab must not remove what was set since.
         if (scope.IfMatch is { } expected ? existing?.Version != expected : existing is not null)
             return new(IdentityErrorCodes.GrantVersionMismatch);
@@ -90,13 +94,14 @@ public sealed class ApproveClientGrant(IClientGrantRepository grants, IUserRepos
     }
 
     /// <summary>A Node the user cannot read answers exactly like one that does not exist (Q90).</summary>
-    private async Task<ApproveClientGrantResult> RefuseAsync(CurrentPrincipal principal, Guid nodeId, string code, string? sourceAddress,
-        CancellationToken ct)
+    private async Task<ApproveClientGrantResult> RefuseAsync(CurrentPrincipal principal, Guid nodeId, string code, ConsentScope scope,
+        string? sourceAddress, CancellationToken ct)
     {
         if (await authorization.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is not AuthorizationDecision.Allowed)
             return new(IdentityErrorCodes.NodeNotFound, nodeId);
         if (code == IdentityErrorCodes.NodeActionDenied)
-            await AccessDenied.RecordAsync(audit, clock, principal.UserId, code, Operation, nodeId, sourceAddress, ct);
+            await AccessDenied.RecordAsync(audit, clock, principal.UserId, code,
+                scope.OnlyGrantId is null ? "client_grant.consent" : "client_grant.update", nodeId, sourceAddress, ct);
         return new(code, nodeId);
     }
 

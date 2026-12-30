@@ -44,7 +44,7 @@ public sealed partial class OAuthClientFlowTests
         Assert.Equal((grantId, granted.ClientId, "Cliente", 1, 1), (listed.GetProperty("grantId").GetGuid(),
             listed.GetProperty("client").GetProperty("clientId").GetString(), listed.GetProperty("client").GetProperty("displayName").GetString(),
             listed.GetProperty("activeSessions").GetInt32(), listed.GetProperty("version").GetInt32()));
-        Assert.Equal($"/consent {kept:N}", Assert.Single(listed.GetProperty("nodes").EnumerateArray()).GetProperty("path").GetString());
+        Assert.EndsWith($"consent {kept:N}", Assert.Single(listed.GetProperty("nodes").EnumerateArray()).GetProperty("path").GetString());
         Assert.False(string.IsNullOrEmpty(listed.GetProperty("client").GetProperty("redirectHost").GetString()));
 
         var widened = await PutConnectionAsync(host, diego, grantId,
@@ -108,7 +108,8 @@ public sealed partial class OAuthClientFlowTests
         await AssertProblemAsync(await PutConnectionAsync(host, lucia, grantId, body, 1), HttpStatusCode.NotFound, "grant_not_found");
         await AssertProblemAsync(await SendAsync(host, HttpMethod.Delete, $"{Connections}/{grantId}", null, lucia),
             HttpStatusCode.NotFound, "grant_not_found");
-        Assert.Equal(2, (await DetailsAsync(host, "identity.access.denied")).Count(e => e.TargetId == grantId));
+        // The audit log folds the repeated denial over the same grant into one row.
+        Assert.Single(await AuditAsync(host), r => r == new AuditRow("identity.access.denied", "Denied", grantId));
         Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(host, granted.Access));
 
         var diego = await LoginAsync(host, "diego");

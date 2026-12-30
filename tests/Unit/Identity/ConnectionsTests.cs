@@ -47,7 +47,7 @@ public sealed class ConnectionsTests
     }
 
     private Task<UpdateConnectionResult> PutAsync(Guid grantId, int? ifMatch, Guid[]? nodes = null, string[]? actions = null, bool? outOfBand = null) =>
-        Update().ExecuteAsync(_user.Id, grantId,
+        Update().ExecuteAsync(_user.Id.Value, grantId,
             new ConsentScope([.. (nodes ?? [Folder]).Select(n => n.ToString())], actions ?? ["read"], outOfBand, ifMatch), null, CancellationToken.None);
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class ConnectionsTests
         Session(first);
         Session(first, SessionStatus.Revoked);
 
-        var list = await List().ExecuteAsync(_user.Id, CancellationToken.None);
+        var list = await List().ExecuteAsync(_user.Id.Value, CancellationToken.None);
 
         Assert.Equal([first.Id.Value, second.Id.Value], list.Select(c => c.GrantId));
         var view = list[0];
@@ -141,8 +141,8 @@ public sealed class ConnectionsTests
         var grant = Seed();
         Session(grant);
 
-        Assert.Null(await Revoke().ExecuteAsync(_user.Id, grant.Id.Value, null, CancellationToken.None));
-        Assert.Equal("grant_not_found", await Revoke().ExecuteAsync(_user.Id, grant.Id.Value, null, CancellationToken.None));
+        Assert.Null(await Revoke().ExecuteAsync(_user.Id.Value, grant.Id.Value, null, CancellationToken.None));
+        Assert.Equal("grant_not_found", await Revoke().ExecuteAsync(_user.Id.Value, grant.Id.Value, null, CancellationToken.None));
 
         Assert.True(grant.IsRevoked);
         Assert.Equal(SessionStatus.Revoked, Assert.Single(_provider.Sessions).Status);
@@ -154,7 +154,7 @@ public sealed class ConnectionsTests
     public async Task Nobody_revokes_the_grant_of_another_user()
     {
         var grant = Seed(owner: UserId.New());
-        Assert.Equal("grant_not_found", await Revoke().ExecuteAsync(_user.Id, grant.Id.Value, null, CancellationToken.None));
+        Assert.Equal("grant_not_found", await Revoke().ExecuteAsync(_user.Id.Value, grant.Id.Value, null, CancellationToken.None));
         Assert.False(grant.IsRevoked);
         var record = Assert.Single(_audit.Records);
         Assert.Equal(("identity.access.denied", AuditOutcome.Denied, (Guid?)grant.Id.Value), (record.Action, record.Outcome, record.TargetId));

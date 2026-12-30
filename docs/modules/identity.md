@@ -991,12 +991,15 @@ Solo **Sesión `Pwa`** (`403 interactive_session_required` para Tokens y `OAuthC
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `GET /api/me/connections` | - | `200 [{grantId, client: {clientId, displayName, redirectHost}, scopeNodeIds, scopeActions, nodes: [{id, name, path}], createdAt, updatedAt, lastUsedAt, activeSessions, version}]` | - |
+| `GET /api/me/connections` | - | `200 [{grantId, client: {clientId, displayName, redirectHost}, scopeNodeIds, scopeActions, nodes: [{id, name, path}], requireOutOfBandApproval, createdAt, updatedAt, lastUsedAt, activeSessions, version}]` | - |
 | `PUT /api/me/connections/{grantId}` | `If-Match`, `{scopeNodeIds[], scopeActions[], requireOutOfBandApproval}` | `200 {version}` | los de §15.2 paso 3, `404 grant_not_found`, `412 grant_version_mismatch`, `428 grant_version_required` |
 | `DELETE /api/me/connections/{grantId}` | - | `204` (revoca la concesión y sus Sesiones) | `404 grant_not_found` |
 
 - Una concesión de otro usuario → `404 grant_not_found` (también para admin y superadmin) **(decisión local: las conexiones son del usuario; el superadmin corta un cliente deshabilitándolo)**.
 - Las rutas de `nodes` se recortan como las migas ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)); un Nodo que ya no existe aparece como `{id, missing: true}`.
+- `lastUsedAt` se omite si la conexión aún no se ha usado; `redirectHost` sale de la primera URI de redirección registrada del cliente.
+- El `PUT` aplica la validación del consentimiento (§15.2) sin tocar los scopes OAuth concedidos; si omite `requireOutOfBandApproval`, se conserva el que había. Una concesión revocada responde `404 grant_not_found` y no se recrea.
+- El `DELETE` revoca con el motivo `user_revoked`; repetido, responde `404 grant_not_found` y, si la revocación anterior quedó sin auditar, la completa.
 - La lista de Tokens de E1 (`GET /api/tokens`) no cambia: los Tokens de IA se gestionan allí.
 
 ### 15.6 Auditoría de E8

@@ -139,6 +139,55 @@ describe('Aprobaciones (issue 0292)', () => {
       expect(rows().length).toBe(1);
       expect(rows()[0]).toContain('luis');
     });
+
+    const button = (label: string) => [...harness.routeNativeElement!.querySelectorAll('button')].find((b) => b.textContent!.trim() === label);
+    const press = async (label: string) => {
+      expect(button(label), label).toBeDefined();
+      button(label)!.click();
+      await tick();
+    };
+    async function twoPages() {
+      await open('/approvals');
+      await flush(request(), { items: [item('a', 'pending')], nextCursor: 'c1' });
+      await press('Cargar más');
+    }
+
+    it('keeps the list when «Cargar más» fails, and retries the same page', async () => {
+      await twoPages();
+      await flush(request(), ...problem(500, 'internal'));
+      expect(rows().length).toBe(1);
+      expect(button('Cargar más')).toBeUndefined();
+
+      await press('Reintentar');
+      const again = request();
+      expect(again.request.params.get('cursor')).toBe('c1');
+      await flush(again, { items: [item('b', 'succeeded')], nextCursor: null });
+      expect(rows().length).toBe(2);
+      expect(button('Reintentar')).toBeUndefined();
+    });
+
+    it('starts over on invalid_cursor', async () => {
+      await twoPages();
+      await flush(request(), ...problem(400, 'invalid_cursor'));
+      const fresh = request();
+      expect(fresh.request.params.get('cursor')).toBeNull();
+      await flush(fresh, { items: [item('z', 'pending')], nextCursor: null });
+      expect(rows().length).toBe(1);
+      expect(rows()[0]).toContain('resumen z');
+    });
+
+    it('does not cut what was loaded when the tab comes back', async () => {
+      await twoPages();
+      await flush(request(), { items: [item('b', 'succeeded')], nextCursor: 'c2' });
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tick();
+      await flush(request(), { items: [item('n', 'pending'), item('a', 'rejected')], nextCursor: 'c0' });
+
+      expect(rows().map((r) => /resumen (\w)/.exec(r)![1])).toEqual(['n', 'a', 'b']);
+      await press('Cargar más');
+      expect(request().request.params.get('cursor')).toBe('c2');
+    });
   });
 
   describe('detail', () => {

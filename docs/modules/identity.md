@@ -1098,11 +1098,18 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
 - **Segundo factor**: evolución futura, fuera del MVP. Cuando exista, `Reauthenticate` podrá pedirlo antes de emitir la prueba sin cambiar `IReauthenticationVerifier` ni la API de Approvals.
 - **Riesgo aceptado**: quien tenga una Sesión `Pwa` robada puede bloquear la cuenta probando contraseñas aquí, igual que con el cambio de contraseña de E1; la recuperación es la de E1 (0027, 0040).
 
-### 15.11 Operación aprobable `identity.issue_token`
+### 15.11 Operaciones aprobables `identity.issue_token` e `identity.manage_user`
 
 `IssueTokenApproval` (`Identity.Application`, `ApprovalOnly`, pide la contraseña; Identity depende para ello de `Approvals.Contracts`). Parámetros: `name`, `kind?` (`ai` por defecto), `scopeNodeIds[]`, `scopeActions[]`, `expiresAt`. No admite elegir la aprobación fuera de banda (`invalid_request`): un Token `ai` emitido así nace siempre con ella activada y la vista lo dice.
 
 Al pedir: acciones sensibles `forbidden_scope_action`; acciones fuera de las de la IA `scope_exceeds_requester`; `expiresAt` posterior a `CredentialExpiresAt` (o, para una concesión, a ahora + `ApiTokenMaxLifetime`) `expiration_exceeds_requester`; carpeta que la IA no puede leer `node_not_found`. Al ejecutar emite `IssueToken` con quien aprueba (`Public` = `{tokenId, prefix, kind, expiresAt}`, `ShownOnce` = `{secret}`). La vista enseña carpetas, acciones, caducidad y, para una API key, el aviso de que vale en la API REST; el nombre que escribe la IA va en `aiText` como `[{label, value}]`; cada carpeta de `targets` lleva `role` = `target`.
+
+`ManageUserApproval` (`identity.manage_user`, `ApprovalOnly`, pide la contraseña, issue 0289). Parámetros: `operation` (`create`, `deactivate`, `reactivate`, `unlock`, `update_profile`), `userName` y `displayName` (solo en `create` y `update_profile`); cualquier otro campo u operación es `invalid_request`.
+
+- Al pedir exige que el dueño sea `admin` o `superadmin` (`user_management_not_allowed`). La respuesta, el resumen y los `targets` (vacíos) no dependen de que el usuario exista; la huella es un resumen opaco del estado y `HidesTargetChange` es verdadero.
+- La vista lleva `principal` = `{type, name, displayName, exists}` (`displayName` solo si quien aprueba puede ver a ese usuario en la PWA), `details` con la operación y el cambio y, al desactivar, un aviso de que se cierran sus Sesiones. El nombre visible escrito por la IA va en `aiText`.
+- Al ejecutar usa `CreateUser` (rol `user`), `DeactivateUser`, `ReactivateUser`, `UnlockUser` o `UpdateUserProfile` con quien aprueba. Todo fallo de ejecución queda oculto a la IA (`HiddenFromRequester`). `ShownOnce` = `{url, expiresAt}` al crear; `Public` = `{operation, userName, userId}`.
+- Esos casos de uso ya no atienden la cancelación después del commit: auditoría, eventos y enlace no se pierden.
 
 ## 16. Ampliaciones de E9
 

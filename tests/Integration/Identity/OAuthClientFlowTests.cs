@@ -147,7 +147,7 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
     [Fact]
     public async Task An_approval_of_an_expired_Session_is_not_remembered()
     {
-        var clock = new FakeClock();
+        var clock = PresentClock();
         await using var host = await StartAsync(clock);
         var (admin, _) = await SuperadminAsync(host);
         var clientId = await RegisterAsync(host, admin, "Cliente", [Https], ["openid", "offline_access", "dc.api"]);
@@ -196,9 +196,7 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
     [Fact]
     public async Task The_consent_endpoints_only_serve_the_signed_in_user_the_request_was_shown_to()
     {
-        var clock = new FakeClock();
-        // 11 minutes behind: the login cookie expires by the real time, so after the ticket expires a new login must still work.
-        clock.Advance(DateTimeOffset.UtcNow - clock.GetUtcNow() - TimeSpan.FromMinutes(11));
+        var clock = PresentClock();
         await using var host = await StartAsync(clock);
         var (admin, _) = await SuperadminAsync(host);
         await SeedUserAsync(host, "lucia", GlobalRole.User);
@@ -521,7 +519,7 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
     [Fact]
     public async Task A_login_cookie_older_than_an_own_password_change_is_refused()
     {
-        var clock = new FakeClock();
+        var clock = PresentClock();
         await using var host = await StartAsync(clock);
         var (admin, _) = await SuperadminAsync(host);
         var clientId = await RegisterAsync(host, admin, "Cliente", [Https], ["openid"]);
@@ -541,6 +539,14 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// <summary>A clock that starts now: the browser drops the login cookie by the real time.</summary>
+    private static FakeClock PresentClock()
+    {
+        var clock = new FakeClock();
+        clock.Advance(DateTimeOffset.UtcNow - clock.GetUtcNow());
+        return clock;
+    }
 
     private static Task<HttpResponseMessage> PatchAsync(OidcTestHost host, string admin, string clientId, object body) =>
         SendAsync(host, HttpMethod.Patch, $"/api/admin/oauth-clients/{clientId}", body, admin);

@@ -40,7 +40,14 @@ public sealed record SessionQuery
 /// Session does not exist yet. <c>ValidateSession</c> needs it for a Device Session (<c>SessionId == Device.CredentialId</c>, issue 0034).
 /// </summary>
 public sealed record SessionSubject(UserId UserId, GlobalRole Role, SessionKind Kind, DeviceId? DeviceId, ClientId ClientId,
-    string SecurityStamp, SessionId? Session = null);
+    string SecurityStamp, SessionId? Session = null)
+{
+    /// <summary>
+    /// Version of the password that was verified, only for the subject of a login cookie: a later change of the password (not a
+    /// rehash of the same one) leaves the cookie worthless, although an own change keeps the Security Stamp. <c>null</c> for tokens.
+    /// </summary>
+    public string? CredentialVersion { get; init; }
+}
 
 /// <summary>Why a grant or a Session validation was refused. The wire never tells which one (anti-enumeration).</summary>
 public enum GrantDenialReason

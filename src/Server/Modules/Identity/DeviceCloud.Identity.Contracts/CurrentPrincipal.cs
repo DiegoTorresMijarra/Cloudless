@@ -32,6 +32,9 @@ public static class IdentityClaims
     public const string Session = "dc_session";
     public const string SecurityStamp = "dc_stamp";
 
+    /// <summary>Only in the login cookie: the version of the password that was verified.</summary>
+    public const string CredentialVersion = "dc_credential";
+
     /// <summary>Claims of an opaque Token (issue 0030). They never travel in a bearer: the Token handler builds them from the stored Token.</summary>
     public const string Token = "dc_token";
     public const string ScopeNode = "dc_scope_node";

@@ -52,7 +52,13 @@ internal static class ConsentEndpoints
         if (!cookie.Succeeded || cookie.Principal is null
             || !SessionClaims.TryReadSubject(cookie.Principal, FirstPartyClients.Pwa, out var read))
             return null;
-        var subject = read with { Kind = SessionKind.Pwa, DeviceId = null, Session = null };
+        var subject = read with
+        {
+            Kind = SessionKind.Pwa,
+            DeviceId = null,
+            Session = null,
+            CredentialVersion = cookie.Principal.FindFirst(IdentityClaims.CredentialVersion)?.Value ?? "",
+        };
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
     }
 

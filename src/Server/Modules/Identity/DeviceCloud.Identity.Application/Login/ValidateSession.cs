@@ -1,3 +1,4 @@
+using System.Globalization;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
@@ -26,6 +27,12 @@ public sealed class ValidateSession(IUserRepository users, IDeviceRepository dev
         // The credential of a Device does not depend on the SecurityStamp of its user (Q34): a password change must not unlink the agents.
         if (subject.Kind != SessionKind.Device && !string.Equals(user.SecurityStamp, subject.SecurityStamp, StringComparison.Ordinal))
             return new GrantDecision.Denied(GrantDenialReason.SecurityStampChanged);
+        if (subject.CredentialVersion is { } version)
+        {
+            var credential = await users.GetPasswordCredentialAsync(user.Id, ct);
+            if (credential is null || version != VersionOf(credential))
+                return new GrantDecision.Denied(GrantDenialReason.SecurityStampChanged);
+        }
 
         if (subject.Kind == SessionKind.Device)
         {
@@ -40,4 +47,8 @@ public sealed class ValidateSession(IUserRepository users, IDeviceRepository dev
 
         return new GrantDecision.Granted(subject with { Role = user.Role });
     }
+
+    /// <summary>Changes when the user sets a new password; a rehash of the same password keeps it.</summary>
+    internal static string VersionOf(UserCredential credential) =>
+        (credential.ChangedAt?.UtcTicks ?? 0).ToString(CultureInfo.InvariantCulture);
 }

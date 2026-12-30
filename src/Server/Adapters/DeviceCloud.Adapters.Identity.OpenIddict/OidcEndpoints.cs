@@ -299,8 +299,14 @@ internal static class OidcEndpoints
         var cookie = await http.AuthenticateAsync(IdentityAuthentication.LoginCookieScheme);
         if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var read))
             return null;
-        // Only the user and the stamp come from the cookie; the kind comes from the client (decided by Authorize).
-        var subject = read with { Kind = kind, DeviceId = null, Session = null };
+        // Only the user, the stamp and the credential version come from the cookie; the kind comes from the client (decided by Authorize).
+        var subject = read with
+        {
+            Kind = kind,
+            DeviceId = null,
+            Session = null,
+            CredentialVersion = cookie.Principal.FindFirst(IdentityClaims.CredentialVersion)?.Value ?? "",
+        };
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
     }
 

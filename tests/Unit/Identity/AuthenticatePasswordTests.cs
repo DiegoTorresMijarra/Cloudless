@@ -371,6 +371,21 @@ public sealed class AuthenticatePasswordTests
         Assert.Null(_users.Credential!.LastUsedAt);
     }
 
+    [Fact]
+    public async Task The_login_subject_survives_a_rehash_but_not_a_new_password()
+    {
+        ActiveUser();
+        var subject = Assert.IsType<GrantDecision.Granted>(await Sut().ExecuteAsync(Login(), CancellationToken.None)).Subject;
+        _users.Credential!.ReplacePassword(_hasher.Hash("el mismo, con otros parámetros"));
+
+        Assert.IsType<GrantDecision.Granted>(await Grants().ValidateSessionAsync(subject, CancellationToken.None));
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        _users.Credential!.ChangePassword(_hasher.Hash("otra contraseña distinta"), _clock.GetUtcNow());
+
+        Assert.Equal(GrantDenialReason.SecurityStampChanged, Denied(await Grants().ValidateSessionAsync(subject, CancellationToken.None)));
+    }
+
     // ---- IIdentityGrantService.ValidateSessionAsync (Pwa and OAuthClient Sessions) ----
 
     private IdentityGrantService Grants() => new(Sut(), new ValidateSession(_users, null!), null!, null!, null!, null!, _audit, _clock);

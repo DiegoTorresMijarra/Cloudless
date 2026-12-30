@@ -147,6 +147,17 @@ const unanswered = (error: ApiError) =>
                   >
                     Editar
                   </button>
+                  @if (client.clientType === 'confidential') {
+                    <button
+                      i18n
+                      type="button"
+                      class="dc-button dc-button-secondary"
+                      [attr.aria-describedby]="'client-name-' + i"
+                      (click)="rotate(client)"
+                    >
+                      Rotar secreto
+                    </button>
+                  }
                   <button
                     i18n
                     type="button"
@@ -248,7 +259,7 @@ export class OAuthClientsPage {
         // It may have been registered, and then its secret is gone with the answer.
         await this.load();
         this.error.set({
-          text: $localize`No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; desactívalo y registra otro.`,
+          text: $localize`No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; rota su secreto.`,
           details: [],
         });
         return;
@@ -272,6 +283,45 @@ export class OAuthClientsPage {
       await firstValueFrom(this.api.update(clientId, data));
       this.editing.set(null);
       this.status.set($localize`Cambios guardados`);
+      await this.load();
+    });
+  }
+
+  protected async rotate(client: OAuthClient): Promise<void> {
+    if (this.busy()) return;
+    const samePersonAsAsked = samePerson(this.auth);
+    const confirmed = await this.dialogs.confirm({
+      title: $localize`Rotar el secreto`,
+      message: $localize`${quoted(this.name(client))}:name:: El secreto anterior deja de valer al momento y se cierran todas las conexiones del cliente.`,
+      confirmLabel: $localize`Rotar secreto`,
+    });
+    if (!confirmed || !samePersonAsAsked()) return;
+    await this.run(null, async (stillThere) => {
+      // A secret not yet copied would be replaced by the new one.
+      if (!(await this.panel().canLeave()) || !stillThere()) return;
+      this.panel().clear();
+      this.created.set(null);
+      this.editing.set(null);
+      this.awaiting.set(true);
+      let answer: { clientSecret: string };
+      try {
+        answer = await firstValueFrom(this.api.rotateSecret(client.clientId));
+      } catch (error) {
+        if (!unanswered(toApiError(error)) || !stillThere()) throw error;
+        // It may have been rotated, and then the new secret is gone with the answer.
+        await this.load();
+        this.error.set({
+          text: $localize`No se puede conectar con el servidor. Puede que el secreto anterior ya no valga: vuelve a rotarlo.`,
+          details: [],
+        });
+        return;
+      } finally {
+        this.awaiting.set(false);
+      }
+      // A late answer is not for whoever came after; nor is there a screen for it once left.
+      if (!stillThere() || this.destroyRef.destroyed) return;
+      this.panel().show({ clientId: client.clientId, clientSecret: answer.clientSecret });
+      this.focus('[data-testid="shown-once"]');
       await this.load();
     });
   }
@@ -337,6 +387,8 @@ export class OAuthClientsPage {
       if (
         error.code === 'concurrent_update' ||
         error.code === 'client_not_found' ||
+        error.code === 'client_disabled' ||
+        error.code === 'client_not_confidential' ||
         error.code === 'client_is_first_party'
       ) {
         this.editing.set(null);

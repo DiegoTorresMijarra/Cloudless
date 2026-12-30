@@ -1,8 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { signal } from '@angular/core';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { routes } from '../../../app.routes';
+import { AuthService } from '../../../core/auth/auth.service';
+import { Me } from '../../../shared/api/identity-api';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { settle, submit, text, type } from '../../form-testing';
 import { OAuthClientsPage } from './oauth-clients-page';
@@ -15,6 +19,20 @@ const PWA = client({
   createdAt: null,
 });
 const CLAUDE = client({ clientId: 'c-1', displayName: 'Claude Desktop' });
+const WEB = client({
+  clientId: 'c-2',
+  displayName: 'claude.ai',
+  redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
+  clientType: 'confidential',
+  secretRotatedAt: '2026-11-15T10:00:00Z',
+});
+const SECRET = 'dc_cs_0123456789';
+const ME = { id: 'u-1' } as Me;
+// The real route, so that its guard is part of what is tested; who may enter is guards.spec.ts.
+const PAGE_ROUTE = routes
+  .find((route) => route.path === '' && route.children)!
+  .children!.flatMap((route) => (route.path === 'admin' ? (route.children ?? []) : [route]))
+  .find((route) => route.path?.endsWith('oauth-clients'))!;
 
 function client(values: Record<string, unknown>) {
   return {
@@ -33,15 +51,28 @@ describe('OAuthClientsPage', () => {
   let backend: HttpTestingController;
   let confirm: ReturnType<typeof vi.fn>;
   let harness: RouterTestingHarness;
+  let open_: ReturnType<typeof vi.fn>;
+  const user = signal<Me | null>(ME);
+  let gone: (() => void)[];
 
   beforeEach(() => {
     confirm = vi.fn().mockResolvedValue(true);
+    open_ = vi.fn().mockResolvedValue(false);
+    user.set(ME);
+    gone = [];
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([{ path: 'admin/oauth-clients', component: OAuthClientsPage }]),
+        provideRouter([
+          { ...PAGE_ROUTE, path: 'admin/oauth-clients', canActivate: [] },
+          { path: 'elsewhere', children: [] },
+        ]),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AppDialogs, useValue: { confirm } },
+        { provide: AppDialogs, useValue: { confirm, open: open_ } },
+        {
+          provide: AuthService,
+          useValue: { user, onPersonGone: (l: () => void) => (gone.push(l), () => undefined) },
+        },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -205,5 +236,327 @@ describe('OAuthClientsPage', () => {
     await list([{ ...CLAUDE, disabledAt: '2026-12-30T11:00:00Z' }]);
     expect(rows()[0].textContent).toContain('Desactivado');
     expect(rows()[0].querySelector('button')).toBeNull();
+  });
+
+  describe('confidential clients (issue 0309)', () => {
+    const byId = <T extends HTMLElement = HTMLElement>(id: string) =>
+      element().querySelector<T>(`[data-testid="${id}"]`);
+    const secretInput = () => byId<HTMLInputElement>('shown-once-clientSecret');
+    const secretOnScreen = () =>
+      element().innerHTML.includes(SECRET) ||
+      all('input, textarea').some((i) => (i as HTMLInputElement).value.includes(SECRET));
+    const described = (selector: string) =>
+      (element().querySelector(selector)?.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => element().querySelector(`[id="${id}"]`)?.textContent ?? '')
+        .join(' ');
+
+    async function choose(kind: 'public' | 'confidential') {
+      const radio = element().querySelector<HTMLInputElement>(`#new-client-type-${kind}`);
+      expect(radio, `radio ${kind}`).not.toBeNull();
+      radio!.click();
+      await settle(harness.fixture);
+    }
+
+    async function register(uris = 'https://claude.ai/api/mcp/auth_callback') {
+      await choose('confidential');
+      await fill('claude.ai', uris);
+      return backend.expectOne(URL_);
+    }
+
+    async function answer(request: ReturnType<typeof backend.expectOne>) {
+      request.flush(
+        { clientId: 'c-2', clientSecret: SECRET },
+        { status: 201, statusText: 'Created' },
+      );
+      await settle(harness.fixture);
+    }
+
+    async function registered() {
+      await open([PWA]);
+      await answer(await register());
+      await list([PWA, WEB]);
+    }
+
+    const unloadWarns = () => {
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+
+    const signOut = async () => {
+      user.set(null);
+      gone.forEach((listener) => listener());
+      await settle(harness.fixture);
+    };
+
+    it('offers the two types, public by default, each one explained', async () => {
+      await open([]);
+      expect(element().querySelector<HTMLInputElement>('#new-client-type-public')?.checked).toBe(
+        true,
+      );
+      expect(element().textContent).toContain(
+        'Público (aplicaciones de escritorio o de línea de órdenes, sin secreto)',
+      );
+      expect(element().textContent).toContain(
+        'Confidencial (servicios web que guardan un secreto, como el conector de claude.ai)',
+      );
+    });
+
+    it('registers a confidential client and shows client_id and secret once, with «Copiar»', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      await open([PWA]);
+      const post = await register();
+      expect(post.request.body.clientType).toBe('confidential');
+      await answer(post);
+      await list([PWA, WEB]);
+      expect(byId<HTMLInputElement>('shown-once-clientId')?.value).toBe('c-2');
+      expect(secretInput()?.value).toBe(SECRET);
+      expect(byId('shown-once')!.textContent).toContain(
+        'No se volverá a mostrar. Si lo pierdes, rota el secreto',
+      );
+      expect(element().textContent).not.toContain('No tiene secreto');
+      expect(element().querySelector('[role="status"]')?.textContent ?? '').not.toContain(SECRET);
+      await click(byId('copy-clientSecret')!);
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(SECRET);
+      await click(byId('close-secret')!);
+      expect(byId('shown-once')).toBeNull();
+      expect(secretOnScreen()).toBe(false);
+    });
+
+    it.each([
+      'http://127.0.0.1/callback',
+      'https://localhost:8443/callback',
+      'http://[::1]:5000/callback',
+    ])('says on the field that %s needs https and does not send it', async (uri) => {
+      await open([]);
+      await choose('confidential');
+      type(harness.fixture, '#new-client-name', 'x');
+      type(harness.fixture, '#new-client-uris', `https://ok.example/cb\n${uri}`);
+      await settle(harness.fixture);
+      expect(element().querySelector('#new-client-uris')?.getAttribute('aria-invalid')).toBe(
+        'true',
+      );
+      expect(described('#new-client-uris')).toContain('no admite 127.0.0.1, [::1] ni localhost');
+      submit(harness.fixture);
+      await settle(harness.fixture);
+      backend.expectNone(URL_);
+    });
+
+    it('marks the field when the server rejects a loopback address', async () => {
+      await open([]);
+      const post = await register();
+      post.flush(
+        { code: 'invalid_redirect_uri', reason: 'loopback_not_allowed_for_confidential' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      await settle(harness.fixture);
+      expect(element().querySelector('#new-client-uris')?.getAttribute('aria-invalid')).toBe(
+        'true',
+      );
+      expect(described('#new-client-uris')).toContain('no admite 127.0.0.1, [::1] ni localhost');
+    });
+
+    it('checks loopback when editing a confidential client, and never sends the type', async () => {
+      await open([PWA, WEB]);
+      await click(rows()[1].querySelector('button')!);
+      const form = () => element().querySelector('#edit-client-uris')!.closest('form')!;
+      const save = async (uris: string) => {
+        type(harness.fixture, '#edit-client-uris', uris);
+        form().dispatchEvent(new Event('submit'));
+        await settle(harness.fixture);
+      };
+      await save('http://localhost:8080/cb');
+      expect(described('#edit-client-uris')).toContain('no admite 127.0.0.1, [::1] ni localhost');
+      backend.expectNone(`${URL_}/c-2`);
+      await save('https://other.example/cb');
+      const patch = backend.expectOne(`${URL_}/c-2`);
+      expect(Object.keys(patch.request.body).sort()).toEqual([
+        'allowedScopes',
+        'displayName',
+        'redirectUris',
+      ]);
+      patch.flush(
+        { code: 'invalid_redirect_uri', reason: 'loopback_not_allowed_for_confidential' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      await settle(harness.fixture);
+      expect(described('#edit-client-uris')).toContain('no admite 127.0.0.1, [::1] ni localhost');
+    });
+
+    it('marks the type on client_type_immutable', async () => {
+      await open([PWA, WEB]);
+      await click(rows()[1].querySelector('button')!);
+      element()
+        .querySelector('#edit-client-uris')!
+        .closest('form')!
+        .dispatchEvent(new Event('submit'));
+      await settle(harness.fixture);
+      backend
+        .expectOne(`${URL_}/c-2`)
+        .flush({ code: 'client_type_immutable' }, { status: 400, statusText: 'Bad Request' });
+      await settle(harness.fixture);
+      expect(described('#edit-client-type')).toContain(
+        'El tipo de cliente no se puede cambiar; registra otro',
+      );
+    });
+
+    it('lists the type of each client and the date of the secret of a confidential one', async () => {
+      await open([CLAUDE, WEB]);
+      expect(rows()[0].textContent).toContain('Público');
+      expect(rows()[0].querySelector('[data-testid="oauth-client-secret-date"]')).toBeNull();
+      expect(rows()[1].textContent).toContain('Confidencial');
+      expect(
+        rows()[1].querySelector('[data-testid="oauth-client-secret-date"]')?.textContent,
+      ).toContain('2026');
+      expect(element().textContent).not.toContain('Rotar secreto');
+    });
+
+    it('warns before leaving while the secret is in flight or not copied, and stays if asked to', async () => {
+      await open([PWA]);
+      const post = await register();
+      expect(unloadWarns()).toBe(true);
+      const router = TestBed.inject(Router);
+      expect(await router.navigateByUrl('/elsewhere')).toBe(false);
+      expect(open_.mock.lastCall![1].data.cancelId).toBe('stay');
+      await answer(post);
+      await list([PWA, WEB]);
+      expect(unloadWarns()).toBe(true);
+      expect(await router.navigateByUrl('/elsewhere')).toBe(false);
+      expect(secretInput()?.value).toBe(SECRET);
+    });
+
+    it('erases the secret when the person leaves the page', async () => {
+      await registered();
+      open_.mockResolvedValue(true);
+      expect(await TestBed.inject(Router).navigateByUrl('/elsewhere')).toBe(true);
+      await settle(harness.fixture);
+      expect(document.body.innerHTML).not.toContain(SECRET);
+    });
+
+    it('asks before another registration replaces a secret not yet copied', async () => {
+      await registered();
+      await choose('confidential');
+      await fill('other', 'https://other.example/cb');
+      expect(open_).toHaveBeenCalledOnce();
+      backend.expectNone(URL_);
+      expect(secretInput()?.value).toBe(SECRET);
+    });
+
+    it('erases the secret when the Session ends', async () => {
+      await registered();
+      expect(secretInput()?.value).toBe(SECRET);
+      await signOut();
+      expect(secretOnScreen()).toBe(false);
+      expect(byId('shown-once')).toBeNull();
+    });
+
+    it('does not paint a late answer for whoever came after', async () => {
+      await open([PWA]);
+      const post = await register();
+      await signOut();
+      user.set({ id: 'u-2' } as Me);
+      await answer(post);
+      expect(secretOnScreen()).toBe(false);
+      expect(byId('shown-once')).toBeNull();
+      expect(byId('oauth-client-created')).toBeNull();
+    });
+  });
+
+  describe('MCP scope (issue 0309)', () => {
+    const box = (prefix: string, scope: string) =>
+      element().querySelector<HTMLInputElement>(`[id="${prefix}-client-scope-${scope}"]`);
+    const scopesError = (prefix: string) =>
+      element().querySelector(`[id="${prefix}-client-scopes-error"]`)?.textContent ?? '';
+    const TOGETHER = 'dc.api y dc.mcp no pueden ir juntos';
+
+    it('offers dc.mcp, explained and not selected by default', async () => {
+      await open([]);
+      expect(box('new', 'dc.mcp')?.checked).toBe(false);
+      expect(box('new', 'dc.api')?.checked).toBe(true);
+      expect(box('new', 'dc.mcp')!.closest('label')!.textContent).toContain(
+        'Usar Device Cloud como herramienta de una IA',
+      );
+    });
+
+    it('warns about dc.mcp with dc.api before sending, unchecking nothing', async () => {
+      await open([]);
+      await click(box('new', 'dc.mcp')!);
+      expect(scopesError('new')).toContain(TOGETHER);
+      await fill('claude.ai', 'https://claude.ai/cb');
+      backend.expectNone(URL_);
+      expect(box('new', 'dc.mcp')!.checked).toBe(true);
+      expect(box('new', 'dc.api')!.checked).toBe(true);
+
+      await click(box('new', 'dc.api')!);
+      expect(scopesError('new')).toBe('');
+      submit(harness.fixture);
+      await settle(harness.fixture);
+      const post = backend.expectOne(URL_);
+      expect(post.request.body.allowedScopes).toEqual([
+        'openid',
+        'profile',
+        'offline_access',
+        'dc.mcp',
+      ]);
+      post.flush({ clientId: 'c-3' }, { status: 201, statusText: 'Created' });
+      await settle(harness.fixture);
+      await list([]);
+    });
+
+    it('keeps dc.mcp of an edited client when something else is saved', async () => {
+      await open([client({ clientId: 'c-4', allowedScopes: ['openid', 'dc.mcp'] })]);
+      await click(rows()[0].querySelector('button')!);
+      expect(box('edit', 'dc.mcp')?.checked).toBe(true);
+      expect(box('edit', 'dc.api')?.checked).toBe(false);
+      expect(box('edit', 'dc.mcp')!.closest('label')!.textContent).toContain(
+        'herramienta de una IA',
+      );
+      type(harness.fixture, '#edit-client-name', 'Renamed');
+      element()
+        .querySelector('#edit-client-name')!
+        .closest('form')!
+        .dispatchEvent(new Event('submit'));
+      await settle(harness.fixture);
+      const patch = backend.expectOne(`${URL_}/c-4`);
+      expect(patch.request.body.allowedScopes).toEqual(['openid', 'dc.mcp']);
+      patch.flush({});
+      await settle(harness.fixture);
+      await list([]);
+    });
+  });
+
+  describe('confidential registration without an answer (issue 0309)', () => {
+    const MAYBE = 'Puede que se haya registrado';
+
+    async function send(kind: 'public' | 'confidential') {
+      await open([PWA]);
+      await click(element().querySelector<HTMLElement>(`#new-client-type-${kind}`)!);
+      await fill('claude.ai', 'https://claude.ai/cb');
+      return backend.expectOne(URL_);
+    }
+
+    it.each([
+      ['the network is down', 0],
+      ['the gateway times out', 504],
+    ])('reads the list again and says so when %s', async (_name, status) => {
+      const post = await send('confidential');
+      if (status === 0) post.error(new ProgressEvent('error'));
+      else post.flush(null, { status, statusText: 'Gateway Timeout' });
+      await settle(harness.fixture);
+      await list([PWA, WEB]);
+      expect(rows()).toHaveLength(2);
+      expect(element().textContent).toContain(MAYBE);
+      expect(element().textContent).toContain('su secreto se ha perdido');
+    });
+
+    it('does not say it for a public client', async () => {
+      const post = await send('public');
+      post.error(new ProgressEvent('error'));
+      await settle(harness.fixture);
+      expect(element().textContent).toContain('No se puede conectar con el servidor');
+      expect(element().textContent).not.toContain(MAYBE);
+    });
   });
 });

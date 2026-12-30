@@ -1,20 +1,36 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { AuthService } from '../../../core/auth/auth.service';
+import { samePerson } from '../../../core/auth/same-person';
 import { ApiError, toApiError } from '../../../core/http/api-error';
 import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { OAuthClient, OAuthClientApi, OAuthClientData } from '../../../shared/api/oauth-client-api';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
+import { injectFocus } from '../../../shared/ui/focus';
 import { FormError } from '../../../shared/ui/form-error';
+import { DateTimePipe } from '../../../shared/ui/format';
 import { quoted, untrustedText } from '../../../shared/ui/untrusted-text';
-import { ClientFieldErrors, ClientForm } from './client-form';
+import { ShownOncePanel } from '../../../shared/ui/shown-once-panel';
+import { ClientFieldErrors, ClientForm, clientTypeName } from './client-form';
 
 /** `/admin/oauth-clients` (issue 0038, superadmin): registers, edits and disables third-party OAuth clients. */
+/** No answer from the server: what was asked may or may not be done. */
+const unanswered = (error: ApiError) =>
+  error.status === 0 || (error.status === 504 && error.code === null);
+
 @Component({
   selector: 'app-oauth-clients-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, FormError, ClientForm],
+  imports: [RouterLink, FormError, ClientForm, ShownOncePanel, DateTimePipe],
   template: `
     <p><a i18n routerLink="/admin">Volver a Administración</a></p>
     <h1 i18n class="mt-2">Clientes OAuth</h1>
@@ -42,6 +58,12 @@ import { ClientFieldErrors, ClientForm } from './client-form';
         (save)="create($event)"
       />
     </section>
+
+    <app-shown-once-panel
+      i18n-notice
+      notice="No se volverá a mostrar. Si lo pierdes, rota el secreto"
+      [awaiting]="awaiting()"
+    />
 
     @if (created(); as clientId) {
       <section
@@ -96,7 +118,15 @@ import { ClientFieldErrors, ClientForm } from './client-form';
                 }
               </p>
               <dl class="mt-2">
-                <dt i18n class="dc-hint">Identificador (client_id)</dt>
+                <dt i18n class="dc-hint">Tipo de cliente</dt>
+                <dd>{{ typeName(client) }}</dd>
+                @if (client.clientType === 'confidential' && client.secretRotatedAt) {
+                  <dt i18n class="dc-hint mt-2">Secreto creado o rotado</dt>
+                  <dd data-testid="oauth-client-secret-date">
+                    {{ client.secretRotatedAt | dcDate }}
+                  </dd>
+                }
+                <dt i18n class="dc-hint mt-2">Identificador (client_id)</dt>
                 <dd class="font-mono text-sm break-all">{{ client.clientId }}</dd>
                 <dt i18n class="dc-hint mt-2">Direcciones de retorno</dt>
                 @for (uri of client.redirectUris; track uri) {
@@ -160,6 +190,12 @@ export class OAuthClientsPage {
   private readonly api = inject(OAuthClientApi);
   private readonly dialogs = inject(AppDialogs);
   private readonly createForm = viewChild.required<ClientForm>('createForm');
+  private readonly panel = viewChild.required(ShownOncePanel);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly focus = injectFocus();
+  /** The secret of a confidential client may be on its way. */
+  protected readonly awaiting = signal(false);
   protected readonly discoveryUrl = `${inject(DOCUMENT).location.origin}/.well-known/openid-configuration`;
 
   protected readonly clients = signal<readonly OAuthClient[] | null>(null);
@@ -179,17 +215,54 @@ export class OAuthClientsPage {
     return untrustedText(client.displayName, 80);
   }
 
+  /** The route guard: warns before losing the secret. */
+  canLeave(): Promise<boolean> {
+    return this.panel().canLeave();
+  }
+
+  protected typeName(client: OAuthClient): string {
+    return clientTypeName(client.clientType);
+  }
+
   protected edit(client: OAuthClient): void {
     this.editErrors.set({});
     this.editing.set(client.clientId);
   }
 
   protected create(data: OAuthClientData): Promise<void> {
-    return this.run(this.createErrors, async () => {
+    return this.run(this.createErrors, async (stillThere) => {
+      const confidential = data.clientType === 'confidential';
+      if (confidential) {
+        // A secret not yet copied would be replaced by the new one.
+        if (!(await this.panel().canLeave()) || !stillThere()) return;
+        this.panel().clear();
+      }
       this.created.set(null);
-      const { clientId } = await firstValueFrom(this.api.create(data));
+      this.awaiting.set(confidential);
+      let answer: { clientId: string; clientSecret?: string };
+      try {
+        answer = await firstValueFrom(this.api.create(data));
+      } catch (error) {
+        const failure = toApiError(error);
+        if (!confidential || !unanswered(failure) || !stillThere()) throw error;
+        // It may have been registered, and then its secret is gone with the answer.
+        await this.load();
+        this.error.set({
+          text: $localize`No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; desactívalo y registra otro.`,
+          details: [],
+        });
+        return;
+      } finally {
+        this.awaiting.set(false);
+      }
+      // A late answer is not for whoever came after; nor is there a screen for it once left.
+      if (!stillThere() || this.destroyRef.destroyed) return;
+      const { clientId, clientSecret } = answer;
       this.createForm().reset();
-      this.created.set(clientId);
+      if (clientSecret) {
+        this.panel().show({ clientId, clientSecret });
+        this.focus('[data-testid="shown-once"]');
+      } else this.created.set(clientId);
       await this.load();
     });
   }
@@ -231,17 +304,18 @@ export class OAuthClientsPage {
   /** One operation at a time; a failure of a field is shown next to it. */
   private async run(
     fields: { set(errors: ClientFieldErrors): void } | null,
-    operation: () => Promise<void>,
+    operation: (stillThere: () => boolean) => Promise<void>,
   ): Promise<void> {
     if (this.busy()) return;
+    const stillThere = samePerson(this.auth);
     this.busy.set(true);
     this.status.set(null);
     this.error.set(null);
     fields?.set({});
     try {
-      await operation();
+      await operation(stillThere);
     } catch (error) {
-      await this.fail(toApiError(error), fields);
+      if (stillThere()) await this.fail(toApiError(error), fields);
     } finally {
       this.busy.set(false);
     }
@@ -253,6 +327,7 @@ export class OAuthClientsPage {
   ): Promise<void> {
     const message = describeError(error);
     if (fields && error.code === 'invalid_display_name') fields.set({ name: message.text });
+    else if (fields && error.code === 'client_type_immutable') fields.set({ type: message.text });
     else if (fields && error.code === 'invalid_redirect_uri') fields.set({ uris: message.text });
     // The catalog text of `invalid_scope` is the one of the Tokens (Nodes and actions).
     else if (fields && error.code === 'invalid_scope')

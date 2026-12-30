@@ -299,6 +299,9 @@
       <trans-unit id="1519967424069175399" datatype="html">
         <source>¿Aprobar esta solicitud?</source>
       </trans-unit>
+      <trans-unit id="1525688269465812862" datatype="html">
+        <source>El tipo de cliente no se puede cambiar; registra otro</source>
+      </trans-unit>
       <trans-unit id="1535272609690665616" datatype="html">
         <source>Actualiza «Android System WebView» (o Chrome) en este dispositivo y vuelve a abrir la app.</source>
       </trans-unit>
@@ -406,6 +409,9 @@
       </trans-unit>
       <trans-unit id="1740131816894001902" datatype="html">
         <source>Esa sesión ya no existe</source>
+      </trans-unit>
+      <trans-unit id="1747419597234094713" datatype="html">
+        <source>Una por línea: https, o http solo en 127.0.0.1 o localhost (sirve cualquier puerto).</source>
       </trans-unit>
       <trans-unit id="1748903063716513072" datatype="html">
         <source>Comprobando tu Sesión…</source>
@@ -605,6 +611,9 @@
       <trans-unit id="2091113424473238503" datatype="html">
         <source>Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</source>
       </trans-unit>
+      <trans-unit id="2106199672506870583" datatype="html">
+        <source>No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; desactívalo y registra otro.</source>
+      </trans-unit>
       <trans-unit id="2111366360255563133" datatype="html">
         <source>Reasignar</source>
       </trans-unit>
@@ -676,9 +685,6 @@
       </trans-unit>
       <trans-unit id="2209290580342546692" datatype="html">
         <source>El rol no es válido</source>
-      </trans-unit>
-      <trans-unit id="2217109221513170660" datatype="html">
-        <source> Una por línea: https, o http solo en 127.0.0.1 o localhost (sirve cualquier puerto). </source>
       </trans-unit>
       <trans-unit id="2218460103366591322" datatype="html">
         <source>Falta la revisión del Job; no se ha hecho nada</source>
@@ -1126,6 +1132,9 @@
       </trans-unit>
       <trans-unit id="2889879186807378642" datatype="html">
         <source>no permitido</source>
+      </trans-unit>
+      <trans-unit id="2895810647243527011" datatype="html">
+        <source>Tipo de cliente</source>
       </trans-unit>
       <trans-unit id="290175200963119716" datatype="html">
         <source>preparando</source>
@@ -2253,6 +2262,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4577439648296587783" datatype="html">
         <source>Ejecuciones · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="4611184229028521270" datatype="html">
+        <source>Confidencial</source>
+      </trans-unit>
       <trans-unit id="4616870698047482733" datatype="html">
         <source>Papelera · Device Cloud</source>
       </trans-unit>
@@ -2384,6 +2396,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4780092881755708218" datatype="html">
         <source>Las acciones destructivas exigen tu aprobación en Device Cloud.</source>
+      </trans-unit>
+      <trans-unit id="4780101835843983363" datatype="html">
+        <source>Un cliente confidencial necesita https: no admite 127.0.0.1, [::1] ni localhost</source>
       </trans-unit>
       <trans-unit id="4787027234110503535" datatype="html">
         <source>Caducidad de una subida parada</source>
@@ -2723,6 +2738,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5272027804681682427" datatype="html">
         <source>Espacios · Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="5272519129263701305" datatype="html">
+        <source>Secreto creado o rotado</source>
       </trans-unit>
       <trans-unit id="5287427052542665134" datatype="html">
         <source>motivo no reconocido (<x id="code" equiv-text="reason"/>)</source>
@@ -3089,6 +3107,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5854930077401540866" datatype="html">
         <source>Debe quedar al menos un superadmin activo</source>
+      </trans-unit>
+      <trans-unit id="5864629467738190133" datatype="html">
+        <source>Público (aplicaciones de escritorio o de línea de órdenes, sin secreto)</source>
       </trans-unit>
       <trans-unit id="5878897684932849158" datatype="html">
         <source>Ejecución · Device Cloud</source>
@@ -4002,6 +4023,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7387628986423474551" datatype="html">
         <source>correcto</source>
       </trans-unit>
+      <trans-unit id="7388394308671931633" datatype="html">
+        <source>Confidencial (servicios web que guardan un secreto, como el conector de claude.ai)</source>
+      </trans-unit>
       <trans-unit id="7395039806543294098" datatype="html">
         <source>Política guardada</source>
       </trans-unit>
@@ -4190,6 +4214,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7689202300880096690" datatype="html">
         <source>Retiene <x id="INTERPOLATION" equiv-text="{{ item.remainingBytes | dcBytes }}"/>.</source>
+      </trans-unit>
+      <trans-unit id="769192659838889894" datatype="html">
+        <source>Una por línea, siempre https: 127.0.0.1, [::1] y localhost no se admiten.</source>
       </trans-unit>
       <trans-unit id="7693411169691456708" datatype="html">
         <source>El contenido recibido no coincide con el anunciado</source>
@@ -4467,6 +4494,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8092796580539911573" datatype="html">
         <source> Crea la cuenta de superadministrador. El código de instalación aparece en el registro del servidor al arrancar por primera vez. </source>
       </trans-unit>
+      <trans-unit id="8094207611467824244" datatype="html">
+        <source>No se volverá a mostrar. Si lo pierdes, rota el secreto</source>
+      </trans-unit>
       <trans-unit id="8110384880381504795" datatype="html">
         <source>Enviado el <x id="INTERPOLATION" equiv-text="{{ entry.trashedAt | dcDate }}"/> por <x id="INTERPOLATION_1" equiv-text="{{ author(entry) }}"/></source>
       </trans-unit>
@@ -4544,6 +4574,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8219622999311287948" datatype="html">
         <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo, su dueño tendrá que vincularlo como un Dispositivo nuevo.</source>
+      </trans-unit>
+      <trans-unit id="8221168452968379326" datatype="html">
+        <source>Usar Device Cloud como herramienta de una IA</source>
       </trans-unit>
       <trans-unit id="8221902425590886405" datatype="html">
         <source>No se puede conectar con el servidor</source>
@@ -4760,6 +4793,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8558959721712452093" datatype="html">
         <source>lo deniega una ACE</source>
+      </trans-unit>
+      <trans-unit id="8562888595919619665" datatype="html">
+        <source>Público</source>
       </trans-unit>
       <trans-unit id="8572275024029565165" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ totals.sentBytes | dcBytes }}"/> de <x id="INTERPOLATION_1" equiv-text="{{ totals.totalBytes | dcBytes }}"/></source>
@@ -5195,6 +5231,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="964501853279636971" datatype="html">
         <source>Usuario reactivado</source>
+      </trans-unit>
+      <trans-unit id="980162002012713116" datatype="html">
+        <source>dc.api y dc.mcp no pueden ir juntos: deja marcado solo uno</source>
       </trans-unit>
       <trans-unit id="981044923792906764" datatype="html">
         <source>Dejar de exigir aprobación</source>

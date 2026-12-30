@@ -7,6 +7,8 @@ export interface UserMessage {
   readonly details: readonly string[];
 }
 
+export const CONFIDENTIAL_LOOPBACK_TEXT = $localize`Un cliente confidencial necesita https: no admite 127.0.0.1, [::1] ni localhost`;
+
 /** Spanish messages per stable error `code` (docs/modules/identity.md section 5, pwa.md section 6). */
 const MESSAGES: Readonly<Record<string, string>> = {
   installation_code_invalid: $localize`El código de instalación no es válido`,
@@ -57,6 +59,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   grant_version_mismatch: $localize`Otra persona cambió esta conexión; revisa los datos`,
   invalid_redirect_uri: $localize`Alguna dirección de retorno no es válida: usa https, o http solo en 127.0.0.1 o localhost, sin comodines ni fragmentos`,
   client_not_found: $localize`El cliente OAuth no existe`,
+  client_type_immutable: $localize`El tipo de cliente no se puede cambiar; registra otro`,
   client_is_first_party: $localize`Los clientes de Device Cloud no se pueden cambiar`,
   consent_request_invalid: $localize`Esta solicitud de acceso no es válida o ha caducado`,
   invalid_token_kind: $localize`El tipo de Token no es válido`,
@@ -208,6 +211,9 @@ export interface ErrorContext {
 
 export function describeError(error: ApiError, context: ErrorContext = {}): UserMessage {
   if (error.status === 0 || (error.status === 504 && error.code === null)) return { text: $localize`No se puede conectar con el servidor`, details: [] };
+  if (error.code === 'invalid_redirect_uri' && error.reason === 'loopback_not_allowed_for_confidential') {
+    return { text: CONFIDENTIAL_LOOPBACK_TEXT, details: [] };
+  }
   // Asked from the Versions panel, where the File is in sight: it is the Version that is gone.
   if (error.code === 'version_not_found') return { text: MESSAGES['version_not_found'], details: [] };
   // Listed in the catalog the user is looking at: it was removed from the server since.

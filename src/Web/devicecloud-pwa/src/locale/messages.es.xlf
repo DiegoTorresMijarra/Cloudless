@@ -611,6 +611,9 @@
       <trans-unit id="2091113424473238503" datatype="html">
         <source>Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</source>
       </trans-unit>
+      <trans-unit id="2106199672506870583" datatype="html">
+        <source>No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; desactívalo y registra otro.</source>
+      </trans-unit>
       <trans-unit id="2111366360255563133" datatype="html">
         <source>Reasignar</source>
       </trans-unit>
@@ -4572,6 +4575,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8219622999311287948" datatype="html">
         <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo, su dueño tendrá que vincularlo como un Dispositivo nuevo.</source>
       </trans-unit>
+      <trans-unit id="8221168452968379326" datatype="html">
+        <source>Usar Device Cloud como herramienta de una IA</source>
+      </trans-unit>
       <trans-unit id="8221902425590886405" datatype="html">
         <source>No se puede conectar con el servidor</source>
       </trans-unit>
@@ -5225,6 +5231,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="964501853279636971" datatype="html">
         <source>Usuario reactivado</source>
+      </trans-unit>
+      <trans-unit id="980162002012713116" datatype="html">
+        <source>dc.api y dc.mcp no pueden ir juntos: deja marcado solo uno</source>
       </trans-unit>
       <trans-unit id="981044923792906764" datatype="html">
         <source>Dejar de exigir aprobación</source>

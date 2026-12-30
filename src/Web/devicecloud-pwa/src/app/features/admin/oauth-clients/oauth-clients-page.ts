@@ -23,6 +23,10 @@ import { ShownOncePanel } from '../../../shared/ui/shown-once-panel';
 import { ClientFieldErrors, ClientForm, clientTypeName } from './client-form';
 
 /** `/admin/oauth-clients` (issue 0038, superadmin): registers, edits and disables third-party OAuth clients. */
+/** No answer from the server: what was asked may or may not be done. */
+const unanswered = (error: ApiError) =>
+  error.status === 0 || (error.status === 504 && error.code === null);
+
 @Component({
   selector: 'app-oauth-clients-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -238,6 +242,16 @@ export class OAuthClientsPage {
       let answer: { clientId: string; clientSecret?: string };
       try {
         answer = await firstValueFrom(this.api.create(data));
+      } catch (error) {
+        const failure = toApiError(error);
+        if (!confidential || !unanswered(failure) || !stillThere()) throw error;
+        // It may have been registered, and then its secret is gone with the answer.
+        await this.load();
+        this.error.set({
+          text: $localize`No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; desactívalo y registra otro.`,
+          details: [],
+        });
+        return;
       } finally {
         this.awaiting.set(false);
       }

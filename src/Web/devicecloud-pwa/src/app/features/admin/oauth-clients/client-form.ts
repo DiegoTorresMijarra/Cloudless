@@ -3,14 +3,18 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { CONFIDENTIAL_LOOPBACK_TEXT } from '../../../core/http/error-messages';
 import { OAuthClientData, OAuthClientType } from '../../../shared/api/oauth-client-api';
 
-/** Scopes the server accepts when registering a client (identity.md section 6.8). */
-export const OAUTH_SCOPES = ['openid', 'profile', 'offline_access', 'dc.api'] as const;
+/** Scopes checked in a new registration. */
+const DEFAULT_SCOPES = ['openid', 'profile', 'offline_access', 'dc.api'] as const;
+
+/** Scopes the server accepts when registering a client (identity.md sections 6.8 and 15.3). */
+export const OAUTH_SCOPES = [...DEFAULT_SCOPES, 'dc.mcp'] as const;
 
 const SCOPE_LABELS: ReadonlyMap<string, string> = new Map([
   ['openid', $localize`Identificar al usuario`],
   ['profile', $localize`Ver su perfil`],
   ['offline_access', $localize`Seguir conectada sin el usuario`],
   ['dc.api', $localize`Usar la API en su nombre`],
+  ['dc.mcp', $localize`Usar Device Cloud como herramienta de una IA`],
 ]);
 
 export interface ClientFieldErrors {
@@ -160,16 +164,14 @@ export function clientTypeName(type: OAuthClientType | undefined): string {
                 class="size-5"
                 [formControlName]="scope"
                 [id]="idPrefix() + '-client-scope-' + scope"
-                [attr.aria-invalid]="errors().scopes ? true : null"
-                [attr.aria-describedby]="
-                  errors().scopes ? idPrefix() + '-client-scopes-error' : null
-                "
+                [attr.aria-invalid]="scopesError() ? true : null"
+                [attr.aria-describedby]="scopesError() ? idPrefix() + '-client-scopes-error' : null"
               />
               <span>{{ label(scope) }} ({{ scope }})</span>
             </label>
           }
         </div>
-        @if (errors().scopes; as message) {
+        @if (scopesError(); as message) {
           <p class="dc-field-error" [id]="idPrefix() + '-client-scopes-error'">{{ message }}</p>
         }
       </fieldset>
@@ -211,7 +213,7 @@ export class ClientForm implements OnInit {
 
   reset(): void {
     const initial = this.initial();
-    const allowed: readonly string[] = initial?.allowedScopes ?? OAUTH_SCOPES;
+    const allowed: readonly string[] = initial?.allowedScopes ?? DEFAULT_SCOPES;
     this.form.setValue({
       type: initial?.clientType ?? 'public',
       name: initial?.displayName ?? '',
@@ -239,6 +241,18 @@ export class ClientForm implements OnInit {
       : this.errors().uris;
   }
 
+  /** The server refuses both at once: it is said as soon as both are checked. */
+  protected scopesError(): string | undefined {
+    return this.apiAndMcp()
+      ? $localize`dc.api y dc.mcp no pueden ir juntos: deja marcado solo uno`
+      : this.errors().scopes;
+  }
+
+  private apiAndMcp(): boolean {
+    const scopes = this.form.controls.scopes.value;
+    return !!scopes['dc.api'] && !!scopes['dc.mcp'];
+  }
+
   private uris(): string[] {
     return this.form.controls.uris.value
       .split('\n')
@@ -247,7 +261,7 @@ export class ClientForm implements OnInit {
   }
 
   protected send(): void {
-    if (this.confidential() && this.uris().some(isLoopback)) return;
+    if (this.apiAndMcp() || (this.confidential() && this.uris().some(isLoopback))) return;
     const { type, name, scopes } = this.form.getRawValue();
     this.save.emit({
       ...(!this.initial() && type === 'confidential' ? { clientType: type } : {}),

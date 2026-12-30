@@ -11,6 +11,8 @@ using DeviceCloud.Storage.Domain;
 using DeviceCloud.Storage.Infrastructure.Imaging;
 using DeviceCloud.Unit.Tests.Identity;
 using SkiaSharp;
+using System.Text.Json;
+using DeviceCloud.Contract.Tests.Support;
 using Xunit;
 using PrincipalType = DeviceCloud.Identity.Contracts.PrincipalType;
 
@@ -82,7 +84,7 @@ public class GetFileMetadataTests
         public GetFileMetadata Sut { get; }
         private int _hashes;
 
-        public World(int maxHeaderBytes = 1024 * 1024)
+        public World(int maxHeaderBytes = 1024 * 1024, IImageMetadataReader? reader = null)
         {
             Owner = Identity.Add("lucia");
             Identity.Users[0] = Owner = Owner with { DisplayName = "Lucía \u202EPérez" };
@@ -94,7 +96,7 @@ public class GetFileMetadataTests
                 Nodes.Nodes[node.Id] = node;
             var time = new FakeTimeProvider(Now);
             var guard = new NodeAccessGuard(new Policy((p, action) => p.UserId == Owner.Id || (p.UserId == ReadOnly && action == NodeActions.Read)), Audit, time);
-            Sut = new GetFileMetadata(new NodeContent(Nodes, Versions, Blobs, guard, Audit, time), Nodes, Queries, Identity, Blobs, Exif,
+            Sut = new GetFileMetadata(new NodeContent(Nodes, Versions, Blobs, guard, Audit, time), Nodes, Queries, Identity, Blobs, reader ?? Exif,
                 new SkiaImageDimensionsReader(), new ImageMetadataSettings(maxHeaderBytes));
         }
 
@@ -354,5 +356,24 @@ public class GetFileMetadataTests
 
         Assert.Equal(version.Id.Value, error.VersionId);
         Assert.Single(world.Audit.Records);
+    }
+
+    // Issue 0279: the canary of the location, with the real reader.
+    [Fact]
+    public async Task The_location_of_a_real_image_is_nowhere_unless_it_was_asked_for()
+    {
+        var world = new World(reader: new ExifImageMetadataReader(new ImageMetadataSettings()));
+        world.Add(ExifImages.Jpeg(ExifImages.Sample()));
+
+        var view = await world.Get();
+        await world.Get(user: world.ReadOnly);
+
+        Assert.Equal("ok", view.ExifStatus);
+        Assert.Equal("Model One", view.Exif?.CameraModel);
+        Assert.Null(view.Exif!.Location);
+        var written = JsonSerializer.Serialize(view) + JsonSerializer.Serialize(world.Audit.Records);
+        Assert.DoesNotContain("2.26", written);
+        Assert.DoesNotContain("-1.5", written);
+        Assert.Equal(-2.26, (await world.Get(includeLocation: true)).Exif!.Location!.Longitude, 6);
     }
 }

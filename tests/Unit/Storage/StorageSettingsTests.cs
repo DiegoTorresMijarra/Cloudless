@@ -1,6 +1,11 @@
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Infrastructure.Settings;
 using Xunit;
+using DeviceCloud.Storage.Application.Nodes;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Infrastructure;
+using DeviceCloud.Storage.Infrastructure.Imaging;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DeviceCloud.Unit.Tests.Storage;
 
@@ -148,5 +153,34 @@ public class StorageSettingsTests
         var options = new StorageOptions { BlobStore = { Provider = "filesystem" } };
         Assert.True(new StorageOptionsValidator().Validate(null, options).Succeeded);
         Assert.Equal(BlobStoreProvider.FileSystem, options.ToSnapshot().BlobStore.Provider);
+    }
+
+    // Issue 0279: Storage:Metadata:MaxHeaderBytes (storage.md 14.3).
+    [Theory]
+    [InlineData(64 * 1024, true)]
+    [InlineData(16 * 1024 * 1024, true)]
+    [InlineData(64 * 1024 - 1, false)]
+    [InlineData(16 * 1024 * 1024 + 1, false)]
+    public void The_header_limit_of_the_metadata_has_a_range(int bytes, bool valid)
+    {
+        var errors = Errors(Valid with { Metadata = new(bytes) });
+
+        Assert.Equal(valid, errors.Count == 0);
+        if (!valid)
+            Assert.Contains("Storage:Metadata:MaxHeaderBytes", Assert.Single(errors));
+    }
+
+    [Fact]
+    public void The_module_uses_the_real_reader_with_the_configured_limit()
+    {
+        var services = new ServiceCollection();
+        services.AddStorageModule();
+        services.Configure<StorageOptions>(o => o.Metadata.MaxHeaderBytes = 128 * 1024);
+        services.AddStoragePersistence(o => o.ConnectionString = "Host=localhost;Database=x;Username=x;Password=x");
+
+        Assert.Equal(typeof(ExifImageMetadataReader), Assert.Single(services, d => d.ServiceType == typeof(IImageMetadataReader)).ImplementationType);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        Assert.Equal(128 * 1024, scope.ServiceProvider.GetRequiredService<ImageMetadataSettings>().MaxHeaderBytes);
     }
 }

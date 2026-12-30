@@ -140,6 +140,9 @@ public sealed record StorageSettingsSnapshot
     public MaintenanceSettings Maintenance { get; init; } = new();
     public BlobStoreSettings BlobStore { get; init; } = new();
     public HealthSettings Health { get; init; } = new();
+
+    /// <summary>Infrastructure setting, not in the catalog.</summary>
+    public Nodes.ImageMetadataSettings Metadata { get; init; } = new();
 }
 
 /// <summary>Port: the Storage settings read from configuration (Q17).</summary>

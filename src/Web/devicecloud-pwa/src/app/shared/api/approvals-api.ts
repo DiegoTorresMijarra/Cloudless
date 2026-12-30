@@ -44,6 +44,8 @@ export interface ApprovalDetail extends ApprovalListItem {
   readonly paramsHash: string;
   readonly version: number;
   readonly similarInterrupted?: { readonly id: string; readonly at: string } | null;
+  /** Public result of a succeeded operation; never a secret. */
+  readonly result?: unknown;
   readonly failureCode?: string | null;
   readonly canDecide: boolean;
   readonly canReject: boolean;

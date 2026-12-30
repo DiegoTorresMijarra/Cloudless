@@ -104,7 +104,7 @@ public sealed class IssueTokenApprovalTests
         var ok = Assert.IsType<ApprovalPreparation.Ok>(result);
         Assert.Equal([Photos], ok.TargetNodeIds);
         Assert.DoesNotContain("galeria", ok.Summary);
-        Assert.Contains("galeria", ok.AiText!.Value.GetRawText());
+        Assert.Contains("galeria", ok.AiText!.ToJson().GetRawText());
         Assert.Equal(ok.Targets.GetRawText(), (await Operation().FingerprintAsync(Parameters(), default)).GetRawText());
         Assert.Empty(_tokens.Stored);
     }
@@ -207,7 +207,7 @@ public sealed class IssueTokenApprovalTests
     {
         var ok = Assert.IsType<ApprovalPreparation.Ok>(await Operation().PrepareAsync(Ai(), Parameters(), default));
 
-        Assert.Equal("""[{"label":"Nombre","value":"galeria"}]""", ok.AiText!.Value.GetRawText());
+        Assert.Equal("""[{"label":"Nombre","value":"galeria"}]""", ok.AiText!.ToJson().GetRawText());
     }
 
     [Theory]

@@ -1408,6 +1408,8 @@ Las operaciones aprobables de 0284 (§14.1) no añaden ajustes.
 
 Los tamaños máximos de `read_text` (por tramo) y `write_file` son ajustes del adaptador MCP ([mcp.md §8](mcp.md#8-límites-y-dos)), que los pasa a los casos de uso.
 
+> **Implementado en 0277 y 0278** (parte de Storage). `ReadTextContent` admite `length` de 4 bytes a 16 MiB (el rango de la tool, 4 KiB–1 MiB, lo valida el adaptador) y codifica como `utf-8`, `utf-16le` o `utf-16be`; `offset` es en bytes del Blob, BOM incluido. `GetFileMetadata` usa, además de `IImageMetadataReader`, el puerto `IImageDimensionsReader` (SkiaSharp, solo la cabecera); las dimensiones son las almacenadas, sin aplicar la orientación EXIF. `exifStatus` es `null` en lo que no es JPEG, PNG o WebP. El autor es el tipo de principal y el nombre visible de su usuario. Si el EXIF solo tiene ubicación y no se pide, `exif` es `null`. Ambos casos de uso deniegan con `node_action_denied`; la regla del 404 la aplica el adaptador.
+
 ## 15. Ampliaciones de E9
 
 > **Ampliado por E9** (2026-11-11; issues [0321](../../issues/09-notificaciones/0321-avisar-de-la-cuota-al-80-y-al-100.md), [0322](../../issues/09-notificaciones/0322-detectar-el-disco-del-almacen-y-del-staging-casi-lleno.md) y [0323](../../issues/09-notificaciones/0323-publicar-los-fallos-de-los-trabajos-de-mantenimiento.md)). Notifications ([notifications.md](notifications.md)) consume `QuotaThresholdReached` sin cambios y dos eventos nuevos. Cambios aditivos.

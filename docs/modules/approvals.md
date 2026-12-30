@@ -179,7 +179,7 @@ public interface IApprovalOperation
     Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
 }
 
-// ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary, JsonElement? aiText) | Rejected(code)
+// ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary, AiText? aiText) | Rejected(code)
 //   PrepareAsync se llama al pedir Y OTRA VEZ al aprobar, con el principal ACTUAL de la credencial (N1).
 // ApprovalView incluye ViewHash: SHA-256 de lo que se muestra al aprobador (para detectar una vista obsoleta, N6).
 // ApprovalExecution   = Succeeded(JsonElement Public, JsonElement? ShownOnce) | Failed(code, JsonElement? details)

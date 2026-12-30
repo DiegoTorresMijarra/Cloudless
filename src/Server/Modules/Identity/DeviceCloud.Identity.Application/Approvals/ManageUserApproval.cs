@@ -64,8 +64,7 @@ public sealed class ManageUserApproval(IUserRepository users, CreateUser create,
             _ => $"Cambiar el perfil del usuario {name}",
         };
         return new ApprovalPreparation.Ok([], await FingerprintAsync(parameters, ct), summary,
-            request.DisplayName is null ? null : JsonSerializer.SerializeToElement(
-                new[] { new { label = "Nombre visible", value = DisplayText.Clean(request.DisplayName) } }));
+            AiText.Of(("Nombre visible", request.DisplayName)));
     }
 
     public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)

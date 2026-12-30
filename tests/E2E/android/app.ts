@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
 import { appFailures, newAppFailures } from './crashes';
+import { pageOnScreen } from './pages';
 import { inFront, mainPid } from './retry';
 import { clearData, installSettled } from './settle';
 import { confirmDialog, dump, dumpXml, fill, press } from './ui';
@@ -37,15 +38,6 @@ export const clearApp = () => clearData(shell, appId);
 
 /** Done with the old version after an update (`installSettled`). */
 export const settleInstall = () => installSettled(shell, appId);
-
-/** A page that does not answer is not on screen either. */
-async function visible(page: Page): Promise<boolean> {
-  let timer: NodeJS.Timeout | undefined;
-  const silent = new Promise<string>((resolve) => (timer = setTimeout(() => resolve(''), 5_000)));
-  const state = await Promise.race([page.evaluate(() => document.visibilityState as string).catch(() => ''), silent]);
-  clearTimeout(timer);
-  return state === 'visible';
-}
 
 export class App {
   private constructor(
@@ -93,12 +85,10 @@ export class App {
     let found: App | null = null;
     try {
       const webView = await device.webView({ socketName: `webview_devtools_remote_${pid}` }, { timeout: 10_000 });
-      for (const page of (await webView.page()).context().pages()) {
-        if (!page.url().startsWith('https://localhost/') || !(await visible(page))) continue;
-        page.setDefaultTimeout(60_000);
-        found = new App(device, page);
-        break;
-      }
+      const page = await pageOnScreen((await webView.page()).context().pages(), 'https://localhost/');
+      if (!page) return null;
+      page.setDefaultTimeout(60_000);
+      found = new App(device, page);
       return found;
     } finally {
       if (!found) await device.close();

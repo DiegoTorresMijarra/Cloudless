@@ -83,6 +83,15 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     expect(rows()[1].querySelector('[data-testid="token-prefix"]')?.textContent?.trim()).toBe('dc_ai_Ab12Cd34Ef56_…');
   });
 
+  it('cleans the name of a Token, which an AI may have written, and quotes it in the questions', async () => {
+    await open([token({ name: 'copias\u202e\u00bb de \u00abfiar' })]);
+    expect(rows()[0].querySelector('h3')!.textContent).toBe('copias\u00bb de \u00abfiar');
+    dialogs.confirm.mockResolvedValue(false);
+    buttonIn(rows()[0], 'Revocar').click();
+    await settle(harness.fixture);
+    expect(dialogs.confirm.mock.calls[0][0].title).toBe('¿Revocar el Token «copias› de ‹fiar»?');
+  });
+
   it('marks an expired Token', async () => {
     await open([token({ expiresAt: '2020-01-01T00:00:00Z' })]);
     expect(rows()[0].querySelector('[data-testid="token-status"]')?.textContent?.trim()).toBe('Caducado');

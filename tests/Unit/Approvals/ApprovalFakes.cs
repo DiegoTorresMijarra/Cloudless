@@ -246,7 +246,7 @@ internal sealed class NoopOperation : IApprovalOperation
         return Task.FromResult<ApprovalPreparation>(RejectWith is { } code
             ? new ApprovalPreparation.Rejected(code)
             : new ApprovalPreparation.Ok([Node], ApprovalFixtures.Json($$"""[{"id":"{{Node}}","version":1}]"""), "Operación de prueba",
-                ApprovalFixtures.Json("""{"reason":"porque sí"}""")));
+                AiText.Of(("Motivo", "porque sí"))));
     }
 
     public string ViewHash { get; set; } = "view-1";

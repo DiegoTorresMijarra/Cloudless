@@ -6,5 +6,8 @@
   { "name": "truncates combining marks by graphemes", "input": "e\u0301e\u0301e\u0301e\u0301", "max": 2, "expected": "e\u0301e\u0301…" },
   { "name": "does not split emojis with modifiers or flags", "input": "👍🏽🇪🇸👍🏽", "max": 2, "expected": "👍🏽🇪🇸…" },
   { "name": "exactly the limit", "input": "abcd", "max": 4, "expected": "abcd" },
-  { "name": "markup stays", "input": "<b>x</b>", "max": 64, "expected": "<b>x</b>" }
+  { "name": "markup stays", "input": "<b>x</b>", "max": 64, "expected": "<b>x</b>" },
+  { "name": "arabic letter mark", "input": "a\u061cb", "max": 64, "expected": "ab" },
+  { "name": "soft hyphen", "input": "pass\u00adword", "max": 64, "expected": "password" },
+  { "name": "tag characters", "input": "a\udb40\udc01\udb40\udc41\udb40\udc7fb", "max": 64, "expected": "ab" }
 ]

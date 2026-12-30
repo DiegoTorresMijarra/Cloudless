@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { AuthService } from '../../core/auth/auth.service';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { ApprovalDialog, DecisionData } from './approval-dialog';
@@ -29,7 +29,7 @@ const LABELS: Readonly<Record<string, string>> = {
   host: { '(window:beforeunload)': 'warn($event)' },
   template: `
     @if (secrets().length) {
-      <section class="dc-card mt-4" aria-labelledby="shown-once-title">
+      <section class="dc-card mt-4" tabindex="-1" data-testid="shown-once" aria-labelledby="shown-once-title">
         <h2 i18n id="shown-once-title">Solo se muestra ahora</h2>
         <p i18n class="mt-2">Cópialo antes de cerrar. No se volverá a mostrar, y la IA no lo ve.</p>
         @for (secret of secrets(); track secret.key; let index = $index) {
@@ -60,11 +60,14 @@ const LABELS: Readonly<Record<string, string>> = {
 export class ShownOncePanel {
   /** The request on screen: another one erases the panel. */
   readonly requestId = input.required<string>();
+  /** A secret may be on its way: leaving now would lose it too. */
+  readonly awaiting = input(false);
 
   private readonly auth = inject(AuthService);
   private readonly dialogs = inject(AppDialogs);
   protected readonly secrets = signal<readonly Secret[]>([]);
   protected readonly status = signal('');
+  readonly shown = computed(() => this.secrets().length > 0);
 
   constructor() {
     effect(() => {
@@ -100,10 +103,10 @@ export class ShownOncePanel {
 
   /** True when nothing would be lost by leaving, or the person accepts to lose it. */
   async canLeave(): Promise<boolean> {
-    if (!this.pendingCopy()) return true;
+    if (!this.atRisk()) return true;
     const data: DecisionData = {
-      title: $localize`¿Salir sin copiarlo?`,
-      message: $localize`No se volverá a mostrar.`,
+      title: this.awaiting() ? $localize`¿Salir antes de que termine?` : $localize`¿Salir sin copiarlo?`,
+      message: this.awaiting() ? $localize`El secreto que puede devolver no se podrá ver.` : $localize`No se volverá a mostrar.`,
       confirmLabel: $localize`Salir`,
       confirmId: 'leave',
       cancelLabel: $localize`Quedarme`,
@@ -111,7 +114,7 @@ export class ShownOncePanel {
     };
     const leave = await this.dialogs.open<boolean, DecisionData>(ApprovalDialog, { data, labelledBy: 'approval-dialog-title', role: 'alertdialog' });
     // Erased meanwhile (the Session went): there is nothing left to keep.
-    return leave === true || !this.pendingCopy();
+    return leave === true || !this.atRisk();
   }
 
   protected async copy(secret: Secret): Promise<void> {
@@ -129,10 +132,10 @@ export class ShownOncePanel {
   }
 
   protected warn(event: Event): void {
-    if (this.pendingCopy()) event.preventDefault();
+    if (this.atRisk()) event.preventDefault();
   }
 
-  private pendingCopy(): boolean {
-    return this.auth.user() !== null && this.secrets().some((s) => !s.copied);
+  private atRisk(): boolean {
+    return this.auth.user() !== null && (this.awaiting() || this.secrets().some((s) => !s.copied));
   }
 }

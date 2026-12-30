@@ -187,7 +187,9 @@ test.describe('Clientes OAuth y consentimiento', () => {
 
       await openEditor(guest);
       await expectAccessible(guest, 'editar una conexión');
+      const move = (tab: Page) => editor(tab).getByRole('checkbox', { name: 'Mover y renombrar', exact: true });
       await write(guest).check();
+      await move(guest).check();
       await approval(guest).check();
       await editor(guest).getByTestId('connection-save').click();
       await expect(guest.getByText('Cambios guardados', { exact: true })).toBeVisible();
@@ -205,13 +207,35 @@ test.describe('Clientes OAuth y consentimiento', () => {
       await expect(editor(other).getByTestId('connection-error')).toContainText('Otra persona cambió esta conexión; revisa los datos');
       await expect(write(other)).toBeChecked();
       await expect(approval(other)).not.toBeChecked();
+      const granted = editor(other).getByTestId('connection-current-grant');
+      await expect(granted.getByRole('heading', { name: 'Concesión vigente', exact: true })).toBeVisible();
+      await expect(granted.getByTestId('current-grant-action')).toHaveText([
+        'Ver y descargar',
+        'Crear y modificar',
+        /Mover y renombrar\s+Se quitará/,
+      ]);
+      await expect(granted.getByTestId('current-grant-approval')).toHaveText(approvalNotice);
+      await expectAccessible(other, 'editar una conexión tras un conflicto');
       await editor(other).getByTestId('connection-save').click();
       await expect(other.getByText('Cambios guardados', { exact: true })).toBeVisible();
       await expect(other.getByTestId('connection').getByText(approvalNotice, { exact: true })).toHaveCount(0);
-      await other.close();
       await guest.reload();
       await expect(connection.getByText('Crear y modificar', { exact: true })).toBeVisible();
       await expect(connection.getByText(approvalNotice, { exact: true })).toHaveCount(0);
+
+      // Closing the editor after another conflict leaves the list as the server has it now.
+      await openEditor(other);
+      await openEditor(guest);
+      await approval(guest).check();
+      await editor(guest).getByTestId('connection-save').click();
+      await expect(guest.getByText('Cambios guardados', { exact: true })).toBeVisible();
+      await move(other).check();
+      await editor(other).getByTestId('connection-save').click();
+      await expect(editor(other).getByTestId('connection-current-grant')).toBeVisible();
+      await other.keyboard.press('Escape');
+      await expect(editor(other)).toHaveCount(0);
+      await expect(other.getByTestId('connection').getByText(approvalNotice, { exact: true })).toBeVisible();
+      await other.close();
 
       await guest.goto(`${pwaUrl}/approvals`);
       await expect(guest.getByText('No hay solicitudes')).toBeVisible();

@@ -205,7 +205,7 @@ public sealed class GetApproval(
             request.Operation,
             Reading.Name(status),
             request.Summary,
-            request.AiTextJson is { } aiText ? JsonSerializer.Deserialize<JsonElement>(aiText) : null,
+            request.AiTextJson is { } aiText ? AiText.FromStored(aiText) : null,
             Reading.Requester(request),
             request.CreatedAt,
             request.ExpiresAt,

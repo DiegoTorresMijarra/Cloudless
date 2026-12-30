@@ -95,6 +95,13 @@ public sealed class NodeContent(
     /// </summary>
     public async Task<ContentDownload> DownloadAsync(CurrentPrincipal principal, Guid nodeId, Guid? versionId, ContentRangeRequest? range, string? sourceAddress, CancellationToken ct)
     {
+        var (node, version) = await AuthorizeVersionAsync(principal, nodeId, versionId, sourceAddress, ct);
+        return await OpenAsync(principal, node, version, range, sourceAddress, ct);
+    }
+
+    /// <summary>The File and the Version (the current one by default) the principal may read: <c>read</c>, or <c>history</c> for a previous one.</summary>
+    internal async Task<(Node Node, FileVersion Version)> AuthorizeVersionAsync(CurrentPrincipal principal, Guid nodeId, Guid? versionId, string? sourceAddress, CancellationToken ct)
+    {
         await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : null;
@@ -110,8 +117,7 @@ public sealed class NodeContent(
             version = await versions.GetCurrentAsync(node.Id, ct);
         if (version is null || version.NodeId != node.Id)
             throw new NodeException(NodeErrorCodes.VersionNotFound);
-
-        return await OpenAsync(principal, node, version, range, sourceAddress, ct);
+        return (node, version);
     }
 
     /// <summary>Opens a Version already authorised: the shared tail of <see cref="DownloadAsync"/> and of the content tickets.</summary>

@@ -24,6 +24,9 @@ const GONE = $localize`Esta conexión ya no existe`;
 
     <div role="status" class="mt-2">{{ status() }}</div>
     <app-form-error [message]="error()" />
+    @if (loadFailed()) {
+      <button i18n type="button" class="dc-button dc-button-secondary mt-2" data-testid="connections-retry" (click)="load()">Reintentar</button>
+    }
 
     @if (connections()) {
       <ul class="mt-4 flex flex-col gap-4">
@@ -32,6 +35,9 @@ const GONE = $localize`Esta conexión ya no existe`;
             <h2 class="break-all">{{ item.name }}</h2>
             @if (item.redirectHost) {
               <p class="dc-hint break-all">{{ item.redirectHost }}</p>
+            }
+            @if (item.clientId) {
+              <p class="dc-hint break-all"><span i18n>Identificador del cliente:</span> {{ item.clientId }}</p>
             }
             <h3 i18n class="mt-3 font-medium">Carpetas</h3>
             <ul>
@@ -63,11 +69,11 @@ const GONE = $localize`Esta conexión ya no existe`;
             </p>
             <p i18n class="dc-hint">Sesiones activas: {{ item.connection.activeSessions }}</p>
             <div class="mt-3 flex flex-wrap gap-3">
-              <button type="button" class="dc-button dc-button-secondary" data-testid="connection-edit" [disabled]="busy()" (click)="edit(item.connection, item.name)">
-                <span i18n>Editar</span> <span class="sr-only">{{ item.name }}</span>
+              <button type="button" class="dc-button dc-button-secondary" data-testid="connection-edit" [disabled]="busy()" (click)="edit(item.connection, item.label)">
+                <span i18n>Editar</span> <span class="sr-only">{{ item.label }}</span>
               </button>
-              <button type="button" class="dc-button dc-button-secondary" data-testid="connection-revoke" [disabled]="busy()" (click)="revoke(item.connection, item.name)">
-                <span i18n>Revocar</span> <span class="sr-only">{{ item.name }}</span>
+              <button type="button" class="dc-button dc-button-secondary" data-testid="connection-revoke" [disabled]="busy()" (click)="revoke(item.connection, item.label)">
+                <span i18n>Revocar</span> <span class="sr-only">{{ item.label }}</span>
               </button>
             </div>
           </li>
@@ -104,12 +110,23 @@ export class ConnectionsPage implements OnInit {
   protected readonly copied = signal('');
   protected readonly busy = signal(false);
 
-  protected readonly views = computed(() =>
-    (this.connections() ?? []).map((connection) => {
+  protected readonly loadFailed = signal(false);
+
+  protected readonly views = computed(() => {
+    const all = this.connections() ?? [];
+    // What a person tells them apart by: anyone can register a client with another's name.
+    const key = ({ client }: Connection) => JSON.stringify([untrustedText(client.displayName, 64), client.redirectHost]);
+    return all.map((connection) => {
       const scope = scopeOfGrant(connection);
+      const name = untrustedText(connection.client.displayName, 64);
+      const clientId = all.some((other) => other !== connection && key(other) === key(connection))
+        ? untrustedText(connection.client.clientId, Infinity)
+        : null;
       return {
         connection,
-        name: untrustedText(connection.client.displayName, 64),
+        name,
+        clientId,
+        label: clientId ? `${name} (${clientId})` : name,
         redirectHost: untrustedText(connection.client.redirectHost, 200),
         folders: scope.folders.map((folder) => ({
           id: folder.id,
@@ -120,33 +137,35 @@ export class ConnectionsPage implements OnInit {
         ),
         lastUsed: connection.lastUsedAt ? formatDateTime(connection.lastUsedAt) : null,
       };
-    }),
-  );
+    });
+  });
 
   ngOnInit(): void {
     void this.load();
   }
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
     this.error.set(null);
+    this.loadFailed.set(false);
     try {
       this.connections.set(await firstValueFrom(this.api.list()));
     } catch (error) {
       this.error.set(describeError(toApiError(error)));
+      this.loadFailed.set(true);
     }
   }
 
   protected async edit(connection: Connection, name: string): Promise<void> {
     this.status.set('');
+    let conflicted = false;
     const result = await this.dialogs.open<EditConnectionResult, EditConnectionData>(EditConnectionDialog, {
-      data: { connection, name },
+      data: { connection, name, conflicted: () => (conflicted = true) },
       labelledBy: 'edit-connection-title',
     });
     if (result === 'gone') this.remove(connection.grantId, GONE);
-    else if (result === 'saved') {
-      this.status.set($localize`Cambios guardados`);
-      await this.load();
-    }
+    else if (result === 'saved') this.status.set($localize`Cambios guardados`);
+    else if (!conflicted) return;
+    await this.load();
   }
 
   protected async revoke(connection: Connection, name: string): Promise<void> {

@@ -7,11 +7,13 @@ import { ApiError, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { ConsentApi, ConsentRequest } from '../../shared/api/consent-api';
 import { NodeApi } from '../../shared/api/node-api';
-import { EMPTY_SCOPE, GRANT_ACTION_GROUPS, GrantFolder, GrantScope, checkGrantable, scopeOfGrant, scopeRejection, sendableFolderIds } from '../../shared/grants/grant-scope';
+import { EMPTY_SCOPE, GrantFolder, GrantScope, checkGrantable, scopeOfGrant, scopeRejection, sendableFolderIds } from '../../shared/grants/grant-scope';
+import { CurrentGrant } from '../../shared/grants/current-grant';
 import { ScopeEditor } from '../../shared/grants/scope-editor';
 import { AuthLayout } from '../../shared/ui/auth-layout';
 import { FormError } from '../../shared/ui/form-error';
 import { untrustedText } from '../../shared/ui/untrusted-text';
+import { closeDialogsOnSignOut } from '../../shared/ui/close-dialogs-on-sign-out';
 import { isSameOriginPath } from './safe-redirect';
 
 const SCOPE_TEXTS: ReadonlyMap<string, string> = new Map([
@@ -40,7 +42,7 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
 @Component({
   selector: 'app-consent-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AuthLayout, FormError, ScopeEditor],
+  imports: [AuthLayout, CurrentGrant, FormError, ScopeEditor],
   template: `
     <app-auth-layout>
       <h1 i18n>Autorizar una aplicación</h1>
@@ -104,24 +106,7 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
         }
 
         @if (currentGrant(); as grant) {
-          <section class="dc-card mt-5" data-testid="consent-current-grant" aria-labelledby="consent-current-grant-title">
-            <h2 i18n class="text-base" id="consent-current-grant-title">Concesión vigente</h2>
-            <ul class="mt-2 list-disc pl-5">
-              @for (folder of grant.folders; track folder.id) {
-                <li class="break-all">
-                  @if (folder.path === null) {
-                    <span i18n>Ya no existe</span>
-                  } @else {
-                    {{ folder.path }}
-                  }
-                </li>
-              }
-            </ul>
-            <p class="mt-2">{{ grant.actions }}</p>
-            @if (grant.requireApproval) {
-              <p i18n class="mt-2">Las acciones destructivas exigen tu aprobación en Device Cloud.</p>
-            }
-          </section>
+          <dc-current-grant class="mt-5" data-testid="consent-current-grant" [grant]="grant" [chosen]="selection()" />
         }
 
         @if (session() !== 'other') {
@@ -209,20 +194,7 @@ export class ConsentPage {
   });
   /** Set after a `412`: the grant that changed under the person is shown next to what they chose. */
   private readonly stale = signal(false);
-  protected readonly currentGrant = computed(() => {
-    const grant = this.previous();
-    if (!this.stale() || !grant) return null;
-    return {
-      folders: grant.folders.map((folder) => ({
-        id: folder.id,
-        path: folder.path === null ? null : untrustedText(folder.path, 200),
-      })),
-      actions: GRANT_ACTION_GROUPS.filter((group) => group.actions.every((action) => grant.actions.includes(action)))
-        .map((group) => group.label)
-        .join(', '),
-      requireApproval: grant.requireApproval,
-    };
-  });
+  protected readonly currentGrant = computed(() => (this.stale() ? this.previous() : null));
   protected readonly foldersError = signal<string | null>(null);
   protected readonly actionsError = signal<string | null>(null);
 
@@ -245,13 +217,16 @@ export class ConsentPage {
   );
 
   constructor() {
+    // Outside the shell, which does this for every other screen: the folder picker shows one person's folders.
+    closeDialogsOnSignOut();
     void this.load();
   }
 
-  protected async load(): Promise<void> {
+  /** Whether the request was read. */
+  protected async load(): Promise<boolean> {
     if (!this.requestId) {
       this.fatal.set(INVALID_REQUEST);
-      return;
+      return false;
     }
     this.error.set(null);
     try {
@@ -259,11 +234,13 @@ export class ConsentPage {
       const request = await firstValueFrom(this.api.get(this.requestId));
       this.request.set(request);
       // A reload keeps what was chosen.
-      if (!first) return;
+      if (!first) return true;
       this.selection.set(request.existingGrant ? scopeOfGrant(request.existingGrant) : EMPTY_SCOPE);
       void this.openSession();
+      return true;
     } catch (error) {
       this.fail(toApiError(error));
+      return false;
     }
   }
 
@@ -336,9 +313,14 @@ export class ConsentPage {
 
   private async rejected(error: ApiError): Promise<void> {
     if (error.code === 'grant_version_mismatch') {
-      await this.load();
-      this.stale.set(true);
-      this.error.set(describeError(error));
+      // Without a fresh read, what is held is the grant that was replaced: it is not shown as current.
+      const reread = await this.load();
+      this.stale.set(reread);
+      this.error.set(
+        reread
+          ? describeError(error)
+          : { text: $localize`El acceso de esta aplicación ha cambiado y no se ha podido volver a leer. Pulsa «Aprobar» para intentarlo otra vez.`, details: [] },
+      );
       return;
     }
     const rejection = scopeRejection(error, this.selection());

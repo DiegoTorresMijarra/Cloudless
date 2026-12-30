@@ -1,6 +1,9 @@
+import { ApiError } from '../../core/http/api-error';
+import { scopeRejection } from '../../shared/grants/grant-scope';
+import { Dialog } from '@angular/cdk/dialog';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -44,10 +47,13 @@ function grant(extra: object = {}) {
   };
 }
 
+@Component({ selector: 'app-picker-stub', template: '<p>Casa/Fotos</p>' })
+class PickerStub {}
+
 describe('ConsentPage', () => {
   let backend: HttpTestingController;
   let auth: Record<
-    'getValidAccessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize' | 'rememberReturnUrl',
+    'onPersonGone' | 'getValidAccessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize' | 'rememberReturnUrl',
     ReturnType<typeof vi.fn>
   > & { user: ReturnType<typeof signal<{ id: string; userName: string } | null>> };
   let dialogs: { open: ReturnType<typeof vi.fn> };
@@ -58,6 +64,7 @@ describe('ConsentPage', () => {
     auth = {
       user: signal<{ id: string; userName: string } | null>(ANA),
       getValidAccessToken: vi.fn().mockResolvedValue('token-of-the-pwa'),
+      onPersonGone: vi.fn().mockReturnValue(() => undefined),
       rememberReturnUrl: vi.fn(),
       ensureSession: vi.fn().mockResolvedValue(true),
       refresh: vi.fn().mockResolvedValue(true),
@@ -467,6 +474,23 @@ describe('ConsentPage', () => {
       call.flush({ redirectUri: REDIRECT });
     });
 
+    it('does not show the old grant as current when the reload after a 412 fails', async () => {
+      await open();
+      await answer(request('x', ['openid'], grant()));
+      await permissions('n-docs', ['token.issue']);
+      (await post()).flush({ code: 'grant_version_mismatch' }, { status: 412, statusText: 'Precondition Failed' });
+      await settle(harness.fixture);
+      await answer({ code: 'internal_error' }, 500);
+      expect(one('consent-current-grant')).toBeNull();
+      expect(element().querySelector('[role="alert"]')?.textContent).toContain('no se ha podido volver a leer');
+    });
+
+    it('says that too many folders were chosen', () => {
+      const folders = Array.from({ length: 51 }, (_, i) => ({ id: `n-${i}`, path: `Casa/${i}` }));
+      const rejected = scopeRejection({ status: 400, code: 'invalid_scope' } as ApiError, { folders, actions: ['read'], requireApproval: false });
+      expect(rejected?.foldersError).toContain('demasiadas carpetas');
+    });
+
     it('shows the grant created meanwhile after a 412 of a screen opened without one', async () => {
       await open();
       await answer(request());
@@ -476,6 +500,7 @@ describe('ConsentPage', () => {
       await answer(request('x', ['openid'], grant({ version: 1, requireOutOfBandApproval: false })));
       expect(one('consent-current-grant')?.textContent).toContain('Casa/Docs');
       expect(one('consent-current-grant')?.textContent).toContain('Ver y descargar');
+      expect(one('consent-current-grant')?.textContent).toContain('Se quitará');
       expect(folders()).toHaveLength(1);
       expect(folders()[0]).toContain('Casa/Fotos');
       expect(folders()[0]).toContain('Nueva');
@@ -571,5 +596,17 @@ describe('ConsentPage', () => {
       await click('consent-deny');
       backend.expectOne('/api/auth/consent').flush({ redirectUri: REDIRECT });
     });
+  });
+
+  it('closes the dialogs when the Session ends, as the shell does (mid-epic review)', async () => {
+    await open();
+    await answer(request());
+    const dialog = TestBed.inject(Dialog);
+    // Stands for the folder picker, which shows the folders of one person.
+    dialog.open(PickerStub, { disableClose: true });
+    expect(dialog.openDialogs).toHaveLength(1);
+    for (const [gone] of auth.onPersonGone.mock.calls) gone();
+    await settle(harness.fixture);
+    expect(dialog.openDialogs).toHaveLength(0);
   });
 });

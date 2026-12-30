@@ -85,7 +85,7 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
               + (request.SkipsTheApproval ? $" {NoOutOfBandWarning}" : "")
             : $"Emitir una API key para {request.Scope.ScopeNodeIds.Count} carpeta(s). {ApiKeyWarning}";
         return new ApprovalPreparation.Ok(request.Scope.ScopeNodeIds, await FingerprintAsync(parameters, ct), summary,
-            JsonSerializer.SerializeToElement(new[] { new { label = "Nombre", value = DisplayText.Clean(request.Name) } }));
+            AiText.Of(("Nombre", request.Name)));
     }
 
     public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)

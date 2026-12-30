@@ -135,12 +135,13 @@ export class AppDialogs {
    */
   async open<R, D = unknown>(
     component: ComponentType<unknown>,
-    options: { data?: D; labelledBy: string; role?: 'alertdialog' },
+    options: { data?: D; labelledBy: string; describedBy?: string; role?: 'alertdialog' },
   ): Promise<R | undefined> {
     const ref = this.dialog.open<R>(component, {
       data: options.data,
       role: options.role ?? 'dialog',
       ariaLabelledBy: options.labelledBy,
+      ariaDescribedBy: options.describedBy,
       autoFocus: 'first-tabbable',
       restoreFocus: true,
     });

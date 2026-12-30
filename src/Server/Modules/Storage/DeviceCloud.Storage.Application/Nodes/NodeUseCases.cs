@@ -35,6 +35,9 @@ public static class NodeErrorCodes
     public const string ZipTooLarge = "zip_too_large";
     public const string ZipScanLimitExceeded = "zip_scan_limit_exceeded";
     public const string TooManyZipDownloads = "too_many_zip_downloads";
+    public const string NotText = "not_text";
+    public const string OffsetOutOfRange = "offset_out_of_range";
+    public const string VersionChanged = "version_changed";
 }
 
 public class NodeException(string code, string? message = null) : Exception(message ?? code)

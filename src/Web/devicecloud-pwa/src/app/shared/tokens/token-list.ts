@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { TokenSummary } from '../../shared/api/token-api';
 import { TOKEN_ACTION_LABELS, TOKEN_KIND_LABELS } from './token-form-rules';
+import { untrustedText } from '../ui/untrusted-text';
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -30,7 +31,7 @@ export function tokenPrefix(token: TokenSummary): string {
         @for (token of tokens(); track token.id) {
           <li class="dc-card" data-testid="token-row">
             <div class="flex flex-wrap items-center gap-3">
-              <h3 class="text-lg font-semibold" [id]="'token-name-' + token.id">{{ token.name }}</h3>
+              <h3 class="text-lg font-semibold" [id]="'token-name-' + token.id">{{ clean(token.name) }}</h3>
               <span [class]="stateClass(token)" data-testid="token-status">{{ state(token) }}</span>
               @if (token.kind === 'ai' && token.requireOutOfBandApproval) {
                 <span i18n class="dc-badge border-blue-700 text-blue-900 dark:border-blue-400 dark:text-blue-200" data-testid="token-approval">Aprobación fuera de banda</span>
@@ -77,6 +78,9 @@ export function tokenPrefix(token: TokenSummary): string {
   `,
 })
 export class TokenList {
+  /** An AI may have written the name. */
+  protected readonly clean = (name: string) => untrustedText(name, Infinity);
+
   protected readonly never = $localize`Nunca`;
   readonly tokens = input.required<readonly TokenSummary[]>();
   readonly busy = input(false);

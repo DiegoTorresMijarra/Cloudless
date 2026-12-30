@@ -216,4 +216,10 @@ describe('ConnectionsPage (/account/connections, issue 0294)', () => {
     expect(text(rows()[0])).toContain('Sin usar todavía');
     expect(text(rows()[0])).toContain('Ya no existe');
   });
+
+  it('paints no host line for a client without a redirect address', async () => {
+    await flushList(connection({ client: { clientId: 'c-1', displayName: 'cli-ia', redirectHost: '' } }));
+
+    expect([...rows()[0].querySelectorAll('p')].filter((paragraph) => !text(paragraph).trim())).toEqual([]);
+  });
 });

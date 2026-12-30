@@ -107,6 +107,9 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         return new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode());
     }
 
+    public Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult(new ApprovalCounts(0, 0));
+
     public Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct)
     {
         var key = $"approvals:owner:{ownerUserId:N}";

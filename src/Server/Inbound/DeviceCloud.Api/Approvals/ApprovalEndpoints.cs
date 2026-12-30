@@ -25,6 +25,26 @@ public static class ApprovalEndpoints
 {
     public static IEndpointRouteBuilder MapApprovalEndpoints(this IEndpointRouteBuilder routes)
     {
+        routes.MapGet("/api/approvals", async (HttpContext http, ListApprovals list, string? status, string? scope, string? cursor, CancellationToken ct) =>
+        {
+            var result = await list.ExecuteAsync(Principal(http), status, scope, cursor, Address(http), ct);
+            return result.Code is null ? Results.Ok(result.Value) : Problem(result.Code);
+        }).RequireInteractiveSession("approvals.read");
+
+        routes.MapGet("/api/approvals/summary", async (HttpContext http, GetApprovalSummaryCount summary, CancellationToken ct) =>
+        {
+            var result = await summary.ExecuteAsync(Principal(http), ct);
+            return result.Code is null ? Results.Ok(result.Value) : Problem(result.Code);
+        }).RequireInteractiveSession("approvals.read");
+
+        routes.MapGet("/api/approvals/{id:guid}", async (Guid id, HttpContext http, GetApproval get, CancellationToken ct) =>
+        {
+            var result = await get.ExecuteAsync(Principal(http), id, Address(http), ct);
+            if (result.Value is not { } detail) return Problem(result.Code!);
+            http.Response.Headers.ETag = $"\"{detail.Version}\"";
+            return Results.Ok(detail);
+        }).RequireInteractiveSession("approvals.read");
+
         routes.MapPost("/api/approvals/{id:guid}/approve", async (Guid id, ApproveBody body, HttpContext http, ApproveRequest useCase, CancellationToken ct) =>
             {
                 var result = await useCase.ExecuteAsync(Principal(http), id, IfMatch(http), body.ParamsHash, body.ViewHash, Address(http), ct);
@@ -76,7 +96,7 @@ public static class ApprovalEndpoints
     internal static int StatusOf(string code) => code switch
     {
         ApprovalErrorCodes.NotFound => StatusCodes.Status404NotFound,
-        ApprovalErrorCodes.OwnerOnly or ApprovalErrorCodes.InteractiveSessionRequired => StatusCodes.Status403Forbidden,
+        ApprovalErrorCodes.OwnerOnly or ApprovalErrorCodes.SuperadminRequired or ApprovalErrorCodes.InteractiveSessionRequired => StatusCodes.Status403Forbidden,
         ApprovalErrorCodes.ParamsMismatch or ApprovalErrorCodes.Stale or ApprovalErrorCodes.NotPending or ApprovalErrorCodes.Expired
             => StatusCodes.Status409Conflict,
         ApprovalErrorCodes.VersionMismatch => StatusCodes.Status412PreconditionFailed,

@@ -72,7 +72,27 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
     public static void Set(ApprovalRequest request, string property, object value) =>
         typeof(ApprovalRequest).GetProperty(property)!.SetValue(request, value);
 
-    public Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct) => throw new NotSupportedException();
+    public List<ApprovalQuery> Queries { get; } = [];
+
+    // Newest first, as the real one; its cursor is the same type.
+    public Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct)
+    {
+        Queries.Add(query);
+        var items = Items.Where(x => query.OwnerUserId is null || x.OwnerUserId == query.OwnerUserId)
+            .Where(x => query.Status is null || (query.AsOf is { } now && x.Status == ApprovalStatus.Pending && x.IsExpired(now)
+                ? ApprovalStatus.Expired : x.Status) == query.Status)
+            .Where(x => query.After is null || x.CreatedAt < query.After.CreatedAt)
+            .OrderByDescending(x => x.CreatedAt).Take(query.Limit + 1).ToList();
+        if (items.Count <= query.Limit) return Task.FromResult(new ApprovalPage(items, null));
+        items.RemoveAt(query.Limit);
+        return Task.FromResult(new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode()));
+    }
+
+    public Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult(new ApprovalCounts(
+            Items.Count(x => x.OwnerUserId == ownerUserId && x.Status == ApprovalStatus.Pending && !x.IsExpired(now)),
+            Items.Count(x => x.OwnerUserId == ownerUserId && x.Status == ApprovalStatus.Rejected && x.DecidedBySuperadmin
+                             && x.OwnerAcknowledgedAt is null)));
     public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => throw new NotSupportedException();

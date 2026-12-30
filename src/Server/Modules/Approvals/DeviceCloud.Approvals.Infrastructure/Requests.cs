@@ -35,6 +35,10 @@ public static class ApprovalsUseCases
         services.AddScoped<IApprovalsFacade, RequestApproval>();
         services.AddScoped<ApproveRequest>();
         services.AddScoped<RejectRequest>();
+        services.AddScoped<ListApprovals>();
+        services.AddScoped<GetApprovalSummaryCount>();
+        services.AddScoped<GetApproval>();
+        services.TryAddSingleton<IApprovalCursorProtector, DataProtectionApprovalCursors>();
         services.AddSingleton(new ApprovalsInstance(Guid.CreateVersion7()));
         return services;
     }

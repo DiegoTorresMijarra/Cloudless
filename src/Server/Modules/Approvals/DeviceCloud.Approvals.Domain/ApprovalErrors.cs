@@ -17,6 +17,9 @@ public static class ApprovalErrorCodes
 
     /// <summary>Cancellation reason and failure code of a request whose credential is no longer valid (section 2.2).</summary>
     public const string RequesterRevoked = "requester_revoked";
+    public const string SuperadminRequired = "superadmin_required";
+    public const string InvalidQuery = "invalid_query";
+    public const string InvalidCursor = "invalid_cursor";
 }
 
 /// <summary>A decision on a request that is not <c>Pending</c>. The request does not change.</summary>

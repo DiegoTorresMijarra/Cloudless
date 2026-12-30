@@ -46,7 +46,10 @@ public sealed record EvaluationInput
 
 public enum AccessBasis { Owner, Superadmin, AdminAssignment, Acl }
 
-public enum AccessDenialReason { SensitiveActionNotAllowed, OutOfTokenScope, OutOfDeviceReach, NoAce, DeniedByAce, NotGrantedByAce }
+public enum AccessDenialReason { SensitiveActionNotAllowed, OutOfTokenScope,
+
+    /// <summary>Step 3.2 for an OAuthClient Session: the action or the Node is outside the grant (authorization.md 16.1).</summary>
+    OutOfClientGrant, OutOfDeviceReach, NoAce, DeniedByAce, NotGrantedByAce }
 
 public enum DecidedBy { None, Individual, Groups }
 

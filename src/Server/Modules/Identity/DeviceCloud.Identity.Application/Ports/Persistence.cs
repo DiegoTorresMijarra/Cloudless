@@ -89,7 +89,10 @@ public interface IUserLockoutStore
 }
 
 /// <summary>What <see cref="IUserDeactivationStore.SaveDeactivationAsync"/> revoked, to publish one event per credential after the commit.</summary>
-public sealed record UserDeactivationOutcome(IReadOnlyList<DeviceId> RevokedDevices, IReadOnlyList<TokenId> RevokedTokens);
+public sealed record UserDeactivationOutcome(IReadOnlyList<DeviceId> RevokedDevices, IReadOnlyList<TokenId> RevokedTokens)
+{
+    public IReadOnlyList<ClientGrantId> RevokedGrants { get; init; } = [];
+}
 
 /// <summary>The deactivation of a user as one transaction of the module (identity.md 6.9, issue 0033).</summary>
 public interface IUserDeactivationStore
@@ -227,4 +230,30 @@ public interface IIdentityMaintenanceLock
 {
     /// <summary>Null when another pass holds it; disposing the result releases it.</summary>
     Task<IAsyncDisposable?> TryAcquireAsync(CancellationToken ct);
+}
+
+/// <summary>Grants of third-party clients (identity.md 15.1). Every read is fresh: a change applies to the next request.</summary>
+public interface IClientGrantRepository
+{
+    Task<ClientGrant?> GetAsync(ClientGrantId id, CancellationToken ct);
+
+    /// <summary>The live grant of the pair, if any: there is at most one.</summary>
+    Task<ClientGrant?> GetActiveAsync(UserId userId, string clientId, CancellationToken ct);
+
+    Task<IReadOnlyList<ClientGrant>> ListActiveByUserAsync(UserId userId, CancellationToken ct);
+    Task<IReadOnlyList<ClientGrant>> ListActiveByClientAsync(string clientId, CancellationToken ct);
+
+    /// <summary>False when the pair already has a live grant (the unique index decides a race).</summary>
+    Task<bool> AddAsync(ClientGrant grant, CancellationToken ct);
+
+    /// <summary>False when the stored version is not <paramref name="expectedVersion"/> or the grant was revoked meanwhile.</summary>
+    Task<bool> UpdateIfVersionAsync(ClientGrant grant, int expectedVersion, CancellationToken ct);
+
+    /// <summary>False when it was already revoked.</summary>
+    Task<bool> RevokeAsync(ClientGrantId id, UserId by, DateTimeOffset now, CancellationToken ct);
+
+    Task MarkRevocationAuditedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Writes LastUsedAt at most once per minute.</summary>
+    Task TouchLastUsedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct);
 }

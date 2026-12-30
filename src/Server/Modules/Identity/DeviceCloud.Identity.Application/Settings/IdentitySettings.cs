@@ -34,6 +34,8 @@ public sealed record IdentitySettingsSnapshot
     public int AccountLockoutThresholdInternet { get; init; } = 50;
     public TimeSpan ApiTokenMaxLifetime { get; init; } = TimeSpan.FromDays(365);
 
+    public int ClientGrantMaxNodes { get; init; } = 50;
+
     /// <summary><c>Identity:Reauthentication:ProofLifetime</c> (identity.md 15.7).</summary>
     public TimeSpan ReauthenticationProofLifetime { get; init; } = TimeSpan.FromMinutes(5);
 

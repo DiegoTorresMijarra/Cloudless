@@ -936,7 +936,8 @@ Sin acciones nuevas: el inicio de sesión desde la app se audita como cualquier 
 ```
 ClientGrant(Id, UserId, ClientId, ScopeNodeIds uuid[], ScopeActions text[], GrantedScopes text[],
             RequireOutOfBandApproval bool,
-            CreatedAt, UpdatedAt, LastUsedAt?, RevokedAt?, RevokedByUserId?, Version int)
+            CreatedAt, UpdatedAt, LastUsedAt?, RevokedAt?, RevokedByUserId?, RevocationAuditedAt?, Version int)
+     -- RevocationAuditedAt: la revocación ya se auditó y publicó; sin él, el reintento los repone (0259)
      -- GrantedScopes: scopes OAuth consentidos; pedir cualquier otro exige consentir de nuevo (N2)
      -- RequireOutOfBandApproval: «exigir aprobación fuera de banda» (U3); se elige en el consentimiento, false por defecto
      -- como mucho una vigente (RevokedAt null) por (UserId, ClientId): índice único parcial
@@ -947,9 +948,10 @@ ClientGrant(Id, UserId, ClientId, ScopeNodeIds uuid[], ScopeActions text[], Gran
 - Reglas: las mismas que un Token de IA ([§2.3](#23-reglas-de-dominio) y [Q24](../research/05-preguntas-resueltas.md#q24)): cada Nodo existe y está activo (`invalid_scope`) y el usuario tiene `token.issue` sobre él (`node_action_denied`), con `ITokenScopeValidator` (0088); sin caducidad propia: la limita la Sesión (`PwaRefreshLifetime`, deslizante) **(decisión local)**. Como mucho `Identity:ClientGrantMaxNodes` (50, **propuesta local**) Nodos.
 - **Toda Sesión `OAuthClient` de un cliente de terceros va ligada a una concesión vigente** (claim `dc_grant` y propiedad de la autorización de OpenIddict). Se aplica también a los clientes que solo piden `dc.api`: toda conexión OAuth de terceros elige su alcance en el consentimiento (**decisión del usuario U6, 2026-11-11**, revisión del PR #18; resuelve [Q115](../research/05-preguntas-resueltas.md#q115)).
 - **Migración**: al desplegar E8, una migración revoca las Sesiones `OAuthClient` de clientes de terceros que no tengan concesión (las de E1); sus refresh tokens fallan con `invalid_grant` y el cliente vuelve a pedir consentimiento, ya con la selección de alcance. Se audita `identity.session.revoked` agregado con `Details.reason = grant_migration` (0259).
-- Puerto nuevo `IClientGrantRepository` (`GetActiveAsync(userId, clientId)`, `GetAsync(id)`, `ListActiveByUserAsync`, `AddAsync`, `UpdateIfVersionAsync`, `RevokeAsync`, `RevokeAllByClientAsync`, `RevokeAllByUserAsync`), en el esquema `identity`.
-- `ValidateSessionAsync` (tabla de [§6.5](#65-sesiones-y-refresh-rotatorio-con-detección-de-reutilización)) añade a la fila `OAuthClient`: **concesión vigente** con el id de `dc_grant`, del mismo usuario y cliente. Si no, la Sesión se revoca (`400 invalid_grant` al refrescar, `401` en la API). Devuelve el alcance actual en el `SessionSubject` (`GrantScope`). `LastUsedAt` de la concesión se actualiza como mucho una vez por minuto.
-- **Revocar** una concesión revoca las Sesiones de ese usuario con ese cliente (`RevokeSessionsAsync` con filtro usuario + cliente). **Cambiar** su alcance no revoca nada: se aplica en la petición siguiente, porque el alcance se lee de la base de datos.
+- **Vuelta atrás**: volver al binario anterior exige revocar antes las Sesiones `OAuthClient`, porque ese binario ignora `dc_grant` y las dejaría sin límite.
+- Puerto nuevo `IClientGrantRepository` (`GetActiveAsync(userId, clientId)`, `GetAsync(id)`, `ListActiveByUserAsync`, `ListActiveByClientAsync`, `AddAsync`, `UpdateIfVersionAsync`, `RevokeAsync`, `MarkRevocationAuditedAsync`, `TouchLastUsedAsync`), en el esquema `identity` (tabla `client_grants`). La desactivación de un usuario revoca sus concesiones dentro de la transacción de §6.9; deshabilitar un cliente las revoca una a una (0259).
+- `ValidateSessionAsync` (tabla de [§6.5](#65-sesiones-y-refresh-rotatorio-con-detección-de-reutilización)) añade a la fila `OAuthClient`: **concesión vigente** con el id de `dc_grant`, del mismo usuario y cliente. Si no, la Sesión se revoca (`400 invalid_grant` al refrescar, `401` en la API). Devuelve el alcance actual junto al `SessionSubject` (`SessionGrant`: id, alcance y aprobación fuera de banda); `SessionSubject.GrantId` lleva el `dc_grant` recibido. `LastUsedAt` de la concesión se actualiza como mucho una vez por minuto.
+- **Revocar** una concesión revoca las Sesiones que llevan su id (`dc_grant`), no todas las del par usuario y cliente: volver a conceder no deja vivas las viejas ni cierra la nueva. **Cambiar** su alcance no revoca nada: se aplica en la petición siguiente, porque el alcance se lee de la base de datos.
 - Desactivar el usuario (§6.9) revoca sus concesiones; deshabilitar el cliente (§6.8) revoca las de ese cliente.
 
 ### 15.2 Consentimiento con selección de alcance

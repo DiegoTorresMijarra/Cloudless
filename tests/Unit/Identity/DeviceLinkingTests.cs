@@ -137,7 +137,7 @@ public sealed class DeviceLinkingTests
         return result.Code!;
     }
 
-    private ValidateSession Validator() => new(_users, _devices);
+    private ValidateSession Validator() => new(_users, _devices, new FakeClientGrants(), _clock);
 
     private Task<GrantDecision> RedeemAsync(string? code, string? name = "Portátil", string? platform = "linux") =>
         Redeemer().ExecuteAsync(new DeviceLinkRedemption(code, name, platform, Agent, "198.51.100.4"), CancellationToken.None);

@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Host.Settings;
 using DeviceCloud.Jobs.Maintenance;
 using System.Reflection;
@@ -89,6 +90,17 @@ public static class IdentityHostExtensions
     }
 
     /// <summary>
+    /// <c>grant_migration</c> (issue 0259). Called after <c>AddAuditModule</c>: hosted services start in registration order, and it needs
+    /// the <c>oidc_*</c> migrations and the audit ones, because it writes an audit entry.
+    /// </summary>
+    public static WebApplicationBuilder AddClientGrantMigration(this WebApplicationBuilder builder)
+    {
+        if (builder.Services.Any(d => d.ServiceType == typeof(IIdentitySettings)) && builder.Configuration.GetValue(ApplyMigrationsKey, true))
+            builder.Services.AddHostedService<ClientGrantMigrationHostedService>();
+        return builder;
+    }
+
+    /// <summary>
     /// <c>UseRateLimiter</c>, plus the release of the limiters of the middleware when the application stops. The middleware creates them in its
     /// constructor with a replenishment timer that nobody disposes, and the static timer queue then keeps the whole host alive (its service
     /// provider, the Npgsql pools): a process that starts hosts one after another, such as a test suite, runs out of memory.
@@ -171,6 +183,18 @@ internal sealed class InstallationCodeHostedService(
 internal sealed class IdentityMigrationHostedService(IdentityMigrator migrator) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken) => migrator.MigrateAsync(cancellationToken);
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary><c>grant_migration</c>: third-party Sessions issued before grants existed are closed before the Host serves.</summary>
+internal sealed class ClientGrantMigrationHostedService(IServiceScopeFactory scopes) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<RevokeSessionsWithoutGrant>().ExecuteAsync(cancellationToken);
+    }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

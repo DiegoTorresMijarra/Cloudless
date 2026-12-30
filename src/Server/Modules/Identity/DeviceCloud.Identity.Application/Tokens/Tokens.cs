@@ -12,7 +12,10 @@ namespace DeviceCloud.Identity.Application.Tokens;
 
 /// <param name="Kind"><c>api_key</c> or <c>ai</c>.</param>
 public sealed record IssueTokenCommand(Guid ActorUserId, string? Name, string? Kind, IReadOnlyList<string>? ScopeNodeIds,
-    IReadOnlyList<string>? ScopeActions, DateTimeOffset? ExpiresAt, string? SourceAddress);
+    IReadOnlyList<string>? ScopeActions, DateTimeOffset? ExpiresAt, string? SourceAddress)
+{
+    public bool? RequireOutOfBandApproval { get; init; }
+}
 
 /// <summary>The issued Token. <see cref="Secret"/> is the complete token and exists only in this result.</summary>
 public sealed record IssuedToken(Guid Id, string Name, string Kind, string Prefix, string Secret, IReadOnlyList<Guid> ScopeNodeIds,
@@ -65,7 +68,8 @@ public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecre
         try
         {
             token = Token.Issue(TokenId.New(), actor.Id, kind, command.Name ?? "", generated.Prefix, generated.Hash,
-                Domain.TokenScope.Create(nodes, command.ScopeActions ?? []), now, command.ExpiresAt, settings.Current.ApiTokenMaxLifetime);
+                Domain.TokenScope.Create(nodes, command.ScopeActions ?? []), now, command.ExpiresAt, settings.Current.ApiTokenMaxLifetime,
+                command.RequireOutOfBandApproval);
         }
         catch (IdentityDomainException e)
         {
@@ -160,7 +164,12 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
         }
 
         return new CurrentPrincipal(PrincipalType.Token, token.Id.Value, owner.Id.Value, UserManagementSupport.ToContracts(owner.Role),
-            new Contracts.TokenScope(token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)]), null, null);
+            new Contracts.TokenScope(token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)]), null, null)
+        {
+            TokenKind = token.Kind == TokenKind.Ai ? TokenCredentialKind.Ai : TokenCredentialKind.ApiKey,
+            CredentialExpiresAt = token.ExpiresAt,
+            RequireOutOfBandApproval = token.RequireOutOfBandApproval,
+        };
     }
 
     private static CurrentPrincipal? Reject(string reason)

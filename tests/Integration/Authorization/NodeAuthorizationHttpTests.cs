@@ -200,6 +200,8 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
         await using var host = await StartAsync();
         var owner = Guid.NewGuid();
         var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        await host.MintAsync("pwa", owner);
+        await host.SeedGrantAsync(owner, OidcTestHost.MinterClient, tree.Root);
         var bearer = await host.MintAsync("oauth_client", owner);
 
         var denied = await CallAsync(host, bearer, action, tree.Folder);
@@ -417,6 +419,7 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
         var device = Guid.NewGuid();
         var tree = await SeedTreeAsync(host, owner, device);
         var deviceBearer = await host.MintAsync("device", owner, device);
+        await host.SeedGrantAsync(owner, OidcTestHost.MinterClient, tree.Root);
         var oauthBearer = await host.MintAsync("oauth_client", owner);
 
         Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, deviceBearer, "write", tree.DeviceRoot)).StatusCode);

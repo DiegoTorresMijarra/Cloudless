@@ -28,6 +28,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<DeviceLinkCode> DeviceLinkCodes => Set<DeviceLinkCode>();
     public DbSet<ReauthenticationProof> ReauthenticationProofs => Set<ReauthenticationProof>();
+    public DbSet<ClientGrant> ClientGrants => Set<ClientGrant>();
     public DbSet<Token> Tokens => Set<Token>();
     public DbSet<PasswordResetNotice> PasswordResetNotices => Set<PasswordResetNotice>();
 
@@ -155,6 +156,27 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.HasOne<User>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(p => p.ProofHash).IsUnique().HasDatabaseName("ux_reauthentication_proofs_proof_hash");
             b.HasIndex(p => new { p.UserId, p.CreatedAt });
+        });
+
+        modelBuilder.Entity<ClientGrant>(b =>
+        {
+            b.ToTable("client_grants");
+            b.HasKey(g => g.Id);
+            b.Property(g => g.Id).HasConversion(v => v.Value, v => new ClientGrantId(v)).ValueGeneratedNever();
+            b.Property(g => g.UserId).HasConversion(Converters.UserId);
+            b.Property(g => g.ClientId).HasMaxLength(100);
+            b.Property(g => g.RevokedByUserId).HasConversion(Converters.UserId);
+            b.Property(g => g.Version).IsConcurrencyToken();
+            b.PrimitiveCollection(g => g.GrantedScopes).HasColumnType("text[]");
+            b.ComplexProperty(g => g.Scope, s =>
+            {
+                s.Property(x => x.ScopeNodeIds).HasColumnName("ScopeNodeIds").HasColumnType("uuid[]");
+                s.PrimitiveCollection(x => x.ScopeActions).HasColumnName("ScopeActions").HasColumnType("text[]")
+                    .ElementType().HasConversion(Converters.ScopeAction);
+            });
+            b.HasOne<User>().WithMany().HasForeignKey(g => g.UserId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(g => new { g.UserId, g.ClientId }).IsUnique().HasFilter("\"RevokedAt\" IS NULL").HasDatabaseName("ux_client_grants_live");
+            b.HasIndex(g => g.ClientId);
         });
 
         modelBuilder.Entity<Token>(b =>

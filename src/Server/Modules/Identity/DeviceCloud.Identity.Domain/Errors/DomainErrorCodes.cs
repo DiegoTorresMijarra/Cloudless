@@ -26,6 +26,7 @@ public static class DomainErrorCodes
     public const string DeviceNotRelinkRequired = "device_not_relink_required";
     public const string ForbiddenScopeAction = "forbidden_scope_action";
     public const string InvalidScope = "invalid_scope";
+    public const string GrantScopeRequired = "grant_scope_required";
     public const string ExpirationRequired = "expiration_required";
     public const string ExpirationTooLong = "expiration_too_long";
     public const string InvalidTokenName = "invalid_token_name";

@@ -28,7 +28,20 @@ public sealed class AuthorizationService(
 {
     private readonly AccessFactsReader facts = new(storage, identity, acls, groups, assignments, unitOfWork, settings, cache);
 
-    private sealed record DecisionKey(PrincipalType Type, Guid PrincipalId, Guid? SessionId, string Action, Guid NodeId);
+    /// <summary>A client grant changes what a principal reaches, so it is part of the key: two grants never share a decision.</summary>
+    private sealed record DecisionKey(PrincipalType Type, Guid PrincipalId, Guid? SessionId, SessionKind? SessionKind, Guid? GrantId, string Action, Guid NodeId);
+
+    private static DecisionKey KeyOf(CurrentPrincipal p, string action, Guid nodeId) =>
+        new(p.Type, p.PrincipalId, p.SessionId, p.SessionKind, p.GrantId, action, nodeId);
+
+    /// <summary>
+    /// The scope or reach filter again, over the path the ACEs were read with: a move between the two reads would otherwise pair the filter of the
+    /// old path with the ACL of the new one.
+    /// </summary>
+    private static EvaluationInput FilterOver(AccessFactsReader.PrincipalShape shape, EvaluationInput input, IReadOnlyList<Guid> path, IReadOnlySet<Guid> roots) =>
+        shape.IsScoped ? input with { InTokenScope = path.Any(roots.Contains) }
+        : shape.IsDevice ? input with { InDeviceReach = path.Any(roots.Contains) }
+        : input;
 
     public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct)
     {
@@ -36,7 +49,7 @@ public sealed class AuthorizationService(
         if (!NodeActionCatalog.TryParse(action, out var flag))
             throw new ArgumentException($"'{action}' is not an action of the catalogue (ADR-0007).", nameof(action));
 
-        return cache.GetOrAddAsync("decision", new DecisionKey(principal.Type, principal.PrincipalId, principal.SessionId, action, nodeId),
+        return cache.GetOrAddAsync("decision", KeyOf(principal, action, nodeId),
             () => DecideAsync(principal, action, flag, nodeId, ct));
     }
 
@@ -55,11 +68,13 @@ public sealed class AuthorizationService(
         var shape = AccessFactsReader.ShapeOf(principal, location);
         var input = shape.Input;
         var reachable = true;
-        if (shape.IsToken)
+        HashSet<Guid> filterRoots = [];
+        if (shape.IsScoped)
         {
             var scope = principal.Scope;
             var scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
-            reachable = scopeActions != NodeActions.None && await storage.IsInSubtreeAsync(nodeId, scope!.ScopeNodeIds.ToArray(), ct);
+            filterRoots = scope?.ScopeNodeIds.ToHashSet() ?? [];
+            reachable = scopeActions != NodeActions.None && await storage.IsInSubtreeAsync(nodeId, filterRoots.ToArray(), ct);
             input = input with { TokenScopeActions = scopeActions, InTokenScope = reachable };
         }
         else if (shape.IsDevice)
@@ -67,16 +82,17 @@ public sealed class AuthorizationService(
             var roots = (await storage.ListDeviceRootIdsAsync(principal.PrincipalId, ct)).ToHashSet();
             foreach (var contributor in reachContributors)
                 roots.UnionWith(await contributor.GetReachRootsAsync(principal.PrincipalId, ct));
+            filterRoots = roots;
             reachable = roots.Count > 0 && await storage.IsInSubtreeAsync(nodeId, roots.ToArray(), ct);
             input = input with { InDeviceReach = reachable };
         }
 
-        // Outside the Token scope or the Device reach the filters already answer every action: no ACL fact is worth reading.
+        // Outside the Token or grant scope or the Device reach the filters already answer every action: no ACL fact is worth reading.
         if (!reachable)
             return Allowed(AccessEvaluator.EvaluateAll(input));
 
         var pwa = await facts.ReadPwaFactsAsync(shape with { Input = input }, location, nodeId, useCache: true, ct);
-        var results = AccessEvaluator.EvaluateAll(pwa.Input);
+        var results = AccessEvaluator.EvaluateAll(FilterOver(shape, pwa.Input, pwa.Ancestors, filterRoots));
         if (results.Values.Any(r => r is EvaluationResult.Allowed { Basis: AccessBasis.AdminAssignment }))
             await AuditAdminAccessAsync(principal, DeviceCloud.Authorization.Contracts.NodeActions.Read, nodeId, location.SpaceId, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
         return Allowed(results);
@@ -110,7 +126,7 @@ public sealed class AuthorizationService(
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> paths = new Dictionary<Guid, IReadOnlyList<Guid>>();
         HashSet<Guid> tokenRoots = [], deviceRoots = [];
         var scopeActions = NodeActions.None;
-        if (first is { IsToken: true } && !sensitiveOutsidePwa)
+        if (first is { IsScoped: true } && !sensitiveOutsidePwa)
         {
             var scope = principal.Scope;
             scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
@@ -141,7 +157,7 @@ public sealed class AuthorizationService(
                 continue;
             }
 
-            if (shape.IsToken)
+            if (shape.IsScoped)
                 input = input with
                 {
                     TokenScopeActions = scopeActions,
@@ -152,21 +168,24 @@ public sealed class AuthorizationService(
 
             var early = AccessEvaluator.Evaluate(input);
             if (early is EvaluationResult.Allowed
-                || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfDeviceReach })
+                || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfClientGrant
+                    or AccessDenialReason.OutOfDeviceReach })
                 result[id] = await MapAsync(early, location, id, action, principal, null, ct);
             else
                 needFacts.Add((id, shape with { Input = input }, location));
         }
 
-        var read = await facts.ReadPwaFactsManyAsync(needFacts, ct);
+        var read = await facts.ReadPwaFactsManyAsync(needFacts, paths, ct);
         foreach (var (id, _, location) in needFacts)
         {
             var pwa = read[id];
-            result[id] = await MapAsync(AccessEvaluator.Evaluate(pwa.Input), location, id, action, principal, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
+            var shape = AccessFactsReader.ShapeOf(principal, location, flag);
+            var evaluation = AccessEvaluator.Evaluate(FilterOver(shape, pwa.Input, pwa.Ancestors, shape.IsScoped ? tokenRoots : deviceRoots));
+            result[id] = await MapAsync(evaluation, location, id, action, principal, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
         }
 
         foreach (var (id, decision) in result)
-            await cache.GetOrAddAsync("decision", new DecisionKey(principal.Type, principal.PrincipalId, principal.SessionId, action, id), () => Task.FromResult(decision));
+            await cache.GetOrAddAsync("decision", KeyOf(principal, action, id), () => Task.FromResult(decision));
         return result;
     }
 
@@ -182,19 +201,21 @@ public sealed class AuthorizationService(
         var shape = AccessFactsReader.ShapeOf(principal, location, flag);
         var (isToken, isDevice, session) = (shape.IsToken, shape.IsDevice, shape.Session);
         var input = shape.Input;
+        HashSet<Guid> filterRoots = [];
 
         // The sensitive actions never reach a Token, an OAuth client or a Device: no fact is worth reading.
         if ((isToken || session != AccessSessionKind.Pwa) && NodeActionCatalog.IsSensitive(flag))
             return await MapAsync(AccessEvaluator.Evaluate(input), location, nodeId, action, principal, null, ct);
 
-        if (isToken)
+        if (shape.IsScoped)
         {
             var scope = principal.Scope;
             var scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
+            filterRoots = scope?.ScopeNodeIds.ToHashSet() ?? [];
             input = input with
             {
                 TokenScopeActions = scopeActions,
-                InTokenScope = (scopeActions & flag) != 0 && await storage.IsInSubtreeAsync(nodeId, scope!.ScopeNodeIds.ToArray(), ct),
+                InTokenScope = (scopeActions & flag) != 0 && await storage.IsInSubtreeAsync(nodeId, filterRoots.ToArray(), ct),
             };
         }
         else if (isDevice)
@@ -203,18 +224,21 @@ public sealed class AuthorizationService(
             var roots = (await storage.ListDeviceRootIdsAsync(principal.PrincipalId, ct)).ToHashSet();
             foreach (var contributor in reachContributors)
                 roots.UnionWith(await contributor.GetReachRootsAsync(principal.PrincipalId, ct));
+            filterRoots = roots;
             input = input with { InDeviceReach = roots.Count > 0 && await storage.IsInSubtreeAsync(nodeId, roots.ToArray(), ct) };
         }
 
         // Without ACL facts the evaluator already answers the filters, the superadmin and the owner; only an ACL denial needs more.
         var early = AccessEvaluator.Evaluate(input);
         if (early is EvaluationResult.Allowed
-            || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfDeviceReach })
+            || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfClientGrant
+                or AccessDenialReason.OutOfDeviceReach })
             return await MapAsync(early, location, nodeId, action, principal, null, ct);
 
         var pwa = await facts.ReadPwaFactsAsync(shape with { Input = input }, location, nodeId, useCache: true, ct);
         // The assignment and the groups are read only for a user of the PWA; the evaluator ignores them for any other principal.
-        return await MapAsync(AccessEvaluator.Evaluate(pwa.Input), location, nodeId, action, principal, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
+        var evaluation = AccessEvaluator.Evaluate(FilterOver(shape, pwa.Input, pwa.Ancestors, filterRoots));
+        return await MapAsync(evaluation, location, nodeId, action, principal, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
     }
 
     private async Task<AuthorizationDecision> MapAsync(EvaluationResult result, NodeLocation location, Guid nodeId, string action,
@@ -233,6 +257,7 @@ public sealed class AuthorizationService(
                     AccessDenialReason.SensitiveActionNotAllowed => DenialReason.SensitiveActionNotAllowed,
                     AccessDenialReason.OutOfTokenScope => DenialReason.OutOfTokenScope,
                     AccessDenialReason.OutOfDeviceReach => DenialReason.OutOfDeviceReach,
+                    AccessDenialReason.OutOfClientGrant => DenialReason.OutOfClientGrant,
                     AccessDenialReason.NoAce => DenialReason.NoAce,
                     AccessDenialReason.DeniedByAce => DenialReason.DeniedByAce,
                     _ => DenialReason.NotGrantedByAce,

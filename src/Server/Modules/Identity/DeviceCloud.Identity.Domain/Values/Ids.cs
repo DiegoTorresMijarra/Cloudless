@@ -64,3 +64,9 @@ public readonly record struct ClientId
 
     public override string ToString() => Value;
 }
+
+public readonly record struct ClientGrantId(Guid Value)
+{
+    public static ClientGrantId New() => new(Guid.CreateVersion7());
+    public override string ToString() => Value.ToString();
+}

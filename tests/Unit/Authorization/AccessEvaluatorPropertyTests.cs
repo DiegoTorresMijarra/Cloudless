@@ -130,6 +130,11 @@ public class AccessEvaluatorPropertyTests
             return "D:OutOfTokenScope";
         }
 
+        if (i.Principal == PrincipalKind.User && i.Session == AccessSessionKind.OAuthClient && ((i.TokenScopeActions & action) == 0 || !i.InTokenScope))
+        {
+            return "D:OutOfClientGrant";
+        }
+
         if (i.Principal == PrincipalKind.User && i.Session == AccessSessionKind.Device && !i.InDeviceReach)
         {
             return "D:OutOfDeviceReach";
@@ -196,6 +201,16 @@ public class AccessEvaluatorPropertyTests
             var input = ToInput(s);
             var all = AccessEvaluator.EvaluateAll(input);
             return NodeActionCatalog.Singles.All(a => Describe(all[a]) == Oracle(input with { Action = a }));
+        });
+
+    [Fact]
+    public void An_OAuth_client_with_a_grant_decides_as_a_Token_with_the_same_scope() =>
+        Check(spec =>
+        {
+            var token = ToInput(spec) with { Principal = PrincipalKind.Token, Session = AccessSessionKind.OAuthClient };
+            var client = token with { Principal = PrincipalKind.User };
+            var expected = Describe(AccessEvaluator.Evaluate(token)).Replace("D:OutOfTokenScope", "D:OutOfClientGrant");
+            return Describe(AccessEvaluator.Evaluate(client)) == expected;
         });
 
     [Fact]

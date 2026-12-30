@@ -143,8 +143,10 @@ public sealed class UserDeactivationTests
         return user;
     }
 
+    private readonly FakeClientGrants _grants = new();
+
     private Task<UserCommandResult> Deactivate(User actor, Guid target) =>
-        new DeactivateUser(_users, _store, _provider, _events, _audit, _clock, _scope).ExecuteAsync(actor.Id.Value, target, Source, CancellationToken.None);
+        new DeactivateUser(_users, _store, _provider, _events, _audit, _clock, _scope, _grants).ExecuteAsync(actor.Id.Value, target, Source, CancellationToken.None);
 
     private Task<UserCommandResult> Reactivate(User actor, Guid target) =>
         new ReactivateUser(_users, _events, _audit, _clock, _scope).ExecuteAsync(actor.Id.Value, target, Source, CancellationToken.None);
@@ -157,6 +159,20 @@ public sealed class UserDeactivationTests
         Assert.Empty(_provider.Revocations);
         Assert.Empty(_events.Published);
         Assert.DoesNotContain(_audit.Records, r => r.Action == IdentityAuditActions.UserDeactivated);
+    }
+
+    // Issue 0259: the store revokes the grants with the user; the use case audits and publishes each one.
+    [Fact]
+    public async Task Deactivating_a_user_audits_and_publishes_each_revoked_grant()
+    {
+        var grant = _grants.Seed(_lucia.Id, new ClientId("cli-ia"), _clock.GetUtcNow());
+        _store.Outcome = new UserDeactivationOutcome([], []) { RevokedGrants = [grant.Id] };
+
+        Assert.True((await Deactivate(_root, _lucia.Id.Value)).Succeeded);
+
+        var record = Assert.Single(_audit.Records, r => r.Action == "identity.client_grant.revoked");
+        Assert.Equal((grant.Id.Value, "user_deactivated"), (record.TargetId!.Value, record.Details["reason"]));
+        Assert.Contains(new ClientGrantRevoked(grant.Id.Value, _lucia.Id.Value, "cli-ia"), _events.Published);
     }
 
     // Issue 0080: desactivar/reactivar solo asignados

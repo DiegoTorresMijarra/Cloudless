@@ -17,11 +17,13 @@ public sealed class OAuthClientManagementTests
 
     private readonly FakeIdentityProvider _provider = new();
     private readonly FakeAuditLog _audit = new();
+    private readonly FakeClientGrants _grants = new();
+    private readonly FakeGrantEvents _events = new();
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UnixEpoch);
 
     private RegisterOAuthClient Register() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock);
     private UpdateOAuthClient Update() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock);
-    private DisableOAuthClient Disable() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock);
+    private DisableOAuthClient Disable() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock, _grants, _events);
     private ListOAuthClients List() => new(_provider, new CheckGlobalRole(_audit, _clock));
 
     private static CurrentPrincipal Principal(ContractsRole role) =>
@@ -171,6 +173,22 @@ public sealed class OAuthClientManagementTests
         Assert.Equal(["identity.oauth_client.disabled", "identity.session.revoked"], AuditedActions);
         var revoked = Assert.Single(_audit.Records, r => r.Action == "identity.session.revoked");
         Assert.Equal(session.Value, revoked.TargetId);
+    }
+
+    [Fact]
+    public async Task Disabling_revokes_every_grant_of_the_client_and_publishes_it()
+    {
+        var client = _provider.AddThirdParty();
+        var ana = _grants.Seed(DeviceCloud.Identity.Domain.UserId.New(), client.ClientId, _clock.GetUtcNow());
+        var luis = _grants.Seed(DeviceCloud.Identity.Domain.UserId.New(), client.ClientId, _clock.GetUtcNow());
+
+        Assert.Null(await Disable().ExecuteAsync(Superadmin, "third", null, Ct));
+
+        Assert.True(ana.IsRevoked && luis.IsRevoked);
+        var revoked = _audit.Records.Where(r => r.Action == "identity.client_grant.revoked").ToArray();
+        Assert.Equal(["client_disabled", "client_disabled"], revoked.Select(r => r.Details["reason"]));
+        Assert.Equal(2, _events.Published.OfType<ClientGrantRevoked>().Count());
+        Assert.Single(_events.Published.OfType<OAuthClientDisabled>());
     }
 
     [Fact]

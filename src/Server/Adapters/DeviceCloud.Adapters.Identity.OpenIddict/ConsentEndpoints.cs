@@ -31,12 +31,12 @@ internal static class ConsentEndpoints
             return Results.Ok(new { client = result.Client, scopes = result.Scopes });
         });
 
-        endpoints.MapPost("/api/auth/consent", async (ConsentAnswer answer, HttpContext http, IIdentityGrantService grants,
+        endpoints.MapPost("/api/auth/consent", async (ConsentAnswer? answer, HttpContext http, IIdentityGrantService grants,
             GrantConsent grant) =>
         {
             if (await SignedInAsync(http, grants) is not { } user)
                 return Results.Unauthorized();
-            if (!http.Request.Headers.ContainsKey(AntiforgeryHeader) || answer.Approve is not { } approve)
+            if (!http.Request.Headers.ContainsKey(AntiforgeryHeader) || answer?.Approve is not { } approve)
                 return Problem(StatusCodes.Status400BadRequest, IdentityErrorCodes.ConsentRequestInvalid);
             var result = await grant.ExecuteAsync(user.UserId, user.SecurityStamp, answer.RequestId, approve, http.RequestAborted);
             if (result.ErrorCode is { } code)

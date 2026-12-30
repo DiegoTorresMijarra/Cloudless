@@ -8,6 +8,7 @@ using DeviceCloud.Audit.Infrastructure.Persistence;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
+using DeviceCloud.Identity.Infrastructure.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +20,7 @@ using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 namespace DeviceCloud.Integration.Tests.Identity;
 
 /// <summary>Issue 0032: third-party OAuth clients registered by hand, their consent and their Sessions, over HTTP with PostgreSQL.</summary>
-public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string Loopback = "http://127.0.0.1/callback";
     private const string LoopbackRequest = "http://127.0.0.1:51234/callback";
@@ -587,7 +588,7 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
         }
     }
 
-    private async Task<OidcTestHost> StartAsync(TimeProvider? clock = null)
+    private async Task<OidcTestHost> StartAsync(TimeProvider? clock = null, Microsoft.Extensions.Logging.ILoggerProvider? logs = null)
     {
         var database = _database = $"oauthclient_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -596,7 +597,7 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
             await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
             await create.ExecuteNonQueryAsync();
         }
-        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock,
+        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock, logProvider: logs,
             settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
     }
 
@@ -617,7 +618,19 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
     {
         var response = await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", new { displayName = name, redirectUris, allowedScopes = scopes }, admin);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await JsonAsync(response)).GetProperty("clientId").GetString()!;
+        var clientId = (await JsonAsync(response)).GetProperty("clientId").GetString()!;
+        await SeedGrantsAsync(host, clientId);
+        return clientId;
+    }
+
+    /// <summary>Until the consent creates the grant (issue 0260), every seeded user has one for the new client.</summary>
+    private static async Task SeedGrantsAsync(OidcTestHost host, string clientId)
+    {
+        List<Guid> users;
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+            users = [.. (await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Users.AsNoTracking().ToListAsync()).Select(u => u.Id.Value)];
+        foreach (var user in users)
+            await host.SeedGrantAsync(user, clientId);
     }
 
     private static async Task<List<JsonElement>> ListAsync(OidcTestHost host, string admin)

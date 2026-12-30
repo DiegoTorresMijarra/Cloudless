@@ -255,6 +255,92 @@ public sealed class AuthorizationServiceBehaviourTests
         Assert.Equal(6, rig.Storage.AncestorCalls);
     }
 
+    // ---- client grants (16.1) ----
+
+    private CurrentPrincipal Granted(string user, string folder, Guid? sessionId = null)
+    {
+        var id = _world.Named(user);
+        return new CurrentPrincipal(PrincipalType.User, id, id, _world.Roles[id], new TokenScope([_world[folder]], [ServiceActions.Read]), sessionId,
+            SessionKind.OAuthClient) { GrantId = Guid.NewGuid() };
+    }
+
+    [Fact]
+    public async Task Two_grants_of_the_same_user_do_not_share_cached_decisions()
+    {
+        var rig = new MemoryRig(_world);
+        var fotos = Granted("lucia", "Lucía/Fotos");
+        var docs = Granted("lucia", "Lucía/Docs");
+
+        AssertAllowed(await Decide(rig, fotos, ServiceActions.Read, _world["Lucía/Fotos"]));
+        AssertDenied(await Decide(rig, docs, ServiceActions.Read, _world["Lucía/Fotos"]), DenialReason.OutOfClientGrant);
+
+        // The batch leaves its decisions in the same cache.
+        await rig.Service.AuthorizeManyAsync(fotos, ServiceActions.Read, [_world["Lucía/Fotos/2026"]], Ct);
+        AssertDenied(await Decide(rig, docs, ServiceActions.Read, _world["Lucía/Fotos/2026"]), DenialReason.OutOfClientGrant);
+    }
+
+    /// <summary>
+    /// pablo reads Docs, not Fotos; the grant covers Fotos only. While the decision is being taken, <c>Fotos/2026</c> moves below Docs: the ACL is
+    /// read over the new path, so the grant has to be checked over that same path.
+    /// </summary>
+    private MemoryRig MovedOutOfTheGrant()
+    {
+        _world.Grant("Lucía/Docs", AcePrincipal.User(_world.Named("pablo")), Actions.Read);
+        var rig = new MemoryRig(_world);
+        rig.Storage.AfterAncestorRead = calls =>
+        {
+            if (calls == 1) _world.Reparent("Lucía/Fotos/2026", "Lucía/Docs");
+        };
+        return rig;
+    }
+
+    [Fact]
+    public async Task A_Node_moved_out_of_the_grant_during_the_decision_is_denied()
+    {
+        var rig = MovedOutOfTheGrant();
+
+        AssertDenied(await Decide(rig, Granted("pablo", "Lucía/Fotos"), ServiceActions.Read, _world["Lucía/Fotos/2026"]), DenialReason.OutOfClientGrant);
+    }
+
+    [Fact]
+    public async Task A_Node_moved_out_of_the_grant_during_a_batch_is_denied()
+    {
+        var rig = MovedOutOfTheGrant();
+        var node = _world["Lucía/Fotos/2026"];
+
+        var batch = await rig.Service.AuthorizeManyAsync(Granted("pablo", "Lucía/Fotos"), ServiceActions.Read, [node], Ct);
+
+        AssertDenied(batch[node], DenialReason.OutOfClientGrant);
+    }
+
+    [Fact]
+    public async Task A_Node_moved_out_of_the_grant_has_no_effective_actions()
+    {
+        var rig = MovedOutOfTheGrant();
+
+        Assert.Empty(await rig.Service.GetEffectiveActionsAsync(Granted("pablo", "Lucía/Fotos"), _world["Lucía/Fotos/2026"], Ct));
+    }
+
+    private sealed class Reach(Guid root) : IDeviceReachContributor
+    {
+        public Task<IReadOnlyCollection<Guid>> GetReachRootsAsync(Guid deviceId, CancellationToken ct) => Task.FromResult<IReadOnlyCollection<Guid>>([root]);
+    }
+
+    [Fact]
+    public async Task A_Node_moved_out_of_the_Device_reach_during_the_decision_is_denied()
+    {
+        _world.Grant("Lucía/Docs", AcePrincipal.User(_world.Named("pablo")), Actions.Read);
+        var rig = new MemoryRig(_world, contributors: new Reach(_world["Lucía/Fotos"]));
+        rig.Storage.AfterAncestorRead = calls =>
+        {
+            if (calls == 1) _world.Reparent("Lucía/Fotos/2026", "Lucía/Docs");
+        };
+        var user = _world.Named("pablo");
+        var device = new CurrentPrincipal(PrincipalType.Device, Guid.NewGuid(), user, _world.Roles[user], null, Guid.NewGuid(), SessionKind.Device);
+
+        AssertDenied(await Decide(rig, device, ServiceActions.Read, _world["Lucía/Fotos/2026"]), DenialReason.OutOfDeviceReach);
+    }
+
     // ---- per-request cache (5.5) ----
 
     [Fact]

@@ -125,6 +125,24 @@ public sealed class AuthorizationPerformanceTests(IdentityDatabaseFixture fixtur
                 manyQueries.Add(Interlocked.Read(ref queries));
             }
 
+            // Issue 0262: the same batch for an AI client session, limited by a grant over the root of the tree.
+            var client = principal with { SessionKind = SessionKind.OAuthClient, Scope = new TokenScope([spine[0]], [read, write]) };
+            var clientMs = new List<double>();
+            var clientQueries = new List<long>();
+            for (var i = 0; i < 30; i++)
+            {
+                var action = i % 2 == 0 ? read : write;
+                Interlocked.Exchange(ref queries, 0);
+                var sw = Stopwatch.StartNew();
+                await using var scope = host.Factory.Services.CreateAsyncScope();
+                var result = await scope.ServiceProvider.GetRequiredService<IAuthorizationQueries>().AuthorizeManyAsync(client, action, children, CancellationToken.None);
+                sw.Stop();
+                Assert.Equal(children.Count, result.Count);
+                Assert.Contains(result.Values, d => d is AuthorizationDecision.Allowed);
+                clientMs.Add(sw.Elapsed.TotalMilliseconds);
+                clientQueries.Add(Interlocked.Read(ref queries));
+            }
+
             Measuring.Value = false;
             // The fast batch is only worth something if it decides like the single evaluation (and is not vacuously empty or all-denied).
             await using (var scope = host.Factory.Services.CreateAsyncScope())
@@ -158,6 +176,8 @@ public sealed class AuthorizationPerformanceTests(IdentityDatabaseFixture fixtur
             var (m50, m95, m99) = Percentiles(manyMs);
             var line = $"PERF AuthorizeAsync ms p50={s50:F2} p95={s95:F2} p99={s99:F2} maxQueries={singleQueries.Max()} avg={singleQueries.Average():F2}; " +
                        $"Many(500) ms p50={m50:F2} p95={m95:F2} p99={m99:F2} maxQueries={manyQueries.Max()}; setup={setup.Elapsed.TotalSeconds:F1}s";
+            var (c50, c95, c99) = Percentiles(clientMs);
+            line += $"; Many(500, OAuth client) ms p50={c50:F2} p95={c95:F2} p99={c99:F2} maxQueries={clientQueries.Max()}";
             output.WriteLine(line);
             Console.WriteLine(line);
 
@@ -166,6 +186,8 @@ public sealed class AuthorizationPerformanceTests(IdentityDatabaseFixture fixtur
             Assert.True(m95 <= 100, $"AuthorizeManyAsync(500) p95 {m95:F2} ms > 100 ms. {line}");
             Assert.True(singleQueries.Max() <= 6, $"AuthorizeAsync used {singleQueries.Max()} queries (> 6). {line}");
             Assert.True(manyQueries.Max() <= 6, $"AuthorizeManyAsync used {manyQueries.Max()} queries (> 6). {line}");
+            Assert.True(c95 <= 100, $"AuthorizeManyAsync(500) of an OAuth client p95 {c95:F2} ms > 100 ms. {line}");
+            Assert.True(clientQueries.Max() <= 6, $"AuthorizeManyAsync of an OAuth client used {clientQueries.Max()} queries (> 6). {line}");
         }
         finally
         {

@@ -36,12 +36,30 @@ public class RequestApprovalTests(ApprovalsDatabaseFixture fixture) : IClassFixt
         Assert.Equal(1L, await database.ScalarAsync<long>("SELECT count(*) FROM approvals.approval_requests"));
     }
 
+    [Fact]
+    public async Task Three_at_once_over_an_operation_limit_of_two_leave_two()
+    {
+        await using var database = await fixture.CreateAsync();
+        var results = await RaceAsync(database, new ApprovalsSettingsSnapshot(), new GateOperation(3, 2),
+            """{"x":1}""", """{"x":2}""", """{"x":3}""");
+
+        Assert.Equal(2, results.OfType<RequestApprovalResult.Created>().Count());
+        Assert.Equal("test_too_many_pending", Assert.Single(results.OfType<RequestApprovalResult.Rejected>()).Code);
+        Assert.Equal(2L, await database.ScalarAsync<long>("SELECT count(*) FROM approvals.approval_requests"));
+    }
+
     // Both pass the checks before PrepareAsync and are released together; the first to lock then waits inside its
     // transaction until the second is blocked on the owner's lock.
     private static async Task<(RequestApprovalResult, RequestApprovalResult)> RaceAsync(ApprovalsTestDatabase database,
         string first, string second, ApprovalsSettingsSnapshot settings)
     {
-        var operation = new GateOperation(2);
+        var results = await RaceAsync(database, settings, new GateOperation(2), first, second);
+        return (results[0], results[1]);
+    }
+
+    private static async Task<RequestApprovalResult[]> RaceAsync(ApprovalsTestDatabase database, ApprovalsSettingsSnapshot settings,
+        GateOperation operation, params string[] parameterSets)
+    {
         var events = new Silent();
 
         async Task<RequestApprovalResult> Ask(string parameters)
@@ -57,8 +75,7 @@ public class RequestApprovalTests(ApprovalsDatabaseFixture fixture) : IClassFixt
             return await useCase.RequestAsync(principal, "test.noop", ApprovalData.Json(parameters), null, CancellationToken.None);
         }
 
-        var results = await Task.WhenAll(Task.Run(() => Ask(first)), Task.Run(() => Ask(second))).WaitAsync(TimeSpan.FromSeconds(60));
-        return (results[0], results[1]);
+        return await Task.WhenAll(parameterSets.Select(p => Task.Run(() => Ask(p)))).WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     private sealed class HoldingUnitOfWork(IApprovalsUnitOfWork inner, GateOperation gate, Func<Task> blocked) : IApprovalsUnitOfWork
@@ -73,7 +90,7 @@ public class RequestApprovalTests(ApprovalsDatabaseFixture fixture) : IClassFixt
             }, ct);
     }
 
-    private sealed class GateOperation(int parties) : IApprovalOperation
+    private sealed class GateOperation(int parties, int? limit = null) : IApprovalOperation
     {
         private readonly TaskCompletionSource _all = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _arrived;
@@ -81,6 +98,8 @@ public class RequestApprovalTests(ApprovalsDatabaseFixture fixture) : IClassFixt
 
         public bool Prepared => _all.Task.IsCompleted;
         public string Operation => "test.noop";
+        public int? MaxPendingPerCredential => limit;
+        public string? TooManyPendingCode => "test_too_many_pending";
         public ApprovalOperationKind Kind => ApprovalOperationKind.ApprovalOnly;
 
         public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)

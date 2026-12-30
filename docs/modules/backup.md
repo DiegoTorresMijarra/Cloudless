@@ -983,12 +983,13 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 | `backup.delete_job` | Igual que `update_job` | `DeleteJob` |
 | `backup.cancel_run` | Ejecución activa de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read` | `CancelRun` como propietario |
 
-- La huella de objetivos de un Job es (`JobId`, `Revision`, `TargetNodeId`, `Enabled`) y la de una Ejecución, (`RunId`, `Status`) **(decisión local)**.
+- La huella de objetivos de un Job es (`JobId`, `Revision`, `TargetNodeId`, `Enabled`) y la de una Ejecución, (`RunId`, activa o terminada: pasar de planificar a subir no impide cancelar) **(decisión local)**.
 - El resumen (`Summary`) muestra el Dispositivo, los orígenes **con su `clientPath`** (el aprobador es el dueño del equipo) y la pauta, saneados; el nombre del Job y los nombres de los orígenes, que escribe la IA, van aparte en `aiText` (N5).
 - **Avisos del resumen** (revisión del PR #18, N4):
   - si el destino del Job está en el alcance de la credencial de la IA, destaca «La IA que lo pide podrá leer lo que copie este Job»;
   - si un `clientPath` coincide con una ruta conocida como sensible, lo avisa: «Este origen suele contener credenciales o datos privados». Lista **(decisión local)**, sin distinguir mayúsculas y en cualquier segmento: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.config/gcloud`, `.password-store`, `AppData\Roaming\Microsoft\Credentials`, `AppData\Local\Microsoft\Credentials`, `AppData\Roaming\Microsoft\Protect`, perfiles de navegador (`AppData\Local\Google\Chrome\User Data`, `AppData\Roaming\Mozilla\Firefox\Profiles`, `.mozilla`, `.config/google-chrome`, `.config/chromium`), ficheros `*.kdbx`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `/etc`, la raíz de una unidad (`C:\`) o `/`. Es un aviso, no un bloqueo.
 - La auditoría de la ejecución es la de §8.2 (`backup.job.created`…) con el aprobador como principal y el `approvalId` del contexto ([authorization.md §16.3](authorization.md#163-contexto-de-auditoría)).
+- Implementación: los parámetros son estrictos (`invalid_request`); `update_job` es parcial (lo omitido se conserva y `sources` sustituye la lista entera). La vista del aprobador no recibe el principal solicitante, así que el aviso de lectura de la IA sale siempre en `create_job` y `update_job`. Los `clientPath` ya guardados solo aparecen en la vista.
 
 ### 17.3 Tests de E8
 

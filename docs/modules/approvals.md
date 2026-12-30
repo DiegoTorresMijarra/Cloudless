@@ -155,6 +155,12 @@ public interface IApprovalOperation
     ApprovalOperationKind Kind { get; }                // TwoLayer (también admite MRTR) | ApprovalOnly
     bool RequiresReauthentication => false;            // Q117 / ADR-0037: true en las sensibles (aditivo, miembro por defecto)
 
+    // Límite de pendientes por credencial propio de la operación y el código al superarlo (miembros por defecto: ninguno).
+    // RequestApproval lo comprueba bajo el bloqueo del propietario, después de deduplicar y de los límites generales
+    // (§6.1): una solicitud caducada no cuenta y una idéntica que se reutiliza no cuenta como nueva.
+    int? MaxPendingPerCredential => null;
+    string? TooManyPendingCode => null;
+
     // Con el principal de la IA, al pedirla: valida los parámetros, comprueba que la IA puede pedirla
     // (en TwoLayer, que tiene la acción; en ApprovalOnly, que cada objetivo está en su alcance y le es legible)
     // y devuelve la huella de objetivos y el resumen. Nunca revela lo que la IA no puede ver.

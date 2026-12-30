@@ -78,6 +78,9 @@ public interface IApprovalRepository
 
     Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
 
+    /// <summary>The pending requests of one operation asked by one credential.</summary>
+    Task<int> CountPendingOfOperationAsync(Guid credentialId, string operation, CancellationToken ct);
+
     /// <summary>False when the deduplication index already holds an equal pending request.</summary>
     Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct);
 

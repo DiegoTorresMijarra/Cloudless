@@ -1,3 +1,5 @@
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Backup.Application.Approvals;
 using DeviceCloud.Settings.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using DeviceCloud.Backup.Application.Ports;
@@ -22,6 +24,10 @@ public static class BackupModule
         services.AddSingleton<IBackupSettings, BackupSettings>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, BackupSettingCatalog>());
         services.AddScoped<IBackupEventPublisher, InProcessBackupEventPublisher>();
+        services.AddScoped<IApprovalOperation, CreateJobApproval>();
+        services.AddScoped<IApprovalOperation, UpdateJobApproval>();
+        services.AddScoped<IApprovalOperation, DeleteJobApproval>();
+        services.AddScoped<IApprovalOperation, CancelRunApproval>();
         return services;
     }
 }

@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text;
 
-namespace DeviceCloud.Storage.Application.Confirmations;
+namespace DeviceCloud.Approvals.Contracts;
 
-/// <summary>Names as they are shown to the person who confirms (mcp.md 5.5). Local until 0268 gives it a common home.</summary>
-internal static class DisplayText
+/// <summary>Names as they are shown to the person who confirms (mcp.md 5.5).</summary>
+public static class DisplayText
 {
     private const int MaxGraphemes = 64;
 

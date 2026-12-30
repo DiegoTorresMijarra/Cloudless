@@ -1,3 +1,4 @@
+using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Identity.Contracts;
 using System.Security.Cryptography;
 using DeviceCloud.Storage.Application.Ports;
@@ -93,5 +94,5 @@ public sealed class WriteInlineFile(StorageIngestion ingestion)
         principal.Type == DeviceCloud.Identity.Contracts.PrincipalType.Token || principal.SessionKind == SessionKind.OAuthClient;
 
     private static InlineWriteResult.ConfirmationRequired Ask(string fileName, int lost) => new(
-        $"Sustituir el contenido de {Confirmations.DisplayText.Quote(fileName)} hará que se pierdan Versiones: {lost.ToString(System.Globalization.CultureInfo.InvariantCulture)}", lost);
+        $"Sustituir el contenido de {DisplayText.Quote(fileName)} hará que se pierdan Versiones: {lost.ToString(System.Globalization.CultureInfo.InvariantCulture)}", lost);
 }

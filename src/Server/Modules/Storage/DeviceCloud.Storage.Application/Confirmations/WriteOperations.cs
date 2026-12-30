@@ -18,9 +18,12 @@ namespace DeviceCloud.Storage.Application.Confirmations;
 /// </summary>
 public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IApprovalOperation
 {
-    /// <summary>The limit of mcp.md 6.3 (N9). Approvals does not enforce it yet.</summary>
+    /// <summary>The limit of mcp.md 6.3 (N9).</summary>
     public const int MaxPendingPerCredential = 2;
     public const string TooManyPendingCode = "write_too_many_pending";
+
+    int? IApprovalOperation.MaxPendingPerCredential => MaxPendingPerCredential;
+    string? IApprovalOperation.TooManyPendingCode => TooManyPendingCode;
 
     private const int PreviewCharacters = 500;
     private const int PreviewBytes = 4 * 1024;
@@ -217,6 +220,9 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
         try
         {
             var lost = await versions.PreviewRestoreAsync(requester, node, version, null, ct);
+            // Every request is the AI's; the preview goes first, so a File it cannot see stays node_not_found.
+            if (await versions.IsUnderDeviceRootAsync(node, ct))
+                return new ApprovalPreparation.Rejected(NodeErrorCodes.DeviceRootReadOnlyForAi);
             var target = await describe.DescribeVersionTargetAsync(requester, node, version, null, ct);
             var summary = $"Restaurar una Versión anterior de {DisplayText.Quote(target.File.Name)} de {DisplayText.Quote(target.File.SpaceName)}"
                 + (lost > 0 ? $": {ApprovalTexts.Losing(lost)}" : "");
@@ -292,7 +298,7 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
             {
                 if (lost.Any(v => !expected.Contains(v)))
                     throw new NodeException(ApprovalTexts.TargetChanged);
-            }, null, ct);
+            }, refuseDeviceRoot: true, null, ct);
             return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(new { nodeId = restored.NodeId, versionId = restored.VersionId }));
         }
         catch (NodeException e)

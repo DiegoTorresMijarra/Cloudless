@@ -266,6 +266,14 @@ public class WriteInlineFileTests
     }
 
     [Fact]
+    public void The_write_operation_declares_its_own_pending_limit()
+    {
+        IApprovalOperation operation = WriteOp();
+
+        Assert.Equal((2, "write_too_many_pending"), (operation.MaxPendingPerCredential, operation.TooManyPendingCode));
+    }
+
+    [Fact]
     public async Task The_write_operation_refuses_a_missing_Blob_a_DeviceRoot_and_malformed_parameters()
     {
         var parameters = await Staged("a.txt", "x", "fail");
@@ -310,6 +318,39 @@ public class WriteInlineFileTests
         Assert.Equal("Restaurar una Versión anterior de «notas.txt» de «Familia»: se perderá 1 Versión anterior", ok.Summary);
         Assert.Contains("Se perderá 1 Versión anterior de «notas.txt»", view.GetProperty("warnings")[0].GetString());
         Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.VersionRestored && r.Outcome == AuditOutcome.Succeeded);
+    }
+
+    [Fact]
+    public async Task The_restore_operation_refuses_a_DeviceRoot_at_request_and_at_execution_but_a_person_still_restores()
+    {
+        var file = Notes(old: 1);
+        var parameters = OfVersion(file, await Oldest(file));
+        MoveDocsUnderADeviceRoot();
+
+        Assert.Equal("device_root_read_only_for_ai", Assert.IsType<ApprovalPreparation.Rejected>(await RestoreOp().PrepareAsync(Ai, parameters, default)).Code);
+        Assert.Equal("device_root_read_only_for_ai", Assert.IsType<ApprovalExecution.Failed>(await RestoreOp().ExecuteAsync(Person, parameters, default)).Code);
+        Assert.DoesNotContain(_audit.Records, r => r.Action == StorageAuditActions.VersionRestored);
+
+        await Management().RestoreAsync(Person, file.Id.Value, (await Oldest(file)).Id.Value, null, default);
+        Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.VersionRestored && r.Outcome == AuditOutcome.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_DeviceRoot_that_appears_between_the_check_and_the_lock_stops_the_restore()
+    {
+        var file = Notes(old: 1);
+        var parameters = OfVersion(file, await Oldest(file));
+
+        var result = await RestoreOp(new HookedUnitOfWork(_uow, MoveDocsUnderADeviceRoot)).ExecuteAsync(Person, parameters, default);
+
+        Assert.Equal("device_root_read_only_for_ai", Assert.IsType<ApprovalExecution.Failed>(result).Code);
+        Assert.DoesNotContain(_audit.Records, r => r.Action == StorageAuditActions.VersionRestored);
+    }
+
+    private void MoveDocsUnderADeviceRoot()
+    {
+        var phone = Add(_root, "Movil", NodeKind.DeviceRoot);
+        _nodes.Nodes[_docs.Id] = Node.Rehydrate(_docs.Id, _docs.SpaceId, phone.Id, _docs.Kind, _docs.Name, null, NodeState.Active, null, null, null, null, Now, Now);
     }
 
     [Fact]

@@ -42,7 +42,7 @@ public sealed class RequestApproval(
             return new RequestApprovalResult.Rejected(ApprovalRequestErrorCodes.UnknownOperation);
 
         var key = new Key(requester.UserId, credential.Id, operation, CanonicalJson.Hash(canonical));
-        if (await GuardedAsync(key, _ => Task.FromResult<RequestApprovalResult?>(null), ct) is { } early)
+        if (await GuardedAsync(key, handler, _ => Task.FromResult<RequestApprovalResult?>(null), ct) is { } early)
             return early;
 
         // The code of another module: never under the lock of the owner.
@@ -55,7 +55,7 @@ public sealed class RequestApproval(
 
         var label = await labels.GetAsync(credential, ct) ?? FallbackLabel(requester, credential.Id);
         ApprovalRequest? added = null;
-        var result = await GuardedAsync(key, async token =>
+        var result = await GuardedAsync(key, handler, async token =>
         {
             added = null;
             var request = ApprovalRequest.Create(new NewApprovalRequest(
@@ -89,8 +89,8 @@ public sealed class RequestApproval(
     /// <summary>
     /// Under the owner's lock: expires what is due, then deduplicates and counts, and only then runs <paramref name="then"/>.
     /// </summary>
-    private async Task<RequestApprovalResult?> GuardedAsync(Key key, Func<CancellationToken, Task<RequestApprovalResult?>> then,
-        CancellationToken ct)
+    private async Task<RequestApprovalResult?> GuardedAsync(Key key, IApprovalOperation handler,
+        Func<CancellationToken, Task<RequestApprovalResult?>> then, CancellationToken ct)
     {
         IReadOnlyList<Guid> expired = [];
         var result = await unitOfWork.ExecuteAsync(async token =>
@@ -107,6 +107,9 @@ public sealed class RequestApproval(
                 return await TooManyAsync(key.Credential, null, now, token);
             if (await repository.CountPendingAsync(null, key.Owner, token) >= limits.MaxPendingPerUser)
                 return await TooManyAsync(null, key.Owner, now, token);
+            if (handler.MaxPendingPerCredential is { } max
+                && await repository.CountPendingOfOperationAsync(key.Credential, key.Operation, token) >= max)
+                return new RequestApprovalResult.Rejected(handler.TooManyPendingCode ?? ApprovalRequestErrorCodes.TooManyPending);
 
             return await then(token);
         }, ct);

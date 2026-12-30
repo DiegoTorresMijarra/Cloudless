@@ -19,6 +19,9 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         Requests.SingleOrDefaultAsync(x => x.RequesterCredentialId == credentialId && x.Operation == operation
                                            && x.ParamsHash == paramsHash && x.Status == ApprovalStatus.Pending, ct);
 
+    public Task<int> CountPendingOfOperationAsync(Guid credentialId, string operation, CancellationToken ct) =>
+        Requests.CountAsync(x => x.Status == ApprovalStatus.Pending && x.RequesterCredentialId == credentialId && x.Operation == operation, ct);
+
     public Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct)
     {
         var pending = Requests.Where(x => x.Status == ApprovalStatus.Pending);

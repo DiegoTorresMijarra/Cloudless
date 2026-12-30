@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using System.Text.Json.Serialization;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Nodes;

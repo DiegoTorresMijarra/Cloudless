@@ -201,6 +201,13 @@ La PWA descarga y reproduce el contenido con **tickets de descarga** que van en 
 - El proxy inverso del perfil `proxy` (Caddy, issue 0012) **no debe registrar la ruta ni la *query* de las peticiones a `/api/content/*`**, ni en el log de acceso ni en el de errores: `log_skip` solo afecta al de acceso, así que hace falta además un filtro del campo `request>uri` en el log por defecto (en Caddy, `format filter` con `request>uri regexp` que sustituya el ticket por `[redacted]`). Está configurado así en `deploy/Caddyfile`.
 - Si usas otro proxy (Nginx, Traefik, el de un router), aplica la misma regla. Es una nota a ADR-0018 (exposición de red), que no se edita.
 
+## MCP (`/mcp`)
+
+Los clientes de IA entran por `/mcp` y descubren cómo autorizarse en `/.well-known/oauth-protected-resource/mcp`. El proxy inverso tiene que reenviar las dos rutas sin quitar la cabecera `Authorization` (el `deploy/Caddyfile` ya reenvía todo).
+
+- Las direcciones que anuncia y acepta salen de `Identity:PublicUrls`: cada entrada da un recurso `{PublicUrl}/mcp`, la primera es la canónica (emisor OAuth), y al retirar una dejan de valer los tokens emitidos para ella. Una petición de navegador (cabecera `Origin`) solo se admite desde una de esas direcciones.
+- **No expongas `/mcp` a Internet hasta tener los límites de peticiones** (issue 0266). Mientras tanto, déjalo en la LAN o la VPN, o apágalo con el ajuste `Mcp:Enabled = false` (responde `404`).
+
 ## Observabilidad
 
 El Host (`DeviceCloud.Host`) emite trazas (ASP.NET Core y `HttpClient`) y métricas (ASP.NET Core, `HttpClient` y runtime). Todo está **apagado por defecto**: sin configuración no se conecta con ningún colector. Se configura con la sección `Observability` de `appsettings.json` o con variables de entorno (`__` como separador).

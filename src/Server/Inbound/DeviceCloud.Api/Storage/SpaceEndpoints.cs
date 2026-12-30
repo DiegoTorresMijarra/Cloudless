@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Spaces;

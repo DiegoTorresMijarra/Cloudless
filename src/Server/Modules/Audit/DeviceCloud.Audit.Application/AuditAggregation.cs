@@ -16,6 +16,7 @@ public static class AuditAggregation
     private const string AdminAccess = "authorization.admin.access";
     private const string ContentRead = "backup.restore.content_read";
     private const string ProofRejected = "identity.reauthentication.proof_rejected";
+    private const string McpAccessDenied = "mcp.access.denied";
     private const char Separator = '\u001f';
 
     private static readonly HashSet<string> Denials = new(StringComparer.Ordinal)
@@ -27,6 +28,8 @@ public static class AuditAggregation
         "settings.access.denied",
         // E8 (identity.md 15.10).
         ProofRejected,
+        // E8 (mcp.md 9).
+        McpAccessDenied,
     };
 
     private static readonly HashSet<string> PrivilegedAccesses = new(StringComparer.Ordinal)
@@ -51,8 +54,9 @@ public static class AuditAggregation
         if (window is not { } size || size <= TimeSpan.Zero) return null;
 
         // (Action, PrincipalType, PrincipalId, NodeId, TargetId, SourceAddress, via or reason); viaUserId stays out of the key (Q53).
-        // The one detail that does split entries: how an admin got in, or why a proof was rejected (identity.md 15.10).
-        var detail = record.Action switch { AdminAccess => "via", ProofRejected => "reason", _ => null };
+        // The one detail that does split entries: how an admin got in, or why a proof or an MCP credential was
+        // rejected (identity.md 15.10, mcp.md 9).
+        var detail = record.Action switch { AdminAccess => "via", ProofRejected or McpAccessDenied => "reason", _ => null };
         var via = detail is not null && record.Details.TryGetValue(detail, out var v) ? v : "";
         var parts = new[]
         {

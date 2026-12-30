@@ -1,3 +1,7 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore;
+using Microsoft.AspNetCore.Http;
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Adapters.Identity.OpenIddict.Persistence;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
@@ -77,6 +81,77 @@ internal sealed class RefreshTokenReuseDetection(OidcDbContext db, IIdentityProv
     }
 }
 
+/// <summary>The request in course, only when its endpoint is the MCP resource.</summary>
+internal static class McpRequest
+{
+    public static HttpContext? Of(OpenIddictValidationEvents.ValidateTokenContext context)
+    {
+        var http = context.Transaction.GetHttpRequest()?.HttpContext;
+        return http?.GetEndpoint()?.Metadata.GetMetadata<McpResourceEndpoint>() is null ? null : http;
+    }
+}
+
+/// <summary>
+/// What the MCP resource asks of an access token (identity.md 15.3): an OAuthClient Session, <c>dc.mcp</c>, the audience of a configured
+/// <c>PublicUrl</c> and a live grant, from the <c>Authorization</c> header only. It goes before the entries of the token are looked up and
+/// it revokes nothing: a token at the wrong door stays good at its own.
+/// </summary>
+internal sealed class ValidateMcpAccessToken(IClientGrantRepository grants, IIdentitySettings settings)
+    : IOpenIddictValidationHandler<OpenIddictValidationEvents.ValidateTokenContext>
+{
+    public static OpenIddictValidationHandlerDescriptor Descriptor { get; } =
+        OpenIddictValidationHandlerDescriptor.CreateBuilder<OpenIddictValidationEvents.ValidateTokenContext>()
+            .UseScopedHandler<ValidateMcpAccessToken>()
+            .SetOrder(OpenIddictValidationHandlers.Protection.ValidateTokenEntry.Descriptor.Order - 1)
+            .SetType(OpenIddictValidationHandlerType.Custom)
+            .Build();
+
+    public async ValueTask HandleAsync(OpenIddictValidationEvents.ValidateTokenContext context)
+    {
+        if (McpRequest.Of(context) is not { } http || context.Principal is not { } principal)
+            return;
+
+        var headers = http.Request.Headers.Authorization;
+        var reason = headers.Count != 1 || !string.Equals(headers[0], $"Bearer {context.Token}", StringComparison.OrdinalIgnoreCase)
+                ? McpRefusal.InvalidToken
+            : principal.FindFirst(IdentityClaims.Kind)?.Value != IdentityClaims.KindOAuthClient ? McpRefusal.WrongAudience
+            : !principal.HasScope(McpResources.Scope)
+                || !principal.GetAudiences().Any(a => McpResources.Match(a, settings.Current.PublicUrls) is not null) ? McpRefusal.WrongAudience
+            : !Guid.TryParse(principal.FindFirst(IdentityClaims.GrantId)?.Value, out var id)
+                || await grants.GetAsync(new ClientGrantId(id), context.CancellationToken) is not { IsRevoked: false } ? McpRefusal.NoGrant
+            : null;
+        if (reason is null)
+            return;
+
+        http.Items[typeof(McpRefusal)] = new McpRefusal(reason, UserId: NoteMcpSubject.Of(principal));
+        context.Reject(Errors.InvalidToken, "The token is not valid for the MCP resource.");
+    }
+}
+
+/// <summary>
+/// Once the signature is good, the refusal knows whose token it was, also when OpenIddict itself rejects it later (expired, revoked entry).
+/// The later handlers overwrite it with their own reason.
+/// </summary>
+internal sealed class NoteMcpSubject : IOpenIddictValidationHandler<OpenIddictValidationEvents.ValidateTokenContext>
+{
+    public static OpenIddictValidationHandlerDescriptor Descriptor { get; } =
+        OpenIddictValidationHandlerDescriptor.CreateBuilder<OpenIddictValidationEvents.ValidateTokenContext>()
+            .UseSingletonHandler<NoteMcpSubject>()
+            .SetOrder(OpenIddictValidationHandlers.Protection.ValidateIdentityModelToken.Descriptor.Order + 1)
+            .SetType(OpenIddictValidationHandlerType.Custom)
+            .Build();
+
+    public static Guid? Of(ClaimsPrincipal principal) =>
+        Guid.TryParse(principal.FindFirst(OpenIddictConstants.Claims.Subject)?.Value, out var id) ? id : null;
+
+    public ValueTask HandleAsync(OpenIddictValidationEvents.ValidateTokenContext context)
+    {
+        if (McpRequest.Of(context) is { } http && context.Principal is { } principal)
+            http.Items[typeof(McpRefusal)] = new McpRefusal(McpRefusal.InvalidToken, UserId: Of(principal));
+        return ValueTask.CompletedTask;
+    }
+}
+
 /// <summary>
 /// Every access token of a Session (Pwa, OAuthClient or Device) is validated against the user: the user must be Active and the
 /// SecurityStamp the same; a Device Session also needs its Device not revoked and to be its credential (Q64). On failure the
@@ -106,14 +181,16 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants,
             context.Reject(Errors.InvalidToken, "The token is not a Session of this server.");
             return;
         }
-        // A token issued for the MCP resource is never a credential of the REST API (identity.md 15.3); /mcp arrives with 0265.
-        if (SessionClaims.IsForMcp(principal))
+        // A token issued for the MCP resource is never a credential of the REST API (identity.md 15.3); on /mcp itself
+        // ValidateMcpAccessToken has already required it.
+        var http = McpRequest.Of(context);
+        if (http is null && SessionClaims.IsForMcp(principal))
         {
             context.Reject(Errors.InvalidToken, "The token is for the MCP resource.");
             return;
         }
         // A third-party client reaches the API only with dc.api: signing the user in (openid) is not access to their data.
-        if (subject.Kind == SessionKind.OAuthClient && !principal.HasScope(FirstPartyClients.ApiScope))
+        if (http is null && subject.Kind == SessionKind.OAuthClient && !principal.HasScope(FirstPartyClients.ApiScope))
         {
             context.Reject(Errors.InvalidToken, "The token does not have access to the API.");
             return;
@@ -139,6 +216,16 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants,
         // The adapter closes the Session itself (the contract of IIdentityProvider); the application then audits it.
         await provider.RevokeSessionAsync(session, context.CancellationToken);
         await grants.OnSessionInvalidatedAsync(session, subject, ((GrantDecision.Denied)decision).Reason, context.CancellationToken);
+        if (http is not null)
+        {
+            var reason = ((GrantDecision.Denied)decision).Reason switch
+            {
+                GrantDenialReason.UserNotActive => McpRefusal.UserInactive,
+                GrantDenialReason.ClientGrantMissing => McpRefusal.NoGrant,
+                _ => McpRefusal.InvalidToken,
+            };
+            http.Items[typeof(McpRefusal)] = new McpRefusal(reason, UserId: subject.UserId.Value);
+        }
         context.Reject(Errors.InvalidToken, "The session of the token is not valid anymore.");
     }
 }

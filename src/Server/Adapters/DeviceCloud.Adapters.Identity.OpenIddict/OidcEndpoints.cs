@@ -95,7 +95,10 @@ internal static class OidcEndpoints
             var covered = grant is not null && !request.GetScopes().Except(grant.GrantedScopes).Any();
             if (RequireConsent(http, request, subject, covered, resource, tickets) is { } pending)
                 return pending;
-            subject = subject with { GrantId = grant!.Id.Value };
+            // RequireConsent only lets a covered request through; without a grant there is still nothing to issue under.
+            if (grant is null)
+                return AskConsent(http, request, subject, resource, tickets);
+            subject = subject with { GrantId = grant.Id.Value };
         }
 
         var descriptor = new OpenIddictAuthorizationDescriptor
@@ -147,14 +150,20 @@ internal static class OidcEndpoints
                 return null;
         }
 
-        var scopes = request.GetScopes();
         if (covered && !request.HasPromptValue(PromptValues.Consent) && ThirdPartyClients.IsHttps(request.RedirectUri))
             return null;
+        return AskConsent(http, request, subject, resource, tickets);
+    }
+
+    private static IResult AskConsent(HttpContext http, OpenIddictRequest request, SessionSubject subject, string? resource, IConsentTickets tickets)
+    {
         if (request.HasPromptValue(PromptValues.None))
             return Error(Errors.ConsentRequired, "The user has not consented to the request.");
 
+        var parts = (http.Request.QueryString.Value ?? "").TrimStart('?').Split('&');
+        var query = string.Join('&', parts.Where(p => !p.StartsWith(GrantConsent.AnswerParameter + "=", StringComparison.Ordinal)));
         var requestId = tickets.IssueRequest(new ConsentRequest(subject.UserId, subject.SecurityStamp, new ClientId(request.ClientId!),
-            request.RedirectUri, [.. scopes], query, resource));
+            request.RedirectUri!, [.. request.GetScopes()], query, resource));
         return Results.Redirect($"{ConsentPagePath}?requestId={Uri.EscapeDataString(requestId)}");
     }
 

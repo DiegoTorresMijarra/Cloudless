@@ -17,7 +17,7 @@ using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
 
 namespace DeviceCloud.Integration.Tests.Mcp;
 
-/// <summary>Issue 0268 with a tool that only exists here and real Nodes; the principal is put by the test until issue 0265.</summary>
+/// <summary>Issue 0268 with a tool that only exists here, real Nodes and, since issue 0265, a real ai Token of ana.</summary>
 public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string Secret = "secreto-del-argumento";
@@ -40,6 +40,18 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
         await using var w = await WorldAsync();
 
         Assert.Equal("node_action_denied", Code(await w.CallAsync("probe_delete", new() { ["nodeId"] = w.AnaRoot })));
+    }
+
+    [Fact]
+    public async Task With_a_real_credential_no_tool_of_the_catalogue_runs_anything_yet()
+    {
+        await using var w = await WorldAsync();
+
+        var tools = (await w.Client.ListToolsAsync()).Where(t => !t.Name.StartsWith("probe_", StringComparison.Ordinal)).ToList();
+
+        Assert.NotEmpty(tools);
+        foreach (var tool in tools)
+            Assert.Contains(Code(await w.CallAsync(tool.Name, [])), (string[])["not_implemented", "invalid_arguments"]);
     }
 
     [Theory]
@@ -107,10 +119,8 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
     private async Task<World> WorldAsync()
     {
         var logs = new Captured();
-        var probe = new ProbePrincipal();
-        var mcp = await McpHost.StartAsync(fixture, configure: services =>
+        var mcp = await McpHost.StartAsync(fixture, harness: false, configure: services =>
         {
-            services.AddSingleton(probe);
             services.AddSingleton<ILoggerProvider>(logs);
             services.AddMcpServer().WithTools<ProbeTools>();
         });
@@ -129,20 +139,25 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
         var anaRoot = await SpaceAsync("Ana", ana.Value);
         var luisRoot = await SpaceAsync("Luis", luis.Value);
         // A Token of ana that may only read her Space.
-        probe.Current = new CurrentPrincipal(PrincipalType.Token, Guid.NewGuid(), ana.Value, GlobalRole.User,
-            new TokenScope([anaRoot], ["read"]), null, null) { TokenKind = TokenCredentialKind.Ai };
-        return new World(mcp, await McpTestHarness.ConnectAsync(mcp.Host), anaRoot, luisRoot, logs);
+        var issued = await SendAsync(mcp.Host, HttpMethod.Post, "/api/tokens",
+            new { name = "ia", kind = "ai", scopeNodeIds = new[] { anaRoot }, scopeActions = new[] { "read" }, expiresAt = DateTimeOffset.UtcNow.AddDays(30) },
+            await LoginAsync(mcp.Host, "ana"));
+        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
+        var secret = (await JsonAsync(issued)).GetProperty("token").GetString()!;
+        var transport = new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri("https://localhost/mcp"),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {secret}" },
+        }, mcp.Host.SecureClient());
+        return new World(mcp, await McpClient.CreateAsync(transport), anaRoot, luisRoot, logs);
     }
 
-    public sealed class ProbePrincipal
-    {
-        public CurrentPrincipal? Current { get; set; }
-    }
 
     public enum ProbeMode { Soft, Hard }
 
     [McpServerToolType]
-    public sealed class ProbeTools(IAuthorizationService authorization, ProbePrincipal principal)
+    public sealed class ProbeTools(IAuthorizationService authorization, ICurrentPrincipalAccessor principal)
     {
         [McpServerTool(Name = "probe_delete"), Description("Prueba.")]
         public async Task<CallToolResult> Delete(Guid nodeId, ProbeMode mode = ProbeMode.Soft, CancellationToken ct = default) =>

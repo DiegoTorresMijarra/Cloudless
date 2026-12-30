@@ -27,7 +27,7 @@ public sealed class McpEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
         using var withSession = await http.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, withSession.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, withSession.StatusCode);
     }
 
     [Theory]

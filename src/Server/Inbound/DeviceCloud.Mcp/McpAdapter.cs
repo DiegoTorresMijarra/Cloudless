@@ -1,3 +1,8 @@
+using DeviceCloud.Identity.Application.Clients;
+using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Identity.Contracts;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
 using DeviceCloud.Mcp.Tools;
 using DeviceCloud.Settings.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -11,7 +16,7 @@ namespace DeviceCloud.Mcp;
 /// <summary>The MCP inbound adapter (ADR-0009): stateless Streamable HTTP on <c>/mcp</c>.</summary>
 public static class McpAdapter
 {
-    public const string Path = "/mcp";
+    public const string Path = McpResourceEndpoint.Path;
 
     /// <summary>Authorization policy of <c>/mcp</c>.</summary>
     public const string PolicyName = "McpCredential";
@@ -35,9 +40,9 @@ public static class McpAdapter
             // the errors (issue 0268), so that limits and audit see the final result.
             .WithRequestFilters(f => f.AddCallToolFilter(ToolErrorFilter.Apply));
 
-        // Closed until the MCP credentials exist (issue 0265): no principal satisfies the policy.
+        services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, McpCredentialHandler>(PolicyName, configureOptions: null);
         services.AddAuthorization(o => o.AddPolicy(PolicyName,
-            p => p.RequireAuthenticatedUser().RequireAssertion(_ => false)));
+            p => p.AddAuthenticationSchemes(PolicyName).RequireAuthenticatedUser()));
 
         services.AddMetrics();
         services.AddSingleton<McpGate>();
@@ -65,7 +70,17 @@ public static class McpAdapter
     /// <summary>Maps <c>/mcp</c>; needs authentication and authorization in the pipeline.</summary>
     public static WebApplication MapMcpAdapter(this WebApplication app)
     {
-        app.MapMcp(Path).RequireAuthorization(PolicyName);
+        app.MapMcp(Path).RequireAuthorization(PolicyName).WithMetadata(new McpResourceEndpoint());
+        // Only the path form of RFC 9728: the root alias does not exist.
+        app.MapGet(McpAddresses.MetadataPath, (HttpContext http, IIdentitySettings identity) => Results.Json(new Dictionary<string, object>
+        {
+            ["resource"] = McpAddresses.Resource(http.Request, identity.Current),
+            // Exactly the issuer the authorization server publishes (with its final slash): clients compare it as text.
+            ["authorization_servers"] = new[] { new Uri(identity.Current.CanonicalPublicUrl).AbsoluteUri },
+            ["scopes_supported"] = new[] { McpResources.Scope, "offline_access" },
+            ["bearer_methods_supported"] = new[] { "header" },
+            ["resource_name"] = "Device Cloud",
+        })).AllowAnonymous();
         return app;
     }
 }

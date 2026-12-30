@@ -92,7 +92,7 @@ public sealed class TokenUseCaseTests
 
     /// <summary>On the MCP resource, the only surface that takes both kinds.</summary>
     private async Task<CurrentPrincipal?> ValidateAsync(string? bearer) =>
-        (await Validator().ExecuteAsync(bearer, acceptsAiTokens: true, null, CancellationToken.None)).Principal;
+        (await Validator().ExecuteAsync(bearer, acceptsAiTokens: bearer?.StartsWith("dc_ai_", StringComparison.Ordinal) == true, null, CancellationToken.None)).Principal; // each kind at its own surface
 
     private Task<IssueTokenResult> Issue(string kind = "ai", string[]? actions = null, string[]? nodes = null, TimeSpan? lifetime = null,
         bool noExpiry = false, string name = "asistente", Guid? actor = null) =>

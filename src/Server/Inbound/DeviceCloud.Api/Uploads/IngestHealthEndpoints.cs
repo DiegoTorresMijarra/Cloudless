@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Ingest.Application.Health;
 using Microsoft.AspNetCore.Builder;

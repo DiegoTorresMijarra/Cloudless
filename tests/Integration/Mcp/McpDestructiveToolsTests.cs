@@ -289,6 +289,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
 
         public McpHost Mcp => mcp;
         public string Bearer => bearer;
+        public Guid User => user;
         public Guid Root { get; init; }
         public Guid Folder { get; set; }
         public Guid Other { get; set; }

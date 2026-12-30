@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -19,6 +20,11 @@ import { ShownOncePanel } from './shown-once-panel';
 
 /** The longest wait `setTimeout` accepts. */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+/** Waits between reads of a request that is running: doubled up to the longest. */
+const FIRST_POLL_MS = 2_000;
+const LONGEST_POLL_MS = 30_000;
+/** Operations whose approval may answer with something shown only once (`shownOnce`). */
+const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user']);
 
 /**
  * `/approvals/:id` (issue 0292). What is approved is exactly what is painted: version and hashes come from that detail,
@@ -36,7 +42,7 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
         <p class="dc-warning mt-3">{{ notice() }}</p>
       }
     </div>
-    <app-shown-once-panel [requestId]="id()" />
+    <app-shown-once-panel #shownOnce [requestId]="id()" [awaiting]="awaiting()" />
     <app-form-error [message]="error()" />
     @if (error()) {
       <button i18n type="button" class="dc-button dc-button-secondary mt-3" (click)="retry()">Reintentar</button>
@@ -77,6 +83,25 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
         }
         @if (outcome(); as message) {
           <p class="dc-warning mt-4">{{ message }}</p>
+        }
+        @if (d.status === 'executing') {
+          <p i18n class="dc-warning mt-4">En curso: puede tardar. Esta pantalla se actualiza sola.</p>
+          @if (maySecret()) {
+            <p i18n class="dc-warning mt-2">El secreto o el enlace que devuelva solo llega en la respuesta de la aprobación: si no aparece aquí, no se podrá ver.</p>
+          }
+        }
+        @if (!shownOnce.shown()) {
+          @if (lost(); as l) {
+            <div class="dc-warning mt-4" data-testid="secret-lost">
+              @if (l.userId) {
+                <p i18n>El enlace de invitación ya no se puede ver: solo se muestra en la respuesta de la aprobación. Si no lo copiaste, genera otro enlace desde la ficha del usuario.</p>
+                <p><a i18n [routerLink]="['/admin/users', l.userId]">Ir a la ficha del usuario</a></p>
+              } @else {
+                <p i18n>El secreto del Token ya no se puede ver: solo se muestra en la respuesta de la aprobación. Si no lo copiaste, revoca ese Token y pide otro.</p>
+                <p><a i18n routerLink="/tokens">Ir a Tokens</a></p>
+              }
+            </div>
+          }
         }
         @if (d.rejectedBySuperadmin) {
           <p class="dc-warning mt-4" data-testid="rejected-by">
@@ -127,6 +152,11 @@ export class ApprovalPage {
   private seenView: string | null = null;
   /** The question is open and nothing has been sent: the request can still be read again under it. */
   private asking = false;
+  private readonly document = inject(DOCUMENT);
+  private poll: ReturnType<typeof setTimeout> | null = null;
+  private pollWait = FIRST_POLL_MS;
+  /** An approval that may answer with a secret is on its way. */
+  protected readonly awaiting = signal(false);
   private settleRead: (() => void) | null = null;
   private expiry: ReturnType<typeof setTimeout> | null = null;
 
@@ -142,6 +172,16 @@ export class ApprovalPage {
   protected readonly rejecter = computed(() => {
     const by = this.detail()?.decidedBy;
     return by ? clean(by.displayName || by.userName, 100) : '';
+  });
+  protected readonly maySecret = computed(() => MAY_RETURN_SECRET.has(this.detail()?.operation ?? ''));
+  /** Done (or maybe done) with a secret that is not on screen: whose it was, to say what to do. */
+  protected readonly lost = computed(() => {
+    const d = this.detail();
+    if (!d || (d.status !== 'succeeded' && d.status !== 'interrupted')) return null;
+    if (d.owner && d.owner.userName !== this.auth.user()?.userName) return null;
+    if (d.operation === 'identity.issue_token') return { userId: null };
+    const result = d.result as { operation?: unknown; userId?: unknown } | null | undefined;
+    return d.operation === 'identity.manage_user' && result?.operation === 'create' && typeof result.userId === 'string' ? { userId: result.userId } : null;
   });
   protected readonly aiText = computed(() => readAiText(this.detail()?.aiText));
   protected readonly statusLabel = computed(() => {
@@ -176,6 +216,8 @@ export class ApprovalPage {
         this.busy.set(false);
         this.seenView = null;
         this.asking = false;
+        this.pollWait = FIRST_POLL_MS;
+        this.awaiting.set(false);
         if (user !== null) void this.load();
       });
     });
@@ -211,8 +253,13 @@ export class ApprovalPage {
       }),
       async (d, current, reauthProof) => {
         const body = { paramsHash: d.paramsHash, viewHash: d.viewHash, ...(reauthProof === undefined ? {} : { reauthProof }) };
-        const outcome = await firstValueFrom(this.api.approve(d.id, d.version, body));
-        if (current()) this.panel().show(outcome.shownOnce);
+        this.awaiting.set(MAY_RETURN_SECRET.has(d.operation));
+        try {
+          const outcome = await firstValueFrom(this.api.approve(d.id, d.version, body));
+          if (current()) this.panel().show(outcome.shownOnce);
+        } finally {
+          if (current()) this.awaiting.set(false);
+        }
       },
       (d) => d.requiresReauthentication,
     );
@@ -310,6 +357,7 @@ export class ApprovalPage {
     this.settleRead?.();
     this.settleRead = null;
     this.stopExpiry();
+    this.stopPoll();
     this.detail.set(null);
   }
 
@@ -318,6 +366,7 @@ export class ApprovalPage {
     this.reading?.unsubscribe();
     this.settleRead?.();
     this.error.set(null);
+    this.stopPoll();
     return new Promise((resolve) => {
       this.settleRead = resolve;
       this.reading = this.api.get(this.id()).subscribe({
@@ -350,6 +399,7 @@ export class ApprovalPage {
     this.seenView = detail.viewHash;
     this.detail.set(detail);
     this.acknowledge(detail);
+    this.watchRunning(detail);
     const at = Date.parse(detail.expiresAt);
     if (detail.status !== 'pending' || Number.isNaN(at)) return;
     const watch = () => {
@@ -358,6 +408,23 @@ export class ApprovalPage {
       else this.expiry = setTimeout(watch, Math.min(left, MAX_TIMEOUT_MS));
     };
     watch();
+  }
+
+  /** While it runs it is read again; a hidden tab stops, and coming back reads again. */
+  private watchRunning(detail: ApprovalDetail): void {
+    if (detail.status !== 'executing') {
+      this.pollWait = FIRST_POLL_MS;
+      return;
+    }
+    this.poll = setTimeout(() => {
+      if (this.document.visibilityState === 'visible') void this.load();
+    }, this.pollWait);
+    this.pollWait = Math.min(this.pollWait * 2, LONGEST_POLL_MS);
+  }
+
+  private stopPoll(): void {
+    if (this.poll !== null) clearTimeout(this.poll);
+    this.poll = null;
   }
 
   private stopExpiry(): void {

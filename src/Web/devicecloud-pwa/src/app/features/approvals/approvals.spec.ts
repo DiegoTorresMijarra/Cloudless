@@ -388,6 +388,93 @@ describe('Aprobaciones (issue 0292)', () => {
   });
 
 
+  describe('the secret that is shown once (issue 0294)', () => {
+    const GONE = 'ya no se puede ver';
+    const unloadStopped = () => {
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+    const send = async (operation: string) => {
+      await open('/approvals/a1');
+      await show({ operation });
+      return approve();
+    };
+    const done = { status: 'succeeded', canDecide: false, canReject: false };
+    const link = (path: string) => harness.routeNativeElement!.querySelector(`a[href="${path}"]`);
+
+    it('warns before leaving while the approval that may return it is in flight', async () => {
+      const post = await send('identity.issue_token');
+      expect(unloadStopped()).toBe(true);
+      const leaving = TestBed.inject(Router).navigateByUrl('/approvals');
+      await vi.waitFor(() => expect(byId('stay')).not.toBeNull());
+      byId('stay')!.click();
+      expect(await leaving).toBe(false);
+      await flush(post, { status: 'succeeded', shownOnce: { secret: 'dct_secreto' } });
+      await show({ operation: 'identity.issue_token', ...done });
+      expect(byId<HTMLInputElement>('shown-once-secret')!.value).toBe('dct_secreto');
+    });
+
+    it('does not warn for an operation that returns none', async () => {
+      await send('storage.trash_node');
+      expect(unloadStopped()).toBe(false);
+    });
+
+    it.each([
+      ['identity.issue_token', { tokenId: 't1' }, '/tokens', 'revoca ese Token y pide otro'],
+      ['identity.manage_user', { operation: 'create', userId: 'u9' }, '/admin/users/u9', 'genera otro enlace'],
+    ])('says what to do when the answer of %s was lost', async (operation, result, path, advice) => {
+      const post = await send(operation);
+      post.error(new ProgressEvent('error'), { status: 0 });
+      await tick();
+      await show({ operation, result, ...done });
+      expect(text()).toContain(GONE);
+      expect(text()).toContain(advice);
+      expect(link(path)).not.toBeNull();
+    });
+
+    it.each([
+      ['identity.manage_user', { operation: 'deactivate', userId: 'u9' }],
+      ['storage.trash_node', {}],
+    ])('says nothing of a secret after %s', async (operation, result) => {
+      await open('/approvals/a1');
+      await show({ operation, result, ...done });
+      expect(text()).not.toContain(GONE);
+    });
+
+    it('explains «En curso» and reads again with a growing wait, until it ends', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await open('/approvals/a1');
+      const running = { operation: 'identity.issue_token', ...done, status: 'executing' };
+      await show(running);
+      expect(text()).toContain('Esta pantalla se actualiza sola');
+      expect(text()).toContain('no se podrá ver');
+      await vi.advanceTimersByTimeAsync(2000);
+      await show(running);
+      await vi.advanceTimersByTimeAsync(2000);
+      backend.expectNone(`${LIST}/a1`);
+      await vi.advanceTimersByTimeAsync(2000);
+      await show({ operation: 'identity.issue_token', ...done });
+      await vi.advanceTimersByTimeAsync(120_000);
+      backend.expectNone(`${LIST}/a1`);
+    });
+
+    it.each([
+      ['the tab is hidden', () => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')],
+      ['the screen is left', () => TestBed.inject(Router).navigateByUrl('/approvals')],
+    ])('stops reading when %s', async (_, leave) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await open('/approvals/a1');
+      await show({ ...done, status: 'executing' });
+      await leave();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(120_000);
+      backend.expectNone(`${LIST}/a1`);
+      vi.restoreAllMocks();
+    });
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

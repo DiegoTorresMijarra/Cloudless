@@ -1,0 +1,60 @@
+using System.Data.Common;
+using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace DeviceCloud.Integration.Tests.Backup;
+
+/// <summary>A cancellation that arrives at the commit of the unit of work can never leave the outcome unknown.</summary>
+public sealed class BackupCommitCancellationTests(BackupDatabaseFixture fixture) : IClassFixture<BackupDatabaseFixture>
+{
+    private sealed class CancelAtCommit : DbTransactionInterceptor
+    {
+        public CancellationTokenSource Source { get; } = new();
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            await Source.CancelAsync();
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task A_cancellation_once_the_commit_has_started_returns_success_and_keeps_the_change()
+    {
+        var interceptor = new CancelAtCommit();
+        await using var database = await fixture.CreateAsync(s => s.ConfigureDbContext<BackupDbContext>(o => o.AddInterceptors(interceptor)));
+        await using var scope = database.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<BackupDbContext>();
+        await db.Database.ExecuteSqlRawAsync("CREATE TABLE commit_probe (id int)");
+        var uow = scope.ServiceProvider.GetRequiredService<IBackupUnitOfWork>();
+
+        var written = await uow.ExecuteAsync(token => db.Database.ExecuteSqlRawAsync("INSERT INTO commit_probe VALUES (1)", token), interceptor.Source.Token);
+
+        Assert.Equal(1, written);
+        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM commit_probe").SingleAsync());
+    }
+
+    [Fact]
+    public async Task A_cancellation_before_the_commit_saves_nothing()
+    {
+        using var source = new CancellationTokenSource();
+        await using var database = await fixture.CreateAsync();
+        await using var scope = database.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<BackupDbContext>();
+        await db.Database.ExecuteSqlRawAsync("CREATE TABLE commit_probe (id int)");
+        var uow = scope.ServiceProvider.GetRequiredService<IBackupUnitOfWork>();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => uow.ExecuteAsync(async token =>
+        {
+            var rows = await db.Database.ExecuteSqlRawAsync("INSERT INTO commit_probe VALUES (1)", token);
+            await source.CancelAsync();
+            return rows;
+        }, source.Token));
+
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM commit_probe").SingleAsync());
+    }
+}

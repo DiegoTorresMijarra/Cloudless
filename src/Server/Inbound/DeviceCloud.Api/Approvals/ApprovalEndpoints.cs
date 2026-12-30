@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Approvals.Application.Requests;
 using DeviceCloud.Approvals.Domain;
@@ -12,6 +14,12 @@ namespace DeviceCloud.Api.Approvals;
 /// <summary><c>ReauthProof</c> belongs to issue 0304; it is not read yet.</summary>
 public sealed record ApproveBody(string? ParamsHash, string? ViewHash, string? ReauthProof);
 
+public sealed record ApproveResponse(
+    string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Result,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FailureCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? ShownOnce);
+
 /// <summary>The REST API of approvals.md section 10: only from a Pwa Session.</summary>
 public static class ApprovalEndpoints
 {
@@ -20,7 +28,19 @@ public static class ApprovalEndpoints
         routes.MapPost("/api/approvals/{id:guid}/approve", async (Guid id, ApproveBody body, HttpContext http, ApproveRequest useCase, CancellationToken ct) =>
             {
                 var result = await useCase.ExecuteAsync(Principal(http), id, IfMatch(http), body.ParamsHash, body.ViewHash, Address(http), ct);
-                return Results.Ok();
+                if (result.Code is { } code)
+                    return result.View is { } view
+                        ? Problem(code, new Dictionary<string, object?> { ["view"] = view.Content, ["viewHash"] = view.ViewHash })
+                        : Problem(code);
+                if (result.Unavailable)
+                    return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                        detail: "Este servidor todavía no puede ejecutar la operación. La solicitud sigue pendiente.");
+
+                // What the execution shows once must not stay in any cache.
+                http.Response.Headers.CacheControl = "no-store";
+                var outcome = result.Outcome!;
+                return Results.Ok(new ApproveResponse(outcome.Status.ToString().ToLowerInvariant(), outcome.Result, outcome.FailureCode,
+                    outcome.ShownOnce));
             })
             .RequireInteractiveSession("approvals.approve");
 

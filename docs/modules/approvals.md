@@ -130,7 +130,16 @@ public interface IConfirmationProtector              // Data Protection, propós
 public interface IApprovalsSettings { ApprovalsSettingsSnapshot Current { get; } }
 public interface IApprovalsEventPublisher { Task PublishAsync(IApprovalsEvent @event, CancellationToken ct); }
 public interface IApprovalsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
+
+// Ejecuta una solicitud ya guardada en Executing, con el principal del aprobador (§6.2, pasos 6 a 8).
+public interface IApprovalExecutor
+{
+    Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct);
+}
+public sealed record ApprovalOutcome(ApprovalStatus Status, JsonElement? Result = null, string? FailureCode = null, JsonElement? ShownOnce = null);
 ```
+
+Mientras no haya un `IApprovalExecutor` registrado (lo aporta 0300), aprobar responde `503` y la solicitud sigue `Pending`: ninguna queda en `Executing` sin quien la ejecute **(decisión local)**.
 
 `ApprovalQuery(OwnerUserId?, Status?, After?, Limit)` pide la lista de la más reciente a la más antigua; sin `OwnerUserId` cubre las de todos (quién puede pedirlo lo decide el caso de uso). `ApprovalPage(Items, NextCursor?)` devuelve un cursor opaco (`ApprovalCursor`).
 

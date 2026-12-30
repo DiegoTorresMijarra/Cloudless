@@ -1,6 +1,7 @@
+import { Dialog } from '@angular/cdk/dialog';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -44,10 +45,13 @@ function grant(extra: object = {}) {
   };
 }
 
+@Component({ selector: 'app-picker-stub', template: '<p>Casa/Fotos</p>' })
+class PickerStub {}
+
 describe('ConsentPage', () => {
   let backend: HttpTestingController;
   let auth: Record<
-    'getValidAccessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize' | 'rememberReturnUrl',
+    'onPersonGone' | 'getValidAccessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize' | 'rememberReturnUrl',
     ReturnType<typeof vi.fn>
   > & { user: ReturnType<typeof signal<{ id: string; userName: string } | null>> };
   let dialogs: { open: ReturnType<typeof vi.fn> };
@@ -58,6 +62,7 @@ describe('ConsentPage', () => {
     auth = {
       user: signal<{ id: string; userName: string } | null>(ANA),
       getValidAccessToken: vi.fn().mockResolvedValue('token-of-the-pwa'),
+      onPersonGone: vi.fn().mockReturnValue(() => undefined),
       rememberReturnUrl: vi.fn(),
       ensureSession: vi.fn().mockResolvedValue(true),
       refresh: vi.fn().mockResolvedValue(true),
@@ -572,5 +577,17 @@ describe('ConsentPage', () => {
       await click('consent-deny');
       backend.expectOne('/api/auth/consent').flush({ redirectUri: REDIRECT });
     });
+  });
+
+  it('closes the dialogs when the Session ends, as the shell does (mid-epic review)', async () => {
+    await open();
+    await answer(request());
+    const dialog = TestBed.inject(Dialog);
+    // Stands for the folder picker, which shows the folders of one person.
+    dialog.open(PickerStub, { disableClose: true });
+    expect(dialog.openDialogs).toHaveLength(1);
+    for (const [gone] of auth.onPersonGone.mock.calls) gone();
+    await settle(harness.fixture);
+    expect(dialog.openDialogs).toHaveLength(0);
   });
 });

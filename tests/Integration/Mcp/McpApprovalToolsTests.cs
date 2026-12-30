@@ -44,6 +44,7 @@ public sealed class McpApprovalToolsTests(IdentityDatabaseFixture fixture) : ICl
         var created = JsonDocument.Parse(await w.AuditDetailsAsync("approvals.request.created")).RootElement.GetProperty("data");
         Assert.True(created.TryGetProperty("mcpCallId", out var linked), created.GetRawText());
         Assert.Equal(call, linked.GetString());
+        Assert.Equal(call, await w.RequestCallIdsAsync());
     }
 
     [Fact]

@@ -384,6 +384,9 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         public async Task<List<string>> AuditPrincipalsAsync(string action) =>
             await RowsAsync("""SELECT "PrincipalType"::text FROM audit.audit_entries WHERE "Action" = $1 ORDER BY "At" """, action);
 
+        public async Task<string> RequestCallIdsAsync() =>
+            string.Join(" ", await RowsAsync("""SELECT "McpCallId" FROM approvals.approval_requests""", null));
+
         public async Task<string> AuditDetailsAsync(string action) =>
             string.Join(" ", await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries WHERE "Action" = $1""", action));
 
@@ -397,12 +400,13 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
             return (long)(await command.ExecuteScalarAsync())!;
         }
 
-        private async Task<List<string>> RowsAsync(string sql, string argument)
+        private async Task<List<string>> RowsAsync(string sql, string? argument)
         {
             await using var connection = new NpgsqlConnection(fixture.ConnectionStringFor(mcp.Database));
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand(sql, connection);
-            command.Parameters.AddWithValue(argument);
+            if (argument is not null)
+                command.Parameters.AddWithValue(argument);
             await using var reader = await command.ExecuteReaderAsync();
             var rows = new List<string>();
             while (await reader.ReadAsync())

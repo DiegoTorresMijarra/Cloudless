@@ -136,6 +136,7 @@ public sealed partial class RestoreEndpointsTests
         "GET /health",
         "GET /health/ready",
         "GET /connect/authorize",
+        "GET /.well-known/oauth-protected-resource/mcp", // public metadata (RFC 9728)
         "OPTIONS /uploads",
     ];
 

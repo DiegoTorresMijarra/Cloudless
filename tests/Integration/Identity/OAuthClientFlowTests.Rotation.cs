@@ -158,6 +158,7 @@ public sealed partial class OAuthClientFlowTests
     {
         await using var host = await StartAsync();
         var c = await RegisterConfidentialAsync(host);
+        var diegoFolder = ConsentFolders.Values.Single(); // before anybody else is seeded
         var publicId = (await JsonAsync(await PostClientAsync(host, c.Admin, "public"))).GetProperty("clientId").GetString()!;
 
         await AssertProblemAsync(await RotateAsync(host, publicId, c.Admin), HttpStatusCode.Conflict, "client_not_confidential");
@@ -171,7 +172,7 @@ public sealed partial class OAuthClientFlowTests
 
         var issued = await SendAsync(host, HttpMethod.Post, "/api/tokens", new Dictionary<string, object?>
         {
-            ["name"] = "asistente", ["kind"] = "api_key", ["scopeNodeIds"] = new[] { ConsentFolders.Values.Single() },
+            ["name"] = "asistente", ["kind"] = "api_key", ["scopeNodeIds"] = new[] { diegoFolder },
             ["scopeActions"] = new[] { "read" }, ["expiresAt"] = DateTimeOffset.UtcNow.AddDays(30),
         }, c.Admin);
         var key = (await JsonAsync(issued)).GetProperty("token").GetString()!;

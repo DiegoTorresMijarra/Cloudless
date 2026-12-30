@@ -1,21 +1,11 @@
 import { AclTemplate, PermissionReason } from '../../shared/api/acl-api';
 import { NodeAction } from '../../shared/api/node-api';
+import { ACTION_LABELS } from '../../shared/ui/action-labels';
+
+export { ACTION_LABELS };
 
 /** Order of the catalog of actions (`authorization.md` 2.3). */
 export const ACTION_ORDER: readonly NodeAction[] = ['read', 'write', 'delete', 'restore', 'move', 'history', 'share', 'admin', 'backup.manage', 'token.issue'];
-
-export const ACTION_LABELS: Readonly<Record<NodeAction, string>> = {
-  read: $localize`Leer`,
-  write: $localize`Escribir`,
-  delete: $localize`Borrar`,
-  restore: $localize`Restaurar`,
-  move: $localize`Mover`,
-  history: $localize`Ver el historial`,
-  share: $localize`Compartir`,
-  admin: $localize`Administrar`,
-  'backup.manage': $localize`Gestionar copias`,
-  'token.issue': $localize`Emitir tokens`,
-};
 
 export const TEMPLATE_LABELS: Readonly<Record<AclTemplate['name'], string>> = {
   reader: $localize`Lector`,

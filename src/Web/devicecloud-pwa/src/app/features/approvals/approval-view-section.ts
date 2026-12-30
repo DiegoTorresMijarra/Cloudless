@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ACTION_LABELS } from '../../shared/ui/action-labels';
 import { formatBytes } from '../../shared/ui/format';
 import { LongText } from '../../shared/ui/long-text';
 import { quoted } from '../../shared/ui/untrusted-text';
@@ -15,6 +16,14 @@ const KINDS: Readonly<Record<string, string>> = {
   file: $localize`Archivo`,
   folder: $localize`Carpeta`,
 };
+
+const PRINCIPAL_TYPES: Readonly<Record<string, string>> = {
+  user: $localize`Usuario`,
+  group: $localize`Grupo`,
+};
+
+/** A known code in words; any other one as it came. */
+const inWords = (words: Readonly<Record<string, string>>, code: string) => (Object.hasOwn(words, code) ? words[code] : clean(code, Infinity));
 
 /** Permissions that hand out access: highlighted (mcp.md section 5.5). */
 const HIGHLIGHTED = new Set(['share', 'admin']);
@@ -37,7 +46,7 @@ const HIGHLIGHTED = new Set(['share', 'admin']);
     @if (v.principal; as principal) {
       <h2 i18n class="mt-4">A quién</h2>
       <p class="break-words">
-        <strong>{{ quote(principal.name ?? '') }}</strong> ({{ text(principal.type) }})
+        <strong>{{ quote(principal.name ?? '') }}</strong> ({{ principalType(principal.type) }})
         @if (!principal.exists) {
           <span i18n class="dc-status">no existe</span>
         } @else if (principal.displayName) {
@@ -52,9 +61,9 @@ const HIGHLIGHTED = new Set(['share', 'admin']);
           <span i18n>Permite:</span>
           @for (permission of permissions.allow; track $index) {
             @if (highlighted(permission)) {
-              <strong class="dc-badge ms-1" data-highlight>{{ text(permission) }}</strong>
+              &ngsp;<strong class="dc-badge" data-highlight>{{ action(permission) }}</strong>
             } @else {
-              <span class="ms-1">{{ text(permission) }}</span>
+              &ngsp;<span>{{ action(permission) }}</span>
             }
           }
         </p>
@@ -63,7 +72,7 @@ const HIGHLIGHTED = new Set(['share', 'admin']);
         <p>
           <span i18n>Deniega:</span>
           @for (permission of permissions.deny; track $index) {
-            <span class="ms-1">{{ text(permission) }}</span>
+            &ngsp;<span>{{ action(permission) }}</span>
           }
         </p>
       }
@@ -122,14 +131,22 @@ export class ApprovalViewSection {
   protected readonly quote = quoted;
   protected readonly bytes = formatBytes;
 
+  protected principalType(type: string): string {
+    return inWords(PRINCIPAL_TYPES, type);
+  }
+
+  protected action(permission: string): string {
+    return inWords(ACTION_LABELS, permission);
+  }
+
   protected highlighted(permission: string): boolean {
     return HIGHLIGHTED.has(permission);
   }
 
   protected describe(target: ViewTarget): string {
     const parts: string[] = [];
-    if (target.role) parts.push(`${Object.hasOwn(ROLES, target.role) ? ROLES[target.role] : clean(target.role, Infinity)}:`);
-    if (target.kind) parts.push(Object.hasOwn(KINDS, target.kind) ? KINDS[target.kind] : clean(target.kind, Infinity));
+    if (target.role) parts.push(`${inWords(ROLES, target.role)}:`);
+    if (target.kind) parts.push(inWords(KINDS, target.kind));
     if (target.name) parts.push(quoted(target.name));
     if (target.path) parts.push(`— ${clean(target.path, Infinity)}`);
     if (target.fileCount !== undefined && target.fileCount !== null) parts.push($localize`(Archivos: ${target.fileCount}:count:)`);

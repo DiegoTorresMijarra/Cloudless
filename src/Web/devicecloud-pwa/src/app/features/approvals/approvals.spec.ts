@@ -323,7 +323,7 @@ describe('Aprobaciones (issue 0292)', () => {
         similarInterrupted: { id: 'a0', at: '2026-11-01T09:00:00Z' },
       });
       for (const part of ['pepe', 'no existe', '2 KB', 'ab12', 'hola', 'eva', 'no se sabe si llegó a completarse']) expect(text()).toContain(part);
-      expect(harness.routeNativeElement!.querySelector('[data-highlight]')!.textContent).toContain('share');
+      expect(harness.routeNativeElement!.querySelector('[data-highlight]')!.textContent).toContain('Compartir');
     });
 
     it.each([

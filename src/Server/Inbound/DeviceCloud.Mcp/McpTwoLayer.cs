@@ -1,0 +1,77 @@
+using System.Text.Json;
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Mcp.Tools;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace DeviceCloud.Mcp;
+
+/// <summary>
+/// The two layers of a sensitive tool (mcp.md 5, ADR-0012): check with the AI principal, ask the person in the client, and where that
+/// is not possible leave an approval request. Every sentence comes from the operation of the module that owns the action.
+/// </summary>
+internal static class McpTwoLayer
+{
+    private const string ApprovalMessage =
+        "Esta acción necesita la aprobación de su dueño en Device Cloud. Pídele que la revise en la bandeja de aprobaciones.";
+
+    /// <param name="parameters">Exactly the parameters of the operation.</param>
+    /// <param name="nodeIds">The Nodes of the call, to answer as not found the ones the credential cannot read.</param>
+    /// <param name="notFoundCode">The code of an id that is not of a Node, such as <c>version_not_found</c>.</param>
+    public static async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string operation,
+        object parameters, Guid[] nodeIds, CancellationToken ct, string notFoundCode = "node_not_found")
+    {
+        var services = context.Services!;
+        var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
+        var handler = services.GetServices<IApprovalOperation>().OfType<IConfirmableOperation>().Single(o => o.Operation == operation);
+        var json = JsonSerializer.SerializeToElement(parameters);
+
+        Task<CallToolResult> RefusedAsync(string code) => ToolResults.ErrorAsync(code, notFoundCode,
+            services.GetRequiredService<IAuthorizationService>(), principal, ct, nodeIds);
+
+        // Every time, also on the retry: permission and state first, so nobody is asked about what could not happen.
+        var preview = await handler.PreviewAsync(principal, json, ct);
+        if (preview is ConfirmationPreview.Rejected rejected)
+            return await RefusedAsync(rejected.Code);
+        var (question, shown) = (ConfirmationPreview.Ok)preview;
+
+        var stop = await McpConfirmation.AskAsync(context, shown, question, async () =>
+        {
+            var requested = await services.GetRequiredService<IApprovalsFacade>().RequestAsync(principal, operation, json, null, ct);
+            return requested switch
+            {
+                RequestApprovalResult.Created created => Required(services, created.Approval),
+                RequestApprovalResult.Existing existing => Required(services, existing.Approval),
+                RequestApprovalResult.TooMany tooMany =>
+                    ToolResults.Error("too_many_pending_approvals", (int)Math.Ceiling(tooMany.RetryAfter.TotalSeconds)),
+                RequestApprovalResult.Rejected refused => await RefusedAsync(refused.Code),
+                _ => throw new InvalidOperationException($"Unknown result of a request of {operation}."),
+            };
+        }, ct);
+        if (stop is not null)
+            return stop;
+
+        return await handler.ExecuteAsync(principal, json, ct) switch
+        {
+            ApprovalExecution.Succeeded done => ToolResults.Ok(done.Public),
+            ApprovalExecution.Failed { Details: { } details } failed => ToolResults.Error(failed.Code,
+                details: details.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ToString())),
+            ApprovalExecution.Failed failed => await RefusedAsync(failed.Code),
+            _ => throw new InvalidOperationException($"Unknown result of {operation}."),
+        };
+    }
+
+    /// <summary>mcp.md 5.4. The address is the configured one, never the one the request was sent to.</summary>
+    private static CallToolResult Required(IServiceProvider services, ApprovalSummary approval) => ToolResults.Ok(new
+    {
+        status = "approval_required",
+        approvalId = approval.Id,
+        approvalUrl = $"{services.GetRequiredService<IIdentitySettings>().Current.CanonicalPublicUrl}/approvals/{approval.Id}",
+        expiresAt = approval.ExpiresAt,
+        message = ApprovalMessage,
+    });
+}

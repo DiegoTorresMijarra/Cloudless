@@ -55,6 +55,24 @@ public interface IApprovalOperation
         ExecuteAsync(approver, parameters, ct);
 }
 
+/// <summary>
+/// A <see cref="ApprovalOperationKind.TwoLayer"/> operation that an adapter can also run after asking the person in the client
+/// (mcp.md 5): the question and the summary of the request are written by the same code.
+/// </summary>
+public interface IConfirmableOperation : IApprovalOperation
+{
+    /// <summary>The refusals of <see cref="IApprovalOperation.PrepareAsync"/>, and what to ask.</summary>
+    Task<ConfirmationPreview> PreviewAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct);
+}
+
+public abstract record ConfirmationPreview
+{
+    /// <summary><see cref="Shown"/> is what the confirmation is bound to: if it changes, the question has to be asked again.</summary>
+    public sealed record Ok(string Question, JsonElement Shown) : ConfirmationPreview;
+
+    public sealed record Rejected(string Code) : ConfirmationPreview;
+}
+
 public abstract record ApprovalPreparation
 {
     public sealed record Ok(IReadOnlyList<Guid> TargetNodeIds, JsonElement Targets, string Summary, AiText? AiText = null)

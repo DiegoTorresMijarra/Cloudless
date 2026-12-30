@@ -16,14 +16,20 @@ namespace DeviceCloud.Storage.Application.Confirmations;
 /// use case with the principal of the AI; <c>ExecuteAsync</c> calls the use case with the principal of the approver, who is authorized again.
 /// Every text is written here: nothing of it comes from the AI but the ids.
 /// </summary>
-public abstract class StorageApprovalOperation(DescribeApprovalTargets describe) : IApprovalOperation
+public abstract class StorageApprovalOperation(DescribeApprovalTargets describe) : IConfirmableOperation
 {
     /// <summary>The code of <c>invalid_request</c> of the approvals API, for parameters that are not the ids of the operation.</summary>
     private const string InvalidRequest = "invalid_request";
 
     protected sealed record Target(Guid NodeId, Guid VersionId);
 
-    protected sealed record Shown(string Summary, TrashTarget Node, VersionTarget? Version);
+    /// <summary>The sentence and, if it counts what is below, the count: the question says "contiene" and the request "contenía".</summary>
+    protected sealed record Shown(string Sentence, TrashTarget Node, VersionTarget? Version, string? Count = null)
+    {
+        public string Question => Count is null ? Sentence : $"{Sentence} (contiene {Count})";
+
+        public string Summary => Count is null ? Sentence : $"{Sentence} (contenía {Count} al pedirlo)";
+    }
 
     public abstract string Operation { get; }
     public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
@@ -59,6 +65,33 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
         }
     }
 
+    public async Task<ConfirmationPreview> PreviewAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } target)
+            return new ConfirmationPreview.Rejected(InvalidRequest);
+        try
+        {
+            var shown = await CheckAsync(requester, target, ct);
+            var (node, version) = (shown.Node, shown.Version);
+            return new ConfirmationPreview.Ok(shown.Question, JsonSerializer.SerializeToElement(new
+            {
+                question = shown.Question,
+                node.Path,
+                node.NodeCount,
+                sizeBytes = version?.SizeBytes ?? node.SizeBytes,
+                fingerprint = await FingerprintAsync(parameters, ct),
+            }));
+        }
+        catch (NodeException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+    }
+
     public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
     {
         if (Parse(parameters) is not { } target)
@@ -73,7 +106,7 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
             return Gone();
         }
 
-        var (_, node, version) = shown;
+        var (node, version) = (shown.Node, shown.Version);
         var details = new List<object> { new { label = "Espacio", value = DisplayText.Clean(node.SpaceName) } };
         if (version is not null)
             details.Add(new { label = "Versión subida (UTC)", value = Date(version.UploadedAt) });
@@ -165,8 +198,8 @@ public sealed class TrashNodeApproval(DescribeApprovalTargets describe, NodeTras
     protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
     {
         var node = await Describer.DescribeTrashTargetAsync(approver, target.NodeId, null, ct);
-        var count = node.FileCount is { } files ? $" (contenía {Count(files, "fichero", "ficheros")} al pedirlo)" : "";
-        return new Shown($"Enviar a la papelera {Named(node)}{count}", node, null);
+        var count = node.FileCount is { } files ? Count(files, "fichero", "ficheros") : null;
+        return new Shown($"Enviar a la papelera {Named(node)}", node, null, count);
     }
 
     protected override async Task<ApprovalExecution> RunAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
@@ -226,8 +259,8 @@ public sealed class PurgeTrashedNodeApproval(DescribeApprovalTargets describe, P
     protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
     {
         var node = await Describer.DescribeTrashTargetAsync(approver, target.NodeId, null, ct);
-        var count = node.IsFile ? "" : $" (contenía {Count(node.NodeCount - 1, "elemento", "elementos")} al pedirlo)";
-        return new Shown($"Eliminar definitivamente de la papelera {Named(node)}{count}", node, null);
+        var count = node.IsFile ? null : Count(node.NodeCount - 1, "elemento", "elementos");
+        return new Shown($"Eliminar definitivamente de la papelera {Named(node)}", node, null, count);
     }
 
     /// <summary>A purge that breaks off after a committed batch answers <c>purge_in_progress</c> with what is already gone; the daily purge finishes it.</summary>

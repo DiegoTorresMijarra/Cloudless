@@ -233,6 +233,8 @@ Resultado sin error (`isError = false`) **(decisión local: no es un fallo, es e
 - Límites de solicitudes pendientes → `too_many_pending_approvals` con `retryAfterSeconds`.
 - Si la petición declara la extensión Tasks en su `_meta`, en lugar de esta respuesta recibe una tarea (§5.7).
 
+**Implementación** (issue 0284): `McpTwoLayer` del adaptador es el recorrido común de las tools de dos capas: `PreviewAsync` de la operación con el principal de la IA (en cada llamada, también en el reintento), `McpConfirmation`, y después `ExecuteAsync` con ese mismo principal o `RequestAsync` → `approval_required`. `approvalUrl` usa la `PublicUrl` configurada.
+
 ### 5.5 Textos de confirmación y resúmenes
 Los genera el servidor desde plantillas en español, nunca la IA (decisión de ADR-0009: escapar y truncar):
 - Cada nombre pasa por `DisplayText.Sanitize`: quita los caracteres de control C0 y C1, los de formato bidireccional (U+202A–U+202E, U+2066–U+2069, U+200E, U+200F) y los de anchura cero (U+200B–U+200D, U+2060, U+FEFF); sustituye los saltos de línea y tabuladores por un espacio; recorta a 64 grafemas con «…»; y lo pone entre comillas angulares `«…»` escapando las que contenga **(decisión local)**.

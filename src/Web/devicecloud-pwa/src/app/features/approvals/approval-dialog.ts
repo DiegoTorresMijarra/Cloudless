@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ApiError, toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
 import { ApprovalsApi } from '../../shared/api/approvals-api';
+import { LongText } from '../../shared/ui/long-text';
 
 export interface DecisionData {
   readonly title: string;
@@ -41,10 +42,11 @@ export type DecisionResult = boolean | { readonly sent: Promise<unknown> } | { r
 @Component({
   selector: 'app-approval-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [LongText],
   template: `
     <div class="dc-dialog">
       <h2 id="approval-dialog-title">{{ data.title }}</h2>
-      <p class="mt-2 break-words">{{ data.message }}</p>
+      <app-long-text class="mt-2" i18n-label label="Lo que se decide" [value]="data.message" />
       @if (data.needsCheck) {
         <label class="dc-touch mt-4 flex items-center gap-2">
           <input type="checkbox" data-testid="understood" [checked]="understood()" (change)="toggle($event)" />

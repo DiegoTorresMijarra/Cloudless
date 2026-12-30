@@ -11,6 +11,7 @@ import { ApprovalDetail, ApprovalsApi } from '../../shared/api/approvals-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { formatDateTime } from '../../shared/ui/format';
 import { FormError } from '../../shared/ui/form-error';
+import { LongText } from '../../shared/ui/long-text';
 import { onRevisit } from '../../shared/ui/revisit';
 import { ApprovalDialog, DecisionData, DecisionResult } from './approval-dialog';
 import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind } from './approval-labels';
@@ -33,7 +34,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
 @Component({
   selector: 'app-approval-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, FormError, ApprovalViewSection, ShownOncePanel],
+  imports: [RouterLink, FormError, ApprovalViewSection, ShownOncePanel, LongText],
   template: `
     <p><a i18n routerLink="/approvals">Volver a Aprobaciones</a></p>
     <h1 i18n>Solicitud</h1>
@@ -52,7 +53,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
     }
     @if (detail(); as d) {
       <section class="dc-card mt-3">
-        <p class="break-words text-lg" data-testid="summary">{{ text(d.summary, 500) }}</p>
+        <app-long-text class="text-lg" data-testid="summary" i18n-label label="Resumen de la solicitud" [value]="text(d.summary)" />
         <p class="mt-2"><span class="dc-badge">{{ statusLabel() }}</span></p>
         <p i18n class="break-words">Lo pide {{ text(d.requester.label) }} ({{ kind(d.requester.kind) }})</p>
         @if (d.requester.clientId) {
@@ -72,12 +73,12 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
             @if (ai.entries; as entries) {
               <dl>
                 @for (entry of entries; track $index) {
-                  <dt class="font-semibold">{{ text(entry.label, 100) }}</dt>
-                  <dd class="break-words">{{ text(entry.value, 2000) }}</dd>
+                  <dt class="font-semibold">{{ text(entry.label) }}</dt>
+                  <dd><app-long-text [label]="text(entry.label)" [value]="text(entry.value)" /></dd>
                 }
               </dl>
             } @else {
-              <p class="break-all font-mono text-sm">{{ text(ai.raw, 20000) }}</p>
+              <app-long-text class="font-mono text-sm" i18n-label label="Texto proporcionado por la IA" [value]="text(ai.raw)" />
             }
           </div>
         }
@@ -171,7 +172,7 @@ export class ApprovalPage {
   });
   protected readonly rejecter = computed(() => {
     const by = this.detail()?.decidedBy;
-    return by ? clean(by.displayName || by.userName, 100) : '';
+    return by ? clean(by.displayName || by.userName, Infinity) : '';
   });
   protected readonly maySecret = computed(() => MAY_RETURN_SECRET.has(this.detail()?.operation ?? ''));
   /** Done (or maybe done) with a secret that is not on screen: whose it was, to say what to do. */
@@ -198,7 +199,8 @@ export class ApprovalPage {
     if (d.status === 'interrupted') return INTERRUPTED_TEXT;
     return d.status === 'failed' ? failureText(d.failureCode) : null;
   });
-  protected readonly text = clean;
+  /** What is approved is shown whole, however long. */
+  protected readonly text = (value: string | null | undefined) => clean(value, Infinity);
   protected readonly kind = requesterKind;
   protected readonly date = formatDateTime;
 
@@ -244,7 +246,7 @@ export class ApprovalPage {
       this.undecided,
       (d) => ({
         title: $localize`¿Aprobar esta solicitud?`,
-        message: clean(d.summary, 500),
+        message: clean(d.summary, Infinity),
         confirmLabel: $localize`Aprobar`,
         confirmId: 'confirm-approve',
         cancelLabel: $localize`Cancelar`,
@@ -271,7 +273,7 @@ export class ApprovalPage {
       (d) => ({
         title: $localize`¿Rechazar esta solicitud?`,
         message: d.canDecide
-          ? clean(d.summary, 500)
+          ? clean(d.summary, Infinity)
           : $localize`Rechazar no ejecuta nada. El dueño verá que el superadmin rechazó su solicitud.`,
         confirmLabel: $localize`Rechazar`,
         confirmId: 'confirm-reject',

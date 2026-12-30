@@ -36,8 +36,7 @@ public sealed class ApprovalTools
         if (found is null)
             return ToolResults.Error(code!);
 
-        return Answer(new(found.ApprovalId, found.Operation, found.Status, found.CreatedAt, found.ExpiresAt, found.DecidedAt,
-            found.Result, found.FailureCode));
+        return Answer(found);
     }
 
     /// <summary>What the AI sees of a request: the same for <c>get_approval</c> and for a finished task.</summary>

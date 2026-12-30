@@ -54,17 +54,17 @@ public sealed class ManageUserApproval(IUserRepository users, CreateUser create,
         var (request, error) = Parse(parameters);
         if (request is null) return new ApprovalPreparation.Rejected(error!);
 
-        var name = $"«{request.UserName.Value}»";
+        // The user name is what the AI asked for: it is shown apart, never in the summary (N5).
         var summary = request.Operation switch
         {
-            Create => $"Crear el usuario {name} con rol user",
-            Deactivate => $"Desactivar el usuario {name}",
-            Reactivate => $"Reactivar el usuario {name}",
-            Unlock => $"Desbloquear el usuario {name}",
-            _ => $"Cambiar el perfil del usuario {name}",
+            Create => "Crear un usuario con rol user",
+            Deactivate => "Desactivar un usuario",
+            Reactivate => "Reactivar un usuario",
+            Unlock => "Desbloquear un usuario",
+            _ => "Cambiar el perfil de un usuario",
         };
         return new ApprovalPreparation.Ok([], await FingerprintAsync(parameters, ct), summary,
-            AiText.Of(("Nombre visible", request.DisplayName)));
+            AiText.Of(("Nombre de usuario", request.UserName.Value), ("Nombre visible", request.DisplayName)));
     }
 
     public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)

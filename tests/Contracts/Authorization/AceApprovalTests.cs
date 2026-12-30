@@ -69,7 +69,7 @@ public sealed class AceApprovalTests
         var result = Assert.IsType<ApprovalPreparation.Ok>(await Set().PrepareAsync(Ai("lucia", "Lucía/Fotos"), Params("Familia", "group"), Ct));
 
         Assert.Equal([Fotos], result.TargetNodeIds);
-        Assert.Equal("Dar a «Familia» (grupo) los permisos Ver y descargar sobre «Fotos»", result.Summary);
+        Assert.Equal("Dar a un grupo los permisos Ver y descargar sobre «Fotos»", result.Summary);
         Assert.Contains("Familia", result.AiText!.ToJson().GetRawText());
     }
 

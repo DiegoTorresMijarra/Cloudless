@@ -1,0 +1,747 @@
+{
+  "cases": [
+    {
+      "name": "move",
+      "operation": "storage.move_node",
+      "summary": "Mover «Fotos» a «Compartido»; al pedirlo, lo iba a ver 1 persona más",
+      "aiText": null,
+      "view": {
+        "targets": [
+          {
+            "role": "source",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "/Fotos",
+            "fileCount": 1
+          },
+          {
+            "role": "destination",
+            "kind": "folder",
+            "name": "Compartido",
+            "path": "/Compartido"
+          }
+        ],
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          }
+        ],
+        "newReaders": [
+          {
+            "userName": "marta",
+            "displayName": "Persona marta"
+          }
+        ],
+        "warnings": [
+          "Lo podrán ver personas que hoy no lo ven."
+        ]
+      }
+    },
+    {
+      "name": "rename",
+      "operation": "storage.move_node",
+      "summary": "Cambiar el nombre de «Fotos» por el indicado por la IA",
+      "aiText": [
+        {
+          "label": "Nombre nuevo",
+          "value": "Vacaciones"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "source",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "/Fotos",
+            "fileCount": 1
+          }
+        ],
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          }
+        ],
+        "newReaders": [],
+        "warnings": []
+      }
+    },
+    {
+      "name": "trash",
+      "operation": "storage.trash_node",
+      "summary": "Enviar a la papelera la carpeta «Fotos» de «Lucía» (contenía 1 fichero al pedirlo)",
+      "aiText": null,
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "/Fotos",
+            "fileCount": 1
+          }
+        ],
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          }
+        ],
+        "warnings": [
+          "Irá a la papelera, desde donde se puede restaurar mientras no se purgue."
+        ]
+      }
+    },
+    {
+      "name": "delete_version",
+      "operation": "storage.delete_version",
+      "summary": "Eliminar la Versión del 2030-01-01 00:00 de «notas.txt»",
+      "aiText": null,
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "file",
+            "name": "notas.txt",
+            "path": "/Fotos/notas.txt",
+            "sizeBytes": 3
+          }
+        ],
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          },
+          {
+            "label": "Versión subida (UTC)",
+            "value": "2030-01-01 00:00"
+          }
+        ],
+        "warnings": [
+          "La Versión se eliminará definitivamente: no se puede recuperar."
+        ]
+      }
+    },
+    {
+      "name": "purge",
+      "operation": "storage.purge_trashed_node",
+      "summary": "Eliminar definitivamente de la papelera la carpeta «Viejo» de «Lucía» (contenía 0 elementos al pedirlo)",
+      "aiText": null,
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Viejo",
+            "path": "/Viejo",
+            "fileCount": 0,
+            "sizeBytes": 0
+          }
+        ],
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          }
+        ],
+        "warnings": [
+          "Se eliminará definitivamente, con sus Versiones: no se puede recuperar."
+        ]
+      }
+    },
+    {
+      "name": "write",
+      "operation": "storage.write_inline_file",
+      "summary": "Crear un fichero en la carpeta «Fotos» de «Lucía» con el nombre indicado por la IA",
+      "aiText": [
+        {
+          "label": "Nombre del fichero",
+          "value": "lista.txt"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "/Fotos"
+          }
+        ],
+        "content": {
+          "size": 3,
+          "sha256": "bf0ec3694e122e067d9964a38ec7d8415781df4b24f442ad767b4621fb98f8c5",
+          "preview": "uno",
+          "previewTruncated": false
+        },
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "write_hostile",
+      "operation": "storage.write_inline_file",
+      "summary": "Crear un fichero en la carpeta «Fotos» de «Lucía» con el nombre indicado por la IA",
+      "aiText": [
+        {
+          "label": "Nombre del fichero",
+          "value": "maloso.txt"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "/Fotos"
+          }
+        ],
+        "content": {
+          "size": 3,
+          "sha256": "bf0ec3694e122e067d9964a38ec7d8415781df4b24f442ad767b4621fb98f8c5",
+          "preview": "uno",
+          "previewTruncated": false
+        },
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "restore",
+      "operation": "storage.restore_version",
+      "summary": "Restaurar una Versión anterior de «notas.txt» de «Lucía»",
+      "aiText": null,
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "file",
+            "name": "notas.txt",
+            "path": "/Fotos/notas.txt",
+            "sizeBytes": 3
+          }
+        ],
+        "details": [
+          {
+            "label": "Espacio",
+            "value": "Lucía"
+          },
+          {
+            "label": "Versión subida (UTC)",
+            "value": "2030-01-01 00:00"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "issue_token",
+      "operation": "identity.issue_token",
+      "summary": "Emitir un Token de IA para 1 carpeta(s).",
+      "aiText": [
+        {
+          "label": "Nombre",
+          "value": "lector"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "Lucía/Fotos"
+          }
+        ],
+        "details": [
+          {
+            "label": "Tipo",
+            "value": "Token de IA"
+          },
+          {
+            "label": "Acciones",
+            "value": "read"
+          },
+          {
+            "label": "Caduca",
+            "value": "2030-01-01 00:00 UTC"
+          },
+          {
+            "label": "Aprobación fuera de banda",
+            "value": "activada"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "issue_token_hostile",
+      "operation": "identity.issue_token",
+      "summary": "Emitir un Token de IA para 1 carpeta(s).",
+      "aiText": [
+        {
+          "label": "Nombre",
+          "value": "maloso"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "Lucía/Fotos"
+          }
+        ],
+        "details": [
+          {
+            "label": "Tipo",
+            "value": "Token de IA"
+          },
+          {
+            "label": "Acciones",
+            "value": "read"
+          },
+          {
+            "label": "Caduca",
+            "value": "2030-01-01 00:00 UTC"
+          },
+          {
+            "label": "Aprobación fuera de banda",
+            "value": "activada"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "create_user",
+      "operation": "identity.manage_user",
+      "summary": "Crear un usuario con rol user",
+      "aiText": [
+        {
+          "label": "Nombre de usuario",
+          "value": "nuevo"
+        },
+        {
+          "label": "Nombre visible",
+          "value": "Persona Nueva"
+        }
+      ],
+      "view": {
+        "targets": [],
+        "principal": {
+          "type": "user",
+          "name": "nuevo",
+          "displayName": null,
+          "exists": false
+        },
+        "details": [
+          {
+            "label": "Operación",
+            "value": "crear con rol user"
+          },
+          {
+            "label": "Nombre visible nuevo",
+            "value": "Persona Nueva"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "deactivate_user",
+      "operation": "identity.manage_user",
+      "summary": "Desactivar un usuario",
+      "aiText": [
+        {
+          "label": "Nombre de usuario",
+          "value": "pablo"
+        }
+      ],
+      "view": {
+        "targets": [],
+        "principal": {
+          "type": "user",
+          "name": "pablo",
+          "displayName": "Persona pablo",
+          "exists": true
+        },
+        "details": [
+          {
+            "label": "Operación",
+            "value": "desactivar"
+          }
+        ],
+        "warnings": [
+          "Se cerrarán todas sus Sesiones y se revocarán sus Dispositivos y Tokens."
+        ]
+      }
+    },
+    {
+      "name": "create_job",
+      "operation": "backup.create_job",
+      "summary": "Crear un Job de backup en el Dispositivo «Minted» que copie «/storage/emulated/0/DCIM»; pauta: cada 60 minutos (Europe/Madrid). La IA que lo pide podrá leer lo que copie este Job",
+      "aiText": [
+        {
+          "label": "Nombre del Job",
+          "value": "Documentos"
+        },
+        {
+          "label": "Nombre del origen",
+          "value": "Papeles"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "destination",
+            "kind": "folder",
+            "name": "Lucía",
+            "path": "Lucía"
+          }
+        ],
+        "details": [
+          {
+            "label": "Dispositivo",
+            "value": "Minted"
+          },
+          {
+            "label": "Pauta",
+            "value": "cada 60 minutos (Europe/Madrid)"
+          },
+          {
+            "label": "Origen",
+            "value": "«/storage/emulated/0/DCIM»"
+          },
+          {
+            "label": "Filtros",
+            "value": "sin filtros"
+          },
+          {
+            "label": "Borrados",
+            "value": "se conservan (keep)"
+          },
+          {
+            "label": "Activado",
+            "value": "sí"
+          }
+        ],
+        "warnings": [
+          "La IA que lo pide podrá leer lo que copie este Job"
+        ]
+      }
+    },
+    {
+      "name": "create_job_hostile",
+      "operation": "backup.create_job",
+      "summary": "Crear un Job de backup en el Dispositivo «Minted» que copie «/storage/emulated/0/DCIM»; pauta: cada 60 minutos (Europe/Madrid). La IA que lo pide podrá leer lo que copie este Job",
+      "aiText": [
+        {
+          "label": "Nombre del Job",
+          "value": "maloso"
+        },
+        {
+          "label": "Nombre del origen",
+          "value": "Otros"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "destination",
+            "kind": "folder",
+            "name": "Lucía",
+            "path": "Lucía"
+          }
+        ],
+        "details": [
+          {
+            "label": "Dispositivo",
+            "value": "Minted"
+          },
+          {
+            "label": "Pauta",
+            "value": "cada 60 minutos (Europe/Madrid)"
+          },
+          {
+            "label": "Origen",
+            "value": "«/storage/emulated/0/DCIM»"
+          },
+          {
+            "label": "Filtros",
+            "value": "sin filtros"
+          },
+          {
+            "label": "Borrados",
+            "value": "se conservan (keep)"
+          },
+          {
+            "label": "Activado",
+            "value": "sí"
+          }
+        ],
+        "warnings": [
+          "La IA que lo pide podrá leer lo que copie este Job"
+        ]
+      }
+    },
+    {
+      "name": "update_job",
+      "operation": "backup.update_job",
+      "summary": "Cambiar el Job «Cámara» del Dispositivo «Minted». La IA que lo pide podrá leer lo que copie este Job",
+      "aiText": [
+        {
+          "label": "Nombre del Job",
+          "value": "Carrete"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "destination",
+            "kind": "folder",
+            "name": "Lucía",
+            "path": "Lucía"
+          }
+        ],
+        "details": [
+          {
+            "label": "Job",
+            "value": "Cámara"
+          },
+          {
+            "label": "Dispositivo",
+            "value": "Minted"
+          },
+          {
+            "label": "Nombre",
+            "value": "cambia al nombre indicado por la IA"
+          },
+          {
+            "label": "Origen (antes)",
+            "value": "«/storage/emulated/0/DCIM»"
+          },
+          {
+            "label": "Filtros antes de «/storage/emulated/0/DCIM»",
+            "value": "sin filtros"
+          },
+          {
+            "label": "Origen (después)",
+            "value": "«/storage/emulated/0/DCIM»"
+          },
+          {
+            "label": "Filtros después de «/storage/emulated/0/DCIM»",
+            "value": "sin filtros"
+          }
+        ],
+        "warnings": [
+          "La IA que lo pide podrá leer lo que copie este Job"
+        ]
+      }
+    },
+    {
+      "name": "delete_job",
+      "operation": "backup.delete_job",
+      "summary": "Eliminar el Job «Cámara»; los archivos ya copiados se conservan",
+      "aiText": null,
+      "view": {
+        "targets": [
+          {
+            "role": "destination",
+            "kind": "folder",
+            "name": "Lucía",
+            "path": "Lucía"
+          }
+        ],
+        "details": [
+          {
+            "label": "Job",
+            "value": "Cámara"
+          },
+          {
+            "label": "Dispositivo",
+            "value": "Minted"
+          },
+          {
+            "label": "Pauta",
+            "value": "cada 60 minutos (Europe/Madrid)"
+          },
+          {
+            "label": "Origen",
+            "value": "«/storage/emulated/0/DCIM»"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "cancel_run",
+      "operation": "backup.cancel_run",
+      "summary": "Cancelar la Ejecución en curso del Job «Cámara»",
+      "aiText": null,
+      "view": {
+        "targets": [
+          {
+            "role": "destination",
+            "kind": "folder",
+            "name": "Minted",
+            "path": "Lucía/Minted"
+          }
+        ],
+        "details": [
+          {
+            "label": "Job",
+            "value": "Cámara"
+          },
+          {
+            "label": "Dispositivo",
+            "value": "Minted"
+          },
+          {
+            "label": "Pauta",
+            "value": "cada 60 minutos (Europe/Madrid)"
+          },
+          {
+            "label": "Origen",
+            "value": "«/storage/emulated/0/DCIM»"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "set_ace",
+      "operation": "authorization.set_ace",
+      "summary": "Dar a un usuario los permisos Ver y descargar sobre «Fotos»",
+      "aiText": [
+        {
+          "label": "Usuario",
+          "value": "pablo"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "Lucía/Fotos"
+          }
+        ],
+        "principal": {
+          "type": "user",
+          "name": "pablo",
+          "displayName": "Persona pablo",
+          "exists": true
+        },
+        "permissions": {
+          "allow": [
+            "read"
+          ],
+          "deny": []
+        },
+        "details": [
+          {
+            "label": "Permisos actuales",
+            "value": "Ninguno"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "set_ace_hostile",
+      "operation": "authorization.set_ace",
+      "summary": "Dar a un usuario los permisos Ver y descargar sobre «Fotos»",
+      "aiText": [
+        {
+          "label": "Usuario",
+          "value": "maloso"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "Lucía/Fotos"
+          }
+        ],
+        "principal": {
+          "type": "user",
+          "name": "maloso",
+          "displayName": null,
+          "exists": false
+        },
+        "permissions": {
+          "allow": [
+            "read"
+          ],
+          "deny": []
+        },
+        "details": [
+          {
+            "label": "Permisos actuales",
+            "value": "Ninguno"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "name": "remove_ace",
+      "operation": "authorization.remove_ace",
+      "summary": "Quitar a un usuario sus permisos sobre «Fotos»",
+      "aiText": [
+        {
+          "label": "Usuario",
+          "value": "marta"
+        }
+      ],
+      "view": {
+        "targets": [
+          {
+            "role": "target",
+            "kind": "folder",
+            "name": "Fotos",
+            "path": "Lucía/Fotos"
+          }
+        ],
+        "principal": {
+          "type": "user",
+          "name": "marta",
+          "displayName": "Persona marta",
+          "exists": true
+        },
+        "permissions": {
+          "allow": [],
+          "deny": []
+        },
+        "details": [
+          {
+            "label": "Permisos actuales",
+            "value": "Ninguno"
+          }
+        ],
+        "warnings": [
+          "Pasarán a valer los permisos heredados."
+        ]
+      }
+    }
+  ]
+}

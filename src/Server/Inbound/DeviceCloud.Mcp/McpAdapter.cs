@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Contracts;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
 
@@ -41,13 +43,16 @@ public static class McpAdapter
 
     public static IServiceCollection AddMcpAdapter(this IServiceCollection services)
     {
+        // Options of this registration: AIFunctionFactory caches the tool descriptors on the serializer options, and the key
+        // holds the root provider. On the static default of the SDK, a disposed Host would never be released.
+        var json = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
         services.AddMcpServer()
             .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<StorageTools>()
-            .WithTools<ContentTools>()
-            .WithTools<BackupTools>()
-            .WithTools<ApprovalTools>()
-            .WithTools<AdminTools>()
+            .WithTools<StorageTools>(json)
+            .WithTools<ContentTools>(json)
+            .WithTools<BackupTools>(json)
+            .WithTools<ApprovalTools>(json)
+            .WithTools<AdminTools>(json)
             // Call tool filters run in the order they are added, the first one outermost. Before them, the credential
             // (issue 0265) is checked by the HTTP pipeline. Then: limits (issue 0266), audit (issue 0267) and, innermost,
             // the errors (issue 0268), so that limits and audit see the final result.

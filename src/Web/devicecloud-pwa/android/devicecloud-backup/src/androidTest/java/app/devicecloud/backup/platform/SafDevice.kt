@@ -106,8 +106,8 @@ internal object SafDevice {
     private val folderIds = listOf("primary:$FOLDER", "home:${FOLDER.removePrefix("Documents/")}")
 
     /** The tree source of [FOLDER], choosing it in the picker unless its permission is still granted. */
-    fun tree(): SourceRef = granted(folderIds.map { DocumentsContract.buildTreeDocumentUri(AUTHORITY, it) }) {
-        choose(Intent.ACTION_OPEN_DOCUMENT_TREE, folderIds.first()) {
+    fun tree(): SourceRef = granted(folderIds.map { DocumentsContract.buildTreeDocumentUri(AUTHORITY, it) }) { accepted ->
+        choose(Intent.ACTION_OPEN_DOCUMENT_TREE, folderIds.first(), accepted) {
             // "Use this folder" and then "Allow": both are the positive button of their screen.
             device.wait(Until.findObject(By.res("android:id/button1").enabled(true)), 500)?.click()
         }
@@ -119,21 +119,23 @@ internal object SafDevice {
 
     /** The single document source of a file of [FOLDER], which must exist. */
     fun document(name: String): SourceRef =
-        granted(folderIds.map { DocumentsContract.buildDocumentUri(AUTHORITY, "$it/$name") }) {
-            choose(Intent.ACTION_OPEN_DOCUMENT, folderIds.first()) {
+        granted(folderIds.map { DocumentsContract.buildDocumentUri(AUTHORITY, "$it/$name") }) { accepted ->
+            choose(Intent.ACTION_OPEN_DOCUMENT, folderIds.first(), accepted) {
                 device.wait(Until.findObject(By.text(name)), 500)?.click()
             }
         }
 
     /** The one of [accepted] whose permission is held, after choosing it if none is. */
-    private fun granted(accepted: List<Uri>, choose: () -> Uri): SourceRef {
+    private fun granted(accepted: List<Uri>, choose: (List<Uri>) -> Uri): SourceRef {
         val held = context.contentResolver.persistedUriPermissions.map { it.uri }.firstOrNull { it in accepted }
-        val uri = held ?: choose()
-        check(uri in accepted) { "The picker gave $uri, not one of $accepted" }
-        return SourceRef(uri.toString())
+        return SourceRef((held ?: choose(accepted)).toString())
     }
 
-    private fun choose(action: String, initialId: String, tap: () -> Unit): Uri {
+    /**
+     * The picker does not always open in the initial folder: while the storage is unmounted it shows "Recent" for good,
+     * and on API 29 it was seen in "Downloads", which can also be chosen. It is opened again until it gives one of [accepted].
+     */
+    private fun choose(action: String, initialId: String, accepted: List<Uri>, tap: () -> Unit): Uri {
         PickerActivity.chosen.clear()
         val intent = Intent(context, PickerActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -141,12 +143,17 @@ internal object SafDevice {
             .putExtra(PickerActivity.EXTRA_PICKER_ACTION, action)
         val deadline = SystemClock.elapsedRealtime() + PICKER_TIMEOUT_MILLIS
         var nextAttempt = 0L
+        val others = mutableListOf<Uri>()
         while (true) {
-            PickerActivity.chosen.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
+            PickerActivity.chosen.poll(100, TimeUnit.MILLISECONDS)?.let {
+                if (it in accepted) return it
+                others += it
+                context.contentResolver.releasePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                nextAttempt = 0L
+            }
             val now = SystemClock.elapsedRealtime()
-            check(now < deadline) { "The picker did not give $initialId. ${Screen.describe("picker")}" }
+            check(now < deadline) { "The picker did not give $initialId, but $others. ${Screen.describe("picker")}" }
             if (now >= nextAttempt) {
-                // A picker opened while the storage is unmounted shows "Recent" for good: it is opened again.
                 context.startActivity(intent)
                 nextAttempt = now + PICKER_ATTEMPT_MILLIS
             }

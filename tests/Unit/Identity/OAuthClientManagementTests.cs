@@ -70,7 +70,8 @@ public sealed class OAuthClientManagementTests
     [InlineData("openid profile offline_access dc.api", null)]
     [InlineData("dc.api", null)]
     [InlineData("dc.api dc.admin", "invalid_scope")]
-    [InlineData("dc.mcp", "invalid_scope")]
+    [InlineData("dc.mcp offline_access", null)]
+    [InlineData("dc.api dc.mcp", "invalid_scope")]
     [InlineData("", "invalid_scope")]
     public async Task Allowed_scopes_are_a_subset_of_the_known_ones(string scopes, string? expected)
     {
@@ -129,7 +130,7 @@ public sealed class OAuthClientManagementTests
 
         Assert.Equal("invalid_redirect_uri", await Update().ExecuteAsync(Superadmin, "third", null, ["http://ejemplo.com/cb"], null, null, Ct));
         Assert.Equal("invalid_redirect_uri", await Update().ExecuteAsync(Superadmin, "third", null, [], null, null, Ct));
-        Assert.Equal("invalid_scope", await Update().ExecuteAsync(Superadmin, "third", null, null, ["dc.mcp"], null, Ct));
+        Assert.Equal("invalid_scope", await Update().ExecuteAsync(Superadmin, "third", null, null, ["dc.api", "dc.mcp"], null, Ct));
         Assert.Equal("invalid_display_name", await Update().ExecuteAsync(Superadmin, "third", " ", null, null, null, Ct));
         Assert.Empty(_provider.Writes);
     }

@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Adapters.Identity.OpenIddict.Persistence;
 using DeviceCloud.Identity.Application.Ports;
@@ -88,10 +89,16 @@ public static class OpenIddictIdentityExtensions
                 o.AllowAuthorizationCodeFlow().AllowRefreshTokenFlow().AllowCustomFlow(FirstPartyClients.DeviceLinkGrantType);
                 o.RequireProofKeyForCodeExchange();
                 o.Configure(options => options.CodeChallengeMethods.Remove(OpenIddictConstants.CodeChallengeMethods.Plain)); // S256 only
-                o.RegisterScopes(OpenIddictConstants.Scopes.OpenId, OpenIddictConstants.Scopes.Profile, OpenIddictConstants.Scopes.OfflineAccess, FirstPartyClients.ApiScope);
+                o.RegisterScopes(OpenIddictConstants.Scopes.OpenId, OpenIddictConstants.Scopes.Profile, OpenIddictConstants.Scopes.OfflineAccess, FirstPartyClients.ApiScope, McpResources.Scope);
+                // The valid resources are the configured PublicUrls, known at run time: the endpoints compare them (RFC 8707).
+                o.DisableResourceValidation();
+                o.IgnoreResourcePermissions();
+                // Public clients only: they send no credentials, and no client has keys to sign a private_key_jwt with.
+                o.Configure(options => options.ClientAuthenticationMethods.Remove(OpenIddictConstants.ClientAuthenticationMethods.PrivateKeyJwt));
 
                 o.AddEventHandler(BurnCodeOnWrongVerifier.Descriptor);
                 o.AddEventHandler(FixedMetadataUrls.Descriptor);
+                o.AddEventHandler(McpScopeRules.Descriptor);
                 o.AddEventHandler(RefreshFamilyLock.Descriptor);
                 o.AddEventHandler(RefreshTokenReuseDetection.Descriptor);
                 o.AddEventHandler(RefreshFamilySuccessors.Descriptor);

@@ -61,6 +61,16 @@ public sealed class ConsentTests
         Assert.Equal(["openid", "dc.api"], description.Scopes);
     }
 
+    [Fact]
+    public async Task Describes_the_resource_the_client_asks_for()
+    {
+        _tickets.Request = _tickets.Request! with { Scopes = ["dc.mcp"], Resource = "https://nube.casa/mcp" };
+
+        var description = await Describe().ExecuteAsync(_user, "stamp", "rid", Ct);
+
+        Assert.Equal("https://nube.casa/mcp", description.Resource);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

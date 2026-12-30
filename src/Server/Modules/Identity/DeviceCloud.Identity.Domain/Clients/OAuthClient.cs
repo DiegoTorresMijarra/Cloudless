@@ -8,8 +8,8 @@ namespace DeviceCloud.Identity.Domain;
 /// </summary>
 public sealed record OAuthClient
 {
-    /// <summary>Scopes defined in E1.</summary>
-    public static readonly IReadOnlyList<string> KnownScopes = ["openid", "profile", "offline_access", "dc.api"];
+    /// <summary>Scopes a registered client may be allowed. <c>dc.api</c> and <c>dc.mcp</c> exclude each other (identity.md 15.3).</summary>
+    public static readonly IReadOnlyList<string> KnownScopes = ["openid", "profile", "offline_access", "dc.api", "dc.mcp"];
 
     public string ClientId { get; }
     public string DisplayName { get; }
@@ -48,7 +48,8 @@ public sealed record OAuthClient
         if (uris.Length == 0) throw new IdentityDomainException(DomainErrorCodes.InvalidRedirectUri);
 
         var scopes = allowedScopes.Distinct(StringComparer.Ordinal).ToArray();
-        if (scopes.Length == 0 || scopes.Any(s => !KnownScopes.Contains(s)))
+        if (scopes.Length == 0 || scopes.Any(s => !KnownScopes.Contains(s))
+            || (scopes.Contains("dc.api") && scopes.Contains("dc.mcp")))
             throw new IdentityDomainException(DomainErrorCodes.InvalidScope);
 
         return new OAuthClient(clientId, displayName.Trim(), kind, uris, scopes,

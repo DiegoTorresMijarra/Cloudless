@@ -151,7 +151,7 @@ public class OAuthClientTests
     {
         Assert.Equal(IdentityErrorCodes.InvalidScope, Code(() => Register(["https://a.example/cb"], ["admin"])));
         Assert.Equal(IdentityErrorCodes.InvalidScope, Code(() => Register(["https://a.example/cb"], [])));
-        Assert.Equal(["openid", "profile", "offline_access", "dc.api"], OAuthClient.KnownScopes);
+        Assert.Equal(["openid", "profile", "offline_access", "dc.api", "dc.mcp"], OAuthClient.KnownScopes);
     }
 
     [Fact]

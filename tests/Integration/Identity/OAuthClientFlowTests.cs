@@ -365,7 +365,7 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
         foreach (var uri in new[] { "http://ejemplo.com/cb", "https://*.ejemplo.com/cb" })
             await AssertProblemAsync(await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", Body(uri), admin), HttpStatusCode.BadRequest, "invalid_redirect_uri");
         await AssertProblemAsync(await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients",
-            new { displayName = "Cliente", redirectUris = new[] { Loopback }, allowedScopes = new[] { "dc.mcp" } }, admin), HttpStatusCode.BadRequest, "invalid_scope");
+            new { displayName = "Cliente", redirectUris = new[] { Loopback }, allowedScopes = new[] { "dc.other" } }, admin), HttpStatusCode.BadRequest, "invalid_scope");
 
         var clientId = await RegisterAsync(host, admin, "Cliente", ["http://127.0.0.1:9000/callback", "https://cliente.example.org:8443/cb"], ["openid"]);
         var patched = await SendAsync(host, HttpMethod.Patch, $"/api/admin/oauth-clients/{clientId}", new { displayName = "Renombrado" }, admin);

@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using System.Security.Claims;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -67,6 +68,9 @@ internal static class SessionClaims
     /// <summary>The Session of a principal: its authorization id, or the <c>dc_session</c> claim.</summary>
     public static SessionId? SessionOf(ClaimsPrincipal principal) =>
         Guid.TryParse(principal.GetAuthorizationId() ?? principal.FindFirst(IdentityClaims.Session)?.Value, out var id) ? new SessionId(id) : null;
+
+    public static bool IsForMcp(ClaimsPrincipal principal) =>
+        principal.HasScope(McpResources.Scope) || principal.GetAudiences().Any();
 
     /// <summary>The claims of a new token of the Session. Only <c>dc_stamp</c> and the claims for the access token are listed here.</summary>
     public static ClaimsPrincipal BuildPrincipal(SessionSubject subject, string sessionId, IEnumerable<string> scopes)

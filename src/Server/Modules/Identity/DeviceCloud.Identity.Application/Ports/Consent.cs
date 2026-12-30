@@ -6,7 +6,7 @@ namespace DeviceCloud.Identity.Application.Ports;
 
 /// <summary>An authorization request waiting for the user's consent: what was shown and to whom.</summary>
 /// <param name="Query">The query string of <c>/connect/authorize</c> exactly as it arrived, without the leading <c>?</c>.</param>
-public sealed record ConsentRequest(UserId UserId, string SecurityStamp, ClientId ClientId, string RedirectUri, IReadOnlyList<string> Scopes, string Query);
+public sealed record ConsentRequest(UserId UserId, string SecurityStamp, ClientId ClientId, string RedirectUri, IReadOnlyList<string> Scopes, string Query, string? Resource = null);
 
 /// <summary>The answer of a user to one exact authorization request.</summary>
 public sealed record ConsentDecision(UserId UserId, string QueryHash, bool Approved)

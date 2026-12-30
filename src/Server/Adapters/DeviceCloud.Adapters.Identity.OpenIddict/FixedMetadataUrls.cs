@@ -1,3 +1,4 @@
+using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using static OpenIddict.Server.OpenIddictServerEvents;
 
@@ -19,6 +20,8 @@ internal sealed class FixedMetadataUrls : IOpenIddictServerHandler<HandleConfigu
 
     public ValueTask HandleAsync(HandleConfigurationRequestContext context)
     {
+        context.TokenEndpointAuthenticationMethods.Add(OpenIddictConstants.ClientAuthenticationMethods.None);
+
         if (context.Issuer is not { } issuer)
             return ValueTask.CompletedTask;
 

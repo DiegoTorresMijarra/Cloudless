@@ -293,6 +293,29 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Contains(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == client.ClientId);
     }
 
+    [Theory]
+    [InlineData("/mcp", null)]
+    [InlineData(null, "invalid_target")]
+    [InlineData("/other", "invalid_target")]
+    public async Task An_authorization_for_dc_mcp_needs_the_MCP_resource_of_the_server(string? path, string? error)
+    {
+        const string callback = "https://cliente.example.org/cb";
+        var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
+            new OAuthClientRegistration("Claude", [callback], ["dc.mcp"], RequireConsent: true), Ct));
+        var resource = path is null ? "" : $"&resource={Uri.EscapeDataString(new Uri(Harness.PwaRedirectUri).GetLeftPart(UriPartial.Authority) + path)}";
+
+        var response = await Harness.Client().GetAsync(
+            $"{Harness.AuthorizationPath}?response_type=code&client_id={client.ClientId.Value}&redirect_uri={Uri.EscapeDataString(callback)}" +
+            $"&scope=dc.mcp&state=st&code_challenge={new string('a', 43)}&code_challenge_method=S256{resource}", Ct);
+
+        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        var location = response.Headers.Location!.OriginalString;
+        if (error is null)
+            Assert.DoesNotContain("error=", location);
+        else
+            Assert.Contains($"error={error}", location);
+    }
+
     [Fact]
     public async Task Updates_the_name_redirect_uris_and_scopes_of_a_client()
     {

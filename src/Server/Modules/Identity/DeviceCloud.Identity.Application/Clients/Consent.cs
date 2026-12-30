@@ -22,7 +22,7 @@ public sealed record ConsentGrantView(IReadOnlyList<Guid> ScopeNodeIds, IReadOnl
     bool RequireOutOfBandApproval, IReadOnlyList<ConsentNodeView> Nodes);
 
 public sealed record ConsentDescription(string? ErrorCode, ConsentClientView? Client = null, IReadOnlyList<string>? Scopes = null,
-    ConsentUserView? User = null, ConsentGrantView? ExistingGrant = null);
+    ConsentUserView? User = null, ConsentGrantView? ExistingGrant = null, string? Resource = null);
 
 public sealed record GrantConsentResult(string? ErrorCode, string? RedirectUri = null, Guid? NodeId = null);
 
@@ -57,7 +57,8 @@ public sealed class DescribeConsent(IIdentityProvider provider, IConsentTickets 
                 registrar is null ? null : new ConsentRegistrarView(registrar.UserName.Value, registrar.DisplayName), client.CreatedAt),
             request.Scopes,
             new ConsentUserView(user.Value, account.UserName.Value),
-            grant is null ? null : await DescribeGrantAsync(account, grant, ct));
+            grant is null ? null : await DescribeGrantAsync(account, grant, ct),
+            request.Resource);
     }
 
     /// <summary>The domain in ASCII, so that a look-alike name is not shown as the one it imitates, and the port.</summary>

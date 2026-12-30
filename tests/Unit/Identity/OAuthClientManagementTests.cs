@@ -279,4 +279,19 @@ public sealed class OAuthClientManagementTests
         Assert.Equal(["first_party_pwa", "first_party_agent", "third_party"], result.Clients.Select(c => c.Kind));
         Assert.Equal([false, false, true], result.Clients.Select(c => c.CreatedAt is not null));
     }
+
+    [Fact]
+    public async Task Retrying_to_disable_a_client_completes_a_revocation_that_was_not_audited()
+    {
+        var client = _provider.AddThirdParty();
+        var grant = _grants.Seed(new UserId(Guid.NewGuid()), client.ClientId, DateTimeOffset.UtcNow);
+        await _grants.RevokeAsync(grant.Id, grant.UserId, DateTimeOffset.UtcNow, CancellationToken.None);
+
+        for (var i = 0; i < 2; i++)
+            await Disable().ExecuteAsync(Principal(ContractsRole.Superadmin), client.ClientId.Value, null, CancellationToken.None);
+
+        Assert.Single(_audit.Records, r => r.Action == "identity.client_grant.revoked");
+        Assert.NotNull(grant.RevocationAuditedAt);
+        Assert.Single(_events.Published.OfType<DeviceCloud.Identity.Contracts.ClientGrantRevoked>());
+    }
 }

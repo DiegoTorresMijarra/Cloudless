@@ -136,13 +136,16 @@ public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRo
 
         // Listed after the mark, so that a grant consented while disabling is revoked too. A retry finds the ones left.
         var clientIdValue = client.ClientId.Value;
-        foreach (var grant in await grants.ListActiveByClientAsync(clientIdValue, CancellationToken.None))
+        foreach (var grant in await grants.ListToRevokeByClientAsync(clientIdValue, CancellationToken.None))
         {
-            if (!await grants.RevokeAsync(grant.Id, new UserId(actor.UserId), clock.GetUtcNow(), CancellationToken.None))
+            var revokedNow = await grants.RevokeAsync(grant.Id, new UserId(actor.UserId), clock.GetUtcNow(), CancellationToken.None);
+            if (!revokedNow && grant is not { IsRevoked: true, RevocationAuditedAt: null })
                 continue;
-            await ClientGrantAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), grant.Id, "client_disabled", sourceAddress,
+            var author = grant.RevokedByUserId?.Value ?? actor.UserId;
+            await ClientGrantAudit.RevokedAsync(audit, clock, AuditPrincipal.User(author), grant.Id, "client_disabled", sourceAddress,
                 CancellationToken.None);
             await events.PublishAsync(new ClientGrantRevoked(grant.Id.Value, grant.UserId.Value, clientIdValue), CancellationToken.None);
+            await grants.MarkRevocationAuditedAsync(grant.Id, clock.GetUtcNow(), CancellationToken.None);
         }
 
         if (!client.DisableAudited)

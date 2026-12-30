@@ -20,20 +20,27 @@ internal sealed class ConsentTickets(IDataProtectionProvider protection, TimePro
 
     // ClientId cannot be rebuilt by System.Text.Json (struct with a validating constructor): the request travels as primitives.
     // One Host: the answered requests live in memory for as long as a ticket can, so a restart forgets them.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _answered = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTimeOffset> _answered = new();
 
+    // Single use goes by the id inside the ticket: the same ticket can be written in ways that still decrypt (a space, a padding).
     public bool TryConsume(string requestId)
     {
         var now = DateTimeOffset.UtcNow;
         foreach (var (key, expires) in _answered)
             if (expires <= now)
                 _answered.TryRemove(key, out _);
-        return _answered.TryAdd(requestId, now.AddMinutes(10));
+        return Read<RequestData>(_requests, requestId) is { } data && _answered.TryAdd(data.Id, now.AddMinutes(10));
     }
 
-    public void Release(string requestId) => _answered.TryRemove(requestId, out _);
+    public bool IsConsumed(string requestId) => Read<RequestData>(_requests, requestId) is { } data && _answered.ContainsKey(data.Id);
 
-    public string IssueRequest(ConsentRequest request) => Issue(_requests, new RequestData(request.UserId.Value, request.SecurityStamp,
+    public void Release(string requestId)
+    {
+        if (Read<RequestData>(_requests, requestId) is { } data)
+            _answered.TryRemove(data.Id, out _);
+    }
+
+    public string IssueRequest(ConsentRequest request) => Issue(_requests, new RequestData(Guid.NewGuid(), request.UserId.Value, request.SecurityStamp,
         request.ClientId.Value, request.RedirectUri, request.Scopes, request.Query), RequestLifetime);
 
     public ConsentRequest? ReadRequest(string? ticket) => Read<RequestData>(_requests, ticket) is { } data
@@ -62,7 +69,7 @@ internal sealed class ConsentTickets(IDataProtectionProvider protection, TimePro
         }
     }
 
-    private sealed record RequestData(Guid UserId, string SecurityStamp, string ClientId, string RedirectUri, IReadOnlyList<string> Scopes,
+    private sealed record RequestData(Guid Id, Guid UserId, string SecurityStamp, string ClientId, string RedirectUri, IReadOnlyList<string> Scopes,
         string Query);
 
     private sealed record Ticket<T>(T Value, DateTimeOffset ExpiresAt);

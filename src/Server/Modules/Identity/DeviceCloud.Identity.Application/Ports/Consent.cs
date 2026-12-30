@@ -25,6 +25,9 @@ public interface IConsentTickets
 
     void Release(string requestId);
 
+    /// <summary>Whether the request of this ticket has already been answered.</summary>
+    bool IsConsumed(string requestId);
+
     string IssueRequest(ConsentRequest request);
 
     ConsentRequest? ReadRequest(string? requestId);

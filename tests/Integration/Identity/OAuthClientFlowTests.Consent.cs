@@ -91,6 +91,54 @@ public sealed partial class OAuthClientFlowTests
         await AssertInvalidAsync(await ScopedConsentAsync(browser, requestId, new[] { foreign }, ["read"]), HttpStatusCode.BadRequest);
     }
 
+    // Review of 0260
+
+    [Fact]
+    public async Task An_answered_ticket_written_another_way_is_still_answered()
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Asistente", [Https], ["openid", "dc.api"]);
+        var browser = await SignedInAsync(host, "diego");
+        var requestId = await ConsentRequiredAsync(browser, AuthorizeUrl(clientId, Https, "openid dc.api", Pkce().Challenge));
+        await ApproveAsync(browser, requestId, approve: false);
+
+        foreach (var variant in new[] { requestId + " ", requestId + "=" })
+            await AssertInvalidAsync(await ScopedConsentAsync(browser, variant, null), HttpStatusCode.BadRequest);
+        await AssertInvalidAsync(await browser.GetAsync($"/api/auth/consent/{requestId}"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_folder_the_user_reads_but_cannot_grant_is_denied_and_an_approval_adds_to_the_granted_scopes()
+    {
+        await using var host = await StartAsync();
+        var (admin, diego) = await SuperadminAsync(host);
+        var clientId = await RegisterAsync(host, admin, "Asistente", [Https], ["openid", "offline_access", "dc.api"]);
+        var ana = await SeedUserAsync(host, "ana", DeviceCloud.Identity.Domain.GlobalRole.User);
+        var readable = Guid.NewGuid();
+        await SeedOwnedNodeAsync(host, diego, "ajeno", readable);
+        var own = Guid.NewGuid();
+        await SeedOwnedNodeAsync(host, ana, "ana", own);
+        var acl = await SendAsync(host, HttpMethod.Put, $"/api/nodes/{readable}/acl/entries/user/{ana.Value}",
+            new { allow = new[] { "read" }, deny = Array.Empty<string>() }, admin);
+        Assert.True(acl.IsSuccessStatusCode, await acl.Content.ReadAsStringAsync());
+        var browser = await SignedInAsync(host, "ana");
+        string Url(string scopes) => AuthorizeUrl(clientId, Https, scopes, Pkce().Challenge);
+        var requestId = await ConsentRequiredAsync(browser, Url("openid dc.api"));
+
+        await AssertProblemAsync(await ScopedConsentAsync(browser, requestId, new[] { readable }, ["read"]),
+            HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertProblemAsync(await ScopedConsentAsync(browser, requestId, new[] { Guid.NewGuid() }, ["read"]),
+            HttpStatusCode.NotFound, "node_not_found");
+        Assert.Equal(HttpStatusCode.OK, (await ScopedConsentAsync(browser, requestId, new[] { own }, ["read"])).StatusCode);
+        var wider = await ConsentRequiredAsync(browser, Url("openid offline_access"));
+        Assert.Equal(HttpStatusCode.OK, (await ScopedConsentAsync(browser, wider, new[] { own }, ["read"], ifMatch: 1)).StatusCode);
+
+        // The union of what both approvals granted is remembered.
+        var all = await browser.GetAsync(Url("openid offline_access dc.api"));
+        Assert.NotNull(Query(all.Headers.Location!, "code"));
+    }
+
     [Fact]
     public async Task Two_consents_at_once_leave_a_single_grant()
     {

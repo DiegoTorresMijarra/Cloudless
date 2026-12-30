@@ -47,16 +47,25 @@ public sealed class DescribeConsent(IIdentityProvider provider, IConsentTickets 
     public async Task<ConsentDescription> ExecuteAsync(UserId user, string securityStamp, string? requestId, CancellationToken ct)
     {
         if (await PendingConsent.FindAsync(provider, tickets, user, securityStamp, requestId, ct) is not var (request, client)
+            || tickets.IsConsumed(requestId!)
             || await users.GetAsync(user, ct) is not { } account)
             return new(IdentityErrorCodes.ConsentRequestInvalid);
         var registrar = client.CreatedByUserId is { } by ? await users.GetAsync(new UserId(by), ct) : null;
         var grant = await grants.GetActiveAsync(user, client.ClientId.Value, ct);
         return new(null,
-            new ConsentClientView(client.ClientId.Value, client.DisplayName, new Uri(request.RedirectUri).Authority,
+            new ConsentClientView(client.ClientId.Value, client.DisplayName, RedirectHost(request.RedirectUri),
                 registrar is null ? null : new ConsentRegistrarView(registrar.UserName.Value, registrar.DisplayName), client.CreatedAt),
             request.Scopes,
             new ConsentUserView(user.Value, account.UserName.Value),
             grant is null ? null : await DescribeGrantAsync(account, grant, ct));
+    }
+
+    /// <summary>The domain in ASCII, so that a look-alike name is not shown as the one it imitates, and the port.</summary>
+    private static string RedirectHost(string redirectUri)
+    {
+        var uri = new Uri(redirectUri);
+        var host = uri.HostNameType == UriHostNameType.IPv6 ? uri.Host : uri.IdnHost;
+        return uri.IsDefaultPort ? host : $"{host}:{uri.Port}";
     }
 
     private async Task<ConsentGrantView> DescribeGrantAsync(User account, ClientGrant grant, CancellationToken ct)
@@ -96,7 +105,7 @@ public sealed class DescribeConsent(IIdentityProvider provider, IConsentTickets 
 
 /// <summary>Records the answer to a pending request and returns where the browser resumes the authorization.</summary>
 public sealed class GrantConsent(IIdentityProvider provider, IConsentTickets tickets, ApproveClientGrant approveGrant, IAuditLog audit,
-    TimeProvider clock)
+    TimeProvider clock, IUserRepository users, RevokeClientGrant revokeGrant, IClientGrantRepository grants)
 {
     /// <summary>Parameter of <c>/connect/authorize</c> that carries the answer back.</summary>
     public const string AnswerParameter = "dc_consent";
@@ -114,12 +123,16 @@ public sealed class GrantConsent(IIdentityProvider provider, IConsentTickets tic
             {
                 await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(user.Value), IdentityAuditActions.ConsentDenied,
                     AuditOutcome.Denied, null, Guid.TryParse(client.ClientId.Value, out var target) ? target : null,
-                    new Dictionary<string, string> { ["clientId"] = client.ClientId.Value }, sourceAddress), ct);
+                    new Dictionary<string, string> { ["clientId"] = client.ClientId.Value }, sourceAddress), CancellationToken.None);
             }
             else if (await approveGrant.ExecuteAsync(user, client.ClientId, request.Scopes, scope, sourceAddress, ct)
                 is { ErrorCode: { } code } refused)
             {
                 return new(code, NodeId: refused.NodeId);
+            }
+            else if (await EndedMeanwhileAsync(user, client.ClientId, sourceAddress))
+            {
+                return new(IdentityErrorCodes.ConsentRequestInvalid);
             }
 
             var answer = tickets.IssueDecision(new ConsentDecision(user, ConsentDecision.HashOf(request.Query), approve));
@@ -132,5 +145,23 @@ public sealed class GrantConsent(IIdentityProvider provider, IConsentTickets tic
             if (!answered)
                 tickets.Release(requestId!);
         }
+    }
+
+    /// <summary>
+    /// The client can be disabled, or the user deactivated, between the first check and the write of the grant, after whoever did it
+    /// listed the grants to revoke. Checked again once it is stored: then nothing is answered and the grant is revoked.
+    /// </summary>
+    private async Task<bool> EndedMeanwhileAsync(UserId user, ClientId clientId, string? sourceAddress)
+    {
+        var client = (await provider.ListClientsAsync(CancellationToken.None)).FirstOrDefault(c => c.ClientId == clientId);
+        var account = await users.GetAsync(user, CancellationToken.None);
+        var reason = client is not { DisabledAt: null } ? "client_disabled"
+            : account is not { Status: UserStatus.Active } ? "user_deactivated"
+            : null;
+        if (reason is null)
+            return false;
+        if (await grants.GetActiveAsync(user, clientId.Value, CancellationToken.None) is { } grant)
+            await revokeGrant.ExecuteAsync(grant.Id.Value, user, reason, sourceAddress, CancellationToken.None);
+        return true;
     }
 }

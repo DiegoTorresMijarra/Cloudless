@@ -16,6 +16,9 @@ internal sealed class FakeClientGrants : IClientGrantRepository
         return grant;
     }
 
+    /// <summary>Runs right after a grant is stored, to force what happens at that instant.</summary>
+    public Action? OnSaved { get; set; }
+
     public int Touches { get; private set; }
 
     public Task<ClientGrant?> GetAsync(ClientGrantId id, CancellationToken ct) => Task.FromResult(Stored.SingleOrDefault(g => g.Id == id));
@@ -26,13 +29,14 @@ internal sealed class FakeClientGrants : IClientGrantRepository
     public Task<IReadOnlyList<ClientGrant>> ListActiveByUserAsync(UserId userId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ClientGrant>>([.. Stored.Where(g => g.UserId == userId && !g.IsRevoked)]);
 
-    public Task<IReadOnlyList<ClientGrant>> ListActiveByClientAsync(string clientId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ClientGrant>>([.. Stored.Where(g => g.ClientId == clientId && !g.IsRevoked)]);
+    public Task<IReadOnlyList<ClientGrant>> ListToRevokeByClientAsync(string clientId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ClientGrant>>([.. Stored.Where(g => g.ClientId == clientId && (!g.IsRevoked || g.RevocationAuditedAt is null))]);
 
     public async Task<bool> AddAsync(ClientGrant grant, CancellationToken ct)
     {
         if (await GetActiveAsync(grant.UserId, grant.ClientId, ct) is not null) return false;
         Stored.Add(grant);
+        OnSaved?.Invoke();
         return true;
     }
 

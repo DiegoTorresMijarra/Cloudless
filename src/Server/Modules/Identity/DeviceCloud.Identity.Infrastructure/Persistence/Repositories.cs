@@ -399,8 +399,8 @@ internal sealed class ClientGrantRepository(IdentityDbContext db) : IClientGrant
     public async Task<IReadOnlyList<ClientGrant>> ListActiveByUserAsync(UserId userId, CancellationToken ct) =>
         await db.ClientGrants.AsNoTracking().Where(g => g.UserId == userId && g.RevokedAt == null).OrderBy(g => g.Id).ToListAsync(ct);
 
-    public async Task<IReadOnlyList<ClientGrant>> ListActiveByClientAsync(string clientId, CancellationToken ct) =>
-        await db.ClientGrants.AsNoTracking().Where(g => g.ClientId == clientId && g.RevokedAt == null).OrderBy(g => g.Id).ToListAsync(ct);
+    public async Task<IReadOnlyList<ClientGrant>> ListToRevokeByClientAsync(string clientId, CancellationToken ct) =>
+        await db.ClientGrants.AsNoTracking().Where(g => g.ClientId == clientId && (g.RevokedAt == null || g.RevocationAuditedAt == null)).OrderBy(g => g.Id).ToListAsync(ct);
 
     public async Task<bool> AddAsync(ClientGrant grant, CancellationToken ct)
     {

@@ -79,7 +79,7 @@ internal static class OidcEndpoints
             // issued, whatever the answer or the remembered approval says (identity.md 15.2).
             var grant = await grants.FindLiveGrantAsync(subject.UserId, new ClientId(request.ClientId!), http.RequestAborted);
             var covered = grant is not null && !request.GetScopes().Except(grant.GrantedScopes).Any();
-            if (await RequireConsentAsync(http, request, subject, covered, applicationId!, authorizations, tokens, clock, tickets) is { } pending)
+            if (RequireConsent(http, request, subject, covered, tickets) is { } pending)
                 return pending;
             subject = subject with { GrantId = grant!.Id.Value };
         }
@@ -107,13 +107,12 @@ internal static class OidcEndpoints
     /// <summary>
     /// <c>null</c> when the user consents to exactly this request: either now (the answer of <c>POST /api/auth/consent</c> comes in
     /// <c>dc_consent</c> and is bound to the user and to the rest of the query string: client, redirect_uri, scopes, PKCE and state)
-    /// or before, which only counts for an https redirect_uri (any local program can listen on loopback, RFC 8252 8.6) and while a
-    /// Session of the client that covers the scopes has a usable token. Both need <paramref name="covered"/>: a live grant that holds
+    /// or before: the grant in force is what is remembered, only for an https redirect_uri (any local program can listen on loopback,
+    /// RFC 8252 8.6). Both need <paramref name="covered"/>: a live grant that holds
     /// the requested scopes. Otherwise, what the client or the browser must get.
     /// </summary>
-    private static async Task<IResult?> RequireConsentAsync(HttpContext http, OpenIddictRequest request, SessionSubject subject,
-        bool covered, string applicationId, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, TimeProvider clock,
-        IConsentTickets tickets)
+    private static IResult? RequireConsent(HttpContext http, OpenIddictRequest request, SessionSubject subject,
+        bool covered, IConsentTickets tickets)
     {
         if (string.IsNullOrEmpty(request.RedirectUri))
             return Error(Errors.InvalidRequest, "The redirect_uri parameter is required.");
@@ -134,16 +133,7 @@ internal static class OidcEndpoints
 
         var scopes = request.GetScopes();
         if (covered && !request.HasPromptValue(PromptValues.Consent) && ThirdPartyClients.IsHttps(request.RedirectUri))
-        {
-            // Materialized first: the connection cannot read the tokens while it is still reading the entries.
-            var live = new List<string>();
-            await foreach (var authorization in authorizations.FindAsync(subject.UserId.Value.ToString(), applicationId, Statuses.Valid,
-                AuthorizationTypes.Permanent, scopes, http.RequestAborted))
-                live.Add((await authorizations.GetIdAsync(authorization, http.RequestAborted))!);
-            foreach (var id in live)
-                if (await HasUsableTokenAsync(tokens, id, clock.GetUtcNow(), http.RequestAborted))
-                    return null;
-        }
+            return null;
         if (request.HasPromptValue(PromptValues.None))
             return Error(Errors.ConsentRequired, "The user has not consented to the request.");
 
@@ -153,22 +143,6 @@ internal static class OidcEndpoints
     }
 
     private const string ConsentPagePath = "/consent";
-
-    /// <summary>
-    /// A code never exchanged leaves the entry with no access or refresh token, and an expired Session with no live one: neither is a
-    /// Session the user sees or can revoke, so neither remembers anything.
-    /// </summary>
-    private static async Task<bool> HasUsableTokenAsync(IOpenIddictTokenManager tokens, string authorizationId, DateTimeOffset now, CancellationToken ct)
-    {
-        await foreach (var token in tokens.FindByAuthorizationIdAsync(authorizationId, ct))
-        {
-            if (await tokens.HasTypeAsync(token, [TokenTypeIdentifiers.AccessToken, TokenTypeIdentifiers.RefreshToken], ct)
-                && await tokens.HasStatusAsync(token, Statuses.Valid, ct)
-                && (await tokens.GetExpirationDateAsync(token, ct) is not { } expires || expires > now))
-                return true;
-        }
-        return false;
-    }
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
         IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider,

@@ -222,10 +222,11 @@ export class ConsentPage {
     void this.load();
   }
 
-  protected async load(): Promise<void> {
+  /** Whether the request was read. */
+  protected async load(): Promise<boolean> {
     if (!this.requestId) {
       this.fatal.set(INVALID_REQUEST);
-      return;
+      return false;
     }
     this.error.set(null);
     try {
@@ -233,11 +234,13 @@ export class ConsentPage {
       const request = await firstValueFrom(this.api.get(this.requestId));
       this.request.set(request);
       // A reload keeps what was chosen.
-      if (!first) return;
+      if (!first) return true;
       this.selection.set(request.existingGrant ? scopeOfGrant(request.existingGrant) : EMPTY_SCOPE);
       void this.openSession();
+      return true;
     } catch (error) {
       this.fail(toApiError(error));
+      return false;
     }
   }
 
@@ -310,9 +313,14 @@ export class ConsentPage {
 
   private async rejected(error: ApiError): Promise<void> {
     if (error.code === 'grant_version_mismatch') {
-      await this.load();
-      this.stale.set(true);
-      this.error.set(describeError(error));
+      // Without a fresh read, what is held is the grant that was replaced: it is not shown as current.
+      const reread = await this.load();
+      this.stale.set(reread);
+      this.error.set(
+        reread
+          ? describeError(error)
+          : { text: $localize`El acceso de esta aplicación ha cambiado y no se ha podido volver a leer. Pulsa «Aprobar» para intentarlo otra vez.`, details: [] },
+      );
       return;
     }
     const rejection = scopeRejection(error, this.selection());

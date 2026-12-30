@@ -39,4 +39,20 @@ public sealed class McpStartupTests
 
         Assert.True(response.IsSuccessStatusCode);
     }
+
+    [Theory]
+    [InlineData("Mcp:ReadText:MaxBytes", 64 * 1024 - 1)]
+    [InlineData("Mcp:ReadText:MaxBytes", 8 * MiB + 1)]
+    [InlineData("Mcp:ReadText:MaxBytesPerHourPerCredential", MiB - 1)]
+    [InlineData("Mcp:ReadText:MaxBytesPerHourPerCredential", 1024L * MiB + 1)]
+    public async Task A_read_text_setting_out_of_range_stops_the_host_naming_it(string setting, long value)
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting(setting, value.ToString()));
+
+        var errors = await HostStartupFailure.OfAsync(factory);
+
+        var message = string.Join(" | ", errors.Select(e => e.Message));
+        Assert.Contains("invalid_configuration", message);
+        Assert.Contains($"{setting} must be", message);
+    }
 }

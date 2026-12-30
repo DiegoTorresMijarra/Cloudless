@@ -105,8 +105,9 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
         var result = await second.CallToolAsync(Retry("a", token, Accept(true)));
 
         Assert.Equal("confirmation_invalid", Code(result));
-        Assert.Equal("""{"code":"confirmation_invalid","message":"La confirmación no es válida. Vuelve a pedir la acción."}""",
-            result.StructuredContent!.Value.GetRawText(), ignoreLineEndingDifferences: true);
+        // The code and a fixed message, nothing else: nothing about the Token that was asked.
+        Assert.Equal(["code", "message"], result.StructuredContent!.Value.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("La confirmación no es válida. Vuelve a pedir la acción.", Text(result, "message"));
         Assert.Equal(0, w.State.Executions);
         Assert.Equal([("Denied", Tool, "other_credential")], await w.RejectionsAsync());
     }
@@ -289,7 +290,7 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
             await using var connection = new NpgsqlConnection(fixture.ConnectionStringFor(Mcp.Database));
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand("""
-                SELECT "Outcome"::text, "Details"->>'tool', "Details"->>'reason' FROM audit.audit_entries
+                SELECT "Outcome"::text, "Details"->'data'->>'tool', "Details"->'data'->>'reason' FROM audit.audit_entries
                 WHERE "Action" = 'mcp.confirmation.rejected' ORDER BY "At"
                 """, connection);
             await using var reader = await command.ExecuteReaderAsync();

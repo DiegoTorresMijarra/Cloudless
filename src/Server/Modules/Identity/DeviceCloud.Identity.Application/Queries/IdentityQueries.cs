@@ -8,7 +8,8 @@ using DomainRole = DeviceCloud.Identity.Domain.GlobalRole;
 namespace DeviceCloud.Identity.Application.Queries;
 
 /// <summary>Implementation of <see cref="IIdentityQueries"/> (issue 0048): read-only, maps the domain to the types of Contracts.</summary>
-public sealed class IdentityQueries(IUserRepository users, IDeviceRepository devices, IDeviceDirectory directory, IIdentityProvider provider) : IIdentityQueries
+public sealed class IdentityQueries(IUserRepository users, IDeviceRepository devices, IDeviceDirectory directory, IIdentityProvider provider,
+    ITokenStore tokens, TimeProvider clock) : IIdentityQueries
 {
     /// <summary>Largest page a consumer can ask for.</summary>
     public const int MaxTake = 500;
@@ -21,6 +22,24 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
 
     public async Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) =>
         (await provider.ListSessionsAsync(new SessionQuery { SessionId = new SessionId(sessionId), Status = SessionStatus.Active }, ct)).Count == 1;
+
+    /// <summary>Client grants have no principal until they are stored (issue 0259).</summary>
+    public async Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct)
+    {
+        if (credential.Type != AiCredentialType.Token) return null;
+        if (await tokens.FindByIdAsync(new TokenId(credential.Id), ct) is not { Kind: TokenKind.Ai } token || !token.IsUsable(clock.GetUtcNow()))
+            return null;
+        if (await users.GetUntrackedAsync(token.OwnerUserId, ct) is not { Status: UserStatus.Active } owner) return null;
+
+        // Until a Token stores its own option (0259), an ai Token requires out of band approval, which is its default (U3).
+        return new CurrentPrincipal(PrincipalType.Token, token.Id.Value, owner.Id.Value, UserManagementSupport.ToContracts(owner.Role),
+            new Contracts.TokenScope(token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)]), null, null)
+        {
+            TokenKind = TokenCredentialKind.Ai,
+            CredentialExpiresAt = token.ExpiresAt,
+            RequireOutOfBandApproval = true,
+        };
+    }
 
     public async Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) =>
         await devices.GetAsync(new DeviceId(deviceId), ct) is { } device ? device.UserId.Value : null;

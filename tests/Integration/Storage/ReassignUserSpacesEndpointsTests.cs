@@ -298,6 +298,7 @@ public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fix
     /// <summary>Reactivates "lucia" right after the reassignment checked her status, the way a request that crosses would.</summary>
     private sealed class ReactivatingIdentityQueries(IIdentityQueries inner, ReactivationHook hook) : IIdentityQueries
     {
+        public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => inner.GetAiCredentialPrincipalAsync(credential, ct);
         public async Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct)
         {
             var summary = await inner.GetUserSummaryAsync(userId, ct);

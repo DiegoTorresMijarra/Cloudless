@@ -95,6 +95,53 @@ public sealed class TokenUseCaseTests
 
     private async Task<string> IssuedSecret(string kind = "api_key") => (await Issue(kind)).Token!.Secret;
 
+    // Escenario: principal actual de una credencial de IA (issue 0259)
+    private Task<CurrentPrincipal?> AiPrincipal(AiCredentialRef credential) =>
+        new DeviceCloud.Identity.Application.Queries.IdentityQueries(_users, null!, null!, null!, _tokens, _clock)
+            .GetAiCredentialPrincipalAsync(credential, CancellationToken.None);
+
+    [Fact]
+    public async Task A_live_ai_Token_has_a_current_principal_with_its_scope_kind_and_expiry()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+
+        var principal = await AiPrincipal(AiCredentialRef.Token(token.Id.Value));
+
+        Assert.NotNull(principal);
+        Assert.Equal(PrincipalType.Token, principal.Type);
+        Assert.Equal(token.Id.Value, principal.PrincipalId);
+        Assert.Equal(_diego.Id.Value, principal.UserId);
+        Assert.Equal(TokenCredentialKind.Ai, principal.TokenKind);
+        Assert.Equal(token.ExpiresAt, principal.CredentialExpiresAt);
+        Assert.True(principal.RequireOutOfBandApproval);
+        Assert.Equal([Node], principal.Scope!.ScopeNodeIds);
+        Assert.Equal(["read", "history"], principal.Scope.ScopeActions);
+    }
+
+    [Theory]
+    [InlineData("api_key")]
+    [InlineData("revoked")]
+    [InlineData("expired")]
+    [InlineData("owner")]
+    [InlineData("unknown")]
+    [InlineData("grant")]
+    public async Task No_current_principal_for_a_credential_that_is_not_a_live_ai_one(string @case)
+    {
+        await Issue(@case == "api_key" ? "api_key" : "ai");
+        var token = _tokens.Stored.Single();
+        if (@case == "revoked") token.Revoke(_diego.Id, _clock.GetUtcNow());
+        if (@case == "expired") _clock.Advance(TimeSpan.FromDays(31));
+        if (@case == "owner") _diego.Deactivate(_diego.Id, _clock.GetUtcNow());
+
+        Assert.Null(await AiPrincipal(@case switch
+        {
+            "unknown" => AiCredentialRef.Token(Guid.NewGuid()),
+            "grant" => AiCredentialRef.ClientGrant(token.Id.Value),
+            _ => AiCredentialRef.Token(token.Id.Value),
+        }));
+    }
+
     // Escenario: Nodo inexistente o en la papelera (issue 0088)
     [Fact]
     public async Task A_Node_the_validator_calls_invalid_is_invalid_scope_with_its_id_and_nothing_is_stored_or_audited()

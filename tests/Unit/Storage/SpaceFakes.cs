@@ -241,6 +241,7 @@ internal sealed class FakeUserQuotas : IUserQuotaRepository
 
 internal sealed class FakeIdentityQueries : IIdentityQueries
 {
+    public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
     public List<IdentityUserSummary> Users { get; } = [];
 
     /// <summary>Called before each <see cref="GetUserSummaryAsync"/> answers (to simulate a user deactivated in the middle of a reconciliation).</summary>

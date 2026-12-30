@@ -104,6 +104,7 @@ internal sealed class DeviceRootNodes(FakeSpaceRepository spaces) : INodeReposit
 /// <summary>Users of <see cref="FakeIdentityQueries"/> plus Devices.</summary>
 internal sealed class DeviceIdentity : IIdentityQueries
 {
+    public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
     public FakeIdentityQueries Users { get; } = new();
     public List<IdentityDeviceSummary> Devices { get; } = [];
 

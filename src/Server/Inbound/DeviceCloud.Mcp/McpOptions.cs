@@ -9,6 +9,8 @@ public sealed class McpOptions
 
     public McpWriteFileOptions WriteFile { get; set; } = new();
 
+    public McpReadTextOptions ReadText { get; set; } = new();
+
     public McpRateLimitOptions RateLimit { get; set; } = new();
 
     public int MaxConcurrentCallsPerCredential { get; set; } = 4;
@@ -35,4 +37,12 @@ public sealed class McpWriteFileOptions
     public long MaxBytes { get; set; } = 10 * 1024 * 1024;
 
     public long MaxBytesPerHourPerCredential { get; set; } = 256 * 1024 * 1024;
+}
+
+public sealed class McpReadTextOptions
+{
+    /// <summary>The most one call of <c>read_text</c> can ask for, and what it reads by default.</summary>
+    public int MaxBytes { get; set; } = 1024 * 1024;
+
+    public long MaxBytesPerHourPerCredential { get; set; } = 64 * 1024 * 1024;
 }

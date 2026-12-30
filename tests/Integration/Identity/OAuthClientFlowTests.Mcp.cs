@@ -1,6 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -143,6 +146,50 @@ public sealed partial class OAuthClientFlowTests
         Assert.Contains("none", List("token_endpoint_auth_methods_supported"));
         Assert.DoesNotContain("private_key_jwt", List("token_endpoint_auth_methods_supported"));
     }
+
+    /// <summary>Anonymous by design: a bearer changes nothing there (see AnonymousAccessTests) or it is the authorization server itself.</summary>
+    private static readonly string[] IgnoreTheBearer =
+    [
+        "POST /api/auth/login", "POST /api/invitations/inspect", "POST /api/invitations/accept", "GET /api/setup/status", "POST /api/setup",
+        "GET /api/content/{ticket}", "HEAD /api/content/{ticket}",
+    ];
+
+    // The routes come from the Host, so a new one is swept without touching this test.
+    [Fact]
+    public async Task An_MCP_access_token_is_refused_by_every_REST_route_without_ending_its_Session()
+    {
+        await using var host = await StartAsync();
+        var (_, browser, clientId) = await McpClientAsync(host, "openid", "profile");
+        var (verifier, challenge) = Pkce();
+        var requestId = await ConsentRequiredAsync(browser, McpAuthorizeUrl(clientId, "openid " + McpScope, challenge, McpResource));
+        var code = Query(await ApproveAsync(browser, requestId, approve: true), "code")!;
+        var tokens = await TokensAsync(await TokenAsync(host, With(CodeGrant(clientId, LoopbackRequest, code, verifier), McpResource)));
+
+        var routes = host.Factory.Services.GetServices<EndpointDataSource>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+            .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []).Select(m => (Method: m, Pattern: Normalize(e.RoutePattern.RawText!))))
+            .Where(r => r.Pattern.StartsWith("/api", StringComparison.Ordinal) || r.Pattern == "/connect/userinfo")
+            .Distinct().OrderBy(r => r.Pattern).ThenBy(r => r.Method).ToList();
+        Assert.True(routes.Count > 50, $"only {routes.Count} routes found: the sweep is not seeing the Host");
+        using var client = host.SecureClient();
+        var accepted = new List<string>();
+
+        foreach (var (method, pattern) in routes.Where(r => !IgnoreTheBearer.Contains($"{r.Method} {r.Pattern}")))
+        {
+            var path = Regex.Replace(pattern, @"\{\*?(\w+)\}", m => m.Groups[1].Value.Contains("id", StringComparison.OrdinalIgnoreCase) ? Guid.NewGuid().ToString() : "x");
+            using var request = new HttpRequestMessage(new HttpMethod(method), path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Access);
+            if (pattern == "/connect/userinfo" && method == "POST")
+                request.Content = new FormUrlEncodedContent([]);
+            using var response = await client.SendAsync(request);
+            if (response.StatusCode != HttpStatusCode.Unauthorized)
+                accepted.Add($"{method} {pattern} -> {(int)response.StatusCode}");
+        }
+
+        Assert.True(accepted.Count == 0, "Routes that did not refuse the MCP access token:\n" + string.Join("\n", accepted));
+        await TokensAsync(await RefreshAsync(host, clientId, tokens.Refresh));
+    }
+
+    private static string Normalize(string pattern) => Regex.Replace(pattern, @"\{(\*?\w+)(:[^}]+)?\}", "{$1}");
 
     private static async Task<(string Admin, HttpClient Browser, string ClientId)> McpClientAsync(OidcTestHost host, params string[] more)
     {

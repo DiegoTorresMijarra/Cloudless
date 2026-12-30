@@ -226,6 +226,36 @@ internal sealed class FakeTime(DateTimeOffset now) : TimeProvider
     public override DateTimeOffset GetUtcNow() => Now;
 }
 
+/// <summary>A clock whose timers only fire when the test says so: a timeout becomes an event, however loaded the machine is.</summary>
+internal sealed class ManualTimers(DateTimeOffset now) : TimeProvider
+{
+    private readonly List<(TimerCallback Callback, object? State)> _timers = [];
+
+    public override DateTimeOffset GetUtcNow() => now;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        lock (_timers) _timers.Add((callback, state));
+        return new Timer();
+    }
+
+    /// <summary>Lets every timer created so far run out.</summary>
+    public void Elapse()
+    {
+        (TimerCallback Callback, object? State)[] due;
+        lock (_timers) due = [.. _timers];
+        foreach (var (callback, state) in due)
+            callback(state);
+    }
+
+    private sealed class Timer : ITimer
+    {
+        public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
 /// <summary>The operation <c>test.noop</c> of the tests: it prepares without touching anything.</summary>
 internal sealed class NoopOperation : IApprovalOperation
 {

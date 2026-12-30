@@ -39,7 +39,7 @@ public sealed partial class OAuthClientFlowTests
         });
     }
 
-    private Task<OidcTestHost> StartMcpAsync() => StartAsync(configure: s => s.AddMcpServer().WithTools<WhoTools>());
+    private Task<OidcTestHost> StartMcpAsync(TimeProvider? clock = null) => StartAsync(clock: clock, configure: s => s.AddMcpServer().WithTools<WhoTools>());
 
     private static async Task<(string Admin, UserId Diego, string ClientId, string Access)> McpTokenAsync(OidcTestHost host)
     {

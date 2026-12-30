@@ -290,13 +290,14 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
             await using var connection = new NpgsqlConnection(fixture.ConnectionStringFor(Mcp.Database));
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand("""
-                SELECT "Outcome"::text, "Details"->'data'->>'tool', "Details"->'data'->>'reason' FROM audit.audit_entries
+                SELECT "Outcome"::text, "Details"->'data'->>'tool', "Details"->'data'->>'reason', "RepeatCount" FROM audit.audit_entries
                 WHERE "Action" = 'mcp.confirmation.rejected' ORDER BY "At"
                 """, connection);
             await using var reader = await command.ExecuteReaderAsync();
             var rows = new List<(string, string, string)>();
             while (await reader.ReadAsync())
-                rows.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+                // Rejections of the same tool and reason share an entry: one row per rejection, whatever the entry.
+                rows.AddRange(Enumerable.Repeat((reader.GetString(0), reader.GetString(1), reader.GetString(2)), reader.GetInt32(3)));
             return rows.Skip(_forgotten).ToList();
         }
 

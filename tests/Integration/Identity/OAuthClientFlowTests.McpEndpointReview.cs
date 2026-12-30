@@ -127,7 +127,7 @@ public sealed partial class OAuthClientFlowTests
     [Fact]
     public async Task Repeated_refusals_are_aggregated_and_a_reduced_scope_applies_to_the_same_token()
     {
-        await using var host = await StartMcpAsync();
+        await using var host = await StartMcpAsync(new MidWindowClock());
         var mcp = await McpTokenAsync(host);
 
         await RefusedAsync(host, "no-es-un-token");

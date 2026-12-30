@@ -15,6 +15,8 @@ export interface DecisionData {
   readonly cancelId: string;
   /** Asks for «Entiendo lo que se va a hacer» before confirming. */
   readonly needsCheck?: boolean;
+  /** Reads signals: the question closes once what it is about is no longer what is on screen. */
+  readonly stillValid?: () => boolean;
   /** Asks for the password before approving (issue 0306). */
   readonly password?: PasswordStep;
 }
@@ -97,7 +99,8 @@ export class ApprovalDialog {
     // Also covers Escape, the backdrop and the Session being lost, which close every dialog.
     this.destroyRef.onDestroy(() => this.empty());
     effect(() => {
-      if (this.data.password && !this.data.password.stillValid()) untracked(() => this.answer(false));
+      const stillValid = this.data.stillValid ?? this.data.password?.stillValid;
+      if (stillValid && !stillValid()) untracked(() => this.answer(false));
     });
   }
 

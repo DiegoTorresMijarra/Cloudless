@@ -316,6 +316,165 @@ describe('Aprobaciones (issue 0292)', () => {
     });
   });
 
+  describe('AI text of any shape (issue 0292)', () => {
+    it.each([
+      [{ motivo: 'Libera espacio' }, 'Libera espacio'],
+      ['Libera\u202E espacio', 'Libera espacio'],
+      [['Libera espacio'], 'Libera espacio'],
+      [[{ label: 'Motivo', text: 'Libera espacio' }], 'Libera espacio'],
+    ])('shows %j raw and sanitised in the same box', async (aiText, expected) => {
+      await open('/approvals/a1');
+      await show({ aiText });
+      expect(byId('ai-text')?.textContent).toContain(expected);
+      expect(byId('ai-text')?.textContent).toContain('Texto proporcionado por la IA');
+    });
+
+    it.each([undefined, null, []])('has no box for %j', async (aiText) => {
+      await open('/approvals/a1');
+      await show({ aiText });
+      expect(byId('ai-text')).toBeNull();
+    });
+  });
+
+
+  describe('a view that changes underneath (issue 0292)', () => {
+    const CHANGED = 'Ha cambiado desde que la abriste; revísala otra vez';
+    const comeBack = async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tick();
+    };
+
+    it('warns, aloud, when the reread brings another view', async () => {
+      await open('/approvals/a1');
+      await show();
+      await comeBack();
+      await show({ viewHash: 'view-2' });
+      expect(harness.routeNativeElement!.querySelector('[role="status"]')!.textContent).toContain(CHANGED);
+    });
+
+    it('closes the open dialog, and approving starts over', async () => {
+      await open('/approvals/a1');
+      await show();
+      await click('approve');
+      await comeBack();
+      await show({ viewHash: 'view-2' });
+      expect(byId('confirm-approve')).toBeNull();
+      expect(text()).toContain(CHANGED);
+      await click('approve');
+      expect(byId<HTMLButtonElement>('confirm-approve')!.disabled).toBe(true);
+    });
+
+    it('does not bother when nothing changed: the dialog stays', async () => {
+      const same = { requiresReauthentication: true, expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+      await open('/approvals/a1');
+      await show(same);
+      await click('approve');
+      await comeBack();
+      await show(same);
+      expect(byId('confirm-approve')).not.toBeNull();
+      expect(text()).not.toContain(CHANGED);
+    });
+
+    it('warns after a failed read and a retry', async () => {
+      await open('/approvals/a1');
+      await show();
+      await comeBack();
+      await flush(getDetail(), {}, { status: 500, statusText: 'x' });
+      [...harness.routeNativeElement!.querySelectorAll('button')].find((b) => b.textContent!.includes('Reintentar'))!.click();
+      await tick();
+      await show({ viewHash: 'view-2' });
+      expect(text()).toContain(CHANGED);
+    });
+  });
+
+
+  describe('the secret that is shown once (issue 0294)', () => {
+    const GONE = 'ya no se puede ver';
+    const unloadStopped = () => {
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+    const send = async (operation: string) => {
+      await open('/approvals/a1');
+      await show({ operation });
+      return approve();
+    };
+    const done = { status: 'succeeded', canDecide: false, canReject: false };
+    const link = (path: string) => harness.routeNativeElement!.querySelector(`a[href="${path}"]`);
+
+    it('warns before leaving while the approval that may return it is in flight', async () => {
+      const post = await send('identity.issue_token');
+      expect(unloadStopped()).toBe(true);
+      const leaving = TestBed.inject(Router).navigateByUrl('/approvals');
+      await vi.waitFor(() => expect(byId('stay')).not.toBeNull());
+      byId('stay')!.click();
+      expect(await leaving).toBe(false);
+      await flush(post, { status: 'succeeded', shownOnce: { secret: 'dct_secreto' } });
+      await show({ operation: 'identity.issue_token', ...done });
+      expect(byId<HTMLInputElement>('shown-once-secret')!.value).toBe('dct_secreto');
+    });
+
+    it('does not warn for an operation that returns none', async () => {
+      await send('storage.trash_node');
+      expect(unloadStopped()).toBe(false);
+    });
+
+    it.each([
+      ['identity.issue_token', { tokenId: 't1' }, '/tokens', 'revoca ese Token y pide otro'],
+      ['identity.manage_user', { operation: 'create', userId: 'u9' }, '/admin/users/u9', 'genera otro enlace'],
+    ])('says what to do when the answer of %s was lost', async (operation, result, path, advice) => {
+      const post = await send(operation);
+      post.error(new ProgressEvent('error'), { status: 0 });
+      await tick();
+      await show({ operation, result, ...done });
+      expect(text()).toContain(GONE);
+      expect(text()).toContain(advice);
+      expect(link(path)).not.toBeNull();
+    });
+
+    it.each([
+      ['identity.manage_user', { operation: 'deactivate', userId: 'u9' }],
+      ['storage.trash_node', {}],
+    ])('says nothing of a secret after %s', async (operation, result) => {
+      await open('/approvals/a1');
+      await show({ operation, result, ...done });
+      expect(text()).not.toContain(GONE);
+    });
+
+    it('explains «En curso» and reads again with a growing wait, until it ends', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await open('/approvals/a1');
+      const running = { operation: 'identity.issue_token', ...done, status: 'executing' };
+      await show(running);
+      expect(text()).toContain('Esta pantalla se actualiza sola');
+      expect(text()).toContain('no se podrá ver');
+      await vi.advanceTimersByTimeAsync(2000);
+      await show(running);
+      await vi.advanceTimersByTimeAsync(2000);
+      backend.expectNone(`${LIST}/a1`);
+      await vi.advanceTimersByTimeAsync(2000);
+      await show({ operation: 'identity.issue_token', ...done });
+      await vi.advanceTimersByTimeAsync(120_000);
+      backend.expectNone(`${LIST}/a1`);
+    });
+
+    it.each([
+      ['the tab is hidden', () => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')],
+      ['the screen is left', () => TestBed.inject(Router).navigateByUrl('/approvals')],
+    ])('stops reading when %s', async (_, leave) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await open('/approvals/a1');
+      await show({ ...done, status: 'executing' });
+      await leave();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(120_000);
+      backend.expectNone(`${LIST}/a1`);
+      vi.restoreAllMocks();
+    });
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

@@ -63,6 +63,10 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Versions.VersioningPolicies>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeContent>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ReadTextContent>();
+        services.TryAddSingleton(new DeviceCloud.Storage.Application.Nodes.ImageMetadataSettings());
+        services.TryAddSingleton<DeviceCloud.Storage.Application.Ports.IImageMetadataReader, DeviceCloud.Storage.Application.Ports.NullImageMetadataReader>();
+        services.AddSingleton<DeviceCloud.Storage.Application.Ports.IImageDimensionsReader, Imaging.SkiaImageDimensionsReader>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.GetFileMetadata>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.IRestoreTreeReads, RestoreTreeReads>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageRestoreReads, DeviceCloud.Storage.Application.Nodes.RestoreReads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ContentTickets>();

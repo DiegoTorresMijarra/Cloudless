@@ -85,6 +85,18 @@ public class AuditAggregationTests
         Assert.NotEqual(Slot("requests_per_minute").Key, Slot("write_bytes_per_hour").Key);
     }
 
+    // mcp.md 9, issue 0283: one entry per credential, tool and reason.
+    [Fact]
+    public void Rejected_confirmations_of_different_tools_or_reasons_do_not_share_an_entry()
+    {
+        AggregationSlot Slot(string tool, string reason) => AuditAggregation.TryCompute(
+            Record("mcp.confirmation.rejected", details: new() { ["tool"] = tool, ["reason"] = reason }), Settings)!;
+
+        Assert.NotEqual(Slot("delete_files", "expired").Key, Slot("delete_files", "bad_signature").Key);
+        Assert.NotEqual(Slot("delete_files", "expired").Key, Slot("move_file", "expired").Key);
+        Assert.Equal(Slot("delete_files", "expired").Key, Slot("delete_files", "expired").Key);
+    }
+
     // Escenario: tres denegaciones en la misma ventana
     [Theory]
     [InlineData("identity.oauth_client.authentication_failed")]
@@ -102,6 +114,7 @@ public class AuditAggregationTests
     [InlineData("authorization.admin.access")]
     [InlineData("backup.restore.content_read")]
     [InlineData("mcp.rate_limited")]
+    [InlineData("mcp.confirmation.rejected")]
     public void Listed_actions_get_a_key_and_the_same_key_for_identical_records(string action)
     {
         var first = AuditAggregation.TryCompute(Record(action), Settings);

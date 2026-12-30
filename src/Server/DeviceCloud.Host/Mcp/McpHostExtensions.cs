@@ -1,3 +1,4 @@
+using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Settings;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Mcp;
@@ -10,6 +11,9 @@ public static class McpHostExtensions
     {
         builder.BindModuleOptions<McpOptions>(McpOptions.SectionName, new McpSettingCatalog());
         builder.Services.AddMcpAdapter();
+        // The same condition as MapDeviceCloudMcp (AddIdentityModule runs before).
+        if (builder.Services.Any(d => d.ServiceType == typeof(IIdentitySettings)))
+            builder.Services.AddMcpCredential(IdentityHostExtensions.ApiAuthenticationScheme);
         return builder;
     }
 

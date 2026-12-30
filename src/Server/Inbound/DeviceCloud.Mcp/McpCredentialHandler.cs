@@ -12,13 +12,25 @@ using Microsoft.Extensions.Options;
 
 namespace DeviceCloud.Mcp;
 
+internal sealed class McpCredentialOptions : AuthenticationSchemeOptions
+{
+    /// <summary>The scheme that validates the server's credentials. Never the default one, which could be this very scheme.</summary>
+    public string ApiScheme { get; set; } = "";
+
+    public override void Validate()
+    {
+        if (ApiScheme.Length == 0 || ApiScheme == McpAdapter.PolicyName)
+            throw new InvalidOperationException("The MCP credential needs the authentication scheme of the API.");
+    }
+}
+
 /// <summary>
 /// The credential of <c>/mcp</c> (mcp.md 3): an ai Token or an OAuth access token for this resource, in one well formed
 /// <c>Authorization</c> header. The server's own schemes validate it; this one decides what the resource answers and audits.
 /// </summary>
-internal sealed class McpCredentialHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,
+internal sealed class McpCredentialHandler(IOptionsMonitor<McpCredentialOptions> options, ILoggerFactory logger, UrlEncoder encoder,
     IMeterFactory meters)
-    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    : AuthenticationHandler<McpCredentialOptions>(options, logger, encoder)
 {
     private const string AccessDenied = "mcp.access.denied";
 
@@ -29,7 +41,7 @@ internal sealed class McpCredentialHandler(IOptionsMonitor<AuthenticationSchemeO
             || !scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase))
             return AuthenticateResult.NoResult();
 
-        var inner = await Context.AuthenticateAsync(); // the default scheme of the server
+        var inner = await Context.AuthenticateAsync(Options.ApiScheme);
         if (inner.Principal is not { } principal || !IsAllowed(principal))
             return AuthenticateResult.Fail("The credential is not valid for the MCP resource.");
         return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));

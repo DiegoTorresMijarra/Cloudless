@@ -18,6 +18,7 @@ public static class AuditAggregation
     private const string ProofRejected = "identity.reauthentication.proof_rejected";
     private const string McpAccessDenied = "mcp.access.denied";
     private const string McpRateLimited = "mcp.rate_limited";
+    private const string McpConfirmationRejected = "mcp.confirmation.rejected";
     private const char Separator = '\u001f';
 
     private static readonly HashSet<string> Denials = new(StringComparer.Ordinal)
@@ -34,6 +35,7 @@ public static class AuditAggregation
         // E8 (mcp.md 9).
         McpAccessDenied,
         McpRateLimited,
+        McpConfirmationRejected,
     };
 
     private static readonly HashSet<string> PrivilegedAccesses = new(StringComparer.Ordinal)
@@ -57,11 +59,15 @@ public static class AuditAggregation
             : (TimeSpan?)null;
         if (window is not { } size || size <= TimeSpan.Zero) return null;
 
-        // (Action, PrincipalType, PrincipalId, NodeId, TargetId, SourceAddress, via or reason); viaUserId stays out of the key (Q53).
-        // The one detail that does split entries: how an admin got in, or why a proof or an MCP credential was
-        // rejected (identity.md 15.10, mcp.md 9), and which limit of /mcp was exceeded.
-        var detail = record.Action switch { AdminAccess => "via", ProofRejected or McpAccessDenied => "reason", McpRateLimited => "limit", _ => null };
-        var via = detail is not null && record.Details.TryGetValue(detail, out var v) ? v : "";
+        // (Action, PrincipalType, PrincipalId, NodeId, TargetId, SourceAddress, the details below); viaUserId stays out of the key (Q53).
+        // The details that do split entries: how an admin got in, why a proof or an MCP credential was rejected
+        // (identity.md 15.10, mcp.md 9), which limit of /mcp was exceeded and which tool had its confirmation rejected and why.
+        string[] details = record.Action switch
+        {
+            AdminAccess => ["via"], ProofRejected or McpAccessDenied => ["reason"], McpRateLimited => ["limit"],
+            McpConfirmationRejected => ["tool", "reason"], _ => [],
+        };
+        var via = string.Join(Separator, details.Select(d => record.Details.TryGetValue(d, out var v) ? v : ""));
         var parts = new[]
         {
             record.Action, record.Principal.Type.ToString(), record.Principal.Id?.ToString("N") ?? "", record.NodeId?.ToString("N") ?? "",

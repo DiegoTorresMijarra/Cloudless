@@ -22,6 +22,7 @@ public sealed class ConsentTests
         public bool Consumed;
         public bool TryConsume(string requestId) { var first = !Consumed; Consumed = true; return first; }
         public void Release(string requestId) => Consumed = false;
+        public bool IsConsumed(string requestId) => Consumed;
     }
 
     private readonly FakeIdentityProvider _provider = new();
@@ -37,7 +38,8 @@ public sealed class ConsentTests
 
     private GrantConsent Grant() => new(_provider, _tickets,
         new ApproveClientGrant(_grants, _users, new ApproveClientGrantTests.Validator(), new ApproveClientGrantTests.Reads(),
-            new ApproveClientGrantTests.Settings(), _audit, TimeProvider.System), _audit, TimeProvider.System);
+            new ApproveClientGrantTests.Settings(), _audit, TimeProvider.System), _audit, TimeProvider.System, _users,
+        new RevokeClientGrant(_grants, _provider, new FakeGrantEvents(), _audit, TimeProvider.System));
 
     public ConsentTests()
     {
@@ -113,5 +115,79 @@ public sealed class ConsentTests
         Assert.Equal((1, false), (grant.Version, grant.IsRevoked));
         Assert.Same(grant, Assert.Single(_grants.Stored));
         Assert.Equal("identity.consent.denied", Assert.Single(_audit.Records).Action);
+    }
+
+    // Review of 0260 (identity.md 15.2)
+
+    [Fact]
+    public async Task A_consent_without_the_version_of_the_grant_in_force_is_refused()
+    {
+        var grant = _grants.Seed(_user, new ClientId("third"), DateTimeOffset.UtcNow);
+
+        var result = await Grant().ExecuteAsync(_user, "stamp", "rid", approve: true, Scope, null, Ct);
+
+        Assert.Equal("grant_version_mismatch", result.ErrorCode);
+        Assert.True(grant.RequireOutOfBandApproval);
+    }
+
+    [Fact]
+    public async Task The_audit_of_a_grant_has_the_granted_scopes_before_and_after()
+    {
+        var grant = _grants.Seed(_user, new ClientId("third"), DateTimeOffset.UtcNow);
+
+        await Grant().ExecuteAsync(_user, "stamp", "rid", approve: true, Scope with { IfMatch = grant.Version }, null, Ct);
+
+        var details = Assert.Single(_audit.Records).Details;
+        Assert.Equal(("dc.mcp", "dc.mcp openid dc.api"),
+            (details.GetValueOrDefault("previousGrantedScopes"), details.GetValueOrDefault("grantedScopes")));
+    }
+
+    [Fact]
+    public async Task A_cancellation_right_after_saving_the_grant_still_leaves_it_audited()
+    {
+        using var aborted = new CancellationTokenSource();
+        _grants.OnSaved = aborted.Cancel;
+
+        await Grant().ExecuteAsync(_user, "stamp", "rid", approve: true, Scope, null, aborted.Token);
+
+        Assert.Equal("identity.client_grant.created", Assert.Single(_audit.Records).Action);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_client_disabled_or_a_user_deactivated_as_the_grant_is_saved_gets_no_answer_and_loses_it(bool disableClient)
+    {
+        _grants.OnSaved = () =>
+        {
+            if (disableClient)
+                _provider.DisableClientAsync(new ClientId("third"), Ct).GetAwaiter().GetResult();
+            else
+                _users.User!.Deactivate(new UserId(Guid.NewGuid()), DateTimeOffset.UtcNow);
+        };
+
+        var result = await Grant().ExecuteAsync(_user, "stamp", "rid", approve: true, Scope, null, Ct);
+
+        Assert.Equal(("consent_request_invalid", null), (result.ErrorCode, result.RedirectUri));
+        Assert.True(Assert.Single(_grants.Stored).IsRevoked);
+        Assert.Contains(_audit.Records, r => r.Action == "identity.client_grant.revoked");
+    }
+
+    [Fact]
+    public async Task An_answered_request_is_no_longer_described()
+    {
+        await Grant().ExecuteAsync(_user, "stamp", "rid", approve: false, Scope, null, Ct);
+
+        Assert.Equal("consent_request_invalid", (await Describe().ExecuteAsync(_user, "stamp", "rid", Ct)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task The_redirect_host_is_the_ASCII_domain_and_the_port()
+    {
+        _tickets.Request = _tickets.Request! with { RedirectUri = "https://b\u00fccher.example:8443/cb" };
+
+        var description = await Describe().ExecuteAsync(_user, "stamp", "rid", Ct);
+
+        Assert.Equal("xn--bcher-kva.example:8443", description.Client!.RedirectHost);
     }
 }

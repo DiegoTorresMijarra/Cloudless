@@ -31,6 +31,8 @@ internal sealed class ConsentTickets(IDataProtectionProvider protection, TimePro
         return _answered.TryAdd(requestId, now.AddMinutes(10));
     }
 
+    public bool IsConsumed(string requestId) => false;
+
     public void Release(string requestId) => _answered.TryRemove(requestId, out _);
 
     public string IssueRequest(ConsentRequest request) => Issue(_requests, new RequestData(request.UserId.Value, request.SecurityStamp,

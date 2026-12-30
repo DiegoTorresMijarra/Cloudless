@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -116,49 +117,29 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
     }
 
     [Fact]
-    public async Task An_approval_whose_code_was_never_exchanged_is_not_remembered()
+    public async Task An_approval_is_remembered_without_a_Session_and_a_revoked_grant_asks_again()
     {
         await using var host = await StartAsync();
-        var (admin, _) = await SuperadminAsync(host);
+        var (admin, diego) = await SuperadminAsync(host);
         var clientId = await RegisterAsync(host, admin, "Cliente", [Https], ["openid", "dc.api"]);
         using var browser = await SignedInAsync(host, "diego");
-        string Url() => AuthorizeUrl(clientId, Https, "openid dc.api", Pkce().Challenge);
-
+        string Url(string extra = "") => AuthorizeUrl(clientId, Https, "openid dc.api", Pkce().Challenge) + extra;
         await ApproveAsync(browser, await ConsentRequiredAsync(browser, Url()), approve: true);
 
+        // The code was never exchanged: there is no Session, the grant is enough.
+        var again = await browser.GetAsync(Url("&prompt=none"));
+        Assert.NotNull(Query(again.Headers.Location!, "code"));
+        await ConsentRequiredAsync(browser, Url("&prompt=consent"));
+
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var grants = scope.ServiceProvider.GetRequiredService<IClientGrantRepository>();
+            var grant = Assert.Single(await grants.ListActiveByUserAsync(diego, CancellationToken.None));
+            await scope.ServiceProvider.GetRequiredService<RevokeClientGrant>()
+                .ExecuteAsync(grant.Id.Value, diego, "user", null, CancellationToken.None);
+        }
+
         await ConsentRequiredAsync(browser, Url());
-    }
-
-    [Fact]
-    public async Task Revoking_every_Session_the_user_sees_forgets_the_approval()
-    {
-        await using var host = await StartAsync();
-        var (admin, _) = await SuperadminAsync(host);
-        var clientId = await RegisterAsync(host, admin, "Cliente", [Https], ["openid", "offline_access", "dc.api"]);
-        using var browser = await SignedInAsync(host, "diego");
-        await AuthorizeAsync(host, browser, clientId, "openid offline_access dc.api", Https);
-        var session = Assert.Single(await SessionsAsync(host, clientId));
-
-        var revoked = await SendAsync(host, HttpMethod.Delete, $"/api/me/sessions/{session.Id.Value}", null, admin);
-
-        Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
-        await ConsentRequiredAsync(browser, AuthorizeUrl(clientId, Https, "openid offline_access dc.api", Pkce().Challenge));
-    }
-
-    [Fact]
-    public async Task An_approval_of_an_expired_Session_is_not_remembered()
-    {
-        var clock = PresentClock();
-        await using var host = await StartAsync(clock);
-        var (admin, _) = await SuperadminAsync(host);
-        var clientId = await RegisterAsync(host, admin, "Cliente", [Https], ["openid", "offline_access", "dc.api"]);
-        using var browser = await SignedInAsync(host, "diego");
-        await AuthorizeAsync(host, browser, clientId, "openid offline_access dc.api", Https);
-
-        clock.Advance(TimeSpan.FromDays(400));
-        using var later = await SignedInAsync(host, "diego");
-
-        await ConsentRequiredAsync(later, AuthorizeUrl(clientId, Https, "openid offline_access dc.api", Pkce().Challenge));
     }
 
     // El consentimiento está ligado al usuario y a la petición exacta

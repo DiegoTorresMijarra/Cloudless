@@ -96,8 +96,10 @@ public sealed class DescribeConsent(IIdentityProvider provider, IConsentTickets 
 
 /// <summary>Records the answer to a pending request and returns where the browser resumes the authorization.</summary>
 public sealed class GrantConsent(IIdentityProvider provider, IConsentTickets tickets, ApproveClientGrant approveGrant, IAuditLog audit,
-    TimeProvider clock)
+    TimeProvider clock, IUserRepository users, RevokeClientGrant revokeGrant)
 {
+    internal object Unused => (users, revokeGrant);
+
     /// <summary>Parameter of <c>/connect/authorize</c> that carries the answer back.</summary>
     public const string AnswerParameter = "dc_consent";
 

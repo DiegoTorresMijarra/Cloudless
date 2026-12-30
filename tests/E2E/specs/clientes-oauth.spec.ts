@@ -429,6 +429,25 @@ test.describe('Clientes OAuth y consentimiento', () => {
     await page.reload();
     await expect(row).toContainText(callback);
     await expect(row).not.toContainText('localhost:8080');
+
+    // Rotation (issue 0310): the previous secret stops working, the new one is shown once.
+    await row.getByRole('button', { name: 'Rotar secreto', exact: true }).click();
+    const question = page.getByRole('dialog').or(page.getByRole('alertdialog'));
+    await expect(question).toContainText('El secreto anterior deja de valer al momento');
+    await expect(question).toContainText('se cierran todas las conexiones del cliente');
+    await expectAccessible(page, 'confirmar la rotación del secreto');
+    await question.getByRole('button', { name: 'Rotar secreto', exact: true }).click();
+    await expect(panel).toBeFocused();
+    await expect(page.getByTestId('shown-once-clientId')).toHaveValue(clientId);
+    const next = await page.getByTestId('shown-once-clientSecret').inputValue();
+    expect(next).toMatch(/^dc_cs_/);
+    expect(next).not.toBe(secret);
+    await expectAccessible(page, 'secreto rotado');
+    expect((await revoke(secret)).status).toBe(401);
+    expect((await revoke(next)).status).toBe(200);
+    await panel.getByTestId('close-secret').click();
+    await expect(panel).toHaveCount(0);
+    await expect(row.getByTestId('oauth-client-secret-date')).toBeVisible();
   });
 
   test('un admin no ve la sección de clientes OAuth ni entra por la URL', async ({ page }) => {

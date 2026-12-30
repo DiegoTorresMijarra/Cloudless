@@ -410,7 +410,6 @@ describe('OAuthClientsPage', () => {
       expect(
         rows()[1].querySelector('[data-testid="oauth-client-secret-date"]')?.textContent,
       ).toContain('2026');
-      expect(element().textContent).not.toContain('Rotar secreto');
     });
 
     it('warns before leaving while the secret is in flight or not copied, and stays if asked to', async () => {
@@ -548,7 +547,7 @@ describe('OAuthClientsPage', () => {
       await list([PWA, WEB]);
       expect(rows()).toHaveLength(2);
       expect(element().textContent).toContain(MAYBE);
-      expect(element().textContent).toContain('su secreto se ha perdido');
+      expect(element().textContent).toContain('su secreto se ha perdido; rota su secreto');
     });
 
     it('does not say it for a public client', async () => {
@@ -557,6 +556,150 @@ describe('OAuthClientsPage', () => {
       await settle(harness.fixture);
       expect(element().textContent).toContain('No se puede conectar con el servidor');
       expect(element().textContent).not.toContain(MAYBE);
+    });
+  });
+
+  describe('secret rotation (issue 0310)', () => {
+    const NEW = 'dc_cs_rotated_987';
+    const ROTATE = `${URL_}/c-2/secret`;
+    const PUBLIC_WEB = client({ clientId: 'c-3', displayName: 'Other' });
+    const OFF = { ...WEB, clientId: 'c-4', disabledAt: '2026-12-01T00:00:00Z' };
+    const rotated = { ...WEB, secretRotatedAt: '2027-03-09T10:00:00Z' };
+    const byId = <T extends HTMLElement = HTMLElement>(id: string) =>
+      element().querySelector<T>(`[data-testid="${id}"]`);
+    const secretValue = () => byId<HTMLInputElement>('shown-once-clientSecret')?.value;
+    const onScreen = (secret = NEW) =>
+      element().innerHTML.includes(secret) ||
+      all('input, textarea').some((i) => (i as HTMLInputElement).value.includes(secret));
+    const rotateButtons = () =>
+      all('button').filter((b) => b.textContent?.trim() === 'Rotar secreto');
+
+    async function rotate() {
+      expect(rotateButtons()).toHaveLength(1);
+      await click(rotateButtons()[0]);
+    }
+
+    async function request() {
+      await open([PWA, WEB]);
+      await rotate();
+      return backend.expectOne(ROTATE);
+    }
+
+    async function answer(post: ReturnType<typeof backend.expectOne>, secret = NEW) {
+      post.flush({ clientSecret: secret, rotatedAt: rotated.secretRotatedAt });
+      await settle(harness.fixture);
+    }
+
+    async function done() {
+      await answer(await request());
+      await list([PWA, rotated]);
+    }
+
+    it('is offered only on the confidential clients that are active', async () => {
+      await open([PWA, PUBLIC_WEB, WEB, OFF]);
+      expect(rotateButtons()).toHaveLength(1);
+      expect(rows()[2].contains(rotateButtons()[0])).toBe(true);
+    });
+
+    it('asks first, saying what stops working, and sends nothing if refused', async () => {
+      await open([PWA, WEB]);
+      confirm.mockResolvedValueOnce(false);
+      await rotate();
+      const { message } = confirm.mock.lastCall![0];
+      expect(message).toContain('El secreto anterior deja de valer al momento');
+      expect(message).toContain('se cierran todas las conexiones del cliente');
+      backend.expectNone(ROTATE);
+    });
+
+    it('shows the new secret once, updates the date and forgets it on close', async () => {
+      await open([PWA, WEB]);
+      const before = byId('oauth-client-secret-date')!.textContent;
+      await rotate();
+      const post = backend.expectOne(ROTATE);
+      expect(post.request.method).toBe('POST');
+      await answer(post);
+      await list([PWA, rotated]);
+      expect(byId<HTMLInputElement>('shown-once-clientId')?.value).toBe('c-2');
+      expect(secretValue()).toBe(NEW);
+      expect(byId('oauth-client-secret-date')!.textContent).not.toBe(before);
+      expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(NEW);
+      await click(byId('close-secret')!);
+      expect(onScreen()).toBe(false);
+    });
+
+    it('warns before leaving while the secret is in flight or not copied', async () => {
+      const post = await request();
+      const router = TestBed.inject(Router);
+      expect(await router.navigateByUrl('/elsewhere')).toBe(false);
+      expect(open_.mock.lastCall![1].data.cancelId).toBe('stay');
+      await answer(post);
+      await list([PWA, rotated]);
+      expect(await router.navigateByUrl('/elsewhere')).toBe(false);
+      expect(secretValue()).toBe(NEW);
+    });
+
+    it('asks before replacing a secret not yet copied', async () => {
+      await done();
+      await rotate();
+      expect(open_).toHaveBeenCalledOnce();
+      backend.expectNone(ROTATE);
+      expect(secretValue()).toBe(NEW);
+      open_.mockResolvedValueOnce(true);
+      await rotate();
+      await answer(backend.expectOne(ROTATE), 'dc_cs_third');
+      await list([PWA, rotated]);
+      expect(secretValue()).toBe('dc_cs_third');
+    });
+
+    it('does not paint a late answer for whoever came after', async () => {
+      const post = await request();
+      user.set(null);
+      gone.forEach((listener) => listener());
+      user.set({ id: 'u-2' } as Me);
+      await answer(post);
+      expect(onScreen()).toBe(false);
+      expect(byId('shown-once')).toBeNull();
+    });
+
+    it('does not rotate for whoever came while the question was open', async () => {
+      await open([PWA, WEB]);
+      let yes!: (value: boolean) => void;
+      confirm.mockReturnValueOnce(new Promise<boolean>((resolve) => (yes = resolve)));
+      await rotate();
+      user.set({ id: 'u-2' } as Me);
+      yes(true);
+      await settle(harness.fixture);
+      backend.expectNone(ROTATE);
+    });
+
+    it.each([
+      ['the network is down', 0],
+      ['the gateway times out', 504],
+    ])('reads the list again and says what may have happened when %s', async (_name, status) => {
+      const post = await request();
+      if (status === 0) post.error(new ProgressEvent('error'));
+      else post.flush(null, { status, statusText: 'Gateway Timeout' });
+      await settle(harness.fixture);
+      await list([PWA, rotated]);
+      expect(element().querySelector('[role="alert"]')?.textContent).toContain(
+        'Puede que el secreto anterior ya no valga: vuelve a rotarlo',
+      );
+      expect(byId('shown-once')).toBeNull();
+      expect(rotateButtons()[0].hasAttribute('disabled')).toBe(false);
+    });
+
+    it.each([
+      ['concurrent_update', 409, 'Otra persona ha cambiado estos datos'],
+      ['client_disabled', 409, 'El cliente está desactivado'],
+      ['client_not_confidential', 409, 'El cliente es público: no tiene secreto'],
+      ['client_is_first_party', 409, 'Los clientes de Device Cloud no se pueden cambiar'],
+      ['client_not_found', 404, 'No existe o no tienes acceso'],
+    ])('says why on %s and reads the list again', async (code, status, reason) => {
+      const post = await request();
+      post.flush({ code }, { status, statusText: 'x' });
+      await settle(harness.fixture);
+      await list([PWA]);
+      expect(element().querySelector('[role="alert"]')?.textContent).toContain(reason);
     });
   });
 });

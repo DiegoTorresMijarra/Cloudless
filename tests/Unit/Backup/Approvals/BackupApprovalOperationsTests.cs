@@ -169,8 +169,8 @@ public class BackupApprovalOperationsTests
         var parameters = Json(new { jobId = job.Id.Value, revision = 1, enabled = false, deleteMode = "propagate" });
 
         var view = (await Update.DescribeAsync(_w.Pwa, parameters, default)).Content.GetRawText();
-        Assert.Contains("keep", view);
-        Assert.Contains("propagate", view);
+        Assert.Contains("se conservan", view);
+        Assert.Contains("se propagan", view);
 
         Ok<ApprovalExecution.Succeeded>(await Update.ExecuteAsync(_w.Pwa, parameters, default));
         Assert.False(job.Enabled);

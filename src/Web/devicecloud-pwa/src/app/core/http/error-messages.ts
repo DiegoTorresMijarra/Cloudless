@@ -61,6 +61,8 @@ const MESSAGES: Readonly<Record<string, string>> = {
   client_not_found: $localize`El cliente OAuth no existe`,
   client_type_immutable: $localize`El tipo de cliente no se puede cambiar; registra otro`,
   client_is_first_party: $localize`Los clientes de Device Cloud no se pueden cambiar`,
+  client_disabled: $localize`El cliente está desactivado`,
+  client_not_confidential: $localize`El cliente es público: no tiene secreto`,
   consent_request_invalid: $localize`Esta solicitud de acceso no es válida o ha caducado`,
   invalid_token_kind: $localize`El tipo de Token no es válido`,
   invalid_token_name: $localize`El nombre del Token no es válido`,

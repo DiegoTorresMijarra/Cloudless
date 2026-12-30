@@ -57,7 +57,7 @@ public sealed class ManageUserApproval(IUserRepository users, CreateUser create,
         // The user name is what the AI asked for: it is shown apart, never in the summary (N5).
         var summary = request.Operation switch
         {
-            Create => "Crear un usuario con rol user",
+            Create => $"Crear un usuario con rol {ReadableWords.Role("user")}",
             Deactivate => "Desactivar un usuario",
             Reactivate => "Reactivar un usuario",
             Unlock => "Desbloquear un usuario",
@@ -80,7 +80,7 @@ public sealed class ManageUserApproval(IUserRepository users, CreateUser create,
                 label = "Operación",
                 value = request.Operation switch
                 {
-                    Create => "crear con rol user",
+                    Create => $"crear con rol {ReadableWords.Role("user")}",
                     Deactivate => "desactivar",
                     Reactivate => "reactivar",
                     Unlock => "desbloquear",

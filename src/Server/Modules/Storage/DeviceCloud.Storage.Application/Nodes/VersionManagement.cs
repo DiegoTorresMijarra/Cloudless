@@ -40,7 +40,6 @@ public sealed class VersionManagement(
     public Task<RestoredVersion> RestoreAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress, CancellationToken ct) =>
         RestoreCheckedAsync(principal, nodeId, versionId, null, refuseDeviceRoot: false, sourceAddress, ct);
 
-    /// <summary>Restores only if nothing would be lost, checked under the lock of the File (mcp.md 6.3); null if it would. Never under a DeviceRoot.</summary>
     /// <summary>
     /// The restore of an AI that nobody has been asked about: <c>null</c>, and nothing done, if a Version would be lost. It is decided under the
     /// lock of the File.

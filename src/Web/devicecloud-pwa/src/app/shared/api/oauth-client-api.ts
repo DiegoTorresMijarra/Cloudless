@@ -52,6 +52,16 @@ export class OAuthClientApi {
     return this.http.patch<void>(`${BASE}/${encodeURIComponent(clientId)}`, data);
   }
 
+  /** The previous secret stops working at once and the Sessions of the client are revoked. */
+  rotateSecret(
+    clientId: string,
+  ): Observable<{ readonly clientSecret: string; readonly rotatedAt: string }> {
+    return this.http.post<{ readonly clientSecret: string; readonly rotatedAt: string }>(
+      `${BASE}/${encodeURIComponent(clientId)}/secret`,
+      null,
+    );
+  }
+
   disable(clientId: string): Observable<void> {
     return this.http.post<void>(`${BASE}/${encodeURIComponent(clientId)}/disable`, null);
   }

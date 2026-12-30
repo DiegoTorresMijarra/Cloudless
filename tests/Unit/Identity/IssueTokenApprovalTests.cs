@@ -148,7 +148,7 @@ public sealed class IssueTokenApprovalTests
         Assert.Contains("API REST, donde nada pide confirmación", warning);
         var content = view.Content.GetRawText();
         Assert.Contains("Fotos", content);
-        Assert.Contains("read", content);
+        Assert.Contains("\"Leer\"", content);
         Assert.Contains(Now.AddDays(30).ToString("yyyy-MM-dd"), content);
         Assert.NotEmpty(view.ViewHash);
     }

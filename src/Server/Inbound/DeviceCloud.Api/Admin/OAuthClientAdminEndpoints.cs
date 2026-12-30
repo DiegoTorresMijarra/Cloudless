@@ -50,6 +50,17 @@ public static class OAuthClientAdminEndpoints
             return error is null ? Results.NoContent() : ProblemResults.From(error);
         }).RequireSuperadmin("oauth_client.disable");
 
+        routes.MapPost("/api/admin/oauth-clients/{clientId}/secret", async (string clientId, ICurrentPrincipalAccessor accessor,
+            RotateOAuthClientSecret useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!, clientId, Address(http), ct);
+            if (result.ErrorCode is { } code)
+                return ProblemResults.From(code);
+            // The only time the secret leaves the server.
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { clientSecret = result.ClientSecret, rotatedAt = result.RotatedAt });
+        }).RequireSuperadmin("oauth_client.rotate_secret");
+
         return routes;
     }
 

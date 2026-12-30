@@ -227,7 +227,34 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
         Assert.Equal(("device_root_read_only_for_ai", "device_root_read_only_for_ai"), (Text(write, "code"), Text(restore, "code")));
         Assert.Equal(blobs, await w.BlobsAsync());
         Assert.Equal(2, await w.VersionsAsync(w.File));
+
+        // Q159 (a): nor is anything created, renamed or moved there, from it or into it. The PWA moved the File there above.
+        var outside = await AddAsync(w, w.Root, "Suelta", StorageNodeKind.Folder);
+        var tree = await w.ClientAsync(oob: false, confirm: true, actions: ["read", "write", "move"]);
+        var refused = new[]
+        {
+            await tree.CallToolAsync("create_folder", new Dictionary<string, object?> { ["parentId"] = deep, ["name"] = "Nueva" }),
+            await tree.CallToolAsync("move_node", new Dictionary<string, object?> { ["nodeId"] = w.File, ["newName"] = "otro.txt" }),
+            await tree.CallToolAsync("move_node", new Dictionary<string, object?> { ["nodeId"] = w.File, ["newParentId"] = w.Root }),
+            await tree.CallToolAsync("move_node", new Dictionary<string, object?> { ["nodeId"] = outside, ["newParentId"] = deep }),
+        };
+
+        Assert.All(refused, r => Assert.Equal("device_root_read_only_for_ai", Text(r, "code")));
         Assert.Empty(w.Asked);
+    }
+
+    [Fact]
+    public async Task A_busy_storage_answers_a_write_as_it_answers_a_read()
+    {
+        var hook = new DeviceCloud.Integration.Tests.Storage.ScriptedLockHook();
+        await using var w = await WorldAsync(configure: s => s.AddSingleton<DeviceCloud.Storage.Infrastructure.Persistence.IStorageLockHook>(hook));
+        var ai = await w.ClientAsync(oob: false, confirm: true, actions: Writer);
+        hook.OnLock = (_, _, _) => throw new StorageBusyException("forced");
+
+        var busy = await ai.CallToolAsync("write_file", Write(w.Folder, "busy.txt", "x"));
+
+        Assert.True(busy.StructuredContent!.Value.TryGetProperty("retryAfterSeconds", out var after) && after.ValueKind == JsonValueKind.Number, Raw(busy));
+        Assert.Equal(("storage_busy", 5), (Text(busy, "code"), after.GetInt32()));
     }
 
     [Fact]

@@ -324,12 +324,13 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         }
 
         /// <summary>A new ai Token of ana and its client.</summary>
-        public async Task<McpClient> ClientAsync(bool? oob, bool confirm, string[]? actions = null, Guid? scope = null, string? protocol = null)
+        public async Task<McpClient> ClientAsync(bool? oob, bool confirm, string[]? actions = null, Guid? scope = null, string? protocol = null,
+            Guid? alsoScope = null)
         {
             var issued = await SendAsync(mcp.Host, HttpMethod.Post, "/api/tokens",
                 new
                 {
-                    name = $"ia-{Guid.NewGuid():N}", kind = "ai", scopeNodeIds = new[] { scope ?? Root },
+                    name = $"ia-{Guid.NewGuid():N}", kind = "ai", scopeNodeIds = alsoScope is { } more ? new[] { scope ?? Root, more } : [scope ?? Root],
                     scopeActions = actions ?? ["read", "delete"], expiresAt = DateTimeOffset.UtcNow.AddDays(30),
                     requireOutOfBandApproval = oob,
                 }, bearer);

@@ -304,6 +304,33 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Rotating_the_secret_moves_its_date_and_a_disabled_client_is_not_rotated()
+    {
+        var registration = new OAuthClientRegistration("Rotado", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true)
+        {
+            ClientSecret = "dc_cs_" + new string('a', 43),
+        };
+        var created = await Harness.UseProviderAsync(p => p.RegisterClientAsync(registration, Ct));
+
+        Harness.Clock.Advance(TimeSpan.FromSeconds(2));
+        var rotation = await Harness.UseProviderAsync(p => p.RotateClientSecretAsync(created.ClientId, "dc_cs_" + new string('b', 43), Ct));
+
+        var rotated = Assert.Single(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == created.ClientId);
+        Assert.True(rotated.Confidential);
+        Assert.InRange(rotated.SecretRotatedAt!.Value - rotation.RotatedAt, TimeSpan.FromMilliseconds(-1), TimeSpan.FromMilliseconds(1));
+        Assert.True(rotated.SecretRotatedAt > created.SecretRotatedAt);
+        Assert.Empty(rotation.RevokedSessions);
+
+        await Harness.UseProviderAsync(async p =>
+        {
+            await p.DisableClientAsync(created.ClientId, Ct);
+            return true;
+        });
+        await Assert.ThrowsAsync<IdentityConcurrencyException>(() => Harness.UseProviderAsync(
+            p => p.RotateClientSecretAsync(created.ClientId, "dc_cs_" + new string('c', 43), Ct)));
+    }
+
+    [Fact]
     public async Task Registers_a_third_party_client_that_can_start_the_Authorization_Code_flow()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(

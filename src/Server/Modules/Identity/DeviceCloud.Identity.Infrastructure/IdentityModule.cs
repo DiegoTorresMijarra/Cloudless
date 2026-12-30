@@ -144,6 +144,7 @@ public static class IdentityModule
         services.AddScoped<RecordClientAuthenticationFailure>();
         services.AddScoped<UpdateOAuthClient>();
         services.AddScoped<DisableOAuthClient>();
+        services.AddScoped<RotateOAuthClientSecret>();
         services.AddScoped<ListOAuthClients>();
         services.AddScoped<DescribeConsent>();
         services.AddScoped<GrantConsent>();

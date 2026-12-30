@@ -298,6 +298,7 @@ public sealed class ClientGrantTests
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration r, CancellationToken ct) => inner.RegisterClientAsync(r, ct);
         public Task UpdateClientAsync(ClientId id, OAuthClientUpdate u, CancellationToken ct) => inner.UpdateClientAsync(id, u, ct);
         public Task DisableClientAsync(ClientId id, CancellationToken ct) => inner.DisableClientAsync(id, ct);
+        public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId id, string secret, CancellationToken ct) => inner.RotateClientSecretAsync(id, secret, ct);
         public Task MarkDisableAuditedAsync(ClientId id, CancellationToken ct) => inner.MarkDisableAuditedAsync(id, ct);
         public Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct) => inner.ListClientsAsync(ct);
     }

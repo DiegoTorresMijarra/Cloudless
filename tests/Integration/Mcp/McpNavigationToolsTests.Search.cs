@@ -47,7 +47,7 @@ public sealed partial class McpNavigationToolsTests
         var outside = await CallAsync(Search(w.Root, "playa"));
         Assert.Equal("node_not_found", Str(Data(outside), "code"));
         var tooShort = await CallAsync(Search(w.Photos, "pl"));
-        Assert.Equal(("search_query_too_short", "3"), (Str(Data(tooShort), "code"), Str(Data(tooShort).GetProperty("details"), "minChars")));
+        Assert.Equal(("search_query_too_short", 3), (Str(Data(tooShort), "code"), Data(tooShort).GetProperty("details").GetProperty("minChars").GetInt32()));
         Assert.Equal("invalid_arguments", Str(Data(await CallAsync(Search(w.Photos, "playa", 0))), "code"));
         Assert.Equal("invalid_cursor", Str(Data(await CallAsync(Search(w.Photos, "other", null, cursor))), "code"));
     }

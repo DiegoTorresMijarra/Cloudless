@@ -161,13 +161,38 @@ public sealed class IssueTokenApprovalTests
         Assert.Empty(view.Content.GetProperty("warnings").EnumerateArray());
     }
 
+    // The documented tool has no such parameter: an AI must not ask for a Token that skips the approval.
     [Theory]
-    [InlineData(null, null, true)]
-    [InlineData("ai", false, false)]
-    [InlineData("api_key", null, false)]
-    public async Task The_approver_issues_it_and_the_secret_is_only_in_the_part_shown_once(string? kind, bool? outOfBand, bool expected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_AI_cannot_choose_the_out_of_band_approval(bool value) =>
+        Assert.Equal("invalid_request", await CodeOfAsync(Ai(), Parameters(outOfBand: value)));
+
+    [Fact]
+    public async Task The_view_names_each_folder_as_a_target_and_says_the_out_of_band_approval_is_on()
     {
-        var result = await Operation().ExecuteAsync(Approver(), Parameters(kind, outOfBand: outOfBand), default);
+        var view = await Operation().DescribeAsync(Approver(), Parameters(), default);
+
+        Assert.Equal("target", view.Content.GetProperty("targets")[0].GetProperty("role").GetString());
+        var detail = view.Content.GetProperty("details").EnumerateArray()
+            .Single(d => d.GetProperty("label").GetString() == "Aprobación fuera de banda");
+        Assert.Equal("activada", detail.GetProperty("value").GetString());
+    }
+
+    [Fact]
+    public async Task The_text_of_the_AI_is_a_list_of_labelled_values()
+    {
+        var ok = Assert.IsType<ApprovalPreparation.Ok>(await Operation().PrepareAsync(Ai(), Parameters(), default));
+
+        Assert.Equal("""[{"label":"Nombre","value":"galeria"}]""", ok.AiText!.Value.GetRawText());
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("api_key", false)]
+    public async Task The_approver_issues_it_and_the_secret_is_only_in_the_part_shown_once(string? kind, bool expected)
+    {
+        var result = await Operation().ExecuteAsync(Approver(), Parameters(kind), default);
 
         var succeeded = Assert.IsType<ApprovalExecution.Succeeded>(result);
         var token = Assert.Single(_tokens.Stored);

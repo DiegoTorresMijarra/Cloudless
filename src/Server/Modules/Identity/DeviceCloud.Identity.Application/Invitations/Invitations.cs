@@ -139,13 +139,14 @@ public sealed class CreateUser(IUserRepository users, InvitationIssuer issuer, I
             return Failed(e.Code);
         }
 
-        var link = await issuer.IssueAsync(user, InvitationPurpose.Activation, actor.Id, ct);
+        // The change is committed: a cancellation from here on must not lose its audit, its events or its result.
+        var link = await issuer.IssueAsync(user, InvitationPurpose.Activation, actor.Id, CancellationToken.None);
         var principal = AuditPrincipal.User(actor.Id.Value);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.UserCreated, AuditOutcome.Succeeded, null, user.Id.Value,
-            new Dictionary<string, string> { ["userName"] = user.UserName.Value, ["role"] = RoleNames.Name(role) }, command.SourceAddress), ct);
+            new Dictionary<string, string> { ["userName"] = user.UserName.Value, ["role"] = RoleNames.Name(role) }, command.SourceAddress), CancellationToken.None);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.InvitationIssued, AuditOutcome.Succeeded, null, user.Id.Value,
-            new Dictionary<string, string> { ["purpose"] = "activation", ["expiresAt"] = link.ExpiresAt.ToString("O") }, command.SourceAddress), ct);
-        await events.PublishAsync(new UserCreated(user.Id.Value, UserManagementSupport.ToContracts(user.Role), actor.Id.Value), ct);
+            new Dictionary<string, string> { ["purpose"] = "activation", ["expiresAt"] = link.ExpiresAt.ToString("O") }, command.SourceAddress), CancellationToken.None);
+        await events.PublishAsync(new UserCreated(user.Id.Value, UserManagementSupport.ToContracts(user.Role), actor.Id.Value), CancellationToken.None);
         return new CreateUserResult(UserSummary.From(user, now), link, null);
     }
 

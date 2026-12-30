@@ -150,6 +150,34 @@ public sealed class ExecutionTests : IExecutionLog
     }
 
     [Theory]
+    [InlineData(true, """{"failureCode":"execution_failed"}""")]
+    [InlineData(false, """{"why":"taken"}""")]
+    public async Task An_operation_says_whether_the_requester_may_learn_its_failure(bool hidden, string result)
+    {
+        _operation.Body = _ => Task.FromResult<ApprovalExecution>(
+            new ApprovalExecution.Failed("username_taken", ApprovalFixtures.Json("""{"why":"taken"}""")) { HiddenFromRequester = hidden });
+
+        var (stored, outcome) = await RunAsync();
+
+        AssertFailed(stored, outcome, "username_taken");
+        Assert.Equal(result, stored.ResultJson);
+    }
+
+    [Theory]
+    [InlineData(true, """{"failureCode":"execution_failed"}""")]
+    [InlineData(false, null)]
+    public async Task Changed_targets_are_hidden_from_the_requester_if_the_operation_says_so(bool hides, string? result)
+    {
+        _operation.TargetVersion = 2;
+        _operation.HidesTargetChange = hides;
+
+        var (stored, outcome) = await RunAsync();
+
+        AssertFailed(stored, outcome, "approval_target_changed");
+        Assert.Equal(result, stored.ResultJson);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task An_exception_of_the_operation_is_execution_failed(bool cancellation)
@@ -340,6 +368,7 @@ public sealed class ExecutionTests : IExecutionLog
         public ApprovalOperationKind Kind => ApprovalOperationKind.ApprovalOnly;
         public string? RejectWith { get; set; }
         public int TargetVersion { get; set; } = 1;
+        public bool HidesTargetChange { get; set; }
         public JsonElement? Received { get; private set; }
 
         public Func<CancellationToken, Task<ApprovalExecution>> Body { get; set; } = _ => Task.FromResult<ApprovalExecution>(

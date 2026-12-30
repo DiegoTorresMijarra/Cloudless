@@ -18,7 +18,7 @@ namespace DeviceCloud.Mcp;
 /// </summary>
 internal static class McpTwoLayer
 {
-    private const string ApprovalMessage =
+    internal const string ApprovalMessage =
         "Esta acción necesita la aprobación de su dueño en Device Cloud. Pídele que la revise en la bandeja de aprobaciones.";
 
     /// <param name="parameters">Exactly the parameters of the operation.</param>
@@ -89,7 +89,16 @@ internal static class McpTwoLayer
         var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
         // Links mcp.tool.called to the request.
         var callId = context.Items.TryGetValue(AuditContextKeys.McpCallId, out var id) ? id as string : null;
-        var requested = await services.GetRequiredService<IApprovalsFacade>().RequestAsync(principal, operation, parameters, callId, ct);
+        var approvals = services.GetRequiredService<IApprovalsFacade>();
+        var asTask = McpTasks.Declared(context);
+        var requested = await approvals.RequestAsync(principal, operation, parameters, callId, ct, asTask);
+        if (asTask && requested is RequestApprovalResult.Created { Approval: var opened })
+            McpTasks.Deliver(context, opened.Id, opened.CreatedAt);
+        // A request first answered synchronously never turns into a task (mcp.md 5.7).
+        else if (asTask && requested is RequestApprovalResult.Existing { Approval: var repeated }
+            && await approvals.GetForRequesterAsync(principal, repeated.Id, ct) is { DeliveredAsTask: true } known)
+            McpTasks.Deliver(context, known.ApprovalId, known.CreatedAt);
+
         return requested switch
         {
             RequestApprovalResult.Created created => Required(services, created.Approval),

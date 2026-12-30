@@ -271,7 +271,7 @@ public sealed class McpTasksTests(IdentityDatabaseFixture fixture) : IClassFixtu
         await held;
 
         Assert.Equal("rate_limited", refused.Data);
-        Assert.Contains("concurrentCalls", await w.AuditDetailsAsync("mcp.rate_limited"));
+        Assert.Contains("concurrent_calls_per_credential", await w.AuditDetailsAsync("mcp.rate_limited"));
         Assert.IsType<WorkingTaskResult>(await ai.GetTaskAsync(id));
     }
 
@@ -282,13 +282,14 @@ public sealed class McpTasksTests(IdentityDatabaseFixture fixture) : IClassFixtu
         var ai = await w.ClientAsync(oob: true, confirm: true);
         var id = await TaskAsync(ai, w.Folder);
 
-        var refused = await ErrorAsync(async () => await ai.SendRequestAsync(new JsonRpcRequest
+        // The SDK answers an unknown method with HTTP 404 and the JSON-RPC error in the body, which the client surfaces as is.
+        var refused = await Assert.ThrowsAsync<HttpRequestException>(async () => await ai.SendRequestAsync(new JsonRpcRequest
         {
             Method = "tasks/update",
             Params = new JsonObject { ["taskId"] = id, ["inputResponses"] = new JsonObject() },
         }));
 
-        Assert.Equal(McpErrorCode.MethodNotFound, refused.Code);
+        Assert.Contains("\"code\":-32601", refused.Message);
     }
 
     private sealed class Gate

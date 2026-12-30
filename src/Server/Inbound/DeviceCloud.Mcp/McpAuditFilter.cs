@@ -72,6 +72,9 @@ internal static class McpAuditFilter
             {
                 var result = await next(context, ct);
                 (outcome, code) = Read(result, details);
+                // Only when true: the result is replaced by the task outside this filter.
+                if (outcome == "approval_requested" && context.Items.ContainsKey(McpTasks.CreatedItem))
+                    details["asTask"] = "true";
                 return result;
             }
             catch (InputRequiredException)

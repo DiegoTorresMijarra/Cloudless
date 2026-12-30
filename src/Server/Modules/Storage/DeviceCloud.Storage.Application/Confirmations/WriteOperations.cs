@@ -44,7 +44,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
                 return new ApprovalPreparation.Rejected(NodeErrorCodes.BlobUnavailable);
             var folder = await describe.DescribeTrashTargetAsync(requester, write.Request.ParentId, null, ct);
             string summary;
-            JsonElement? aiText = null;
+            AiText? aiText = null;
             if (plan.File is { } file)
             {
                 var quoted = DisplayText.Quote(file.Name.Value);
@@ -55,7 +55,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
             else
             {
                 summary = $"Crear un fichero en la carpeta {DisplayText.Quote(folder.Name)} de {DisplayText.Quote(folder.SpaceName)} con el nombre indicado por la IA";
-                aiText = JsonSerializer.SerializeToElement(new { name = DisplayText.Clean(plan.Name.Value) });
+                aiText = AiText.Of(("Nombre del fichero", plan.Name.Value));
             }
             Guid[] targets = plan.File is { } existing ? [write.Request.ParentId, existing.Id.Value] : [write.Request.ParentId];
             return new ApprovalPreparation.Ok(targets, await FingerprintAsync(parameters, ct), summary, aiText);

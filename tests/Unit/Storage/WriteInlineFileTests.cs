@@ -240,7 +240,7 @@ public class WriteInlineFileTests
         var view = (await WriteOp().DescribeAsync(Person, parameters, default)).Content;
 
         Assert.Equal("Crear un fichero en la carpeta «Docs» de «Familia» con el nombre indicado por la IA", ok.Summary);
-        Assert.Equal("Apruebaya.txt", ok.AiText!.Value.GetProperty("name").GetString());
+        Assert.Equal("""[{"label":"Nombre del fichero","value":"Apruebaya.txt"}]""", ok.AiText!.ToJson().GetRawText());
         var content = view.GetProperty("content");
         Assert.Equal(parameters.GetProperty("sha256").GetString(), content.GetProperty("sha256").GetString());
         Assert.StartsWith("línea uno", content.GetProperty("preview").GetString());

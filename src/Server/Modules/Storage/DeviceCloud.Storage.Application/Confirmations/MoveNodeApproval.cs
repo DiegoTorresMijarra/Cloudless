@@ -65,7 +65,7 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             if (preview.AffectedVersions > 0)
                 summary += $"; {ApprovalTexts.Losing(preview.AffectedVersions)}";
             return new ApprovalPreparation.Ok([wanted.NodeId], await FingerprintAsync(parameters, ct), summary,
-                renamed ? JsonSerializer.SerializeToElement(new { name = preview.Name }) : null);
+                renamed ? AiText.Of(("Nombre nuevo", preview.Name)) : null);
         }
         catch (NodeException e)
         {

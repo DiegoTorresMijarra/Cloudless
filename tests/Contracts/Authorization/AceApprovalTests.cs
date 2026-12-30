@@ -70,7 +70,7 @@ public sealed class AceApprovalTests
 
         Assert.Equal([Fotos], result.TargetNodeIds);
         Assert.Equal("Dar a «Familia» (grupo) los permisos Ver y descargar sobre «Fotos»", result.Summary);
-        Assert.Contains("Familia", result.AiText!.Value.GetRawText());
+        Assert.Contains("Familia", result.AiText!.ToJson().GetRawText());
     }
 
     [Fact]
@@ -140,7 +140,8 @@ public sealed class AceApprovalTests
         Assert.Equal<(string?, string?)>(("target", "Fotos"), (target.GetProperty("role").GetString(), target.GetProperty("name").GetString()));
         var details = view.GetProperty("details").EnumerateArray().ToDictionary(d => d.GetProperty("label").GetString()!, d => d.GetProperty("value").GetString());
         Assert.Equal("Permite: Ver y descargar, Crear y modificar", details["Permisos actuales"]);
-        Assert.Equal("Permite: Ver y descargar, Compartir", details["Permisos nuevos"]);
+        Assert.False(details.ContainsKey("Permisos nuevos"));
+        Assert.Equal("""{"allow":["read","share"],"deny":[]}""", view.GetProperty("permissions").GetRawText());
         var warnings = view.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToArray();
         Assert.Equal(["Podrá compartirlo con otras personas.", "Se le quita acceso."], warnings);
     }

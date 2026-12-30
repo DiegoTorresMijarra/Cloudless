@@ -59,7 +59,7 @@ public class BackupApprovalOperationsTests
         Assert.Equal([_w.Target], p.TargetNodeIds);
         Assert.DoesNotContain("Copia de la IA", p.Summary + p.Targets.GetRawText());
         Assert.DoesNotContain("Camara IA", p.Summary + p.Targets.GetRawText());
-        Assert.Contains("Copia de la IA", p.AiText!.Value.GetRawText());
+        Assert.Equal("""[{"label":"Nombre del Job","value":"Copia de la IA"},{"label":"Nombre del origen","value":"Camara IA"}]""", p.AiText!.ToJson().GetRawText());
         Assert.Contains("/storage/emulated/0/Camera", p.Summary);
         // Ok.Targets is the fingerprint Approvals compares before executing; the destination is shown by the view.
         Assert.Equal((await Create.FingerprintAsync(NewJob(), default)).GetRawText(), p.Targets.GetRawText());
@@ -140,7 +140,7 @@ public class BackupApprovalOperationsTests
         })
         {
             var p = Ok<ApprovalPreparation.Ok>(await operation.PrepareAsync(Ai, parameters, default));
-            Assert.DoesNotContain(Stored, p.Summary + p.Targets.GetRawText() + p.AiText?.GetRawText());
+            Assert.DoesNotContain(Stored, p.Summary + p.Targets.GetRawText() + p.AiText?.ToJson().GetRawText());
             Assert.Contains(Stored, (await operation.DescribeAsync(_w.Pwa, parameters, default)).Content.GetRawText());
             var done = Ok<ApprovalExecution.Succeeded>(await operation.ExecuteAsync(_w.Pwa, parameters, default));
             Assert.DoesNotContain(Stored, done.Public.GetRawText());

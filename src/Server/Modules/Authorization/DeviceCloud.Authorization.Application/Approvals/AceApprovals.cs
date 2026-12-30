@@ -63,12 +63,8 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
             return new ApprovalPreparation.Rejected(AclErrors.NotAFolder);
 
         var who = $"{DisplayText.Quote(request.Name)} ({Noun(request.Type)})";
-        var text = new List<object>
-        {
-            new { label = request.Type == GroupType ? "Grupo" : "Usuario", value = DisplayText.Clean(request.Name, MaxName) },
-        };
         return new ApprovalPreparation.Ok([request.NodeId], Fingerprint(request.NodeId, await VersionAsync(request.NodeId, ct)),
-            Summary(request, who, DisplayText.Quote(node)), JsonSerializer.SerializeToElement(text));
+            Summary(request, who, DisplayText.Quote(node)), AiText.Of((request.Type == GroupType ? "Grupo" : "Usuario", request.Name)));
     }
 
     public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
@@ -91,7 +87,6 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
                 ? null
                 : (await acls.GetAsync(request.NodeId, ct))?.Aces.FirstOrDefault(a => a.Principal == Reference(request.Type, principal.Id));
             details.Add(new { label = "Permisos actuales", value = Describe(current?.Allow ?? default, current?.Deny ?? default) });
-            details.Add(new { label = "Permisos nuevos", value = Describe(allow, deny) });
             Warn(warnings, allow);
             if (current is not null && ((current.Allow & ~allow) != 0 || (deny & ~current.Deny) != 0))
                 warnings.Add("Se le quita acceso.");
@@ -100,8 +95,6 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
         }
         else
         {
-            if (!Removes)
-                details.Add(new { label = "Permisos nuevos", value = Describe(allow, deny) });
             Warn(warnings, allow);
             warnings.Add("No puedes ver los permisos actuales de esta carpeta.");
         }
@@ -121,6 +114,7 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
                 displayName = principal?.DisplayName,
                 exists = principal is not null,
             },
+            permissions = new { allow = Actions(allow), deny = Actions(deny) },
             details,
             warnings,
         };
@@ -307,6 +301,13 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
     private static string Noun(string type) => type == GroupType ? "grupo" : "usuario";
 
     private static NodeActions ParsedMask(IReadOnlyList<string> names) => names.Count == 0 ? default : NodeActionCatalog.ParseMany(names);
+
+    /// <summary>The ids of the catalogue, which the PWA names and highlights, in the order of the labels.</summary>
+    private static string[] Actions(NodeActions mask)
+    {
+        var names = NodeActionCatalog.NamesOf(mask).ToHashSet(StringComparer.Ordinal);
+        return [.. Labels.Where(l => names.Contains(l.Action)).Select(l => l.Action)];
+    }
 
     private static void Warn(List<string> warnings, NodeActions allow)
     {

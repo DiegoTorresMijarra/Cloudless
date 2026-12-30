@@ -50,7 +50,7 @@ public interface IApprovalOperation
 
 public abstract record ApprovalPreparation
 {
-    public sealed record Ok(IReadOnlyList<Guid> TargetNodeIds, JsonElement Targets, string Summary, JsonElement? AiText = null)
+    public sealed record Ok(IReadOnlyList<Guid> TargetNodeIds, JsonElement Targets, string Summary, AiText? AiText = null)
         : ApprovalPreparation;
 
     public sealed record Rejected(string Code) : ApprovalPreparation;

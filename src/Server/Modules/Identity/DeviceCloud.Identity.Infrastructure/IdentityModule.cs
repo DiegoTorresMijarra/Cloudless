@@ -147,6 +147,9 @@ public static class IdentityModule
         services.AddScoped<DescribeConsent>();
         services.AddScoped<GrantConsent>();
         services.AddScoped<ApproveClientGrant>();
+        services.AddScoped<DeviceCloud.Identity.Application.Clients.ListConnections>();
+        services.AddScoped<DeviceCloud.Identity.Application.Clients.UpdateConnection>();
+        services.AddScoped<DeviceCloud.Identity.Application.Clients.RevokeConnection>();
         services.AddScoped<IssueToken>();
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Identity.Application.Approvals.IssueTokenApproval>();
         services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Identity.Application.Approvals.ManageUserApproval>();

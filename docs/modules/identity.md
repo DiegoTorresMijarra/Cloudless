@@ -991,12 +991,15 @@ Solo **Sesión `Pwa`** (`403 interactive_session_required` para Tokens y `OAuthC
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `GET /api/me/connections` | - | `200 [{grantId, client: {clientId, displayName, redirectHost}, scopeNodeIds, scopeActions, nodes: [{id, name, path}], createdAt, updatedAt, lastUsedAt, activeSessions, version}]` | - |
+| `GET /api/me/connections` | - | `200 [{grantId, client: {clientId, displayName, redirectHost}, scopeNodeIds, scopeActions, nodes: [{id, name, path}], requireOutOfBandApproval, createdAt, updatedAt, lastUsedAt, activeSessions, version}]` | - |
 | `PUT /api/me/connections/{grantId}` | `If-Match`, `{scopeNodeIds[], scopeActions[], requireOutOfBandApproval}` | `200 {version}` | los de §15.2 paso 3, `404 grant_not_found`, `412 grant_version_mismatch`, `428 grant_version_required` |
 | `DELETE /api/me/connections/{grantId}` | - | `204` (revoca la concesión y sus Sesiones) | `404 grant_not_found` |
 
 - Una concesión de otro usuario → `404 grant_not_found` (también para admin y superadmin) **(decisión local: las conexiones son del usuario; el superadmin corta un cliente deshabilitándolo)**.
 - Las rutas de `nodes` se recortan como las migas ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)); un Nodo que ya no existe aparece como `{id, missing: true}`.
+- `lastUsedAt` se omite si la conexión aún no se ha usado; `redirectHost` sale de la primera URI de redirección registrada del cliente.
+- El `PUT` aplica la validación del consentimiento (§15.2) sin tocar los scopes OAuth concedidos; si omite `requireOutOfBandApproval`, se conserva el que había. Una concesión revocada responde `404 grant_not_found` y no se recrea.
+- El `DELETE` revoca con el motivo `user_revoked`; repetido, responde `404 grant_not_found` y, si la revocación anterior quedó sin auditar, la completa.
 - La lista de Tokens de E1 (`GET /api/tokens`) no cambia: los Tokens de IA se gestionan allí.
 
 ### 15.6 Auditoría de E8
@@ -1101,7 +1104,7 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
 
 ### 15.11 Operaciones aprobables `identity.issue_token` e `identity.manage_user`
 
-`IssueTokenApproval` (`Identity.Application`, `ApprovalOnly`, pide la contraseña; Identity depende para ello de `Approvals.Contracts`). Parámetros: `name`, `kind?` (`ai` por defecto), `scopeNodeIds[]`, `scopeActions[]`, `expiresAt`. No admite elegir la aprobación fuera de banda (`invalid_request`): un Token `ai` emitido así nace siempre con ella activada y la vista lo dice.
+`IssueTokenApproval` (`Identity.Application`, `ApprovalOnly`, pide la contraseña; Identity depende para ello de `Approvals.Contracts`). Parámetros: `name`, `kind?` (`ai` por defecto), `scopeNodeIds[]`, `scopeActions[]`, `expiresAt` y `requireOutOfBandApproval?` (`true` si falta, U3; con `api_key` no aplica, como en `IssueToken`). Si es `false` en un Token `ai`, la vista dice «desactivada» y el resumen y `warnings` avisan de que el Token podrá confirmar operaciones destructivas en la conversación, sin pasar por la PWA.
 
 Al pedir: acciones sensibles `forbidden_scope_action`; acciones fuera de las de la IA `scope_exceeds_requester`; `expiresAt` posterior a `CredentialExpiresAt` (o, para una concesión, a ahora + `ApiTokenMaxLifetime`) `expiration_exceeds_requester`; carpeta que la IA no puede leer `node_not_found`. Al ejecutar emite `IssueToken` con quien aprueba (`Public` = `{tokenId, prefix, kind, expiresAt}`, `ShownOnce` = `{secret}`). La vista enseña carpetas, acciones, caducidad y, para una API key, el aviso de que vale en la API REST; el nombre que escribe la IA va en `aiText` como `[{label, value}]`; cada carpeta de `targets` lleva `role` = `target`.
 

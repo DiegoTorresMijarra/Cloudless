@@ -161,12 +161,35 @@ public sealed class IssueTokenApprovalTests
         Assert.Empty(view.Content.GetProperty("warnings").EnumerateArray());
     }
 
-    // The documented tool has no such parameter: an AI must not ask for a Token that skips the approval.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task The_AI_cannot_choose_the_out_of_band_approval(bool value) =>
-        Assert.Equal("invalid_request", await CodeOfAsync(Ai(), Parameters(outOfBand: value)));
+    [InlineData(null, null, true)]
+    [InlineData(null, true, true)]
+    [InlineData(null, false, false)]
+    [InlineData("api_key", true, false)]
+    public async Task The_AI_may_say_whether_the_Token_asks_for_approval_out_of_band(string? kind, bool? asked, bool expected)
+    {
+        Assert.Equal("ok", await CodeOfAsync(Ai(), Parameters(kind, outOfBand: asked)));
+
+        Assert.IsType<ApprovalExecution.Succeeded>(await Operation().ExecuteAsync(Approver(), Parameters(kind, outOfBand: asked), default));
+
+        Assert.Equal(expected, Assert.Single(_tokens.Stored).RequireOutOfBandApproval);
+    }
+
+    [Fact]
+    public async Task A_Token_without_approval_out_of_band_is_warned_about_to_the_approver()
+    {
+        const string warning = "Este Token podrá confirmar operaciones destructivas en la conversación, sin pasar por la PWA.";
+        var parameters = Parameters(outOfBand: false);
+
+        var view = await Operation().DescribeAsync(Approver(), parameters, default);
+        var ok = Assert.IsType<ApprovalPreparation.Ok>(await Operation().PrepareAsync(Ai(), parameters, default));
+
+        var detail = view.Content.GetProperty("details").EnumerateArray()
+            .Single(d => d.GetProperty("label").GetString() == "Aprobación fuera de banda");
+        Assert.Equal("desactivada", detail.GetProperty("value").GetString());
+        Assert.Equal(warning, Assert.Single(view.Content.GetProperty("warnings").EnumerateArray()).GetString());
+        Assert.EndsWith(warning, ok.Summary);
+    }
 
     [Fact]
     public async Task The_view_names_each_folder_as_a_target_and_says_the_out_of_band_approval_is_on()

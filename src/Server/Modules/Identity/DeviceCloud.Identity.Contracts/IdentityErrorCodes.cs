@@ -50,6 +50,8 @@ public static class IdentityErrorCodes
     public const string ConsentRequestInvalid = "consent_request_invalid";
     public const string NodeNotFound = "node_not_found";
     public const string GrantVersionMismatch = "grant_version_mismatch";
+    public const string GrantVersionRequired = "grant_version_required";
+    public const string GrantNotFound = "grant_not_found";
     public const string UsernameTaken = "username_taken";
     public const string SetupAlreadyCompleted = "setup_already_completed";
     public const string InstallationCodeInvalid = "installation_code_invalid";

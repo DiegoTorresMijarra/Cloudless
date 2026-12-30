@@ -5,6 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subscription, firstValueFrom, map } from 'rxjs';
 import { ApprovalCounter } from '../../core/approvals/approval-counter';
 import { AuthService } from '../../core/auth/auth.service';
+import { samePerson } from '../../core/auth/same-person';
 import { isNoResponse, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { ApprovalDetail, ApprovalsApi } from '../../shared/api/approvals-api';
@@ -315,11 +316,11 @@ export class ApprovalPage {
     const painted = this.detail();
     if (!painted || this.busy() || !allowed()) return;
     const context = this.context;
-    const userId = this.auth.user()?.id;
+    const stillThere = samePerson(this.auth);
     const requestId = this.id();
     const current = () => context === this.context;
     // Signals first, so the dialog notices a change even before the effect of this page runs.
-    const stillValid = () => this.auth.user()?.id === userId && this.id() === requestId && this.detail() === painted && allowed() && current();
+    const stillValid = () => stillThere() && this.id() === requestId && this.detail() === painted && allowed() && current();
     this.busy.set(true);
     this.notice.set('');
     let initialError: string | undefined;

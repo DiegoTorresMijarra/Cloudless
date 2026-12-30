@@ -3,6 +3,8 @@ import { RouterLink } from '@angular/router';
 import { Observable, firstValueFrom } from 'rxjs';
 import { ApiError, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
+import { AuthService } from '../../core/auth/auth.service';
+import { samePerson } from '../../core/auth/same-person';
 import { DeviceApi, DeviceSummary, IssuedLinkCode } from '../../shared/api/device-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { FormError } from '../../shared/ui/form-error';
@@ -59,6 +61,7 @@ interface ShownCode {
 })
 export class DevicesPage {
   private readonly api = inject(DeviceApi);
+  private readonly auth = inject(AuthService);
   private readonly dialogs = inject(AppDialogs);
 
   protected readonly devices = signal<readonly DeviceSummary[]>([]);
@@ -145,7 +148,9 @@ export class DevicesPage {
   }
 
   private async issue(device: DeviceSummary | null): Promise<void> {
+    const stillThere = samePerson(this.auth);
     const result = await this.call(this.api.issueLinkCode(device?.id));
+    if (!stillThere()) return;
     if (result === null) {
       this.shown$.set(null);
       return;

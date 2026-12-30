@@ -3,6 +3,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
+import { samePerson } from '../../../core/auth/same-person';
 import { toApiError } from '../../../core/http/api-error';
 import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { Role } from '../../../shared/api/identity-api';
@@ -231,8 +232,9 @@ export class UserDetailPage {
   }
 
   protected async reissueInvitation(): Promise<void> {
+    const stillThere = samePerson(this.auth);
     const result = await this.call(this.api.reissueInvitation(this.id));
-    if (!result) return;
+    if (!result || !stillThere()) return;
     await this.dialogs.showOneTimeLink({
       title: $localize`Nueva invitación`,
       label: $localize`Enlace de invitación`,
@@ -242,8 +244,9 @@ export class UserDetailPage {
   }
 
   protected async issuePasswordReset(): Promise<void> {
+    const stillThere = samePerson(this.auth);
     const result = await this.call(this.api.issuePasswordReset(this.id));
-    if (!result) return;
+    if (!result || !stillThere()) return;
     await this.dialogs.showOneTimeLink({
       title: $localize`Enlace de restablecimiento`,
       label: $localize`Enlace para restablecer la contraseña`,

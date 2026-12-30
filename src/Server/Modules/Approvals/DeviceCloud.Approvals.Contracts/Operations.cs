@@ -85,6 +85,9 @@ public abstract record ApprovalPreparation
         /// <c>approval_target_changed</c>, hidden or not from the requester as <see cref="IApprovalOperation.HidesTargetChange"/> says.
         /// </summary>
         public bool TargetChanged { get; init; }
+
+        /// <summary>What the requester may be told besides the code; never a value it did not write.</summary>
+        public IReadOnlyDictionary<string, string>? Details { get; init; }
     }
 }
 

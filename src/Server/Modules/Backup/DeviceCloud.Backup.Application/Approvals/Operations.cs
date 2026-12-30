@@ -156,6 +156,12 @@ internal static class JobApprovals
 
     public static ApprovalPreparation Rejected(string code) => new ApprovalPreparation.Rejected(code);
 
+    /// <summary>A definition that does not build: of a refused path only the reason is told (issue 0148), never the path or a stored name.</summary>
+    public static ApprovalPreparation Rejected(JobOutcome<JobView> failure) => new ApprovalPreparation.Rejected(failure.Code!)
+    {
+        Details = failure.ClientPath is { } issue ? new Dictionary<string, string> { ["reason"] = issue.Reason } : null,
+    };
+
     public static ApprovalExecution Failed(string code) => new ApprovalExecution.Failed(code);
 
     public static ApprovalExecution Succeeded(object result) => new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(result));
@@ -194,7 +200,7 @@ public sealed class CreateJobApproval(JobSupport support, CreateJob create) : IA
         var (device, code) = await support.LoadOwnDeviceAsync(principal, p.DeviceId!.Value, requireActive: true, Name, null, ct);
         if (device is null) return JobApprovals.Rejected(code!);
         var (_, failure) = support.Build(Definition(p), device.Platform);
-        if (failure is not null) return JobApprovals.Rejected(failure.Code!);
+        if (failure is not null) return JobApprovals.Rejected(failure);
         var target = p.TargetFolderId!.Value;
         if (!await JobApprovals.CanReadAsync(support, principal, target, ct)) return JobApprovals.Rejected(JobErrorCodes.NodeNotFound);
         // The paths were written by the AI, so it may read them back; the names only travel as its own text.
@@ -294,7 +300,7 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
         if (p.Revision != job.Revision) return new ApprovalPreparation.Rejected(JobErrorCodes.RevisionMismatch) { TargetChanged = true };
         var merged = Merge(job, p);
         var (_, failure) = support.Build(merged, device.Platform);
-        if (failure is not null) return JobApprovals.Rejected(failure.Code!);
+        if (failure is not null) return JobApprovals.Rejected(failure);
         List<Guid> nodes = [job.DeviceRootNodeId.Value];
         if (p.TargetFolderId is { } target && target != job.TargetFolderNodeId.Value)
         {
@@ -470,7 +476,8 @@ public sealed class CancelRunApproval(JobSupport support, IBackupRunRepository r
         if (Parse(parameters) is not { } runId) return JobApprovals.Rejected(JobErrorCodes.InvalidRequest);
         var run = await FindAsync(principal, runId, ct);
         if (run is null) return JobApprovals.Rejected(JobErrorCodes.RunNotFound);
-        if (run.IsTerminal) return JobApprovals.Rejected(JobErrorCodes.RunNotActive);
+        // Over since it was asked: approving ends in approval_target_changed (backup.md 17.2), not in the code of asking.
+        if (run.IsTerminal) return new ApprovalPreparation.Rejected(JobErrorCodes.RunNotActive) { TargetChanged = true };
         var job = await jobs.GetAsync(run.JobId, ct);
         var root = run.DeviceRootNodeId.Value;
         return JobApprovals.Ok([root], await FingerprintAsync(parameters, ct),

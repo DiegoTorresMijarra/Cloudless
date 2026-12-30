@@ -51,7 +51,7 @@ public sealed class McpBackupManagementToolsTests(IdentityDatabaseFixture databa
     }
 
     private static async Task<JsonElement> JobsAsync(World w, Guid device) =>
-        (await JsonAsync(await SendAsync(w.Mcp.Host, HttpMethod.Get, $"/api/backup/jobs?deviceId={device}", null, w.Bearer))).GetProperty("items");
+        (await JsonAsync(await SendAsync(w.Mcp.Host, HttpMethod.Get, $"/api/backup/jobs?deviceId={device}", null, w.Bearer)));
 
     /// <summary>A Run opened by the Device of the Job, as the agent does.</summary>
     private static async Task<Guid> OpenRunAsync(World w, Guid device, Guid job)

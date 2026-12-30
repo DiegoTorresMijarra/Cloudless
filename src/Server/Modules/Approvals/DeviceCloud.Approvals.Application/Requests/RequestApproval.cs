@@ -50,7 +50,7 @@ public sealed class RequestApproval(
         var normalized = document.RootElement.Clone();
         var preparation = await handler.PrepareAsync(requester, normalized, ct);
         if (preparation is ApprovalPreparation.Rejected rejected)
-            return new RequestApprovalResult.Rejected(rejected.Code);
+            return new RequestApprovalResult.Rejected(rejected.Code) { Details = rejected.Details };
         var ok = (ApprovalPreparation.Ok)preparation;
 
         var label = await labels.GetAsync(credential, ct) ?? FallbackLabel(requester, credential.Id);

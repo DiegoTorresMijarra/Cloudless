@@ -47,7 +47,8 @@ public sealed class BackupTools
         [Description("Qué hacer con lo borrado en el origen.")] string? deleteMode = null,
         [Description("Si el Job queda activo.")] bool? enabled = null,
         CancellationToken ct = default) =>
-        Task.FromResult(ToolResults.NotImplemented());
+        McpTwoLayer.RequestApprovalAsync(context, "backup.create_job",
+            new { deviceId, name, targetFolderId, sources, schedule, filters, deleteMode, enabled }, [targetFolderId], ct);
 
     [McpServerTool(Name = "update_backup_job", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [ApprovalOnly]
@@ -64,7 +65,9 @@ public sealed class BackupTools
         [Description("Qué hacer con lo borrado en el origen.")] string? deleteMode = null,
         [Description("Si el Job queda activo.")] bool? enabled = null,
         CancellationToken ct = default) =>
-        Task.FromResult(ToolResults.NotImplemented());
+        McpTwoLayer.RequestApprovalAsync(context, "backup.update_job",
+            new { jobId, revision, name, targetFolderId, sources, schedule, filters, deleteMode, enabled },
+            targetFolderId is { } target ? [target] : [], ct);
 
     [McpServerTool(Name = "delete_backup_job", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [ApprovalOnly]
@@ -73,7 +76,7 @@ public sealed class BackupTools
         RequestContext<CallToolRequestParams> context,
         [Description("Identificador del Job de backup.")] Guid jobId,
         CancellationToken ct = default) =>
-        Task.FromResult(ToolResults.NotImplemented());
+        McpTwoLayer.RequestApprovalAsync(context, "backup.delete_job", new { jobId }, [], ct);
 
     [McpServerTool(Name = "cancel_backup_run", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [ApprovalOnly]
@@ -82,5 +85,5 @@ public sealed class BackupTools
         RequestContext<CallToolRequestParams> context,
         [Description("Identificador de la Ejecución.")] Guid runId,
         CancellationToken ct = default) =>
-        Task.FromResult(ToolResults.NotImplemented());
+        McpTwoLayer.RequestApprovalAsync(context, "backup.cancel_run", new { runId }, [], ct);
 }

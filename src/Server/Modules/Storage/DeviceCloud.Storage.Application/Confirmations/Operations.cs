@@ -1,41 +1,263 @@
-#pragma warning disable CS9113 // skeleton
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Nodes;
-using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Storage.Application.Confirmations;
 
-public abstract class StorageApprovalOperation : IApprovalOperation
+/// <summary>
+/// The approvable operations of the destructive actions of Storage (storage.md 14.3, ADR-0036). <c>PrepareAsync</c> applies the refusals of the
+/// use case with the principal of the AI; <c>ExecuteAsync</c> calls the use case with the principal of the approver, who is authorized again.
+/// Every text is written here: nothing of it comes from the AI but the ids.
+/// </summary>
+public abstract class StorageApprovalOperation(DescribeApprovalTargets describe) : IApprovalOperation
 {
+    /// <summary>The code of <c>invalid_request</c> of the approvals API, for parameters that are not the ids of the operation.</summary>
+    private const string InvalidRequest = "invalid_request";
+
+    protected sealed record Target(Guid NodeId, Guid VersionId);
+
+    protected sealed record Shown(string Summary, TrashTarget Node, VersionTarget? Version);
+
     public abstract string Operation { get; }
     public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
-    public Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) =>
-        Task.FromResult<ApprovalPreparation>(new ApprovalPreparation.Rejected("not_implemented"));
-    public Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>
-        Task.FromResult(new ApprovalView(JsonSerializer.SerializeToElement(new { }), ""));
-    public Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct) => Task.FromResult(JsonSerializer.SerializeToElement(new { }));
-    public Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>
-        Task.FromResult<ApprovalExecution>(new ApprovalExecution.Failed("not_implemented"));
+
+    protected virtual bool TakesVersion => false;
+    protected abstract string Warning { get; }
+
+    protected DescribeApprovalTargets Describer => describe;
+
+    /// <summary>The refusals that the use case would give, in its order; it throws <see cref="NodeException"/> or <see cref="StorageDomainException"/>.</summary>
+    protected abstract Task<Shown> CheckAsync(CurrentPrincipal requester, Target target, CancellationToken ct);
+
+    protected abstract Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct);
+
+    protected abstract Task<ApprovalExecution> RunAsync(CurrentPrincipal approver, Target target, CancellationToken ct);
+
+    public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } target)
+            return new ApprovalPreparation.Rejected(InvalidRequest);
+        try
+        {
+            var shown = await CheckAsync(requester, target, ct);
+            return new ApprovalPreparation.Ok([target.NodeId], await FingerprintAsync(parameters, ct), shown.Summary);
+        }
+        catch (NodeException e)
+        {
+            return new ApprovalPreparation.Rejected(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ApprovalPreparation.Rejected(e.Code);
+        }
+    }
+
+    public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } target)
+            return Gone();
+        Shown shown;
+        try
+        {
+            shown = await ShowAsync(approver, target, ct);
+        }
+        catch (NodeException)
+        {
+            return Gone();
+        }
+
+        var (_, node, version) = shown;
+        var details = new List<object> { new { label = "Espacio", value = DisplayText.Clean(node.SpaceName) } };
+        if (version is not null)
+            details.Add(new { label = "Versión subida (UTC)", value = Date(version.UploadedAt) });
+        var seen = new Dictionary<string, object>
+        {
+            ["role"] = "target",
+            ["kind"] = node.IsFile ? "file" : "folder",
+            ["name"] = DisplayText.Clean(node.Name),
+            ["path"] = "/" + string.Join('/', node.Path.Select(DisplayText.Clean)),
+        };
+        if (node.FileCount is { } files)
+            seen["fileCount"] = files;
+        if ((version?.SizeBytes ?? node.SizeBytes) is { } size)
+            seen["sizeBytes"] = size;
+        return View(new[] { seen }, details, Warning);
+    }
+
+    public async Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } target)
+            return JsonSerializer.SerializeToElement(Array.Empty<object>());
+        return JsonSerializer.SerializeToElement(new[] { await describe.FingerprintAsync(target.NodeId, TakesVersion ? target.VersionId : null, ct) });
+    }
+
+    public async Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } target)
+            return new ApprovalExecution.Failed(InvalidRequest);
+        try
+        {
+            return await RunAsync(approver, target, ct);
+        }
+        catch (NodeException e)
+        {
+            return new ApprovalExecution.Failed(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ApprovalExecution.Failed(e.Code);
+        }
+    }
+
+    private Target? Parse(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object || parameters.EnumerateObject().Count() != (TakesVersion ? 2 : 1))
+            return null;
+        if (Id("nodeId") is not { } node)
+            return null;
+        if (!TakesVersion)
+            return new Target(node, Guid.Empty);
+        return Id("versionId") is { } version ? new Target(node, version) : null;
+
+        Guid? Id(string name) =>
+            parameters.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id) ? id : null;
+    }
+
+    /// <summary>Nothing is told about a target that is gone or that the approver cannot read.</summary>
+    private static ApprovalView Gone() => View(Array.Empty<object>(), [], "El elemento ya no existe o no tienes acceso a él.");
+
+    private static ApprovalView View(object targets, List<object> details, string warning)
+    {
+        var content = JsonSerializer.SerializeToElement(new { targets, details, warnings = new[] { warning } });
+        return new ApprovalView(content, Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(content))));
+    }
+
+    protected static string Date(DateTimeOffset date) => date.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>"la carpeta «x» de «Space»" or "el fichero «x» de «Space»".</summary>
+    protected static string Named(TrashTarget node) =>
+        $"{(node.IsFile ? "el fichero" : "la carpeta")} {DisplayText.Quote(node.Name)} de {DisplayText.Quote(node.SpaceName)}";
+
+    protected static string Count(long count, string one, string many) => $"{count.ToString(CultureInfo.InvariantCulture)} {(count == 1 ? one : many)}";
 }
 
-public sealed class TrashNodeApproval(DescribeApprovalTargets describe, NodeTrash trash) : StorageApprovalOperation
+/// <summary><c>storage.trash_node</c>: <see cref="NodeTrash.TrashAsync"/>.</summary>
+public sealed class TrashNodeApproval(DescribeApprovalTargets describe, NodeTrash trash, NodeApprovalChecks checks) : StorageApprovalOperation(describe)
 {
     public override string Operation => "storage.trash_node";
+    protected override string Warning => "Irá a la papelera, desde donde se puede restaurar mientras no se purgue.";
+
+    protected override async Task<Shown> CheckAsync(CurrentPrincipal requester, Target target, CancellationToken ct)
+    {
+        var node = await checks.RequireAsync(requester, target.NodeId, [NodeActions.Delete], ct);
+        TreePolicy.ValidateTrash(node);
+        return await ShowAsync(requester, target, ct);
+    }
+
+    protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
+    {
+        var node = await Describer.DescribeTrashTargetAsync(approver, target.NodeId, null, ct);
+        var count = node.FileCount is { } files ? $" (contiene {Count(files, "fichero", "ficheros")})" : "";
+        return new Shown($"Enviar a la papelera {Named(node)}{count}", node, null);
+    }
+
+    protected override async Task<ApprovalExecution> RunAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
+    {
+        var done = await trash.TrashAsync(approver, target.NodeId, null, ct);
+        return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(new { trashRootId = done.TrashRootId, nodeCount = done.NodeCount, expiresAt = done.ExpiresAt }));
+    }
 }
 
-public sealed class DeleteVersionApproval(DescribeApprovalTargets describe, VersionManagement versions) : StorageApprovalOperation
+/// <summary><c>storage.delete_version</c>: <see cref="VersionManagement.DeleteAsync"/> with <c>confirm: true</c>.</summary>
+public sealed class DeleteVersionApproval(DescribeApprovalTargets describe, VersionManagement versions, NodeApprovalChecks checks) : StorageApprovalOperation(describe)
 {
     public override string Operation => "storage.delete_version";
+    protected override bool TakesVersion => true;
+    protected override string Warning => "La Versión se eliminará definitivamente: no se puede recuperar.";
+
+    protected override async Task<Shown> CheckAsync(CurrentPrincipal requester, Target target, CancellationToken ct)
+    {
+        var node = await checks.RequireAsync(requester, target.NodeId, [NodeActions.Delete, NodeActions.History], ct);
+        if (node.Kind != NodeKind.File)
+            throw new NodeException(NodeErrorCodes.NotAFile);
+        if (node.IsTrashed)
+            throw new StorageDomainException(StorageErrorCodes.NodeInTrash);
+        var shown = await ShowAsync(requester, target, ct);
+        return shown.Version!.IsCurrent ? throw new StorageDomainException(StorageErrorCodes.CannotDeleteCurrentVersion) : shown;
+    }
+
+    protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
+    {
+        var version = await Describer.DescribeVersionTargetAsync(approver, target.NodeId, target.VersionId, null, ct);
+        return new Shown($"Eliminar la Versión del {Date(version.UploadedAt)} de {DisplayText.Quote(version.File.Name)}", version.File, version);
+    }
+
+    protected override async Task<ApprovalExecution> RunAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
+    {
+        await versions.DeleteAsync(approver, target.NodeId, target.VersionId, confirm: true, null, ct);
+        return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(new { nodeId = target.NodeId, versionId = target.VersionId }));
+    }
 }
 
-public sealed class PurgeTrashedNodeApproval(DescribeApprovalTargets describe, PurgeTrash purge) : StorageApprovalOperation
+/// <summary><c>storage.purge_trashed_node</c>: <see cref="PurgeTrash.PurgeNodeAsync"/> with <c>confirm: true</c>.</summary>
+public sealed class PurgeTrashedNodeApproval(DescribeApprovalTargets describe, PurgeTrash purge, NodeApprovalChecks checks) : StorageApprovalOperation(describe)
 {
     public override string Operation => "storage.purge_trashed_node";
+    protected override string Warning => "Se eliminará definitivamente, con sus Versiones: no se puede recuperar.";
+
+    protected override async Task<Shown> CheckAsync(CurrentPrincipal requester, Target target, CancellationToken ct)
+    {
+        var node = await checks.RequireAsync(requester, target.NodeId, [NodeActions.Delete], ct);
+        if (!node.IsTrashed)
+            throw new StorageDomainException(StorageErrorCodes.NotInTrash);
+        if (node.TrashRootId != node.Id)
+            throw new StorageDomainException(StorageErrorCodes.NotATrashRoot);
+        return await ShowAsync(requester, target, ct);
+    }
+
+    protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
+    {
+        var node = await Describer.DescribeTrashTargetAsync(approver, target.NodeId, null, ct);
+        var count = node.IsFile ? "" : $" (contiene {Count(node.NodeCount - 1, "elemento", "elementos")})";
+        return new Shown($"Eliminar definitivamente de la papelera {Named(node)}{count}", node, null);
+    }
+
+    /// <summary>A purge that breaks off after a committed batch answers <c>purge_in_progress</c> with what is already gone; the daily purge finishes it.</summary>
+    protected override async Task<ApprovalExecution> RunAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
+    {
+        PurgedSoFar? purged = null;
+        try
+        {
+            await purge.PurgeNodeAsync(approver, target.NodeId, confirm: true, null, ct, soFar => purged = soFar);
+        }
+        catch (Exception e) when (purged is not null && e is not NodeException)
+        {
+            return new ApprovalExecution.Failed(StorageErrorCodes.PurgeInProgress,
+                JsonSerializer.SerializeToElement(new { nodesPurged = purged.Nodes, versionsPurged = purged.Versions, bytesFreed = purged.Bytes }));
+        }
+        return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(new { nodeId = target.NodeId }));
+    }
 }
 
-public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceRepository spaces, IFileVersionRepository versions, IIngestionReads reads, NodeAccessGuard guard)
+/// <summary>The first steps of every destructive use case: no Device, the Node exists and each action is allowed.</summary>
+public sealed class NodeApprovalChecks(Ports.INodeRepository nodes, NodeAccessGuard guard)
 {
+    public async Task<Node> RequireAsync(CurrentPrincipal principal, Guid nodeId, string[] actions, CancellationToken ct)
+    {
+        await guard.RefuseDeviceAsync(principal, null, ct);
+        var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        foreach (var action in actions)
+        {
+            var access = await guard.RequireAsync(principal, action, nodeId, null, ct);
+            if (!access.IsAllowed)
+                throw new NodeException(access.ErrorCode!);
+        }
+        return node;
+    }
 }

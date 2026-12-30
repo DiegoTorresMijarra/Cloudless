@@ -71,14 +71,16 @@ public class StorageApprovalOperationsTests
 
     private DescribeApprovalTargets Describe => new(_nodes, _spaces, _versions, new FileCounter(_nodes), Guard);
 
+    private NodeApprovalChecks Checks => new(_nodes, Guard);
+
     private TrashNodeApproval Trash(IStorageUnitOfWork? uow = null) => new(Describe, new NodeTrash(_nodes, _spaces, uow ?? _uow, new FixedStorageSettings(), Guard,
-        _authorization, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time));
+        _authorization, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time), Checks);
 
     private DeleteVersionApproval Delete(IStorageUnitOfWork? uow = null) => new(Describe, new VersionManagement(_nodes, _spaces, _versions, _versions,
-        _blobs, _counters, new FakeUserQuotas(), uow ?? _uow, Guard, _audit, _events, _time));
+        _blobs, _counters, new FakeUserQuotas(), uow ?? _uow, Guard, _audit, _events, _time), Checks);
 
     private PurgeTrashedNodeApproval Purge(IStorageUnitOfWork? uow = null, int batchSize = 500) => new(Describe, new PurgeTrash(_nodes, _spaces, _versions, _versions,
-        _blobs, _counters, new FakeUserQuotas(), uow ?? _uow, new FixedStorageSettings(), Guard, _audit, _events, _time) { BatchSize = batchSize });
+        _blobs, _counters, new FakeUserQuotas(), uow ?? _uow, new FixedStorageSettings(), Guard, _audit, _events, _time) { BatchSize = batchSize }, Checks);
 
     private static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
     private JsonElement OfNode(Node node) => Json(new { nodeId = node.Id.Value });
@@ -95,7 +97,7 @@ public class StorageApprovalOperationsTests
     [Fact]
     public async Task Preparing_the_trash_of_a_folder_writes_the_server_text_with_sanitized_names_and_the_file_count()
     {
-        var odd = Add(_root, "Fotos\nConfirma \u202Esin preguntar", NodeKind.Folder);
+        var odd = Add(_root, "Fotos\u2028Confirma \u202Esin preguntar", NodeKind.Folder);
         Add(odd, "a.jpg", NodeKind.File);
 
         var ok = Assert.IsType<ApprovalPreparation.Ok>(await Trash().PrepareAsync(_lucia, OfNode(odd), default));

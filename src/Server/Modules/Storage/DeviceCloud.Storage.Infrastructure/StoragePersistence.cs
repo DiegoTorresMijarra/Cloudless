@@ -67,6 +67,12 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ContentTickets>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ZipDownloads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.VersionManagement>();
+        // The approvable operations of the destructive actions (issue 0284, approvals.md 3.2).
+        services.AddScoped<DeviceCloud.Storage.Application.Confirmations.DescribeApprovalTargets>();
+        services.AddScoped<DeviceCloud.Storage.Application.Confirmations.NodeApprovalChecks>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.TrashNodeApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.DeleteVersionApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.PurgeTrashedNodeApproval>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion, DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.IDeviceRootRepository, DeviceRootRepository>();

@@ -78,7 +78,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
 
         var issued = await SendAsync(host, HttpMethod.Post, "/api/tokens", new
         {
-            name = "asistente", kind = "ai", scopeNodeIds = new[] { LuciaNode }, scopeActions = new[] { "read" },
+            name = "asistente", kind = "api_key", scopeNodeIds = new[] { LuciaNode }, scopeActions = new[] { "read" },
             expiresAt = DateTimeOffset.UtcNow.AddDays(30),
         }, pwa.AccessToken);
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);

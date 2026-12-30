@@ -52,6 +52,15 @@ public sealed partial class OAuthClientFlowTests
         return await JsonAsync(response);
     }
 
+    // An ai Token has no REST route that shows its principal (0261): ask the use case /mcp will call.
+    private static async Task<bool> OutOfBandAsync(OidcTestHost host, string secret)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        var validated = await scope.ServiceProvider.GetRequiredService<DeviceCloud.Identity.Application.Tokens.ValidateToken>()
+            .ExecuteAsync(secret, acceptsAiTokens: true, null, CancellationToken.None);
+        return validated.Principal!.RequireOutOfBandApproval;
+    }
+
     private static async Task<HttpStatusCode> StatusOfAsync(OidcTestHost host, string bearer) =>
         (await host.GetPrincipalAsync(bearer, secure: true)).StatusCode;
 
@@ -234,7 +243,7 @@ public sealed partial class OAuthClientFlowTests
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
         var body = await JsonAsync(issued);
         var (id, secret) = (body.GetProperty("id").GetGuid(), body.GetProperty("token").GetString()!);
-        Assert.True((await PrincipalAsync(host, secret)).GetProperty("requireOutOfBandApproval").GetBoolean());
+        Assert.True(await OutOfBandAsync(host, secret));
         Task<HttpResponseMessage> Patch(string bearer) =>
             SendAsync(host, HttpMethod.Patch, $"/api/tokens/{id}", new { requireOutOfBandApproval = false }, bearer);
 
@@ -242,7 +251,7 @@ public sealed partial class OAuthClientFlowTests
         Assert.Single(await DetailsAsync(host, "identity.access.denied"), a => a.TargetId == id);
         Assert.Equal(HttpStatusCode.NoContent, (await Patch(diego)).StatusCode);
 
-        Assert.False((await PrincipalAsync(host, secret)).GetProperty("requireOutOfBandApproval").GetBoolean());
+        Assert.False(await OutOfBandAsync(host, secret));
         Assert.Equal(id, Assert.Single(await DetailsAsync(host, "identity.token.updated")).TargetId);
         var listed = Assert.Single((await JsonAsync(await SendAsync(host, HttpMethod.Get, "/api/tokens", null, diego))).EnumerateArray());
         Assert.False(listed.GetProperty("requireOutOfBandApproval").GetBoolean());

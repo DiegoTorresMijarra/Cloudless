@@ -42,6 +42,9 @@ public static class IdentityErrorCodes
     public const string InvalidTokenName = "invalid_token_name";
     public const string InvalidTokenKind = "invalid_token_kind";
     public const string InvalidToken = "invalid_token";
+
+    /// <summary>A valid <c>dc_ai_</c> Token on a surface that only takes API keys: everything outside <c>/mcp</c> (identity.md 15.3, U1).</summary>
+    public const string TokenKindNotAllowed = "token_kind_not_allowed";
     public const string TokenNotFound = "token_not_found";
     public const string TokenAlreadyRevoked = "token_already_revoked";
     public const string InvalidRedirectUri = "invalid_redirect_uri";

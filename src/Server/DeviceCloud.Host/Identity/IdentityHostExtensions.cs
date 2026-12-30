@@ -133,6 +133,7 @@ public static class IdentityHostExtensions
         app.UseWhen(context => !context.Request.Path.StartsWithSegments("/health"), branch => branch.UseAuthentication());
         // UseAuthentication inside the branch does not mark the main pipeline, and WebApplication would then add its own.
         ((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
+        app.UseTokenKindRestriction(); // also on anonymous routes and on the ones that do not challenge through the Token scheme
         app.UseAuthorization();
         app.MapOpenIddictIdentityEndpoints(RateLimiting.TokenPolicy);
         app.MapSetupEndpoints();

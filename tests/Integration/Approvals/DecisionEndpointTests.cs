@@ -116,7 +116,7 @@ public sealed class DecisionEndpointTests(IdentityDatabaseFixture fixture) : ICl
         var bea = await SeedUserAsync(api.Host, "bea", GlobalRole.User, node);
         var beaBearer = (await LoginAsync(api.Host, "bea"));
         var created = await SendAsync(api.Host, HttpMethod.Post, "/api/tokens",
-            new { name = "asistente", kind = "ai", scopeNodeIds = new[] { node }, scopeActions = new[] { "read" },
+            new { name = "asistente", kind = "api_key", scopeNodeIds = new[] { node }, scopeActions = new[] { "read" },
                 expiresAt = DateTimeOffset.UtcNow.AddDays(30) }, beaBearer);
         Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
         var token = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;

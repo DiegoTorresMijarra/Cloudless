@@ -61,10 +61,10 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         public async Task<(Guid Id, string Bearer)> TokenAsync(Guid owner, Guid node)
         {
             await using var scope = Host.Factory.Services.CreateAsyncScope();
-            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
             var now = DateTimeOffset.UtcNow;
             await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
-                Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.Ai, "fixture", generated.Prefix, generated.Hash,
+                Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.ApiKey, "fixture", generated.Prefix, generated.Hash,
                     TokenScope.Create([node], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
             return (owner, generated.Secret);
         }
@@ -440,7 +440,7 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
     private static Task<HttpResponseMessage> IssueTokenAsync(HttpClient client, string node, params string[] actions) =>
         client.PostAsJsonAsync("/api/tokens", new
         {
-            name = "asistente", kind = "ai", scopeNodeIds = new[] { node }, scopeActions = actions, expiresAt = DateTimeOffset.UtcNow.AddDays(30),
+            name = "asistente", kind = "api_key", scopeNodeIds = new[] { node }, scopeActions = actions, expiresAt = DateTimeOffset.UtcNow.AddDays(30),
         });
 
     private static async Task<long> CountTokensAsync(Rig rig)

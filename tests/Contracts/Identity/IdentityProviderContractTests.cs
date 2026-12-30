@@ -293,6 +293,28 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Contains(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == client.ClientId);
     }
 
+    [Fact]
+    public async Task The_client_keeps_who_registered_it_also_after_an_update()
+    {
+        var createdBy = Guid.NewGuid();
+        var own = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
+            new OAuthClientRegistration("Cliente", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true, createdBy), Ct));
+        var anonymous = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
+            new OAuthClientRegistration("Sin autor", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true), Ct));
+        await Harness.UseProviderAsync(async p =>
+        {
+            await p.UpdateClientAsync(own.ClientId, new OAuthClientUpdate("Otro", ["https://otro.example.org/cb"], ["openid"]), Ct);
+            return true;
+        });
+
+        var clients = await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct));
+
+        Assert.Equal(createdBy, own.CreatedByUserId);
+        Assert.Equal(createdBy, Assert.Single(clients, c => c.ClientId == own.ClientId).CreatedByUserId);
+        Assert.Null(Assert.Single(clients, c => c.ClientId == anonymous.ClientId).CreatedByUserId);
+        Assert.All(clients.Where(c => c.Kind != OAuthClientKind.ThirdParty), c => Assert.Null(c.CreatedByUserId));
+    }
+
     [Theory]
     [InlineData("/mcp", null)]
     [InlineData(null, "invalid_target")]

@@ -196,6 +196,7 @@ public sealed partial class OAuthClientFlowTests
             disableClient ? $"/api/admin/oauth-clients/{clientId}/disable" : $"/api/admin/users/{ana.Value}/deactivate", null, admin);
         Assert.True(cut.IsSuccessStatusCode);
         var response = await browser.GetAsync(resume);
+        Assert.True((int)response.StatusCode < 500, $"{response.StatusCode}");
 
         Assert.True(response.Headers.Location is not { } location || !location.ToString().Contains("code=", StringComparison.Ordinal));
         Assert.DoesNotContain(await SessionsAsync(host, clientId), s => s.Status == SessionStatus.Active);

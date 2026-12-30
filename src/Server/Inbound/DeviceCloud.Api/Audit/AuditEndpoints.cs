@@ -37,7 +37,7 @@ public static class AuditEndpoints
             var q = http.Request.Query;
             string? Get(string key) => q.TryGetValue(key, out var v) ? v.ToString() : null;
             var request = new AuditQueryRequest(Get("from"), Get("to"), Get("action"), Get("principalType"), Get("principalId"), Get("nodeId"),
-                Get("spaceId"), Get("targetId"), Get("targetCreatedBy"), Get("outcome"), Get("cursor"), Get("limit"));
+                Get("spaceId"), Get("targetId"), Get("targetCreatedBy"), Get("outcome"), Get("cursor"), Get("limit"), Get("approvalId"));
             var result = await query.ExecuteAsync(accessor.Current!, request, ct);
             return result.Succeeded
                 ? Results.Ok(AuditPageResponse.From(result.Page!))

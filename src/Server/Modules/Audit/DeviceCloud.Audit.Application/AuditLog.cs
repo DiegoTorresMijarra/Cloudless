@@ -42,6 +42,6 @@ public sealed class AuditLog(IAuditEntryStore store, AuditAggregationSettings? s
         if (string.IsNullOrWhiteSpace(record.Action) || record.Action.Length > MaxActionLength)
             throw new InvalidAuditRecordException($"Audit action must be 1..{MaxActionLength} characters.");
         if (record.Details is null) throw new InvalidAuditRecordException("Audit Details must not be null (use an empty dictionary).");
-        AuditDetailsSanitizer.EnsureNoSecrets(record.Details);
+        AuditDetailsSanitizer.EnsureNoSecrets(record.Details, record.Action);
     }
 }

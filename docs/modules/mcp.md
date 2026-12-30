@@ -379,6 +379,11 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 | `mcp.rate_limited` | Límite superado (agregado) | La credencial (anónimo en el cupo de `401`) | `limit` |
 | `mcp.confirmation.rejected` | Token de confirmación inválido, reutilizado o de otros argumentos | La credencial | `tool`, `reason` |
 
+- `paramsHash` es el SHA-256 del JSON canónico (RFC 8785) de los argumentos, con la misma definición que en approvals.md (`IParamsHasher`); se omite si los argumentos no se pueden canonicalizar. No protege un valor corto frente a quien lea la auditoría y pruebe candidatos.
+- `outcome`: `denied` para los códigos `*_denied`, `superadmin_required` e `interactive_session_required`; `confirmation_requested` cuando la tool pide datos (`InputRequiredException`); `approval_requested` y `cancelled_by_user` según el `status` del resultado; `failed` para el resto de errores.
+- Hay una sola entrada por llamada, escrita cuando la tool termina de verdad. Si el cliente ya recibió `timeout`, la entrada lleva el final real en `outcome` y `code: timeout`. Las llamadas rechazadas por un límite solo dejan `mcp.rate_limited`.
+- La llamada se ejecuta en un ámbito de servicios propio, con el principal fijado antes de empezar, que se libera cuando la tool acaba aunque la petición HTTP ya no exista.
+- En `Details`, las claves `code` y `tokenId` están exentas del filtro de secretos solo para `mcp.tool.called`.
 - `tools/list` y los metadatos no se auditan (solo métricas) **(decisión local)**.
 - La acción que ejecuta un caso de uso se audita **además** en su módulo, como siempre (`storage.node.trashed`…). El adaptador pone en el **contexto de auditoría** (`IAuditContext`, [authorization.md §16.3](authorization.md#163-contexto-de-auditoría)) el `client`, el `mcpCallId` y, si aplica, el `approvalId`, que Audit añade a los `Details` de esas entradas: así se encadenan la llamada MCP, la solicitud y la acción.
 - Las entradas de Approvals están en [approvals.md §9](approvals.md#9-eventos-y-auditoría).

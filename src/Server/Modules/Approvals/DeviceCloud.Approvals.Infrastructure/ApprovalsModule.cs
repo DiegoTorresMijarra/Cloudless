@@ -1,3 +1,5 @@
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Approvals.Application;
 using DeviceCloud.Approvals.Application.Ports;
 using DeviceCloud.Approvals.Application.Requests;
 using DeviceCloud.Approvals.Application.Settings;
@@ -18,6 +20,7 @@ public static class ApprovalsModule
     {
         services.AddSingleton<IValidateOptions<ApprovalsOptions>, ApprovalsOptionsValidator>();
         services.AddOptions<ApprovalsOptions>().ValidateOnStart();
+        services.AddSingleton<IParamsHasher, CanonicalParamsHasher>();
         services.AddSingleton<IApprovalsSettings, ApprovalsSettingsProvider>();
         services.AddOptions<ConfirmationOptions>()
             .Validate(o => o.Lifetime >= TimeSpan.FromMinutes(1) && o.Lifetime <= TimeSpan.FromMinutes(30),

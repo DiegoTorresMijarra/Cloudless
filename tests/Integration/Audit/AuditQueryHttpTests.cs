@@ -311,11 +311,29 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(HttpStatusCode.OK, fine.StatusCode);
     }
 
+    // Issue 0267: ?approvalId= returns the entries of that approval only
+    [Fact]
+    public async Task The_superadmin_filters_by_approvalId()
+    {
+        await using var rig = await StartAsync();
+        var (_, rootBearer) = await rig.UserAsync("superadmin");
+        var approval = Guid.NewGuid();
+        var mine = await rig.EntryAsync("mcp.tool.called", Base.AddMinutes(1));
+        var other = await rig.EntryAsync("mcp.tool.called", Base.AddMinutes(2));
+        await rig.ExecAsync($$$"""UPDATE audit.audit_entries SET "Details" = '{"data":{"approvalId":"{{{approval}}}"}}' WHERE "Id" = '{{{mine}}}'""");
+        await rig.ExecAsync($$$"""UPDATE audit.audit_entries SET "Details" = '{"data":{"approvalId":"{{{Guid.NewGuid()}}}"}}' WHERE "Id" = '{{{other}}}'""");
+
+        var body = await QueryAsync(rig.Client(rootBearer), $"?approvalId={approval.ToString().ToUpperInvariant()}");
+
+        Assert.Equal([mine], Ids(body));
+    }
+
     // Parámetros mal formados
     [Theory]
     [InlineData("?outcome=maybe")]
     [InlineData("?principalType=robot")]
     [InlineData("?spaceId=not-a-guid")]
+    [InlineData("?approvalId=not-a-guid")]
     [InlineData("?limit=0")]
     [InlineData("?limit=abc")]
     [InlineData("?from=yesterday")]
@@ -444,6 +462,8 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
 
         await using var connection = new NpgsqlConnection(rig.ConnectionString);
         await connection.OpenAsync();
+        shapes["superadmin, approvalId"] = new(Filter() with { ApprovalId = target }, null, AuditVisibility.All, null, 101);
+
         var failures = new List<string>();
         foreach (var (name, query) in shapes)
         {
@@ -453,6 +473,8 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
                 command.Parameters.Add(p);
             var plan = (string)(await command.ExecuteScalarAsync())!;
             var (seqScan, indexed) = Read(plan);
+            if (query.Filter.ApprovalId is not null && !plan.Contains("IX_audit_entries_ApprovalId", StringComparison.Ordinal))
+                failures.Add($"{name}: the index of approvalId is not used\n{plan}");
             if (seqScan || !indexed)
                 failures.Add($"{name}: seqScan={seqScan}, indexScanOnEntries={indexed}\n{sql}\n{plan}");
         }

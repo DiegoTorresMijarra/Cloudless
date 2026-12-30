@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using System.Text;
 using System.Text.Json;
 using DeviceCloud.Mcp.Tools;
@@ -39,14 +40,17 @@ internal static class McpLimitFilter
 
             var running = false; // whether the slot of the expensive calls is taken
             Task<CallToolResult>? call = null;
+            AsyncServiceScope? own = null;
             CancellationTokenSource? timer = null, linked = null;
-            void Release()
+            async Task ReleaseAsync()
             {
                 if (running)
                     limits.LeaveExpensive();
                 limits.Leave(caller);
                 linked?.Dispose();
                 timer?.Dispose();
+                if (own is { } scope)
+                    await scope.DisposeAsync();
             }
 
             try
@@ -64,7 +68,15 @@ internal static class McpLimitFilter
                     return await RejectAsync(McpErrorCodes.RateLimited, McpLimitNames.WriteBytesPerHour, McpLimits.Seconds(later));
 
                 var options = services.GetRequiredService<IOptions<McpOptions>>().Value;
+                // The tool may still be running when the request and its services are gone: it gets its own, disposed when it really ends.
+                var principal = services.GetService<ICurrentPrincipalAccessor>()?.Current;
+                own = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+                if (principal is not null)
+                    own.Value.ServiceProvider.GetService<ICurrentPrincipalPin>()?.Pin(principal);
+                context.Services = own.Value.ServiceProvider;
+
                 timer = new CancellationTokenSource(options.ToolTimeout, services.GetRequiredService<TimeProvider>());
+                context.Items[McpAuditFilter.TimeLimitItem] = timer.Token;
                 linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
                 call = next(context, linked.Token).AsTask();
                 return await call.WaitAsync(linked.Token);
@@ -77,14 +89,14 @@ internal static class McpLimitFilter
             {
                 if (call is null or { IsCompleted: true })
                 {
-                    Release();
+                    await ReleaseAsync();
                 }
                 else
                 {
                     _ = call.ContinueWith(t =>
                     {
                         _ = t.Exception; // observed: nobody waits for it any more
-                        Release();
+                        return ReleaseAsync();
                     }, TaskScheduler.Default);
                 }
             }

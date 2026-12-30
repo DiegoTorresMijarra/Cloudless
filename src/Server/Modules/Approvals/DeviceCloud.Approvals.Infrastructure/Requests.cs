@@ -65,6 +65,7 @@ public static class ApprovalsUseCases
         services.AddScoped<IApprovalExecutor, DetachedApprovalExecutor>();
         services.AddScoped<ApproveRequest>();
         services.AddScoped<RejectRequest>();
+        services.AddScoped<AcknowledgeApprovalNotice>();
         services.AddScoped<ListApprovals>();
         services.AddScoped<GetApprovalSummaryCount>();
         services.AddScoped<GetApproval>();

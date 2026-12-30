@@ -50,6 +50,8 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         }
     }
 
+    public Task AcknowledgeAsync(Guid id, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
+
     public async Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(transition);

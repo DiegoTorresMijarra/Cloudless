@@ -198,7 +198,6 @@ public sealed class DecisionTests
 
     [Theory]
     [InlineData(GlobalRole.Admin, ApprovalErrorCodes.NotFound)]
-    [InlineData(GlobalRole.Superadmin, ApprovalErrorCodes.OwnerOnly)] // until issue 0305 lets the superadmin reject
     public async Task Somebody_else_does_not_reject(GlobalRole role, string code)
     {
         var request = Add();
@@ -206,6 +205,90 @@ public sealed class DecisionTests
         Assert.Equal(code, await Reject(Pwa(Guid.NewGuid(), role), request));
         AssertUntouched(request);
         Assert.Equal(ApprovalsAuditActions.AccessDenied, Assert.Single(_audit.Records).Action);
+    }
+
+    [Fact]
+    public async Task The_superadmin_rejects_a_foreign_request_as_an_emergency_stop()
+    {
+        var request = Add();
+        var root = Guid.NewGuid();
+
+        Assert.Null(await Reject(Pwa(root, GlobalRole.Superadmin), request));
+
+        Assert.Equal((ApprovalStatus.Rejected, true, root), (request.Status, request.DecidedBySuperadmin, request.DecidedByUserId));
+        Assert.Empty(_executor.Calls);
+        var entry = Assert.Single(_audit.Records);
+        Assert.Equal(("approvals.request.rejected_by_superadmin", AuditOutcome.Succeeded), (entry.Action, entry.Outcome));
+        Assert.Equal(
+            new[] { $"credential={request.RequesterCredentialId}", "operation=test.noop", $"owner={Ana}" },
+            entry.Details!.Select(x => $"{x.Key}={x.Value}").Order());
+        var decided = Assert.IsType<ApprovalDecided>(Assert.Single(_events.Published));
+        Assert.Equal((request.Id, Ana, "Rejected", true), (decided.ApprovalId, decided.OwnerUserId, decided.Status, decided.DecidedBySuperadmin));
+    }
+
+    [Fact]
+    public async Task The_superadmin_needs_the_version_to_reject_and_cannot_approve()
+    {
+        var request = Add();
+        var root = Pwa(Guid.NewGuid(), GlobalRole.Superadmin);
+
+        Assert.Equal(ApprovalErrorCodes.VersionRequired, await Reject(root, request, version: null));
+        Assert.Equal(ApprovalErrorCodes.VersionMismatch, await Reject(root, request, version: 7));
+        Assert.Equal(ApprovalErrorCodes.OwnerOnly, (await Approve(root, request)).Code);
+        AssertUntouched(request);
+    }
+
+    [Fact]
+    public async Task A_superadmin_who_owns_the_request_rejects_it_as_any_owner()
+    {
+        var request = Add();
+
+        Assert.Null(await Reject(Pwa(Ana, GlobalRole.Superadmin), request));
+
+        Assert.False(request.DecidedBySuperadmin);
+        Assert.Equal(ApprovalsAuditActions.RequestRejected, Assert.Single(_audit.Records).Action);
+    }
+
+    private Task<string?> Acknowledge(CurrentPrincipal principal, Guid id) =>
+        new AcknowledgeApprovalNotice(_repository, _events, _audit, _time).ExecuteAsync(principal, id, "10.0.0.1", CancellationToken.None);
+
+    [Fact]
+    public async Task The_owner_acknowledges_the_notice_of_a_rejection()
+    {
+        var request = Add();
+        await Reject(Pwa(Guid.NewGuid(), GlobalRole.Superadmin), request);
+        _audit.Records.Clear();
+
+        Assert.Null(await Acknowledge(Pwa(Ana), request.Id));
+
+        Assert.Equal((request.Id, Now), Assert.Single(_repository.Acknowledged));
+        Assert.Empty(_audit.Records);
+    }
+
+    [Theory]
+    [InlineData(GlobalRole.User)]
+    [InlineData(GlobalRole.Admin)]
+    [InlineData(GlobalRole.Superadmin)]
+    public async Task Only_the_owner_acknowledges(GlobalRole role)
+    {
+        var request = Add();
+
+        Assert.Equal(ApprovalErrorCodes.NotFound, await Acknowledge(Pwa(Guid.NewGuid(), role), request.Id));
+        Assert.Equal(ApprovalErrorCodes.NotFound, await Acknowledge(Pwa(Guid.NewGuid(), role), Guid.NewGuid()));
+
+        Assert.Empty(_repository.Acknowledged);
+        var entry = Assert.Single(_audit.Records);
+        Assert.Equal((ApprovalsAuditActions.AccessDenied, AuditOutcome.Denied), (entry.Action, entry.Outcome));
+    }
+
+    [Fact]
+    public async Task Only_a_web_session_acknowledges()
+    {
+        var request = Add();
+
+        Assert.Equal(ApprovalErrorCodes.InteractiveSessionRequired,
+            await Acknowledge(Pwa(Ana) with { SessionKind = SessionKind.OAuthClient }, request.Id));
+        Assert.Empty(_repository.Acknowledged);
     }
 
     private sealed class FakeExecutor : IApprovalExecutor

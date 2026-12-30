@@ -69,6 +69,13 @@ public static class ApprovalEndpoints
                 return code is null ? Results.NoContent() : Problem(code);
             })
             .RequireInteractiveSession("approvals.reject");
+
+        routes.MapPost("/api/approvals/{id:guid}/acknowledge", async (Guid id, HttpContext http, AcknowledgeApprovalNotice useCase, CancellationToken ct) =>
+            {
+                var code = await useCase.ExecuteAsync(Principal(http), id, Address(http), ct);
+                return code is null ? Results.NoContent() : Problem(code);
+            })
+            .RequireInteractiveSession("approvals.read");
         return routes;
     }
 

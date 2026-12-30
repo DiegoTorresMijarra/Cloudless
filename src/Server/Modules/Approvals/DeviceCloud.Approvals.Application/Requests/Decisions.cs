@@ -106,6 +106,15 @@ public sealed class RejectRequest(IApprovalRepository repository, IApprovalsEven
     }
 }
 
+#pragma warning disable CS9113 // skeleton
+/// <summary>The owner saw that the superadmin rejected a request. Returns the error code, or null.</summary>
+public sealed class AcknowledgeApprovalNotice(IApprovalRepository repository, IApprovalsEventPublisher events, IAuditLog audit, TimeProvider time)
+{
+    public Task<string?> ExecuteAsync(CurrentPrincipal principal, Guid id, string? sourceAddress, CancellationToken ct) =>
+        Task.FromResult<string?>(null);
+#pragma warning restore CS9113
+}
+
 /// <summary>The checks that approving and rejecting share.</summary>
 internal sealed class Decision(
     IApprovalRepository repository,

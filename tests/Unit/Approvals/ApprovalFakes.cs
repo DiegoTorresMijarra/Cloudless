@@ -16,6 +16,14 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
     /// <summary>Runs once, before the next conditional update: what another request does in between.</summary>
     public Action? BeforeTransition { get; set; }
 
+    public List<(Guid Id, DateTimeOffset At)> Acknowledged { get; } = [];
+
+    public Task AcknowledgeAsync(Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        Acknowledged.Add((id, now));
+        return Task.CompletedTask;
+    }
+
     public List<ApprovalTransition> Transitions { get; } = [];
 
     /// <summary>How many of the next closings throw.</summary>

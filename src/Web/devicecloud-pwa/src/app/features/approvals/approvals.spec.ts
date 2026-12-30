@@ -654,6 +654,17 @@ describe('failed executions (issue 0292)', () => {
 });
 
 
+  describe('unexpected reauthentication_required (issue 0306)', () => {
+    it('rereads the request and explains, without asking again', async () => {
+      await show();
+      await flush(await approve(), ...problem(403, 'reauthentication_required'));
+      expect(byId('confirm-approve')).toBeNull();
+      await flush(getDetail(), detail({ requiresReauthentication: true }));
+      expect(byId('notice')!.textContent).toContain('pide tu contraseña');
+    });
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

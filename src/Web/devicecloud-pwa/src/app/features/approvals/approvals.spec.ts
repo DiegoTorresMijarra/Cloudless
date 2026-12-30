@@ -656,6 +656,7 @@ describe('failed executions (issue 0292)', () => {
 
   describe('unexpected reauthentication_required (issue 0306)', () => {
     it('rereads the request and explains, without asking again', async () => {
+      await open('/approvals/a1');
       await show();
       await flush(await approve(), ...problem(403, 'reauthentication_required'));
       expect(byId('confirm-approve')).toBeNull();

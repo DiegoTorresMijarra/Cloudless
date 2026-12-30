@@ -135,9 +135,11 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
 
             if (after is { Pending: false })
                 rest = rest.Where(x => EF.Functions.LessThan(ValueTuple.Create(x.CreatedAt, x.Id), ValueTuple.Create(after.Key, after.Id)));
+            // Before Take: one decided between the two queries must not use up the slot that says there is more.
+            var shown = items.Select(x => x.Request.Id).ToList();
+            rest = rest.Where(x => !shown.Contains(x.Id));
             var page = await rest.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(query.Limit + 1 - items.Count).ToListAsync(ct);
-            var shown = items.Select(x => x.Request.Id).ToHashSet();
-            items.AddRange(page.Where(x => !shown.Contains(x.Id)).Select(x => (x, false)));
+            items.AddRange(page.Select(x => (x, false)));
         }
 
         if (items.Count <= query.Limit)
@@ -179,10 +181,11 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
     }
 
     public Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since,
-        CancellationToken ct) => Requests
+        DateTimeOffset stuckBefore, CancellationToken ct) => Requests
         .Where(x => x.RequesterCredentialId == credentialId && x.Operation == operation && x.ParamsHash == paramsHash
-                    && x.Status == ApprovalStatus.Interrupted && x.FinishedAt >= since)
-        .OrderByDescending(x => x.FinishedAt)
+                    && (x.Status == ApprovalStatus.Interrupted && x.FinishedAt >= since
+                        || x.Status == ApprovalStatus.Executing && x.ExecutingSince >= since && x.ExecutingSince < stuckBefore))
+        .OrderByDescending(x => x.FinishedAt ?? x.ExecutingSince)
         .Select(x => (Guid?)x.Id)
         .FirstOrDefaultAsync(ct);
 

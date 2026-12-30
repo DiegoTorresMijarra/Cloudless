@@ -27,6 +27,29 @@ internal sealed class ApprovalOperationsStartupCheck(IServiceScopeFactory scopes
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
+internal sealed class ApprovalExecutionScopes(IServiceScopeFactory scopes) : IApprovalExecutionScopes
+{
+    public IApprovalExecutionScope Create() => new Scope(scopes.CreateAsyncScope());
+
+    private sealed class Scope(AsyncServiceScope scope) : IApprovalExecutionScope
+    {
+        public ApprovalExecutor Executor => scope.ServiceProvider.GetRequiredService<ApprovalExecutor>();
+
+        public ValueTask DisposeAsync() => scope.DisposeAsync();
+    }
+}
+
+/// <summary>
+/// A shutdown waits for the running executions within the time the Host gives it. What does not end stays <c>Executing</c>
+/// and the next start marks it <c>Interrupted</c>.
+/// </summary>
+internal sealed class RunningExecutionsDrain(RunningExecutions running) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken) => running.DrainAsync(cancellationToken);
+}
+
 public static class ApprovalsUseCases
 {
     /// <summary>The use cases; they need the persistence of the module and the audit log.</summary>
@@ -35,7 +58,11 @@ public static class ApprovalsUseCases
         services.TryAddScoped<IRequesterLabelSource, NoRequesterLabels>();
         services.AddScoped<IApprovalsFacade, RequestApproval>();
         services.TryAddSingleton<IExecutionLog, LoggerExecutionLog>();
-        services.AddScoped<IApprovalExecutor, ApprovalExecutor>();
+        services.AddScoped<ApprovalExecutor>();
+        services.AddSingleton<IApprovalExecutionScopes, ApprovalExecutionScopes>();
+        services.AddSingleton<RunningExecutions>();
+        services.AddHostedService<RunningExecutionsDrain>();
+        services.AddScoped<IApprovalExecutor, DetachedApprovalExecutor>();
         services.AddScoped<ApproveRequest>();
         services.AddScoped<RejectRequest>();
         services.AddScoped<ListApprovals>();

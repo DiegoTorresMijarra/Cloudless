@@ -9,21 +9,18 @@ using DeviceCloud.Identity.Contracts;
 namespace DeviceCloud.Approvals.Application.Requests;
 
 /// <summary>
-/// Runs an approved request (approvals.md section 6.2, steps 5 to 9). Nothing of the caller cancels it: only
-/// <c>ExecutionTimeout</c> cuts the run.
+/// Runs an approved request (approvals.md section 6.2, steps 5 to 9) until the operation ends. Nothing of the caller cancels
+/// it: only <c>ExecutionTimeout</c> cuts the run. <see cref="DetachedApprovalExecutor"/> answers the caller meanwhile.
 /// </summary>
 public sealed class ApprovalExecutor(
     ApprovalOperations operations, IApprovalRepository repository, IIdentityQueries identity, IApprovalsSettings settings,
     IAuditLog audit, IAuditContext context, IApprovalsEventPublisher events, IExecutionLog log, ApprovalsInstance instance,
-    TimeProvider time) : IApprovalExecutor
+    TimeProvider time)
 {
     private const string ExecutionFailed = "execution_failed";
     private const string TimedOut = "timeout";
     private const string TargetChanged = "approval_target_changed";
     private const int SaveAttempts = 3;
-
-    /// <summary>What a cancelled operation has to finish before the request is given up on.</summary>
-    private static readonly TimeSpan MaxGrace = TimeSpan.FromSeconds(5);
 
     /// <summary>Failures that would tell the AI who exists: the approver sees them, the stored result does not.</summary>
     private static readonly string[] DirectoryFailures = ["principal_not_found", "user_not_found"];
@@ -36,9 +33,7 @@ public sealed class ApprovalExecutor(
         context.Set(AuditContextKeys.RequesterId, request.RequesterCredentialId.ToString());
         try
         {
-            return await RunAsync(request, approver) is { } execution
-                ? await CloseAsync(request, approver, execution)
-                : new ApprovalOutcome(ApprovalStatus.Executing);
+            return await CloseAsync(request, approver, await RunAsync(request, approver));
         }
         finally
         {
@@ -49,22 +44,12 @@ public sealed class ApprovalExecutor(
         }
     }
 
-    /// <returns>Null when the operation ignored the cancellation and is still running: its result is unknown.</returns>
-    private async Task<ApprovalExecution?> RunAsync(ApprovalRequest request, CurrentPrincipal approver)
+    private async Task<ApprovalExecution> RunAsync(ApprovalRequest request, CurrentPrincipal approver)
     {
-        var limit = settings.Current.ExecutionTimeout;
-        var timeout = new CancellationTokenSource(limit, time);
-        var work = Task.Run(() => StepsAsync(request, approver, timeout.Token), CancellationToken.None);
+        using var timeout = new CancellationTokenSource(settings.Current.ExecutionTimeout, time);
         try
         {
-            return await work.WaitAsync(limit + (limit < MaxGrace ? limit : MaxGrace), time, CancellationToken.None);
-        }
-        catch (TimeoutException) when (!work.IsCompleted)
-        {
-            log.Warn(request.Id, request.Operation, "The operation ignores the cancellation; the request stays Executing.");
-            // Observed so that a late failure is not an unobserved exception.
-            _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-            return null;
+            return await StepsAsync(request, approver, timeout.Token);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
@@ -74,11 +59,6 @@ public sealed class ApprovalExecutor(
         {
             log.Warn(request.Id, request.Operation, "The execution threw.", e.GetType().Name);
             return new ApprovalExecution.Failed(ExecutionFailed);
-        }
-        finally
-        {
-            // An abandoned operation may still register on the token.
-            if (work.IsCompleted) timeout.Dispose();
         }
     }
 
@@ -92,14 +72,14 @@ public sealed class ApprovalExecutor(
 
         var operation = operations.Find(request.Operation)
                         ?? throw new InvalidOperationException("The operation is not registered.");
-        using var parameters = JsonDocument.Parse(request.ParamsJson);
-        if (await operation.PrepareAsync(requester, parameters.RootElement, ct) is ApprovalPreparation.Rejected rejected)
+        var parameters = Json(request.ParamsJson);
+        if (await operation.PrepareAsync(requester, parameters, ct) is ApprovalPreparation.Rejected rejected)
             return new ApprovalExecution.Failed(rejected.Code);
-        var current = await operation.FingerprintAsync(parameters.RootElement, ct);
+        var current = await operation.FingerprintAsync(parameters, ct);
         if (TargetFingerprint.From(current).Json != request.Targets.Json) return new ApprovalExecution.Failed(TargetChanged);
 
         ct.ThrowIfCancellationRequested();
-        return await operation.ExecuteAsync(approver, parameters.RootElement, ct);
+        return await operation.ExecuteAsync(approver, parameters, ct);
     }
 
     private async Task<ApprovalOutcome> CloseAsync(ApprovalRequest request, CurrentPrincipal approver, ApprovalExecution execution)
@@ -124,8 +104,17 @@ public sealed class ApprovalExecutor(
 
         // What is not stored is not announced, and a failure that may end as Interrupted is not reported as such.
         if (!stored) return failure is null ? outcome : new ApprovalOutcome(ApprovalStatus.Executing);
-        await events.PublishAsync(new ApprovalDecided(request.Id, request.OwnerUserId, transition.To.ToString(),
-            DecidedBySuperadmin: false), CancellationToken.None);
+        try
+        {
+            await events.PublishAsync(new ApprovalDecided(request.Id, request.OwnerUserId, transition.To.ToString(),
+                DecidedBySuperadmin: false), CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            // What the operation shows only once must reach the approver whatever happens to the event.
+            log.Warn(request.Id, request.Operation, "The result could not be announced.", e.GetType().Name);
+        }
+
         return outcome;
     }
 
@@ -176,6 +165,7 @@ public sealed class ApprovalExecutor(
             try
             {
                 if (await repository.TryTransitionAsync(request.Id, request.Version, transition, CancellationToken.None)) return true;
+                if (attempt > 1 && await IsSavedAsync(request.Id, transition)) return true;
                 log.Warn(request.Id, request.Operation, "The request was already closed by someone else.");
                 return false;
             }
@@ -186,8 +176,21 @@ public sealed class ApprovalExecutor(
             }
         }
 
-        return false;
+        try
+        {
+            return await IsSavedAsync(request.Id, transition);
+        }
+        catch (Exception e)
+        {
+            log.Warn(request.Id, request.Operation, "The closing cannot be checked.", e.GetType().Name);
+            return false;
+        }
     }
+
+    /// <summary>An attempt that threw may have committed.</summary>
+    private async Task<bool> IsSavedAsync(Guid id, ApprovalTransition transition) =>
+        await repository.GetAsync(id, CancellationToken.None) is { } stored
+        && stored.Status == transition.To && stored.ExecutingInstanceId == instance.Id;
 
     private static JsonElement Json(string json)
     {

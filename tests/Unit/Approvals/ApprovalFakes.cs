@@ -61,9 +61,11 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         Task.FromResult(Pending(credentialId, ownerUserId).Min(x => (DateTimeOffset?)x.ExpiresAt));
 
     public Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since,
-        CancellationToken ct) =>
+        DateTimeOffset stuckBefore, CancellationToken ct) =>
         Task.FromResult(Items.Where(x => x.RequesterCredentialId == credentialId && x.Operation == operation && x.ParamsHash == paramsHash
-                                         && x.Status == ApprovalStatus.Interrupted && x.FinishedAt >= since)
+                                         && (x.Status == ApprovalStatus.Interrupted && x.FinishedAt >= since
+                                             || x.Status == ApprovalStatus.Executing && x.ExecutingSince >= since
+                                                                                     && x.ExecutingSince < stuckBefore))
             .Select(x => (Guid?)x.Id).LastOrDefault());
 
     public Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct)

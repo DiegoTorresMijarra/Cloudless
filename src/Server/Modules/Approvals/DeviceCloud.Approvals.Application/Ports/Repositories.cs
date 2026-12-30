@@ -95,7 +95,8 @@ public interface IApprovalRepository
     /// <summary>The nearest expiry among the pending requests of a credential or of an owner; null without any.</summary>
     Task<DateTimeOffset?> FindNextExpiryAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
 
-    Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since, CancellationToken ct);
+    Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since,
+        DateTimeOffset stuckBefore, CancellationToken ct);
 
     Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct);
 

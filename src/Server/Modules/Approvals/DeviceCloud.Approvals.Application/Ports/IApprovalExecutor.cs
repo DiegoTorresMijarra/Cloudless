@@ -13,7 +13,7 @@ public sealed record ApprovalOutcome(ApprovalStatus Status, JsonElement? Result 
 
 /// <summary>
 /// Runs a request that the decision has just moved to <c>Executing</c> with the principal of its approver (approvals.md section
-/// 6.2, steps 6 to 8; issue 0300). The caller going away does not cancel it. Without an implementation nothing is approved.
+/// 6.2, steps 6 to 8; issue 0300). The caller going away does not cancel it.
 /// </summary>
 public interface IApprovalExecutor
 {

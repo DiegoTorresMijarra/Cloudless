@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DeviceCloud.Approvals.Application.Ports;
+using DeviceCloud.Approvals.Application.Settings;
 using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Approvals.Domain;
 using DeviceCloud.Audit.Contracts;
@@ -166,6 +167,7 @@ public sealed class GetApproval(
     IApprovalRepository repository,
     IIdentityQueries identity,
     IAuditLog audit,
+    IApprovalsSettings settings,
     TimeProvider time)
 {
     private static readonly TimeSpan InterruptedWindow = TimeSpan.FromHours(24);
@@ -235,8 +237,10 @@ public sealed class GetApproval(
     private async Task<SimilarInterrupted?> SimilarAsync(ApprovalRequest request, CancellationToken ct)
     {
         var id = await repository.FindRecentInterruptedAsync(request.RequesterCredentialId, request.Operation, request.ParamsHash,
-            request.CreatedAt - InterruptedWindow, ct);
-        return id is { } found && found != request.Id && await repository.GetAsync(found, ct) is { FinishedAt: { } at }
+            request.CreatedAt - InterruptedWindow, time.GetUtcNow() - settings.Current.ExecutionTimeout, ct);
+        // One still Executing past the limit is dated by when it started.
+        return id is { } found && found != request.Id && await repository.GetAsync(found, ct) is { } similar
+               && (similar.FinishedAt ?? similar.ExecutingSince) is { } at
             ? new SimilarInterrupted(found, at)
             : null;
     }

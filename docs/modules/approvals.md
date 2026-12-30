@@ -82,7 +82,7 @@ Pending ──aprobar──▶ Executing ──▶ Succeeded
 - Solo `Pending` admite decisiones. Las transiciones desde `Pending` son **actualizaciones condicionales** (`WHERE Id = @id AND Status = 'Pending' AND Version = @v [AND ExpiresAt > @ahora]`), de modo que dos decisiones concurrentes nunca ganan las dos.
 - `Failed` lleva `FailureCode`: `approval_target_changed`, `requester_revoked`, `out_of_requester_scope`, `node_action_denied`, `quota_exceeded`, `name_conflict`, `busy`… o el código del caso de uso.
 - `Interrupted`: `Executing` de una instancia del proceso que ya no existe (al arrancar, el Host marca así las de otras instancias), o de la instancia actual sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así. Si después llega el resultado de esa ejecución (solo posible en la instancia actual), pasa a `Succeeded` o `Failed` (revisión del PR #18, N7).
-- **Aviso de solicitud equivalente**: si al pedir una solicitud existe otra de la misma credencial, operación y hash en `Interrupted` en las últimas 24 h, la nueva lleva `similarInterruptedId` y la PWA avisa «Una solicitud igual quedó interrumpida el …; comprueba si ya se hizo antes de aprobar» (N7).
+- **Aviso de solicitud equivalente**: si al pedir una solicitud existe otra de la misma credencial, operación y hash en `Interrupted` en las últimas 24 h (o en `Executing` desde hace más que `ExecutionTimeout` y empezada en esas 24 h; `similarInterrupted.at` es entonces cuando empezó), la nueva lleva `similarInterruptedId` y la PWA avisa «Una solicitud igual quedó interrumpida el …; comprueba si ya se hizo antes de aprobar» (N7).
 - `FailureCode` guarda también el motivo de `Cancelled` (`requester_revoked`; vacío si la cancela la propia credencial). `FinishedAt` se rellena en todos los estados sin decisión pendiente, incluido `Interrupted` (el resultado tardío lo sustituye), para que la retención les aplique.
 - El JSON canónico de los parámetros rechaza, además de lo que excluye RFC 8785, claves repetidas, sustitutos sueltos, `U+0000` (no cabe en `jsonb`) enteros que un `double` IEEE 754 convertiría en otro y más de 64 niveles de anidamiento. `ResultJson` se canonicaliza igual.
 - Las solicitudes terminadas se purgan a los `Approvals:RetentionDays` (90 días, **propuesta local**); la auditoría las conserva según su propia retención.
@@ -139,7 +139,6 @@ public interface IApprovalExecutor
 public sealed record ApprovalOutcome(ApprovalStatus Status, JsonElement? Result = null, string? FailureCode = null, JsonElement? ShownOnce = null);
 ```
 
-Mientras no haya un `IApprovalExecutor` registrado (lo aporta 0300), aprobar responde `503` y la solicitud sigue `Pending`: ninguna queda en `Executing` sin quien la ejecute **(decisión local)**.
 
 `ApprovalQuery(OwnerUserId?, Status?, After?, Limit)` pide la lista en el orden de la sección 10; sin `OwnerUserId` cubre las de todos (quién puede pedirlo lo decide el caso de uso). `ApprovalPage(Items, NextCursor?)` devuelve un cursor opaco (`ApprovalCursor`).
 
@@ -267,7 +266,10 @@ Reglas transversales:
 
 **Límites de la ejecución (issue 0300).**
 - La desconexión del navegador no cancela nada; solo corta `ExecutionTimeout`, que termina en `Failed(timeout)`. Una excepción de la operación termina en `Failed(execution_failed)`.
-- Una operación que ignora la cancelación se abandona pasado el límite más un margen (el menor entre el propio límite y 5 s): la respuesta dice `executing`, no se guarda ni se audita un desenlace y la solicitud la recoge el trabajo de §6.5 como `Interrupted`. Su resultado tardío no se registra.
+- La ejecución corre fuera de la petición, con un ámbito de servicios propio que vive hasta que la operación termina. La respuesta espera el límite más un margen (el menor entre el propio límite y 5 s); pasado eso dice `executing`. La ejecución sigue y, cuando termina, guarda el desenlace, lo audita y publica `ApprovalDecided` (§2.2: también desde `Interrupted`, si §6.5 la marcó entretanto). Lo que solo se enseña una vez se pierde.
+- Desde el commit, la operación usa `CancellationToken.None` y solo propaga una cancelación si no ha guardado nada: `Failed(timeout)` afirma que no se hizo.
+- Al apagarse, el servidor espera a las ejecuciones en marcha dentro del plazo de apagado del Host. La que no termine sigue en `Executing` y el siguiente arranque la marca `Interrupted`, aunque su efecto pueda estar guardado.
+- Un fallo del publicador de eventos no quita la respuesta al aprobador. Un cierre que se guardó aunque el intento fallara se relee y se anuncia.
 - Si la operación se ejecutó y su resultado no se puede guardar (JSON no canónico o demasiado grande), queda `Succeeded` con `{"unavailable":"result_not_storable"}` y un aviso en el log sin el contenido.
 - Guardar el cierre se intenta 3 veces. Si no se consigue, la solicitud sigue `Executing` hasta que la recoja §6.5 y no se publica el evento; un éxito se responde como `succeeded` (con `ShownOnce`) y un fallo como `executing`.
 - En la auditoría `approvals.request.failed` el código va en `Details.reason`, porque el saneador rechaza claves que contienen `code`.

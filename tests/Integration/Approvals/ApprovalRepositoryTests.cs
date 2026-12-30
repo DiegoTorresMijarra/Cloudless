@@ -495,7 +495,7 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         services.AddSingleton<TimeProvider>(new ApprovalsTestDatabase.FixedTime(Now));
         services.AddApprovalsPersistence(o => o.ConnectionString = db.ConnectionString);
         services.ConfigureDbContext<ApprovalsDbContext>(o => o.AddInterceptors(new AfterFirstQuery(() =>
-            db.TransitionAsync(pending[1].Id, 1, Request().Reject(Owner, Session, Now.AddMinutes(5))))));
+            db.TransitionAsync(pending[1].Id, 1, Request().Reject(Owner, Session, Now.AddMinutes(10))))));
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
 

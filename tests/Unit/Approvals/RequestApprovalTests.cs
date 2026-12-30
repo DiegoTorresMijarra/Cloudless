@@ -171,6 +171,35 @@ public class RequestApprovalTests
     }
 
     [Fact]
+    public async Task An_equal_request_stuck_in_execution_is_pointed_out_as_an_interrupted_one()
+    {
+        var first = Assert.IsType<RequestApprovalResult.Created>(await Ask());
+        _repository.Items[0].Approve(Owner, Session, Instance, false, Ten);
+
+        _time.Now = Ten.AddMinutes(1);
+        var soon = Assert.IsType<RequestApprovalResult.Created>(await Ask());
+        Assert.Null(soon.Approval.SimilarInterruptedId);
+
+        _repository.Items.Remove(_repository.Items[1]);
+        _time.Now = Ten.AddMinutes(3);
+        var again = Assert.IsType<RequestApprovalResult.Created>(await Ask());
+        Assert.Equal(first.Approval.Id, again.Approval.SimilarInterruptedId);
+    }
+
+    [Fact]
+    public async Task The_clock_is_read_once_the_owner_is_locked()
+    {
+        var first = Assert.IsType<RequestApprovalResult.Created>(await Ask());
+        // Another request of the owner holds the lock until the pending one is past its expiry.
+        _repository.Locking = () => _time.Now = Ten.AddHours(1);
+
+        var again = Assert.IsType<RequestApprovalResult.Created>(await Ask());
+
+        Assert.NotEqual(first.Approval.Id, again.Approval.Id);
+        Assert.Equal(ApprovalStatus.Expired, _repository.Items[0].Status);
+    }
+
+    [Fact]
     public async Task An_unknown_operation_is_rejected() =>
         Assert.Equal(new RequestApprovalResult.Rejected("unknown_operation"), await Ask(operation: "nada.existe"));
 

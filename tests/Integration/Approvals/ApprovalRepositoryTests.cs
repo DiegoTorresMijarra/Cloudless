@@ -1,3 +1,8 @@
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using DeviceCloud.Approvals.Infrastructure.Persistence;
+using DeviceCloud.Approvals.Infrastructure;
+using System.Data.Common;
 using DeviceCloud.Approvals.Application.Ports;
 using DeviceCloud.Approvals.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -474,6 +479,45 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
             Assert.True(await db.TransitionAsync(request.Id, 1, Request().Reject(Owner, Session, Now.AddMinutes(11))));
 
         Assert.Equal([pending[3].Id, old[0].Id, old[1].Id], await AllAsync(db, null, Now.AddMinutes(12), cursor));
+    }
+
+    [Fact]
+    public async Task A_request_decided_between_the_two_queries_of_the_first_page_does_not_end_the_list()
+    {
+        await using var db = await fixture.CreateAsync();
+        var pending = new[] { Request("p0"), Request("p1", createdAt: Now.AddMinutes(1)) };
+        var old = Request("r1", createdAt: Now.AddMinutes(-10));
+        foreach (var request in pending.Append(old))
+            await db.AddAsync(request);
+        await db.TransitionAsync(old.Id, 1, Rejection());
+
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(new ApprovalsTestDatabase.FixedTime(Now));
+        services.AddApprovalsPersistence(o => o.ConnectionString = db.ConnectionString);
+        services.ConfigureDbContext<ApprovalsDbContext>(o => o.AddInterceptors(new AfterFirstQuery(() =>
+            db.TransitionAsync(pending[1].Id, 1, Request().Reject(Owner, Session, Now.AddMinutes(5))))));
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        var page = await scope.ServiceProvider.GetRequiredService<IApprovalRepository>()
+            .ListAsync(new ApprovalQuery(Owner, null, null, 2) { AsOf = Now.AddMinutes(10) }, Ct);
+
+        Assert.Equal(2, page.Items.Count);
+        Assert.NotNull(page.NextCursor);
+        Assert.Equal([old.Id], await AllAsync(db, null, Now.AddMinutes(12), page.NextCursor));
+    }
+
+    private sealed class AfterFirstQuery(Func<Task> meanwhile) : DbCommandInterceptor
+    {
+        private Func<Task>? _meanwhile = meanwhile;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _meanwhile, null) is { } once)
+                await once();
+            return result;
+        }
     }
 
     [Fact]

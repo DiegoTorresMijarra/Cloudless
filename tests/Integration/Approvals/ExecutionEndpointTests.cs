@@ -75,6 +75,34 @@ public sealed class ExecutionEndpointTests(IdentityDatabaseFixture fixture) : IC
             """));
     }
 
+    [Fact]
+    public async Task A_result_that_arrives_after_the_response_is_recorded_from_its_own_scope()
+    {
+        var operation = new ProbedOperation
+        {
+            Release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        await using var api = await StartAsync(operation, new CapturedLogs(), TimeSpan.FromMilliseconds(500));
+        var users = await DecisionEndpointTests.SeedAsync(api);
+        var id = (await api.RequestAsync(users.Ana)).Id;
+
+        var response = await api.ApproveAsync(id, users.AnaBearer);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(ApprovalStatus.Executing, (await api.GetAsync(id)).Status);
+        operation.Release.SetResult();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (await CountAsync(api, """
+            SELECT count(*) FROM audit.audit_entries WHERE "Action" = 'approvals.request.executed'
+            """) == 0)
+        {
+            Assert.False(limit.IsCancellationRequested, "The late result was never recorded.");
+            await Task.Delay(50); // polls the database; the condition is what is stored, not a guess of time
+        }
+
+        Assert.Equal(ApprovalStatus.Succeeded, (await api.GetAsync(id)).Status);
+    }
+
     private Task<ApprovalApiHost> StartAsync(ProbedOperation operation, CapturedLogs logs, TimeSpan timeout) =>
         ApprovalApiHost.StartAsync(fixture, executor: false, configure: services =>
         {
@@ -106,6 +134,8 @@ public sealed class ExecutionEndpointTests(IdentityDatabaseFixture fixture) : IC
     {
         public TimeSpan Delay { get; set; }
         public string? ConnectionString { get; set; }
+        /// <summary>Held until set, whatever the token says.</summary>
+        public TaskCompletionSource? Release { get; set; }
     }
 
     private sealed class ProbedOperationAdapter(ProbedOperation probe, IAuditLog audit) : IApprovalOperation
@@ -139,6 +169,7 @@ public sealed class ExecutionEndpointTests(IdentityDatabaseFixture fixture) : IC
                 await transaction.CommitAsync(ct);
             }
 
+            if (probe.Release is { } release) await release.Task;
             return new ApprovalExecution.Succeeded(FolderOperation.Json("""{"id":"x"}"""),
                 FolderOperation.Json($$"""{"secret":"{{Secret}}"}"""));
         }

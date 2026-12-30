@@ -40,7 +40,14 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         return Task.FromResult(true);
     }
 
-    public Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct) => Task.CompletedTask;
+    public Action? Locking { get; set; }
+    public int SavesThatThrowAfterwards { get; set; }
+
+    public Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct)
+    {
+        Locking?.Invoke();
+        return Task.CompletedTask;
+    }
 
     public Task<IReadOnlyList<Guid>> ExpirePendingOfOwnerAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct)
     {
@@ -84,6 +91,7 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         }
 
         Transitions.Add(transition);
+        if (SavesThatThrowAfterwards-- > 0) throw new TimeoutException("Saved, but the answer was lost.");
         return Task.FromResult(true);
     }
 
@@ -129,8 +137,11 @@ internal sealed class FakeEvents : IApprovalsEventPublisher
 {
     public List<IApprovalsEvent> Published { get; } = [];
 
+    public Exception? Failure { get; set; }
+
     public Task PublishAsync(IApprovalsEvent @event, CancellationToken ct)
     {
+        if (Failure is not null) throw Failure;
         Published.Add(@event);
         return Task.CompletedTask;
     }

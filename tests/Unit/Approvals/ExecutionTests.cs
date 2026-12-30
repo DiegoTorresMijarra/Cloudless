@@ -50,7 +50,8 @@ public sealed class ExecutionTests : IExecutionLog
         request = (await _repository.GetAsync(request.Id, CancellationToken.None))!;
         var executor = new ApprovalExecutor(new ApprovalOperations([_operation]), _repository, _identity, _settings, _audit, _context,
             _events, this, _instance, new FakeTime(Now));
-        var outcome = await executor.ExecuteAsync(request, approver, new CancellationToken(canceled: true))
+        var outcome = await new DetachedApprovalExecutor(new Scopes(this, executor))
+            .ExecuteAsync(request, approver, new CancellationToken(canceled: true))
             .WaitAsync(TimeSpan.FromSeconds(30));
         return (_repository.Items.Single(), outcome);
     }
@@ -192,6 +193,72 @@ public sealed class ExecutionTests : IExecutionLog
     }
 
     [Fact]
+    public async Task A_result_that_arrives_late_is_recorded_from_its_own_scope()
+    {
+        _settings.Current = new() { ExecutionTimeout = TimeSpan.FromMilliseconds(100) };
+        var late = new TaskCompletionSource<ApprovalExecution>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _operation.Body = _ => late.Task;
+        var (_, outcome) = await RunAsync();
+        Assert.Equal(ApprovalStatus.Executing, outcome.Status);
+        Assert.False(_scopeClosed.Task.IsCompleted);
+
+        late.SetResult(new ApprovalExecution.Succeeded(ApprovalFixtures.Json("""{"id":"x"}"""),
+            ApprovalFixtures.Json("""{"secret":"s3"}""")));
+        await _scopeClosed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(ApprovalStatus.Succeeded, _repository.Items.Single().Status);
+        Assert.Equal(ApprovalsAuditActions.RequestExecuted, Assert.Single(_audit.Records).Action);
+        Assert.IsType<ApprovalDecided>(Assert.Single(_events.Published));
+    }
+
+    [Fact]
+    public async Task A_shutdown_waits_for_the_executions_that_are_still_running()
+    {
+        var running = new RunningExecutions();
+        var execution = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        running.Track(execution.Task);
+
+        var drain = running.DrainAsync(CancellationToken.None);
+        Assert.False(drain.IsCompleted);
+        using var gaveUp = new CancellationTokenSource();
+        var bounded = running.DrainAsync(gaveUp.Token);
+        await gaveUp.CancelAsync();
+        await bounded.WaitAsync(TimeSpan.FromSeconds(5));
+
+        execution.SetResult();
+        await drain.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task A_closing_that_was_saved_although_it_threw_is_announced()
+    {
+        _repository.SavesThatThrowAfterwards = 1;
+
+        var (stored, outcome) = await RunAsync();
+
+        Assert.Equal((ApprovalStatus.Succeeded, ApprovalStatus.Succeeded), (outcome.Status, stored.Status));
+        Assert.Single(_events.Published);
+    }
+
+    [Fact]
+    public async Task A_publisher_that_throws_does_not_lose_the_shown_once_result()
+    {
+        _events.Failure = new InvalidOperationException("A handler cannot be built.");
+
+        var (_, outcome) = await RunAsync();
+
+        Assert.Equal("""{"secret":"s3"}""", outcome.ShownOnce?.GetRawText());
+    }
+
+    [Fact]
+    public async Task The_operation_may_keep_the_parameters_it_receives()
+    {
+        await RunAsync();
+
+        Assert.Equal("""{"a":1}""", _operation.Received!.Value.GetRawText());
+    }
+
+    [Fact]
     public async Task A_result_that_cannot_be_stored_still_succeeded()
     {
         _operation.Body = _ => Task.FromResult<ApprovalExecution>(
@@ -249,12 +316,31 @@ public sealed class ExecutionTests : IExecutionLog
         }
     }
 
+    private readonly TaskCompletionSource _scopeClosed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private sealed class Scopes(ExecutionTests test, ApprovalExecutor executor) : IApprovalExecutionScopes
+    {
+        public IApprovalExecutionScope Create() => new Scope(test, executor);
+
+        private sealed class Scope(ExecutionTests test, ApprovalExecutor executor) : IApprovalExecutionScope
+        {
+            public ApprovalExecutor Executor => executor;
+
+            public ValueTask DisposeAsync()
+            {
+                test._scopeClosed.TrySetResult();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private sealed class ScriptedOperation(List<string> calls) : IApprovalOperation
     {
         public string Operation => "test.noop";
         public ApprovalOperationKind Kind => ApprovalOperationKind.ApprovalOnly;
         public string? RejectWith { get; set; }
         public int TargetVersion { get; set; } = 1;
+        public JsonElement? Received { get; private set; }
 
         public Func<CancellationToken, Task<ApprovalExecution>> Body { get; set; } = _ => Task.FromResult<ApprovalExecution>(
             new ApprovalExecution.Succeeded(ApprovalFixtures.Json("""{"id":"x"}"""), ApprovalFixtures.Json("""{"secret":"s3"}""")));
@@ -280,6 +366,7 @@ public sealed class ExecutionTests : IExecutionLog
 
         public Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
         {
+            Received = parameters;
             calls.Add("execute");
             return Body(ct);
         }

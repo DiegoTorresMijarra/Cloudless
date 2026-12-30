@@ -121,7 +121,7 @@ describe('DevicesPage (/devices, issue 0037)', () => {
 
   it.each(GONE)('does not show a link code that arrives once the person who asked %s', async (_how, next) => {
     await open([desktop]);
-    pageButton('Vincular un Dispositivo').click();
+    pageButton('Vincular dispositivo').click();
     const request = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/devices/link-codes');
     person.set(next);
     request.flush({ code: 'ABCD-1234', expiresAt: new Date(Date.now() + 600_000).toISOString(), deviceId: null }, { status: 201, statusText: 'Created' });

@@ -287,7 +287,13 @@ describe('InstallPage (/devices/install, issue 0210)', () => {
       // The outer setup already created the module: build it again as the app has it.
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
-        providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } }],
+        providers: [
+          provideRouter([]),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: AuthService, useValue: { user: person } },
+          { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } },
+        ],
       });
       backend = TestBed.inject(HttpTestingController);
     });

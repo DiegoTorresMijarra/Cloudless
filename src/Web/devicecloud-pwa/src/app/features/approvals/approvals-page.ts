@@ -37,6 +37,9 @@ import { STATUS_LABELS, clean, requesterKind } from './approval-labels';
       <p i18n class="dc-warning mt-3" data-testid="superadmin-rejections">{count, plural, =1 {El superadmin rechazó 1 solicitud de tus IA} other {El superadmin rechazó {{ count }} solicitudes de tus IA}}</p>
     }
     <app-form-error [message]="error()" />
+    @if (failed() && !loading()) {
+      <button i18n type="button" class="dc-button dc-button-secondary mt-2" (click)="retry()">Reintentar</button>
+    }
     <ul class="mt-3">
       @for (item of ordered(); track item.id) {
         <li class="dc-card mt-2" data-testid="approval-row">
@@ -62,7 +65,7 @@ import { STATUS_LABELS, clean, requesterKind } from './approval-labels';
     } @else if (!error() && !items().length) {
       <p i18n class="mt-3">No hay solicitudes. Cuando una IA o un Token pida algo que necesita tu permiso, aparecerá aquí.</p>
     }
-    @if (nextCursor() && !loading()) {
+    @if (nextCursor() && !loading() && !failed()) {
       <button i18n type="button" class="dc-button dc-button-secondary mt-3" (click)="more()">Cargar más</button>
     }
   `,
@@ -81,6 +84,8 @@ export class ApprovalsPage {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly error = signal<UserMessage | null>(null);
+  protected readonly failed = signal<Load | null>(null);
+  private pages = 0;
   protected readonly ordered = computed(() => [...this.items()].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending')));
   protected readonly text = clean;
   protected readonly kind = requesterKind;
@@ -94,11 +99,11 @@ export class ApprovalsPage {
         this.scope.set('mine');
         this.status.set('');
         this.items.set([]);
-        if (id !== null) this.load();
+        if (id !== null) this.load('fresh');
         else this.request?.unsubscribe();
       });
     });
-    onRevisit(() => this.load());
+    onRevisit(() => this.load('refresh'));
   }
 
   protected label(status: ApprovalStatus): string {
@@ -107,37 +112,56 @@ export class ApprovalsPage {
 
   protected setScope(scope: ApprovalScope): void {
     this.scope.set(scope);
-    this.items.set([]);
-    this.load();
+    this.load('fresh');
   }
 
   protected setStatus(event: Event): void {
     this.status.set((event.target as HTMLSelectElement).value as ApprovalStatus | '');
-    this.items.set([]);
-    this.load();
+    this.load('fresh');
   }
 
   protected more(): void {
-    this.load(this.nextCursor() ?? undefined);
+    this.load('more');
+  }
+
+  protected retry(): void {
+    this.load(this.failed() ?? 'fresh');
   }
 
   /** The request under way is dropped: its answer belongs to another filter, account or moment. */
-  private load(cursor?: string): void {
+  private load(mode: Load): void {
     this.request?.unsubscribe();
     this.loading.set(true);
     this.error.set(null);
-    this.nextCursor.set(null);
+    this.failed.set(null);
+    if (mode === 'fresh') {
+      this.items.set([]);
+      this.nextCursor.set(null);
+      this.pages = 0;
+    }
+    const cursor = mode === 'more' ? (this.nextCursor() ?? undefined) : undefined;
     this.request = this.api.list({ scope: this.scope(), status: this.status() || undefined, cursor }).subscribe({
       next: (page) => {
-        this.items.update((items) => (cursor ? [...items, ...page.items] : page.items));
-        this.nextCursor.set(page.nextCursor);
         this.loading.set(false);
+        // Coming back rereads the first page only: what was loaded after it stays, and so does where it ended.
+        if (mode === 'refresh' && this.pages > 1) {
+          const fresh = new Set(page.items.map((item) => item.id));
+          this.items.update((items) => [...page.items, ...items.filter((item) => !fresh.has(item.id))]);
+          return;
+        }
+        this.items.update((items) => (mode === 'more' ? [...items, ...page.items] : page.items));
+        this.pages = mode === 'more' ? this.pages + 1 : 1;
+        this.nextCursor.set(page.nextCursor);
       },
       error: (error) => {
-        this.items.set([]);
-        this.error.set(describeError(toApiError(error)));
+        const apiError = toApiError(error);
+        if (mode === 'more' && apiError.code === 'invalid_cursor') return this.load('fresh');
         this.loading.set(false);
+        this.error.set(describeError(apiError));
+        this.failed.set(mode);
       },
     });
   }
 }
+
+type Load = 'fresh' | 'more' | 'refresh';

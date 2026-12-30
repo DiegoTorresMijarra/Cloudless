@@ -8,7 +8,7 @@ public sealed record AuditQueryRequest(
 /// <summary>Validated filters. <see cref="ActionIsPrefix"/> is true for <c>storage.*</c>: <see cref="Action"/> then holds the prefix without the asterisk.</summary>
 public sealed record AuditFilter(
     DateTimeOffset? From, DateTimeOffset? To, string? Action, bool ActionIsPrefix, string? PrincipalType, Guid? PrincipalId,
-    Guid? NodeId, Guid? SpaceId, Guid? TargetId, string? Outcome);
+    Guid? NodeId, Guid? SpaceId, Guid? TargetId, string? Outcome, Guid? ApprovalId = null);
 
 /// <summary>
 /// What the caller may see. <see cref="Unrestricted"/> is the superadmin; otherwise an entry is visible when its Space is in

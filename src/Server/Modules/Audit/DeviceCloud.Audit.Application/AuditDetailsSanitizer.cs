@@ -18,7 +18,7 @@ public static partial class AuditDetailsSanitizer
     [GeneratedRegex("[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])")]
     private static partial Regex WordBoundary();
 
-    public static void EnsureNoSecrets(IReadOnlyDictionary<string, string> details)
+    public static void EnsureNoSecrets(IReadOnlyDictionary<string, string> details, string? action = null)
     {
         foreach (var key in details.Keys)
         {

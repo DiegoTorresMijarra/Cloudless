@@ -531,6 +531,53 @@ describe('Aprobaciones (issue 0292)', () => {
   });
 
 
+  describe('focus and description of a decision (mid-epic review)', () => {
+    const focused = () => document.activeElement?.getAttribute('data-testid');
+
+    it.each(['approve', 'reject'])('gives the focus back to «%s» when the question is cancelled', async (button) => {
+      await open('/approvals/a1');
+      await show();
+      byId(button)!.focus();
+      await click(button);
+      await click('cancel-decision');
+      expect(focused()).toBe(button);
+    });
+
+    it('moves the focus to the result once decided', async () => {
+      await open('/approvals/a1');
+      await show();
+      await flush(await approve(), { status: 'executed' });
+      await show({ status: 'executed', canDecide: false, canReject: false });
+      expect(focused()).toBe('result');
+    });
+
+    it('moves the focus to the panel of the secret', async () => {
+      await open('/approvals/a1');
+      await show({ operation: 'identity.issue_token' });
+      await flush(await approve(), { status: 'executed', shownOnce: { secret: 's3cr3t' } });
+      await show({ operation: 'identity.issue_token', status: 'executed', canDecide: false, canReject: false });
+      expect(focused()).toBe('shown-once');
+    });
+
+    it('moves the focus to the notice when the decision was not taken', async () => {
+      await open('/approvals/a1');
+      await show();
+      await flush(await approve(), ...problem(409, 'approval_version_mismatch'));
+      await show();
+      expect(focused()).toBe('notice');
+    });
+
+    it('describes the question with what is approved', async () => {
+      await open('/approvals/a1');
+      await show();
+      await click('approve');
+      const dialog = document.querySelector('[role="alertdialog"]')!;
+      const described = document.getElementById(dialog.getAttribute('aria-describedby') ?? '-');
+      expect(described?.textContent).toContain('Enviar a la papelera la carpeta «Fotos»');
+    });
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

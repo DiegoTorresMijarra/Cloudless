@@ -134,6 +134,32 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
         }
     }
 
+    public async Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct)
+    {
+        // The manager and the revocations share this context, so one transaction covers the hash and the Sessions.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (application, descriptor) = await ThirdPartyAsync(clientId, ct);
+        if (descriptor.Properties.ContainsKey(ThirdPartyClients.DisabledAtProperty))
+            throw new IdentityConcurrencyException("The client was disabled meanwhile.");
+        var now = clock.GetUtcNow();
+        descriptor.ClientSecret = secret;
+        descriptor.Properties[ThirdPartyClients.SecretRotatedAtProperty] = ThirdPartyClients.Value(now);
+        try
+        {
+            await applications.UpdateAsync(application, descriptor, ct);
+        }
+        catch (OpenIddictExceptions.ConcurrencyException e)
+        {
+            throw new IdentityConcurrencyException("The client was changed meanwhile.", e);
+        }
+
+        var sessions = await ListSessionsAsync(new SessionQuery { ClientId = clientId, Status = SessionStatus.Active }, ct);
+        foreach (var session in sessions)
+            await RevokeSessionAsync(session.Id, ct);
+        await transaction.CommitAsync(CancellationToken.None);
+        return new ClientSecretRotation(now, sessions);
+    }
+
     public async Task DisableClientAsync(ClientId clientId, CancellationToken ct)
     {
         // The mark goes first: nothing new is issued from here on, and then what already exists is revoked, whoever is waiting.
@@ -207,8 +233,9 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
             Date(descriptor, ThirdPartyClients.DisabledAtProperty))
         {
             Confidential = descriptor.ClientType == ClientTypes.Confidential,
-            // Nothing rotates a secret yet: it dates from the registration.
-            SecretRotatedAt = descriptor.ClientType == ClientTypes.Confidential ? Date(descriptor, ThirdPartyClients.CreatedAtProperty) : null,
+            SecretRotatedAt = descriptor.ClientType == ClientTypes.Confidential
+                ? Date(descriptor, ThirdPartyClients.SecretRotatedAtProperty) ?? Date(descriptor, ThirdPartyClients.CreatedAtProperty)
+                : null,
             DisableAudited = descriptor.Properties.ContainsKey(ThirdPartyClients.DisableAuditedProperty),
             CreatedByUserId = descriptor.Properties.TryGetValue(ThirdPartyClients.CreatedByProperty, out var by) ? by.GetGuid() : null,
         };

@@ -9,6 +9,7 @@ internal static class ThirdPartyClients
 {
     public const string KindThirdParty = "third_party";
     public const string CreatedAtProperty = "dc_created_at";
+    public const string SecretRotatedAtProperty = "dc_secret_rotated_at";
     public const string DisabledAtProperty = "dc_disabled_at";
     public const string DisableAuditedProperty = "dc_disable_audited";
     public const string CreatedByProperty = "dc_created_by";

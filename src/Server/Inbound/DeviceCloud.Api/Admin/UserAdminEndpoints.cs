@@ -45,7 +45,8 @@ internal static class ProblemResults
                 or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.CannotDeactivateSelf or IdentityErrorCodes.UserNotDeactivated
                 or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked
                 or IdentityErrorCodes.DeviceAlreadyRevoked or IdentityErrorCodes.DeviceNotRelinkRequired or IdentityErrorCodes.DeviceNotActive
-                or IdentityErrorCodes.ClientIsFirstParty => StatusCodes.Status409Conflict,
+                or IdentityErrorCodes.ClientIsFirstParty or IdentityErrorCodes.ClientNotConfidential
+                or IdentityErrorCodes.ClientDisabled => StatusCodes.Status409Conflict,
             IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid or IdentityErrorCodes.TokenNotFound or IdentityErrorCodes.DeviceNotFound
                 or IdentityErrorCodes.NoticeNotFound or IdentityErrorCodes.ClientNotFound => StatusCodes.Status404NotFound,
             IdentityErrorCodes.SessionRevocationFailed => StatusCodes.Status500InternalServerError,

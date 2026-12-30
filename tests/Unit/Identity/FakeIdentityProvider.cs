@@ -92,6 +92,34 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
         return Task.CompletedTask;
     }
 
+    /// <summary>The secret stored by the last rotation.</summary>
+    public string? RotatedSecret { get; private set; }
+
+    /// <summary>Runs once the rotation is stored, to interrupt the caller there.</summary>
+    public Action? AfterRotate { get; set; }
+
+    public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (ConcurrentWrite)
+            throw new IdentityConcurrencyException("The client was changed meanwhile.");
+        Writes.Add("rotate");
+        RotatedSecret = secret;
+        var at = DateTimeOffset.UnixEpoch.AddDays(1);
+        var index = Clients.FindIndex(c => c.ClientId == clientId);
+        Clients[index] = Clients[index] with { SecretRotatedAt = at };
+        List<SessionInfo> revoked = [];
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            if (Sessions[i].ClientId != clientId || Sessions[i].Status != SessionStatus.Active)
+                continue;
+            revoked.Add(Sessions[i]);
+            Sessions[i] = Sessions[i] with { Status = SessionStatus.Revoked };
+        }
+        AfterRotate?.Invoke();
+        return Task.FromResult(new ClientSecretRotation(at, revoked));
+    }
+
     public Task DisableClientAsync(ClientId clientId, CancellationToken ct)
     {
         Writes.Add("disable");

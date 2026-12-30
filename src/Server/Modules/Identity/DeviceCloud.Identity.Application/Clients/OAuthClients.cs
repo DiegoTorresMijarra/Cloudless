@@ -207,6 +207,50 @@ public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRo
     }
 }
 
+public sealed record RotateOAuthClientSecretResult(string? ErrorCode, string? ClientSecret = null, DateTimeOffset? RotatedAt = null)
+{
+    public override string ToString() => $"RotateOAuthClientSecretResult {{ ErrorCode = {ErrorCode}, RotatedAt = {RotatedAt:O} }}";
+}
+
+/// <summary>A new secret for a confidential client (identity.md 15.9); the old one stops working at once.</summary>
+public sealed class RotateOAuthClientSecret(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock,
+    ISecretGenerator secrets)
+{
+    public async Task<RotateOAuthClientSecretResult> ExecuteAsync(CurrentPrincipal actor, string clientId, string? sourceAddress,
+        CancellationToken ct)
+    {
+        if (await roles.ExecuteAsync(actor, ContractsRole.Superadmin, "oauth_client.rotate_secret", sourceAddress, ct) is { } denied)
+            return new(denied);
+
+        var (notFound, client) = await ThirdPartyClientRules.FindAsync(provider, clientId, ct);
+        if (client is null)
+            return new(notFound);
+        if (!client.Confidential)
+            return new(IdentityErrorCodes.ClientNotConfidential);
+        if (client.DisabledAt is not null)
+            return new(IdentityErrorCodes.ClientDisabled);
+
+        var secret = secrets.NewClientSecret();
+        ClientSecretRotation rotation;
+        try
+        {
+            rotation = await provider.RotateClientSecretAsync(client.ClientId, secret, ct);
+        }
+        catch (IdentityConcurrencyException)
+        {
+            return new(IdentityErrorCodes.ConcurrentUpdate);
+        }
+
+        // The rotation is committed: a caller that goes away does not leave it unaudited.
+        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientSecretRotated, client.ClientId,
+            sourceAddress, CancellationToken.None);
+        foreach (var session in rotation.RevokedSessions)
+            await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), session.Id, session.Kind,
+                "client_secret_rotated", sourceAddress, CancellationToken.None);
+        return new(null, secret, rotation.RotatedAt);
+    }
+}
+
 public sealed class ListOAuthClients(IIdentityProvider provider, CheckGlobalRole roles)
 {
     public async Task<ListOAuthClientsResult> ExecuteAsync(CurrentPrincipal actor, string? sourceAddress, CancellationToken ct)

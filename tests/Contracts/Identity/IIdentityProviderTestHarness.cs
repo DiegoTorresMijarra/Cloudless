@@ -87,6 +87,8 @@ public sealed class FakeIdentityGrantService : IIdentityGrantService
     /// <summary>The link <paramref name="code"/> is granted as <paramref name="subject"/> (a Device Session); any other code is refused.</summary>
     public void AcceptLinkCode(string code, SessionSubject subject) => _linkCodes[code] = subject;
 
+    public Task<LiveGrant?> FindLiveGrantAsync(UserId user, ClientId client, CancellationToken ct) => Task.FromResult<LiveGrant?>(null);
+
     public Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct) =>
         Task.FromResult<GrantDecision>(_logins.TryGetValue(login.UserName, out var subject)
             ? new GrantDecision.Granted(subject with { ClientId = login.ClientId })

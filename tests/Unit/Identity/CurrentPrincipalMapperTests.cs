@@ -29,7 +29,17 @@ public class CurrentPrincipalMapperTests
         Assert.Equal(UserId, principal.UserId);
         Assert.Equal(session, principal.SessionId);
         Assert.Equal(GlobalRole.Admin, principal.Role);
-        Assert.Null(principal.Scope);
+        // A third-party client always carries a scope, empty without the claims of a grant; a first-party session has none (issue 0259).
+        if (expected == SessionKind.OAuthClient)
+        {
+            Assert.NotNull(principal.Scope);
+            Assert.Empty(principal.Scope.ScopeNodeIds);
+            Assert.Empty(principal.Scope.ScopeActions);
+        }
+        else
+        {
+            Assert.Null(principal.Scope);
+        }
     }
 
     [Fact]

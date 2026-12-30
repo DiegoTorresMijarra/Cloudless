@@ -191,7 +191,7 @@ public sealed partial class DeviceManagementTests
     private IssueDeviceLinkCode Issuer() => new(_users, _codes, _devices, new FakeSettings(), _audit, _clock);
     private RedeemDeviceLinkCode Redeemer() => new(_users, _codes, _devices, _clock);
     private CompleteDeviceLink Completer() => new(_devices, _events, _audit, _clock);
-    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users, _devices), Redeemer(), Completer(), _devices, _provider, _audit, _clock);
+    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users, _devices, new FakeClientGrants(), _clock), Redeemer(), Completer(), _devices, _provider, _audit, _clock, new FakeClientGrants());
 
     private static SessionSubject Subject(User user, Device device) =>
         new(user.Id, user.Role, SessionKind.Device, device.Id, Agent, user.SecurityStamp);

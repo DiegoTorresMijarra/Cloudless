@@ -254,7 +254,7 @@ export class OAuthClientsPage {
         // It may have been registered, and then its secret is gone with the answer.
         await this.load();
         this.error.set({
-          text: $localize`No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; rota su secreto.`,
+          text: $localize`El servidor no ha confirmado la operación. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; rota su secreto.`,
           details: [],
         });
         return;
@@ -306,7 +306,7 @@ export class OAuthClientsPage {
         // It may have been rotated, and then the new secret is gone with the answer.
         await this.load();
         this.error.set({
-          text: $localize`No se puede conectar con el servidor. Puede que el secreto anterior ya no valga: vuelve a rotarlo.`,
+          text: $localize`El servidor no ha confirmado la operación. Puede que el secreto anterior ya no valga: vuelve a rotarlo.`,
           details: [],
         });
         return;

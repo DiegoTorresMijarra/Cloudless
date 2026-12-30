@@ -223,7 +223,7 @@ export class TokensPage {
       {
         // It may have been issued, and then its secret is gone with the answer.
         uncertain: {
-          text: $localize`No se puede conectar con el servidor. Puede que se haya emitido: si aparece en la lista, su secreto se ha perdido; revócalo y emite otro.`,
+          text: $localize`El servidor no ha confirmado la operación. Puede que se haya emitido: si aparece en la lista, su secreto se ha perdido; revócalo y emite otro.`,
           details: [],
         },
       },

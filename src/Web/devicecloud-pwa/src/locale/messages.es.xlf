@@ -1064,9 +1064,6 @@
       <trans-unit id="2754974998595549816" datatype="html">
         <source>El Dispositivo se revoca en el servidor.</source>
       </trans-unit>
-      <trans-unit id="275833998370398157" datatype="html">
-        <source>No se puede conectar con el servidor. Puede que el secreto anterior ya no valga: vuelve a rotarlo.</source>
-      </trans-unit>
       <trans-unit id="2759773909798147145" datatype="html">
         <source>Tipo</source>
       </trans-unit>
@@ -1770,17 +1767,11 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3803395076611071254" datatype="html">
         <source>administra el Espacio por asignación</source>
       </trans-unit>
-      <trans-unit id="3809158783298065099" datatype="html">
-        <source>No se puede conectar con el servidor. Puede que se haya emitido: si aparece en la lista, su secreto se ha perdido; revócalo y emite otro.</source>
-      </trans-unit>
       <trans-unit id="382224285571054578" datatype="html">
         <source>Sí</source>
       </trans-unit>
       <trans-unit id="3823343810634099403" datatype="html">
         <source>Ver tu nombre de usuario y tu perfil</source>
-      </trans-unit>
-      <trans-unit id="3838874525063597720" datatype="html">
-        <source>No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; rota su secreto.</source>
       </trans-unit>
       <trans-unit id="3847848050759748133" datatype="html">
         <source>Borrado masivo: ficheros mínimos</source>
@@ -2790,6 +2781,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5331152915702837664" datatype="html">
         <source>Tu contraseña la restableció <x id="name" equiv-text="issuedBy.displayName"/> (<x id="userName" equiv-text="issuedBy.userName"/>) el <x id="date" equiv-text="date"/>. Si no lo pediste, cámbiala y avisa al superadmin.</source>
       </trans-unit>
+      <trans-unit id="533541875377004469" datatype="html">
+        <source>El servidor no ha confirmado la operación. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; rota su secreto.</source>
+      </trans-unit>
       <trans-unit id="5340217292573729385" datatype="html">
         <source>Tokens · Device Cloud</source>
       </trans-unit>
@@ -2996,6 +2990,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5631607172392903797" datatype="html">
         <source>Próxima copia prevista hacia el <x id="date" equiv-text="formatDateTime(job.nextRunAt)"/> (aproximada: Android decide el momento)</source>
+      </trans-unit>
+      <trans-unit id="5633855931854909539" datatype="html">
+        <source>El servidor no ha confirmado la operación. Puede que se haya emitido: si aparece en la lista, su secreto se ha perdido; revócalo y emite otro.</source>
       </trans-unit>
       <trans-unit id="5635232420720125640" datatype="html">
         <source>Entiendo que se enviará 1 fichero a la papelera</source>
@@ -3344,6 +3341,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6264237751001690683" datatype="html">
         <source>Copia de «<x id="INTERPOLATION" equiv-text="{{ view.job.name }}"/>»:</source>
+      </trans-unit>
+      <trans-unit id="6269093119308383610" datatype="html">
+        <source>El servidor no ha confirmado la operación. Puede que el secreto anterior ya no valga: vuelve a rotarlo.</source>
       </trans-unit>
       <trans-unit id="6270278858592007485" datatype="html">
         <source>Domingo</source>
@@ -4668,6 +4668,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8318826712667846673" datatype="html">
         <source>No hay espacio: faltan <x id="bytes" equiv-text="missing"/> en el Espacio</source>
       </trans-unit>
+      <trans-unit id="8318967540156227990" datatype="html">
+        <source>El servidor no ha confirmado la operación. Este es el estado actual de la solicitud.</source>
+      </trans-unit>
       <trans-unit id="8326504025661285564" datatype="html">
         <source>acceso parcial</source>
       </trans-unit>
@@ -4889,9 +4892,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8694914526159951362" datatype="html">
         <source>Dispositivos · Device Cloud</source>
-      </trans-unit>
-      <trans-unit id="8695000907374416961" datatype="html">
-        <source>Se perdió la conexión al decidir. Este es el estado actual de la solicitud.</source>
       </trans-unit>
       <trans-unit id="8699724066704472373" datatype="html">
         <source>Comprobar otra vez</source>

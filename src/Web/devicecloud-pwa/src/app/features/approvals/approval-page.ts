@@ -494,7 +494,7 @@ function decisionError(error: unknown): string {
   // The server answered: nothing was decided.
   if (status === 503) return $localize`La solicitud sigue pendiente. Inténtalo de nuevo en un momento.`;
   if (mayHaveBeenDone(status)) {
-    return $localize`Se perdió la conexión al decidir. Este es el estado actual de la solicitud.`;
+    return $localize`El servidor no ha confirmado la operación. Este es el estado actual de la solicitud.`;
   }
   return describeError(apiError).text;
 }

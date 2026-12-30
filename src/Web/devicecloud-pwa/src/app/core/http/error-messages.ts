@@ -45,6 +45,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   forbidden_scope_action: $localize`Un Token no puede tener las acciones share, admin ni token.issue`,
   invalid_scope: $localize`El alcance no es válido: revisa los identificadores de Nodo y las acciones`,
   grant_scope_required: $localize`Elige al menos una carpeta y una acción`,
+  grant_not_found: $localize`Esta conexión ya no existe`,
   grant_version_mismatch: $localize`Otra persona cambió esta conexión; revisa los datos`,
   invalid_redirect_uri: $localize`Alguna dirección de retorno no es válida: usa https, o http solo en 127.0.0.1 o localhost, sin comodines ni fragmentos`,
   client_not_found: $localize`El cliente OAuth no existe`,

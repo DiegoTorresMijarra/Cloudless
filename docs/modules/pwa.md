@@ -564,8 +564,9 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 
 ### 16.4 Conexiones de IA
 - Lista de concesiones con el cliente, las carpetas (rutas recortadas; las que ya no existen, marcadas), las acciones, el último uso y el número de Sesiones activas.
+- La entrada está en `/account`. El editor es un diálogo (se cierra con la Sesión); ampliar se ve antes de guardar y reducir no pide confirmación; un `404 grant_not_found` al guardar o revocar quita la conexión con «Esta conexión ya no existe».
 - **Editar** abre el mismo selector que el consentimiento (`PUT` con `If-Match`; ante `412`, recarga y conserva lo elegido, §2.3). **Revocar** pide confirmación y avisa de que el cliente tendrá que volver a pedir acceso y de que sus solicitudes pendientes se cancelarán.
-- **Cómo conectar**: la URL de `/mcp` (la `PublicUrl` canónica y las demás de `GET /api/me`/configuración pública) con botón de copiar y una explicación breve de las dos formas: un cliente OAuth registrado por el superadmin o un Token de IA (enlace a la pantalla de Tokens de 0037).
+- **Cómo conectar**: la URL de `/mcp` sobre el origen que sirve la PWA (en la app, el servidor configurado), porque ninguna API da las URL públicas a un usuario; con botón de copiar y una explicación breve de las dos formas: un cliente OAuth registrado por el superadmin o un Token de IA (enlace a la pantalla de Tokens de 0037).
 
 ### 16.5 Errores nuevos (tabla de §6)
 

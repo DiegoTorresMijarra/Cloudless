@@ -13,6 +13,7 @@ import {
   GrantScope,
   checkGrantable,
   scopeOfGrant,
+  scopeRejection,
   sendableFolderIds,
 } from '../../shared/grants/grant-scope';
 import { ScopeEditor } from '../../shared/grants/scope-editor';
@@ -301,32 +302,16 @@ export class ConsentPage {
   }
 
   private async rejected(error: ApiError): Promise<void> {
-    switch (error.code) {
-      case 'grant_version_mismatch':
-        await this.load();
-        this.error.set(describeError(error));
-        return;
-      case 'grant_scope_required':
-      case 'invalid_scope':
-        this.foldersError.set(describeError(error).text);
-        return;
-      case 'forbidden_scope_action':
-        this.actionsError.set($localize`Una aplicación no puede tener las acciones de compartir, administrar ni emitir Tokens`);
-        return;
-      case 'node_action_denied':
-      case 'node_not_found': {
-        const problem = error.code === 'node_not_found' ? 'gone' : 'denied';
-        if (this.selection().folders.some((folder) => folder.id === error.nodeId)) {
-          this.selection.update((scope) => ({
-            ...scope,
-            folders: scope.folders.map((folder) => (folder.id === error.nodeId ? { ...folder, problem } : folder)),
-          }));
-        } else this.foldersError.set(describeError(error).text);
-        return;
-      }
-      default:
-        this.fail(error);
+    if (error.code === 'grant_version_mismatch') {
+      await this.load();
+      this.error.set(describeError(error));
+      return;
     }
+    const rejection = scopeRejection(error, this.selection());
+    if (!rejection) return this.fail(error);
+    this.selection.set(rejection.scope);
+    this.foldersError.set(rejection.foldersError);
+    this.actionsError.set(rejection.actionsError);
   }
 
   private fail(error: ApiError): void {

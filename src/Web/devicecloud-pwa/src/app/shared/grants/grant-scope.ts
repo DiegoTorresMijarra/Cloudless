@@ -1,5 +1,6 @@
 import { firstValueFrom } from 'rxjs';
-import { toApiError } from '../../core/http/api-error';
+import { ApiError, toApiError } from '../../core/http/api-error';
+import { describeError } from '../../core/http/error-messages';
 import { NodeApi } from '../api/node-api';
 import { TOKEN_ACTIONS, TokenAction } from '../api/token-api';
 
@@ -55,7 +56,7 @@ export function scopeOfGrant(grant: GrantData): GrantScope {
   return {
     folders: grant.scopeNodeIds.map((id) => {
       const node = nodes.get(id);
-      return node ? { id, path: (node as { path: string }).path || (node as { name: string }).name } : { id, path: null, problem: 'gone' };
+      return node && !node.missing ? { id, path: node.path || node.name } : { id, path: null, problem: 'gone' };
     }),
     actions: TOKEN_ACTIONS.filter((action) => grant.scopeActions.includes(action)),
     requireApproval: grant.requireOutOfBandApproval,
@@ -78,4 +79,36 @@ export function checkGrantable(nodes: NodeApi, folders: readonly GrantFolder[]):
       }
     }),
   );
+}
+
+/** Where the server's rejection of a chosen scope is shown: a folder is marked, or a field gets the message. */
+export interface ScopeRejection {
+  readonly scope: GrantScope;
+  readonly foldersError: string | null;
+  readonly actionsError: string | null;
+}
+
+/** The errors of identity.md section 15.2 step 3 that are about the choice; null for any other one. */
+export function scopeRejection(error: ApiError, scope: GrantScope): ScopeRejection | null {
+  const rejection = { scope, foldersError: null, actionsError: null };
+  switch (error.code) {
+    case 'grant_scope_required':
+    case 'invalid_scope':
+      return { ...rejection, foldersError: describeError(error).text };
+    case 'forbidden_scope_action':
+      return {
+        ...rejection,
+        actionsError: $localize`Una aplicación no puede tener las acciones de compartir, administrar ni emitir Tokens`,
+      };
+    case 'node_action_denied':
+    case 'node_not_found': {
+      const problem: FolderProblem = error.code === 'node_not_found' ? 'gone' : 'denied';
+      if (!scope.folders.some((folder) => folder.id === error.nodeId))
+        return { ...rejection, foldersError: describeError(error).text };
+      const folders = scope.folders.map((folder) => (folder.id === error.nodeId ? { ...folder, problem } : folder));
+      return { ...rejection, scope: { ...scope, folders } };
+    }
+    default:
+      return null;
+  }
 }

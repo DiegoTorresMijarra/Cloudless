@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Routing;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using DeviceCloud.Identity.Application.Tokens;
@@ -33,7 +34,7 @@ public static class OpaqueTokenAuthentication
     public static IApplicationBuilder UseTokenKindRestriction(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
         if (IsOpaqueTokenRequest(context)
-            && context.GetEndpoint()?.Metadata.GetMetadata<McpResourceEndpoint>() is null // the MCP resource answers for itself
+            && !IsMcpOwn(context) // the MCP resource answers for itself
             && (await context.AuthenticateAsync(Scheme)).Failure?.Message == IdentityErrorCodes.TokenKindNotAllowed)
         {
             await context.ChallengeAsync(Scheme);
@@ -42,6 +43,18 @@ public static class OpaqueTokenAuthentication
 
         await next(context);
     });
+
+    /// <summary>
+    /// The MCP endpoint, its public metadata and what routing answers under <c>/mcp</c> without a route of the application (405, 415, 404):
+    /// none of it is REST.
+    /// </summary>
+    internal static bool IsMcpOwn(HttpContext context)
+    {
+        var endpoint = context.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<McpResourceEndpoint>() is not null) return true;
+        if (context.Request.Path.Equals(McpResourceEndpoint.MetadataPath, StringComparison.OrdinalIgnoreCase)) return true;
+        return endpoint is not RouteEndpoint && context.Request.Path.StartsWithSegments(McpResourceEndpoint.Path);
+    }
 
     internal static string? BearerOf(HttpContext context)
     {
@@ -59,7 +72,7 @@ internal sealed class OpaqueTokenHandler(IOptionsMonitor<AuthenticationSchemeOpt
         var bearer = OpaqueTokenAuthentication.BearerOf(Context);
         if (!TokenBearer.HasTokenMarker(bearer)) return AuthenticateResult.NoResult();
 
-        var acceptsAi = Context.GetEndpoint()?.Metadata.GetMetadata<McpResourceEndpoint>() is not null;
+        var acceptsAi = OpaqueTokenAuthentication.IsMcpOwn(Context);
         var validation = await Context.RequestServices.GetRequiredService<ValidateToken>()
             .ExecuteAsync(bearer, acceptsAi, Context.Connection.RemoteIpAddress?.ToString(), Context.RequestAborted);
         var (principal, errorCode) = validation;

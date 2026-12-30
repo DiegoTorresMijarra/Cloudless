@@ -46,12 +46,17 @@ internal sealed class McpCredentialHandler(IOptionsMonitor<AuthenticationSchemeO
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
     {
         var settings = Context.RequestServices.GetRequiredService<IIdentitySettings>().Current;
-        var presented = Request.Headers.Authorization.Count > 0;
+        var presented = Request.Headers.Authorization.Any(value => !string.IsNullOrWhiteSpace(value));
         Response.StatusCode = StatusCodes.Status401Unauthorized;
         Response.Headers.WWWAuthenticate = "Bearer realm=\"mcp\", scope=\"dc.mcp\", "
             + $"resource_metadata=\"{McpAddresses.Metadata(Request, settings)}\""
             + (presented ? ", error=\"invalid_token\"" : "");
-        if (!presented) return; // discovery, not an attempt
+        var rejected = meters.Create(McpAdapter.MeterName).CreateCounter<long>("devicecloud.mcp.rejected_credentials");
+        if (!presented)
+        {
+            rejected.Add(1, new KeyValuePair<string, object?>("reason", "missing")); // discovery, not an attempt: counted, not audited
+            return;
+        }
 
         var refusal = Context.Items[typeof(McpRefusal)] as McpRefusal ?? new McpRefusal(McpRefusal.InvalidToken);
         var who = refusal switch
@@ -60,10 +65,9 @@ internal sealed class McpCredentialHandler(IOptionsMonitor<AuthenticationSchemeO
             { UserId: { } user } => AuditPrincipal.User(user),
             _ => AuditPrincipal.Anonymous,
         };
-        meters.Create(McpAdapter.MeterName).CreateCounter<long>("devicecloud.mcp.rejected_credentials")
-            .Add(1, new KeyValuePair<string, object?>("reason", refusal.Reason));
+        rejected.Add(1, new KeyValuePair<string, object?>("reason", refusal.Reason));
         await Context.RequestServices.GetRequiredService<IAuditLog>().RecordAsync(new AuditRecord(TimeProvider.GetUtcNow(), who, AccessDenied,
             AuditOutcome.Denied, null, null, new Dictionary<string, string> { ["reason"] = refusal.Reason },
-            Context.Connection.RemoteIpAddress?.ToString()), Context.RequestAborted);
+            Context.Connection.RemoteIpAddress?.ToString()), CancellationToken.None);
     }
 }

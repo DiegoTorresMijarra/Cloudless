@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Primitives;
+using DeviceCloud.Identity.Application.Settings;
 using System.Diagnostics.Metrics;
 using DeviceCloud.Settings.Contracts;
 using Microsoft.AspNetCore.Http;
@@ -45,6 +47,13 @@ internal sealed class McpGate
             return Task.CompletedTask;
         }
 
+        // Q156: a browser names the page that calls; only the addresses of the server itself may. The metadata is public.
+        if (path.StartsWithSegments(McpAdapter.Path) && context.Request.Headers.Origin is { Count: > 0 } origin && !IsOwnOrigin(context, origin))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+
         if (context.Request.ContentLength > _maxBodyBytes)
         {
             context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
@@ -57,4 +66,10 @@ internal sealed class McpGate
 
         return next(context);
     }
+
+    private static bool IsOwnOrigin(HttpContext context, StringValues origin) =>
+        origin.Count == 1
+        && context.RequestServices.GetService<IIdentitySettings>() is { } identity
+        && identity.Current.PublicUrls.Any(url =>
+            string.Equals(new Uri(url.ToString()!).GetLeftPart(UriPartial.Authority), origin[0], StringComparison.OrdinalIgnoreCase));
 }

@@ -16,7 +16,7 @@ namespace DeviceCloud.Mcp;
 /// <summary>The MCP inbound adapter (ADR-0009): stateless Streamable HTTP on <c>/mcp</c>.</summary>
 public static class McpAdapter
 {
-    public const string Path = "/mcp";
+    public const string Path = McpResourceEndpoint.Path;
 
     /// <summary>Authorization policy of <c>/mcp</c>.</summary>
     public const string PolicyName = "McpCredential";

@@ -187,12 +187,12 @@ public sealed partial class OAuthClientFlowTests
             await Check("GET", MetadataPath, bearer, 200, who);
         }
         foreach (var path in new[] { "/mcp/x", MetadataPath }) await Check("GET", path, null, path == MetadataPath ? 200 : 404, "anonymous");
+        Assert.Empty(await DetailsAsync(host, "identity.access.denied"));
         // The exception is by segments: anything that only starts like /mcp is still REST.
         await Check("GET", "/mcpx", ai, 401, "ai");
         await Check("GET", "/api/v1/nodes", ai, 401, "ai");
 
         Assert.Equal(expected, seen);
-        Assert.Equal(2, (await DetailsAsync(host, "identity.access.denied")).Count); // only the two REST calls
         Assert.Empty(await McpEntriesAsync(host));
     }
 

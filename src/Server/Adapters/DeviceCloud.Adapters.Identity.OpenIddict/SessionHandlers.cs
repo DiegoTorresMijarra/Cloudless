@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Http;
 using DeviceCloud.Identity.Application.Clients;
@@ -113,7 +114,7 @@ internal sealed class ValidateMcpAccessToken(IClientGrantRepository grants, IIde
         var headers = http.Request.Headers.Authorization;
         var reason = headers.Count != 1 || !string.Equals(headers[0], $"Bearer {context.Token}", StringComparison.OrdinalIgnoreCase)
                 ? McpRefusal.InvalidToken
-            : principal.FindFirst(IdentityClaims.Kind)?.Value != IdentityClaims.KindOAuthClient ? McpRefusal.TokenKindNotAllowed
+            : principal.FindFirst(IdentityClaims.Kind)?.Value != IdentityClaims.KindOAuthClient ? McpRefusal.WrongAudience
             : !principal.HasScope(McpResources.Scope)
                 || !principal.GetAudiences().Any(a => McpResources.Match(a, settings.Current.PublicUrls) is not null) ? McpRefusal.WrongAudience
             : !Guid.TryParse(principal.FindFirst(IdentityClaims.GrantId)?.Value, out var id)
@@ -122,8 +123,32 @@ internal sealed class ValidateMcpAccessToken(IClientGrantRepository grants, IIde
         if (reason is null)
             return;
 
-        http.Items[typeof(McpRefusal)] = new McpRefusal(reason);
+        http.Items[typeof(McpRefusal)] = new McpRefusal(reason, UserId: NoteMcpSubject.Of(principal));
         context.Reject(Errors.InvalidToken, "The token is not valid for the MCP resource.");
+    }
+}
+
+/// <summary>
+/// Once the signature is good, the refusal knows whose token it was, also when OpenIddict itself rejects it later (expired, revoked entry).
+/// The later handlers overwrite it with their own reason.
+/// </summary>
+internal sealed class NoteMcpSubject : IOpenIddictValidationHandler<OpenIddictValidationEvents.ValidateTokenContext>
+{
+    public static OpenIddictValidationHandlerDescriptor Descriptor { get; } =
+        OpenIddictValidationHandlerDescriptor.CreateBuilder<OpenIddictValidationEvents.ValidateTokenContext>()
+            .UseSingletonHandler<NoteMcpSubject>()
+            .SetOrder(OpenIddictValidationHandlers.Protection.ValidateIdentityModelToken.Descriptor.Order + 1)
+            .SetType(OpenIddictValidationHandlerType.Custom)
+            .Build();
+
+    public static Guid? Of(ClaimsPrincipal principal) =>
+        Guid.TryParse(principal.FindFirst(OpenIddictConstants.Claims.Subject)?.Value, out var id) ? id : null;
+
+    public ValueTask HandleAsync(OpenIddictValidationEvents.ValidateTokenContext context)
+    {
+        if (McpRequest.Of(context) is { } http && context.Principal is { } principal)
+            http.Items[typeof(McpRefusal)] = new McpRefusal(McpRefusal.InvalidToken, UserId: Of(principal));
+        return ValueTask.CompletedTask;
     }
 }
 

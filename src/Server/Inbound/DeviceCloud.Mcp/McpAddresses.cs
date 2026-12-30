@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Identity.Application.Settings;
 using Microsoft.AspNetCore.Http;
@@ -7,7 +8,7 @@ namespace DeviceCloud.Mcp;
 /// <summary>The public names of the MCP resource (identity.md 15.3, RFC 9728).</summary>
 internal static class McpAddresses
 {
-    public const string MetadataPath = "/.well-known/oauth-protected-resource" + McpAdapter.Path;
+    public const string MetadataPath = McpResourceEndpoint.MetadataPath;
 
     /// <summary>
     /// <c>{PublicUrl}/mcp</c> of the origin the request came through, if it is a configured one; else of the canonical URL, so that a

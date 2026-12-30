@@ -27,6 +27,10 @@ public static class IdentityErrorCodes
     public const string DeviceAlreadyRevoked = "device_already_revoked";
     public const string DeviceNotRelinkRequired = "device_not_relink_required";
     public const string ForbiddenScopeAction = "forbidden_scope_action";
+    /// <summary>An AI asked for a Token with actions its own credential does not have (mcp.md 4.5).</summary>
+    public const string ScopeExceedsRequester = "scope_exceeds_requester";
+    /// <summary>An AI asked for a Token that would outlive its own credential (mcp.md 4.5).</summary>
+    public const string ExpirationExceedsRequester = "expiration_exceeds_requester";
     public const string InvalidScope = "invalid_scope";
     public const string GrantScopeRequired = "grant_scope_required";
     public const string NodeActionDenied = "node_action_denied";

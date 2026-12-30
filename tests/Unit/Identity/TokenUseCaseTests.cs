@@ -19,7 +19,7 @@ namespace DeviceCloud.Unit.Tests.Identity;
 /// <summary>Issue 0030: <c>IssueToken</c> and <c>ValidateToken</c> with fakes (ADR-0017, application layer). The secret never reaches the store or the audit.</summary>
 public sealed class TokenUseCaseTests
 {
-    private sealed class FakeUsers : IUserRepository
+    internal sealed class FakeUsers : IUserRepository
     {
         public Dictionary<Guid, User> Users { get; } = [];
         public Task<User?> GetAsync(UserId id, CancellationToken ct) => Task.FromResult(Users.GetValueOrDefault(id.Value));
@@ -34,11 +34,12 @@ public sealed class TokenUseCaseTests
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class FakeTokens : ITokenStore
+    internal sealed class FakeTokens : ITokenStore
     {
         public List<Token> Stored { get; } = [];
         public int Updates { get; private set; }
-        public Task AddAsync(Token token, CancellationToken ct) { Stored.Add(token); return Task.CompletedTask; }
+        public Action? Added { get; set; }
+        public Task AddAsync(Token token, CancellationToken ct) { Stored.Add(token); Added?.Invoke(); return Task.CompletedTask; }
         public Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Id == id));
         public Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Prefix == prefix));
         public Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct) => throw new NotSupportedException();
@@ -47,12 +48,12 @@ public sealed class TokenUseCaseTests
         public Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class FakeSettings : IIdentitySettings
+    internal sealed class FakeSettings : IIdentitySettings
     {
         public IdentitySettingsSnapshot Current { get; } = new();
     }
 
-    private sealed class FakeScopes : ITokenScopeValidator
+    internal sealed class FakeScopes : ITokenScopeValidator
     {
         public TokenScopeValidation Answer { get; set; } = new TokenScopeValidation.Valid();
         public List<(CurrentPrincipal Issuer, Guid[] Nodes)> Calls { get; } = [];

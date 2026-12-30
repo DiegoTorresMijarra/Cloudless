@@ -122,7 +122,7 @@ public sealed class BackupApprovalFlowTests(IdentityDatabaseFixture fixture) : I
     }
 
     /// <summary>Identity does not resolve AI grants yet: the credential of the test request is taken as alive.</summary>
-    private sealed class AiCredential
+    internal sealed class AiCredential
     {
         public CurrentPrincipal? Principal { get; set; }
 

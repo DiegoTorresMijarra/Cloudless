@@ -194,7 +194,7 @@ public class BackupApprovalOperationsTests
         run.ActivateUploads(JobWorld.Now);
 
         Assert.Equal(planning, (await Cancel.FingerprintAsync(byRun, default)).GetRawText());
-        run.Cancel("cancelled", JobWorld.Now);
+        run.Cancel(EndReasons.UserStopped, JobWorld.Now);
         Assert.NotEqual(planning, (await Cancel.FingerprintAsync(byRun, default)).GetRawText());
     }
 

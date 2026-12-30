@@ -175,7 +175,82 @@ describe('ConnectionsPage (/account/connections, issue 0294)', () => {
     expect(byId('connection-save').length).toBe(0);
     expect(rows().length).toBe(0);
     expect(text(page())).toContain('Esta conexión ya no existe');
+    await flushList(connection({ grantId: 'g-2' }));
+    expect(rows().length).toBe(1);
+    expect(text(page())).toContain('Esta conexión ya no existe');
     backend.verify();
+  });
+
+  const closings: [string, () => void][] = [
+    ['Cancelar', () => [...document.querySelectorAll<HTMLButtonElement>('.dc-dialog button')].find((b) => b.textContent?.trim() === 'Cancelar')!.click()],
+    ['Escape', () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }))],
+    ['a click outside', () => document.querySelector<HTMLElement>('.cdk-overlay-backdrop')!.click()],
+  ];
+  const conflict = async () => {
+    await click('connection-save');
+    backend.expectOne(`${URL}/g-1`).flush(...fail(412, 'grant_version_mismatch'));
+    await settle(harness.fixture);
+  };
+
+  it.each(closings)('reads the list again when the editor is closed after a 412 with %s', async (_, close) => {
+    await openEditor();
+    await conflict();
+    await flushList(connection({ version: 7 }));
+
+    close();
+    await settle(harness.fixture);
+    expect(byId('connection-save').length).toBe(0);
+    await flushList(connection({ scopeActions: ['read'], version: 7 }));
+
+    expect(text(rows()[0])).not.toContain('Crear y modificar');
+    backend.verify();
+  });
+
+  it.each(closings)('asks for nothing when the editor is closed with %s without a conflict', async (_, close) => {
+    await openEditor();
+
+    close();
+    await settle(harness.fixture);
+
+    expect(byId('connection-save').length).toBe(0);
+    backend.verify();
+  });
+
+  it('shows after a 412 what is granted today and would be removed, and the approval in force', async () => {
+    await openEditor();
+    await action('write');
+    expect(byId('connection-current-grant').length).toBe(0);
+    await conflict();
+    await flushList(
+      connection({
+        scopeNodeIds: ['n-photos', 'n-docs'],
+        nodes: [
+          { id: 'n-photos', name: 'Fotos', path: 'Casa/Fotos' },
+          { id: 'n-docs', name: 'Docs', path: 'Casa/Docs' },
+        ],
+        scopeActions: ['read', 'move'],
+        requireOutOfBandApproval: true,
+        version: 7,
+      }),
+    );
+
+    const items = (id: string) => byId(id).map((item) => text(item).trim());
+    expect(byId('connection-current-grant').length).toBe(1);
+    expect(items('current-grant-folder')).toEqual(['Casa/Fotos', 'Casa/Docs Se quitará']);
+    expect(items('current-grant-action')).toEqual(['Ver y descargar', 'Mover y renombrar Se quitará']);
+    expect(items('current-grant-approval')).toEqual(['Las acciones destructivas exigen tu aprobación en Device Cloud.']);
+
+    await action('move');
+    expect(items('current-grant-action')).toEqual(['Ver y descargar', 'Mover y renombrar']);
+  });
+
+  it('says after a 412 that today no approval is required when the person asks for it', async () => {
+    await openEditor();
+    await click('scope-require-approval');
+    await conflict();
+    await flushList(connection({ version: 7 }));
+
+    expect(text(byId('current-grant-approval')[0] ?? page())).toContain('Hoy las acciones destructivas no exigen tu aprobación.');
   });
 
   it('revokes after a confirmation that says what will happen', async () => {

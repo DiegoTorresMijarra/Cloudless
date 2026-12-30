@@ -476,6 +476,7 @@ describe('ConsentPage', () => {
       await answer(request('x', ['openid'], grant({ version: 1, requireOutOfBandApproval: false })));
       expect(one('consent-current-grant')?.textContent).toContain('Casa/Docs');
       expect(one('consent-current-grant')?.textContent).toContain('Ver y descargar');
+      expect(one('consent-current-grant')?.textContent).toContain('Se quitará');
       expect(folders()).toHaveLength(1);
       expect(folders()[0]).toContain('Casa/Fotos');
       expect(folders()[0]).toContain('Nueva');

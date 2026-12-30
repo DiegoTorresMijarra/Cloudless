@@ -561,12 +561,12 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 - Casilla «Exigir que apruebe en Device Cloud las acciones destructivas (recomendado si el cliente funciona sin supervisión)», desmarcada por defecto en el consentimiento (U3).
 - Con una concesión vigente, la pantalla parte de su alcance. «Aprobar» queda deshabilitado sin al menos una carpeta y una acción.
 - Errores del servidor (`grant_scope_required`, `forbidden_scope_action`, `invalid_scope`, `node_action_denied`) marcan el campo con el motivo; con `nodeId`, `invalid_scope` marca esa carpeta como «en la papelera».
-- Tras un `412 grant_version_mismatch` se muestra la «Concesión vigente» junto a lo que la persona había marcado y hay que volver a aprobar. Con `consent_request_invalid` solo se muestra que la solicitud no es válida, ha caducado o ya se ha respondido. Si la respuesta no trae `client.registeredBy`, se dice solo «Registrado el …».
+- Tras un `412 grant_version_mismatch` se muestra la «Concesión vigente» (el mismo componente que en §16.4, con «Se quitará») junto a lo que la persona había marcado y hay que volver a aprobar. Con `consent_request_invalid` solo se muestra que la solicitud no es válida, ha caducado o ya se ha respondido. Si la respuesta no trae `client.registeredBy`, se dice solo «Registrado el …».
 
 ### 16.4 Conexiones de IA
 - Lista de concesiones con el cliente, las carpetas (rutas recortadas; las que ya no existen, marcadas), las acciones, el último uso y el número de Sesiones activas.
 - La entrada está en `/account`. El editor es un diálogo (se cierra con la Sesión); ampliar se ve antes de guardar y reducir no pide confirmación; un `404 grant_not_found` al guardar o revocar quita la conexión con «Esta conexión ya no existe».
-- **Editar** abre el mismo selector que el consentimiento (`PUT` con `If-Match`; ante `412`, recarga y conserva lo elegido, §2.3). **Revocar** pide confirmación y avisa de que el cliente tendrá que volver a pedir acceso y de que sus solicitudes pendientes se cancelarán.
+- **Editar** abre el mismo selector que el consentimiento (`PUT` con `If-Match`; ante `412`, recarga, conserva lo elegido, §2.3, y muestra la «Concesión vigente» con «Se quitará» en lo que se perdería al guardar y la aprobación fuera de banda si difiere de la elegida; tras un `412` o un `404`, al cerrar el editor la lista se vuelve a pedir al servidor). **Revocar** pide confirmación y avisa de que el cliente tendrá que volver a pedir acceso y de que sus solicitudes pendientes se cancelarán.
 - **Cómo conectar**: la URL de `/mcp` sobre el origen que sirve la PWA (en la app, el servidor configurado), porque ninguna API da las URL públicas a un usuario; con botón de copiar y una explicación breve de las dos formas: un cliente OAuth registrado por el superadmin o un Token de IA (enlace a la pantalla de Tokens de 0037).
 
 ### 16.5 Errores nuevos (tabla de §6)

@@ -55,4 +55,18 @@ public sealed class McpStartupTests
         Assert.Contains("invalid_configuration", message);
         Assert.Contains($"{setting} must be", message);
     }
+
+    [Fact]
+    public async Task A_read_budget_smaller_than_one_read_stops_the_host_naming_both_settings()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
+            .UseSetting("Mcp:ReadText:MaxBytes", (2 * MiB).ToString())
+            .UseSetting("Mcp:ReadText:MaxBytesPerHourPerCredential", (2 * MiB - 1).ToString()));
+
+        var errors = await HostStartupFailure.OfAsync(factory);
+
+        var message = string.Join(" | ", errors.Select(e => e.Message));
+        Assert.Contains("invalid_configuration: Mcp:ReadText:MaxBytesPerHourPerCredential", message);
+        Assert.Contains("Mcp:ReadText:MaxBytes.", message);
+    }
 }

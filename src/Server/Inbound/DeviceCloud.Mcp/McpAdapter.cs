@@ -88,6 +88,9 @@ public static class McpAdapter
                 "invalid_configuration: Mcp:ReadText:MaxBytes must be between 64 KiB and 8 MiB.")
             .Validate(o => o.ReadText.MaxBytesPerHourPerCredential is >= MiB and <= 1024 * MiB,
                 "invalid_configuration: Mcp:ReadText:MaxBytesPerHourPerCredential must be between 1 MiB and 1 GiB.")
+            // A read without length asks for MaxBytes: a smaller budget would always refuse it.
+            .Validate(o => o.ReadText.MaxBytesPerHourPerCredential >= o.ReadText.MaxBytes,
+                "invalid_configuration: Mcp:ReadText:MaxBytesPerHourPerCredential must not be smaller than Mcp:ReadText:MaxBytes.")
             .Validate(o => o.ToolTimeout >= TimeSpan.FromSeconds(5) && o.ToolTimeout <= TimeSpan.FromSeconds(300),
                 "invalid_configuration: Mcp:ToolTimeout must be between 5 and 300 seconds.")
             .ValidateOnStart();

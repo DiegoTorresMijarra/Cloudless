@@ -357,7 +357,7 @@ Límites por **credencial** (Token, o conexión = usuario + cliente, para que ab
 Además, `403` sin cuerpo para un `Origin` ajeno (§3.1), y la métrica `devicecloud.mcp.rejected_credentials` cuenta también las peticiones sin credencial (motivo `missing`), que no se auditan.
 | `Mcp:SharingDelta:MaxPrincipals` | 200 | 10–5000 | Candidatos examinados para los lectores nuevos de `move_node` (§5.6) |
 | `Mcp:ReadText:MaxBytes` / `Mcp:WriteFile:MaxBytes` | 1 MiB / 10 MiB | 64 KiB–8 MiB / 1–64 MiB | Propuesta local (las tools son decisión del usuario; las cifras, no). `MaxBytes` de `read_text` es el tamaño máximo de un **tramo** (Q116) |
-| `Mcp:ReadText:MaxBytesPerHourPerCredential` | 64 MiB | 1 MiB–1 GiB | Bytes devueltos por `read_text` en una hora por credencial (Q116): `rate_limited` con `retryAfterSeconds` |
+| `Mcp:ReadText:MaxBytesPerHourPerCredential` | 64 MiB | 1 MiB–1 GiB | Bytes devueltos por `read_text` en una hora por credencial (Q116): `rate_limited` con `retryAfterSeconds`. Debe ser ≥ `Mcp:ReadText:MaxBytes`; si no, el servidor no arranca (`invalid_configuration`) |
 | `Mcp:Tasks:PollInterval` | 10 s | 2–60 s | `pollInterval` sugerido en las tareas de aprobación (Q114, §5.7) |
 
 - Las búsquedas usan además `SearchMaxScan` y los listados `ListFilterMaxScan` de E5; `limit` se acota (§4.1).

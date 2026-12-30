@@ -12,6 +12,7 @@ import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { formatDateTime } from '../../shared/ui/format';
 import { FormError } from '../../shared/ui/form-error';
 import { LongText } from '../../shared/ui/long-text';
+import { quoted } from '../../shared/ui/untrusted-text';
 import { onRevisit } from '../../shared/ui/revisit';
 import { ApprovalDialog, DecisionData, DecisionResult } from './approval-dialog';
 import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind } from './approval-labels';
@@ -107,7 +108,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
         @if (d.rejectedBySuperadmin) {
           <p class="dc-warning mt-4" data-testid="rejected-by">
             @if (rejecter(); as name) {
-              <ng-container i18n>Rechazada por el superadmin «{{ name }}» el {{ date(d.decidedAt ?? '') }}</ng-container>
+              <ng-container i18n>Rechazada por el superadmin {{ name }} el {{ date(d.decidedAt ?? '') }}</ng-container>
             } @else {
               <ng-container i18n>Rechazada por el superadmin</ng-container>
             }
@@ -172,7 +173,8 @@ export class ApprovalPage {
   });
   protected readonly rejecter = computed(() => {
     const by = this.detail()?.decidedBy;
-    return by ? clean(by.displayName || by.userName, Infinity) : '';
+    const name = by ? clean(by.displayName || by.userName, Infinity) : '';
+    return name ? quoted(name) : '';
   });
   protected readonly maySecret = computed(() => MAY_RETURN_SECRET.has(this.detail()?.operation ?? ''));
   /** Done (or maybe done) with a secret that is not on screen: whose it was, to say what to do. */

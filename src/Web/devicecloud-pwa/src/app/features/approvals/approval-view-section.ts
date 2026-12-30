@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { formatBytes } from '../../shared/ui/format';
 import { LongText } from '../../shared/ui/long-text';
+import { quoted } from '../../shared/ui/untrusted-text';
 import { clean } from './approval-labels';
 import { ViewTarget, parseView } from './approval-view';
 
@@ -36,7 +37,7 @@ const HIGHLIGHTED = new Set(['share', 'admin']);
     @if (v.principal; as principal) {
       <h2 i18n class="mt-4">A quién</h2>
       <p class="break-words">
-        <strong>«{{ text(principal.name) }}»</strong> ({{ text(principal.type) }})
+        <strong>{{ quote(principal.name ?? '') }}</strong> ({{ text(principal.type) }})
         @if (!principal.exists) {
           <span i18n class="dc-status">no existe</span>
         } @else if (principal.displayName) {
@@ -118,6 +119,7 @@ export class ApprovalViewSection {
   protected readonly parsed = computed(() => parseView(this.view()));
   /** What is approved is shown whole, however long. */
   protected readonly text = (value: string | null | undefined) => clean(value, Infinity);
+  protected readonly quote = quoted;
   protected readonly bytes = formatBytes;
 
   protected highlighted(permission: string): boolean {
@@ -128,7 +130,7 @@ export class ApprovalViewSection {
     const parts: string[] = [];
     if (target.role) parts.push(`${Object.hasOwn(ROLES, target.role) ? ROLES[target.role] : clean(target.role, Infinity)}:`);
     if (target.kind) parts.push(Object.hasOwn(KINDS, target.kind) ? KINDS[target.kind] : clean(target.kind, Infinity));
-    if (target.name) parts.push(`«${clean(target.name, Infinity)}»`);
+    if (target.name) parts.push(quoted(target.name));
     if (target.path) parts.push(`— ${clean(target.path, Infinity)}`);
     if (target.fileCount !== undefined && target.fileCount !== null) parts.push($localize`(Archivos: ${target.fileCount}:count:)`);
     if (target.sizeBytes !== undefined && target.sizeBytes !== null) parts.push(`(${formatBytes(target.sizeBytes)})`);

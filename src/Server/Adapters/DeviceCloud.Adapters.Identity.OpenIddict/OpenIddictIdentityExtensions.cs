@@ -121,6 +121,7 @@ public static class OpenIddictIdentityExtensions
                 // Immediate revocation: the token and its authorization (Session) are checked in the database.
                 o.EnableAuthorizationEntryValidation();
                 o.EnableTokenEntryValidation();
+                o.AddEventHandler(ValidateMcpAccessToken.Descriptor);
                 o.AddEventHandler(ValidateSessionOnAccessToken.Descriptor);
             });
 

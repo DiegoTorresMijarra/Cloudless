@@ -125,7 +125,11 @@ public static class TokenBearer
 }
 
 /// <summary>Outcome of <see cref="ValidateToken"/>: the principal, or the error code of the <c>401</c>.</summary>
-public sealed record TokenValidation(CurrentPrincipal? Principal, string? ErrorCode);
+public sealed record TokenValidation(CurrentPrincipal? Principal, string? ErrorCode)
+{
+    /// <summary>Why the MCP resource refuses it; null on any other surface or when the Token is accepted.</summary>
+    public McpRefusal? McpRefusal { get; init; }
+}
 
 /// <summary>
 /// Use case <c>ValidateToken</c> (identity.md 6.7): the principal of a bearer that is a Token, or <c>null</c> for <c>invalid_token</c> (unknown,
@@ -152,11 +156,16 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
         if (token is null || token.Kind != kind || token.SecretHash != secrets.HashToken(bearer!)) return Reject(token is null ? "unknown" : "mismatch");
 
         var now = clock.GetUtcNow();
-        if (token.IsRevoked) return Reject("revoked");
-        if (token.IsExpired(now)) return Reject("expired");
+        var (id, ownerId) = (token.Id.Value, token.OwnerUserId.Value);
+        if (token.IsRevoked) return Reject("revoked", new McpRefusal(McpRefusal.InvalidToken, id, ownerId));
+        if (token.IsExpired(now)) return Reject("expired", new McpRefusal(McpRefusal.InvalidToken, id, ownerId));
 
         var owner = await users.GetAsync(token.OwnerUserId, ct);
-        if (owner is not { Status: UserStatus.Active }) return Reject("owner_not_active");
+        if (owner is not { Status: UserStatus.Active }) return Reject("owner_not_active", new McpRefusal(McpRefusal.UserInactive, id, ownerId));
+
+        // The MCP resource only takes ai Tokens: an API key is refused there before it is marked as used; the adapter audits it.
+        if (token.Kind != TokenKind.Ai && acceptsAiTokens)
+            return Reject(IdentityErrorCodes.TokenKindNotAllowed, new McpRefusal(McpRefusal.TokenKindNotAllowed, id, ownerId), IdentityErrorCodes.TokenKindNotAllowed);
 
         // After every validity check, so that only the holder of a live Token learns why; before anything is touched (identity.md 15.3, U1).
         if (token.Kind == TokenKind.Ai && !acceptsAiTokens)
@@ -189,9 +198,9 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
         }, null);
     }
 
-    private static TokenValidation Reject(string reason)
+    private static TokenValidation Reject(string reason, McpRefusal? mcp = null, string code = IdentityErrorCodes.InvalidToken)
     {
         Rejected.Add(1, new KeyValuePair<string, object?>("reason", reason));
-        return new TokenValidation(null, IdentityErrorCodes.InvalidToken);
+        return new TokenValidation(null, code) { McpRefusal = mcp };
     }
 }

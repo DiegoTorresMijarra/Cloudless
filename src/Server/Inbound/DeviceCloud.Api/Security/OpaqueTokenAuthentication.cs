@@ -33,6 +33,7 @@ public static class OpaqueTokenAuthentication
     public static IApplicationBuilder UseTokenKindRestriction(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
         if (IsOpaqueTokenRequest(context)
+            && context.GetEndpoint()?.Metadata.GetMetadata<McpResourceEndpoint>() is null // the MCP resource answers for itself
             && (await context.AuthenticateAsync(Scheme)).Failure?.Message == IdentityErrorCodes.TokenKindNotAllowed)
         {
             await context.ChallengeAsync(Scheme);
@@ -59,8 +60,10 @@ internal sealed class OpaqueTokenHandler(IOptionsMonitor<AuthenticationSchemeOpt
         if (!TokenBearer.HasTokenMarker(bearer)) return AuthenticateResult.NoResult();
 
         var acceptsAi = Context.GetEndpoint()?.Metadata.GetMetadata<McpResourceEndpoint>() is not null;
-        var (principal, errorCode) = await Context.RequestServices.GetRequiredService<ValidateToken>()
+        var validation = await Context.RequestServices.GetRequiredService<ValidateToken>()
             .ExecuteAsync(bearer, acceptsAi, Context.Connection.RemoteIpAddress?.ToString(), Context.RequestAborted);
+        var (principal, errorCode) = validation;
+        if (acceptsAi && validation.McpRefusal is { } refusal) Context.Items[typeof(McpRefusal)] = refusal;
         if (principal is null) return AuthenticateResult.Fail(errorCode!); // the message never carries the token
 
         var claims = new List<Claim>

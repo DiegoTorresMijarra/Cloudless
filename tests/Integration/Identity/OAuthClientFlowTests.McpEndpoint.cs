@@ -93,7 +93,7 @@ public sealed partial class OAuthClientFlowTests
     }
 
     private static async Task<List<string>> McpRefusalsAsync(OidcTestHost host) =>
-        [.. (await DetailsAsync(host, "mcp.access.denied")).Select(e => JsonDocument.Parse(e.Details).RootElement.GetProperty("reason").GetString()!).Order()];
+        [.. (await DetailsAsync(host, "mcp.access.denied")).Select(e => JsonDocument.Parse(e.Details).RootElement.GetProperty("data").GetProperty("reason").GetString()!).Order()];
 
     // Escenario: un Token de IA entra
     [Fact]
@@ -174,7 +174,7 @@ public sealed partial class OAuthClientFlowTests
         AssertChallenge(await McpAsync(host, mcp.Access), Refused);
         Assert.Equal(["no_grant"], await McpRefusalsAsync(host));
 
-        await ExecuteSqlAsync(host, "update identity.users set \"Status\" = 'Disabled'");
+        await ExecuteSqlAsync(host, "update identity.users set \"Status\" = 'Deactivated'");
         AssertChallenge(await McpAsync(host, ai), Refused);
         Assert.Contains("user_inactive", await McpRefusalsAsync(host));
     }
@@ -189,7 +189,9 @@ public sealed partial class OAuthClientFlowTests
         foreach (var token in new[] { mcp.Access, ai })
         {
             AssertChallenge(await McpAsync(host, [], $"https://localhost/mcp?access_token={token}"), Challenge);
-            AssertChallenge(await McpAsync(host, [], content: new FormUrlEncodedContent(new Dictionary<string, string> { ["access_token"] = token })), Challenge);
+            // A form body never reaches a handler: the endpoint of the SDK only takes JSON, so routing answers 415.
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType,
+                (await McpAsync(host, [], content: new FormUrlEncodedContent(new Dictionary<string, string> { ["access_token"] = token }))).StatusCode);
             AssertChallenge(await McpAsync(host, [], cookie: $"access_token={token}"), Challenge);
             AssertChallenge(await McpAsync(host, [$"Bearer {token}", $"Bearer {token}"]), Refused);
             AssertChallenge(await McpAsync(host, [$"Basic {token}"]), Refused);

@@ -83,17 +83,18 @@ Se usan los del [glosario](../research/01-glosario.md) (MCP, Streamable HTTP, MR
 ### 3.2 Política `McpCredential`
 1. Sin credencial, credencial inválida o de un tipo no admitido → `401` con `WWW-Authenticate: Bearer realm="mcp", scope="dc.mcp", resource_metadata="{PublicUrl}/.well-known/oauth-protected-resource/mcp"` y, si había credencial, `error="invalid_token"`. Se audita `mcp.access.denied` (agregado) salvo sin credencial (solo métrica) **(decisión local)**. Los `401` cuentan en un límite por dirección de origen (§8), como el login de E1.
 2. Usuario dueño no `Active` → `401`.
+2 bis. Implementación (issue 0265): `McpCredential` es un esquema propio del adaptador. Exige una sola cabecera `Authorization: Bearer <token>` y delega la validación en los esquemas del servidor; el endpoint lleva `McpResourceEndpoint`. El motivo del rechazo viaja en `McpRefusal` (`Identity.Contracts`). Orden: interruptor, tamaño, credencial. Un cuerpo con un `Content-Type` que no es JSON lo rechaza antes el enrutado con `415`, sin ejecutar nada del SDK. La agregación de `mcp.access.denied` separa las entradas por `reason`.
 3. Superada, el principal se usa tal cual en todos los casos de uso. **No** hay bases `Superadmin` ni `AdminAssignment`: no es una Sesión `Pwa` ([ADR-0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), ADR-0025).
 
 ### 3.3 Metadatos de recurso protegido
 - `GET /.well-known/oauth-protected-resource/mcp`, sin autenticación. **No** hay alias en la raíz (`/.well-known/oauth-protected-resource`): el recurso protegido es `/mcp`, no el servidor entero, y el `401` ya da la URL exacta (revisión del PR #18, N11):
   ```json
-  { "resource": "{PublicUrl}/mcp", "authorization_servers": ["{PublicUrl}"],
+  { "resource": "{PublicUrl}/mcp", "authorization_servers": ["{CanonicalPublicUrl}/"],
     "scopes_supported": ["dc.mcp", "offline_access"], "bearer_methods_supported": ["header"],
     "resource_name": "Device Cloud" }
   ```
 - `{PublicUrl}` es la entrada de `PublicUrls` por la que llegó la petición (con `ForwardedHeaders` de confianza, Q35); si el `Host` no coincide con ninguna, la canónica (la primera) **(decisión local)**.
-- Lo sirve `AddMcp(options => options.ResourceMetadata = …)` del SDK o un endpoint propio si el SDK no permite elegir el recurso por petición (**a revisar con S2**).
+- Lo sirve un endpoint propio del adaptador. `authorization_servers` es exactamente el `issuer` publicado (la URL canónica, con su `/` final), porque los clientes lo comparan como texto.
 - Los metadatos del servidor de autorización (`/.well-known/oauth-authorization-server`) ya existen desde E1 y añaden `dc.mcp` a `scopes_supported` y `resource_indicators_supported`.
 
 ### 3.4 Alcance: Tokens y concesiones ([Q25](../research/05-preguntas-resueltas.md#q25))

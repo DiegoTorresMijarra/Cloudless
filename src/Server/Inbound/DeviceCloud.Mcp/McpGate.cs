@@ -34,7 +34,8 @@ internal sealed class McpGate
 
     public Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        if (!context.Request.Path.StartsWithSegments(McpAdapter.Path))
+        var path = context.Request.Path;
+        if (!path.StartsWithSegments(McpAdapter.Path) && !path.StartsWithSegments(McpAddresses.MetadataPath))
             return next(context);
 
         if (!Enabled)

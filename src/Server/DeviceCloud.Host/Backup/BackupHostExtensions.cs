@@ -40,6 +40,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ManageJob>();
         builder.Services.AddScoped<QueryJobs>();
         builder.Services.AddScoped<GetDeviceJobs>();
+        builder.Services.AddBackupApprovalOperations();
             builder.Services.AddScoped<RestoreAccess>();
             builder.Services.AddScoped<ListRestoreRoots>();
             builder.Services.AddScoped<ListRestoreEntries>();

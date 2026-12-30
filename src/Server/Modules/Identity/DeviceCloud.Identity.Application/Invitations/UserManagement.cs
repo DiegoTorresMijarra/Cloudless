@@ -271,19 +271,19 @@ public sealed class ChangeUserRole(IUserRepository users, IIdentityProvider prov
         var now = clock.GetUtcNow();
         try
         {
-            await provider.RevokeSessionsAsync(new SessionQuery { UserId = target.Id, Kinds = [SessionKind.Pwa, SessionKind.OAuthClient] }, ct);
+            await provider.RevokeSessionsAsync(new SessionQuery { UserId = target.Id, Kinds = [SessionKind.Pwa, SessionKind.OAuthClient] }, CancellationToken.None);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception)
         {
             // The new stamp already invalidates those Sessions on their next use; the failure is audited, not fatal.
             await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.SessionRevocationFailed, AuditOutcome.Failed, null,
-                target.Id.Value, new Dictionary<string, string> { ["reason"] = "role_changed" }, sourceAddress), ct);
+                target.Id.Value, new Dictionary<string, string> { ["reason"] = "role_changed" }, sourceAddress), CancellationToken.None);
         }
 
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.UserRoleChanged, AuditOutcome.Succeeded, null, target.Id.Value,
-            new Dictionary<string, string> { ["oldRole"] = RoleNames.Name(oldRole), ["newRole"] = RoleNames.Name(newRole) }, sourceAddress), ct);
+            new Dictionary<string, string> { ["oldRole"] = RoleNames.Name(oldRole), ["newRole"] = RoleNames.Name(newRole) }, sourceAddress), CancellationToken.None);
         await events.PublishAsync(new UserRoleChanged(target.Id.Value, UserManagementSupport.ToContracts(oldRole),
-            UserManagementSupport.ToContracts(newRole), actor.Id.Value), ct);
+            UserManagementSupport.ToContracts(newRole), actor.Id.Value), CancellationToken.None);
         return new UserCommandResult(null);
     }
 }

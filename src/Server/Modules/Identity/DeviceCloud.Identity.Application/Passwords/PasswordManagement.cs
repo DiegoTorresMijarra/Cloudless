@@ -55,9 +55,10 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
         if (!await users.TryReplacePasswordSecretAsync(credential, verified, ct))
             return Failed(IdentityErrorCodes.InvalidCurrentPassword);
 
+        // The password is stored: closing the other Sessions cannot be left halfway by a caller that goes away.
         var principal = AuditPrincipal.User(user.Id.Value);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.PasswordChanged, AuditOutcome.Succeeded, null, user.Id.Value,
-            new Dictionary<string, string> { ["via"] = "own_change" }, sourceAddress), ct);
+            new Dictionary<string, string> { ["via"] = "own_change" }, sourceAddress), CancellationToken.None);
 
         try
         {
@@ -66,12 +67,12 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
                 UserId = user.Id,
                 Kinds = [SessionKind.Pwa, SessionKind.OAuthClient],
                 ExceptSessionId = currentSessionId is { } current ? new SessionId(current) : null,
-            }, ct);
+            }, CancellationToken.None);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception)
         {
             await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.SessionRevocationFailed, AuditOutcome.Failed, null,
-                user.Id.Value, new Dictionary<string, string> { ["reason"] = "password_changed" }, sourceAddress), ct);
+                user.Id.Value, new Dictionary<string, string> { ["reason"] = "password_changed" }, sourceAddress), CancellationToken.None);
             return Failed(IdentityErrorCodes.SessionRevocationFailed);
         }
 
@@ -116,7 +117,7 @@ public sealed class IssuePasswordReset(IUserRepository users, InvitationIssuer i
 
         var link = await issuer.IssueAsync(target, InvitationPurpose.PasswordReset, actor.Id, ct);
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.PasswordResetIssued,
-            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string> { ["expiresAt"] = link.ExpiresAt.ToString("O") }, sourceAddress), ct);
+            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string> { ["expiresAt"] = link.ExpiresAt.ToString("O") }, sourceAddress), CancellationToken.None);
         return new ReissueInvitationResult(link, null);
     }
 }

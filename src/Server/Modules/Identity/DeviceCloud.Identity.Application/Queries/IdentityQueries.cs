@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -54,6 +55,9 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
     {
         if (await grants.GetAsync(id, ct) is not { IsRevoked: false } grant) return null;
         if (await users.GetUntrackedAsync(grant.UserId, ct) is not { Status: UserStatus.Active } user) return null;
+        // A disabling of the client cut halfway leaves the grant alive: the client has to be able to act as an AI still.
+        if (!(await provider.ListClientsAsync(ct)).Any(c => c.ClientId.Value == grant.ClientId && c.DisabledAt is null
+                && c.AllowedScopes.Contains(McpResources.Scope))) return null;
 
         return new CurrentPrincipal(PrincipalType.User, user.Id.Value, user.Id.Value, UserManagementSupport.ToContracts(user.Role),
             new Contracts.TokenScope(grant.Scope.ScopeNodeIds, [.. grant.Scope.ScopeActions.Select(a => a.Value)]), null, SessionKind.OAuthClient)

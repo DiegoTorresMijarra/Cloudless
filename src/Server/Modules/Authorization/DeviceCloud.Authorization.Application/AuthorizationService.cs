@@ -13,7 +13,7 @@ namespace DeviceCloud.Authorization.Application;
 /// The definitive <see cref="IAuthorizationService"/> (ADR-0007, authorization.md 5.1, issue 0077). It only gathers the facts (Node location, path
 /// with its ACEs, groups, admin assignments, Token scope, DeviceRoots) and hands them to the pure <see cref="AccessEvaluator"/>. A denial is a result.
 /// </summary>
-public sealed class AuthorizationService(
+public sealed partial class AuthorizationService(
     IStorageQueries storage,
     IIdentityQueries identity,
     INodeAclRepository acls,

@@ -106,6 +106,13 @@ internal sealed class InMemoryAclRepository(AuthorizationWorld world) : INodeAcl
         return Task.FromResult(new AclSlice(nodes));
     }
 
+    public Task<AclSlice> GetPathAcesAsync(IReadOnlyList<Guid> path, CancellationToken ct)
+    {
+        SliceCalls++;
+        return Task.FromResult(new AclSlice(path.Where(id => world.Acls.TryGetValue(id, out var acl) && (acl.Cut || acl.Aces.Count > 0))
+            .Select(id => new PathNode(id, world.Acls[id].Cut, world.Acls[id].Aces.ToList())).ToList()));
+    }
+
     public Task<NodeAcl?> GetAsync(Guid node, CancellationToken ct) =>
         Task.FromResult<NodeAcl?>(world.Acls.TryGetValue(node, out var acl)
             ? NodeAcl.Rehydrate(node, world.Get(node).SpaceId, acl.Cut, world.AclVersions.GetValueOrDefault(node), acl.Aces)
@@ -168,7 +175,8 @@ internal sealed class InMemoryGroupRepository(AuthorizationWorld world) : IGroup
             .OrderBy(g => g.Id).Take(query.Page.Limit).ToList();
         return Task.FromResult(new Page<GroupSummary>(rows, null));
     }
-    public Task<IReadOnlyList<Guid>> ListMembersAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<Guid>> ListMembersAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>(world.Groups.TryGetValue(id, out var members) ? members.ToList() : []);
     public Task<UserGroup?> LockForUpdateAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
     public Task AddAsync(UserGroup group, CancellationToken ct) => throw new NotSupportedException();
     public Task UpdateAsync(UserGroup group, CancellationToken ct) => throw new NotSupportedException();

@@ -673,4 +673,83 @@ public abstract class AuthorizationServiceContractTests
 
         await Assert.ThrowsAsync<ArgumentException>(() => queries.AuthorizeManyAsync(Pwa("root"), "fly", [World.Nodes.First().Id], Ct));
     }
+
+    // ---- new readers of a destination (authorization.md 16.5, issue 0302) ----
+
+    private async Task<(string[] Users, bool Truncated)> NewReaders(string node, string destination, int max = 200)
+    {
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(await CreateAsync(World));
+        var result = await queries.GetNewReadersAsync(World[node], World[destination], max, default);
+        return (result.NewReaders.Select(r => r.UserName).Order(StringComparer.Ordinal).ToArray(), result.Truncated);
+    }
+
+    private void GrantRead(string path, params string[] users)
+    {
+        foreach (var user in users)
+            World.Grant(path, AcePrincipal.User(World.Named(user)), DomainActions.Read);
+    }
+
+    [Fact]
+    public async Task A_user_with_an_ACE_on_the_destination_is_a_new_reader()
+    {
+        GrantRead("Lucía/Docs", "pablo");
+
+        var (users, truncated) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs");
+
+        Assert.Equal(["pablo"], users);
+        Assert.False(truncated);
+    }
+
+    [Fact]
+    public async Task Groups_expand_to_their_members_and_the_owner_the_assigned_admin_the_superadmin_and_inactive_users_do_not_count()
+    {
+        World.User("gone", GlobalRole.User);
+        World.InactiveUsers.Add(World.Named("gone"));
+        var group = World.Group("lucia", "pablo", "admin", "root", "gone");
+        World.Grant("Lucía/Docs", AcePrincipal.Group(group), DomainActions.Read);
+        GrantRead("Lucía/Docs", "admin2");
+
+        var (users, _) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs");
+
+        Assert.Equal(["admin2", "pablo"], users);
+    }
+
+    [Fact]
+    public async Task Who_already_reads_the_Node_where_it_is_is_not_new_even_by_an_ACE_of_the_Node_itself()
+    {
+        GrantRead("Lucía/Docs", "pablo", "admin2");
+        GrantRead("Lucía/Fotos", "pablo");
+        GrantRead("Lucía/Fotos/2026", "admin2");
+
+        var (users, truncated) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs");
+
+        Assert.Empty(users);
+        Assert.False(truncated);
+    }
+
+    [Fact]
+    public async Task A_deny_on_the_destination_and_an_ACE_above_an_inheritance_cut_give_no_new_reader()
+    {
+        GrantRead("Lucía", "admin2");
+        World.Cut("Lucía/Docs");
+        World.Cut("Lucía/Fotos/2026");
+        World.Grant("Lucía/Docs", PabloAce, DomainActions.None, DomainActions.Read);
+        World.Folder("Lucía/Docs/Sub");
+        GrantRead("Lucía/Docs/Sub", "root");
+
+        var (users, _) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs/Sub");
+
+        Assert.Empty(users);
+    }
+
+    [Fact]
+    public async Task More_candidates_than_the_maximum_are_reported_as_truncated()
+    {
+        GrantRead("Lucía/Docs", "pablo", "admin2");
+
+        var (users, truncated) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs", max: 1);
+
+        Assert.Equal(["admin2"], users);
+        Assert.True(truncated);
+    }
 }

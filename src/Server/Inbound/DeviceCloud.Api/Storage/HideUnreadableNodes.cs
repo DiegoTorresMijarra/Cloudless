@@ -32,6 +32,9 @@ internal sealed class DeniedNodeTrackingAuthorizationService(IAuthorizationServi
     public Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
         ((IAuthorizationQueries)inner).GetEffectiveActionsAsync(principal, nodeId, ct);
 
+    public Task<NewReadersResult> GetNewReadersAsync(Guid nodeId, Guid destParentId, int maxCandidates, CancellationToken ct) =>
+        ((IAuthorizationQueries)inner).GetNewReadersAsync(nodeId, destParentId, maxCandidates, ct);
+
     public Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
         CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) =>
         ((IAuthorizationQueries)inner).AuthorizeManyAsync(principal, action, nodeIds, ct);

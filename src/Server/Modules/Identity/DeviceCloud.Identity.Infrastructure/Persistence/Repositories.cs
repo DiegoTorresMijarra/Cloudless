@@ -453,7 +453,8 @@ internal sealed class ClientGrantRepository(IdentityDbContext db) : IClientGrant
         await db.ClientGrants.Where(g => g.Id == id && g.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, now).SetProperty(g => g.RevokedByUserId, by), ct) == 1;
 
-    public Task MarkRevocationAuditedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
+    public Task MarkRevocationAuditedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct) =>
+        db.ClientGrants.Where(g => g.Id == id).ExecuteUpdateAsync(s => s.SetProperty(g => g.RevocationAuditedAt, now), ct);
 
     public async Task TouchLastUsedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct)
     {

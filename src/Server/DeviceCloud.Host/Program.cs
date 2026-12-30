@@ -38,6 +38,7 @@ catch (DataProtectionCertificateException e)
 }
 
 builder.AddAuditModule();
+builder.AddClientGrantMigration();
 builder.AddSettingsModule();
 builder.AddStorageModule();
 builder.AddBackupModule();

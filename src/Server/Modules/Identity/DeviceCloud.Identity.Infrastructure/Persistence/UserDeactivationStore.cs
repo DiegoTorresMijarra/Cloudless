@@ -32,7 +32,9 @@ internal sealed class UserDeactivationStore(IdentityDbContext db) : IUserDeactiv
         var clientGrants = await db.ClientGrants.Where(g => g.UserId == deactivated.Id && g.RevokedAt == null).Select(g => g.Id).ToListAsync(ct);
         if (clientGrants.Count > 0)
             await db.ClientGrants.Where(g => clientGrants.Contains(g.Id))
-                .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, at).SetProperty(g => g.RevokedByUserId, by), ct);
+                // The deactivation is what gets audited: a later revocation of one of these grants has nothing to replay.
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, at).SetProperty(g => g.RevokedByUserId, by)
+                    .SetProperty(g => g.RevocationAuditedAt, at), ct);
 
         await db.Invitations.Where(i => i.UserId == deactivated.Id && i.ConsumedAt == null && i.InvalidatedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.InvalidatedAt, at), ct);

@@ -65,9 +65,6 @@ public static class IdentityHostExtensions
             o.DataProtectionCertificatePath = builder.Configuration[CertificatePathKey] is { Length: > 0 } path ? path : DataProtectionCertificateLoader.DefaultPath;
             o.DataProtectionPreviousCertificatePaths = builder.Configuration.GetSection(PreviousCertificatePathsKey).Get<string[]>() ?? [];
         });
-        // After the oidc_* migrations: closes the third-party Sessions that have no grant (issue 0259).
-        if (applyMigrations)
-            builder.Services.AddHostedService<ClientGrantMigrationHostedService>();
         builder.Services.AddCurrentPrincipalAccessor();
         builder.Services.AddAuthentication(ApiAuthenticationScheme)
             .AddPolicyScheme(ApiAuthenticationScheme, "Device Cloud API", o =>
@@ -89,6 +86,17 @@ public static class IdentityHostExtensions
             });
         builder.Services.AddAuthorization();
         builder.Services.AddDeviceCloudRateLimiting();
+        return builder;
+    }
+
+    /// <summary>
+    /// <c>grant_migration</c> (issue 0259). Called after <c>AddAuditModule</c>: hosted services start in registration order, and it needs
+    /// the <c>oidc_*</c> migrations and the audit ones, because it writes an audit entry.
+    /// </summary>
+    public static WebApplicationBuilder AddClientGrantMigration(this WebApplicationBuilder builder)
+    {
+        if (builder.Services.Any(d => d.ServiceType == typeof(IIdentitySettings)) && builder.Configuration.GetValue(ApplyMigrationsKey, true))
+            builder.Services.AddHostedService<ClientGrantMigrationHostedService>();
         return builder;
     }
 

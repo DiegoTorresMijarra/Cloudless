@@ -15,20 +15,26 @@ public sealed class RevokeSessionsWithoutGrant(IIdentityProvider provider, IClie
         var sessions = await provider.ListSessionsAsync(
             new SessionQuery { Kinds = [SessionKind.OAuthClient], Status = SessionStatus.Active }, ct);
         var revoked = 0;
-        foreach (var session in sessions)
+        try
         {
-            if (await grants.GetActiveAsync(session.UserId, session.ClientId.Value, ct) is not null) continue;
-            if (await provider.RevokeSessionAsync(session.Id, ct)) revoked++;
+            foreach (var session in sessions)
+            {
+                if (await grants.GetActiveAsync(session.UserId, session.ClientId.Value, ct) is not null) continue;
+                if (await provider.RevokeSessionAsync(session.Id, ct)) revoked++;
+            }
         }
-
-        if (revoked > 0)
-            await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.System, IdentityAuditActions.SessionRevoked,
-                AuditOutcome.Succeeded, null, null,
-                new Dictionary<string, string>
-                {
-                    ["reason"] = "grant_migration",
-                    ["count"] = revoked.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                }, null), CancellationToken.None);
+        finally
+        {
+            // What was closed is audited even when the pass stops halfway: the next one no longer finds it.
+            if (revoked > 0)
+                await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.System, IdentityAuditActions.SessionRevoked,
+                    AuditOutcome.Succeeded, null, null,
+                    new Dictionary<string, string>
+                    {
+                        ["reason"] = "grant_migration",
+                        ["count"] = revoked.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    }, null), CancellationToken.None);
+        }
         return revoked;
     }
 }

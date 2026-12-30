@@ -15,7 +15,7 @@ internal static class ClientGrantAudit
 }
 
 /// <summary>
-/// Ends a grant and the Sessions of its user with its client. The grant goes first: from that instant no Session of the pair is accepted,
+/// Ends a grant and the Sessions opened under it. The grant goes first: from that instant none of its Sessions is accepted,
 /// whatever happens next. Running it again completes an interrupted revocation.
 /// </summary>
 public sealed class RevokeClientGrant(IClientGrantRepository grants, IIdentityProvider provider, IIdentityEventPublisher events, IAuditLog audit,
@@ -28,18 +28,20 @@ public sealed class RevokeClientGrant(IClientGrantRepository grants, IIdentityPr
             return false;
 
         var principal = AuditPrincipal.User(by.Value);
-        if (await grants.RevokeAsync(grant.Id, by, clock.GetUtcNow(), ct))
+        var revokedNow = await grants.RevokeAsync(grant.Id, by, clock.GetUtcNow(), ct);
+        // A revocation interrupted before it was audited and published is completed by the retry; a finished one is not repeated.
+        if (revokedNow || grant is { IsRevoked: true, RevocationAuditedAt: null })
         {
-            await ClientGrantAudit.RevokedAsync(audit, clock, principal, grant.Id, reason, sourceAddress, CancellationToken.None);
+            var author = grant.RevokedByUserId is { } first ? AuditPrincipal.User(first.Value) : principal;
+            await ClientGrantAudit.RevokedAsync(audit, clock, author, grant.Id, reason, sourceAddress, CancellationToken.None);
             await events.PublishAsync(new ClientGrantRevoked(grant.Id.Value, grant.UserId.Value, grant.ClientId), CancellationToken.None);
+            await grants.MarkRevocationAuditedAsync(grant.Id, clock.GetUtcNow(), CancellationToken.None);
         }
 
-        // A grant given again after this one keeps its Sessions.
-        if (await grants.GetActiveAsync(grant.UserId, grant.ClientId, CancellationToken.None) is not null)
-            return true;
-
-        var sessions = await provider.ListSessionsAsync(
-            new SessionQuery { UserId = grant.UserId, ClientId = new ClientId(grant.ClientId), Status = SessionStatus.Active }, CancellationToken.None);
+        // Only the Sessions opened under this grant: those of a grant given again afterwards are left alone.
+        var sessions = (await provider.ListSessionsAsync(
+                new SessionQuery { UserId = grant.UserId, ClientId = new ClientId(grant.ClientId), Status = SessionStatus.Active }, CancellationToken.None))
+            .Where(s => s.GrantId == grant.Id.Value);
         foreach (var session in sessions)
         {
             await provider.RevokeSessionAsync(session.Id, CancellationToken.None);

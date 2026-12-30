@@ -156,7 +156,7 @@ public sealed class UpdateToken(IUserRepository users, ITokenStore tokens, IAudi
             AuditOutcome.Succeeded, null, token.Id.Value, new Dictionary<string, string>
             {
                 ["requireOutOfBandApproval"] = token.RequireOutOfBandApproval ? "true" : "false",
-            }, sourceAddress), ct);
+            }, sourceAddress), CancellationToken.None);
         return new RevokeTokenResult(null);
     }
 }

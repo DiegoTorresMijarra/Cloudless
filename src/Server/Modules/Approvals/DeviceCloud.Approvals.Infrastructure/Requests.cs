@@ -11,10 +11,9 @@ using Microsoft.Extensions.Logging;
 
 namespace DeviceCloud.Approvals.Infrastructure;
 
-/// <summary>Identity does not expose the names of Tokens and clients yet: the use case then builds a generic label.</summary>
-internal sealed class NoRequesterLabels : IRequesterLabelSource
+internal sealed class IdentityRequesterLabels(IIdentityQueries identity) : IRequesterLabelSource
 {
-    public Task<string?> GetAsync(AiCredentialRef credential, CancellationToken ct) => Task.FromResult<string?>(null);
+    public Task<string?> GetAsync(AiCredentialRef credential, CancellationToken ct) => identity.GetAiCredentialLabelAsync(credential, ct);
 }
 
 /// <summary>Stops the start when two operations share a name.</summary>
@@ -57,7 +56,7 @@ public static class ApprovalsUseCases
     /// <summary>The use cases; they need the persistence of the module and the audit log.</summary>
     public static IServiceCollection AddApprovalsUseCases(this IServiceCollection services)
     {
-        services.TryAddScoped<IRequesterLabelSource, NoRequesterLabels>();
+        services.TryAddScoped<IRequesterLabelSource, IdentityRequesterLabels>();
         services.AddScoped<RequestApproval>();
         services.AddScoped<IApprovalsFacade, ApprovalsFacade>();
         services.AddScoped<Confirmations>();

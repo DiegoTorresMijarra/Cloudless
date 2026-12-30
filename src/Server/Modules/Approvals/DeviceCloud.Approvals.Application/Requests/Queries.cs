@@ -80,7 +80,7 @@ internal static class Reading
         request.Status == ApprovalStatus.Pending && request.IsExpired(now) ? ApprovalStatus.Expired : request.Status;
 
     public static ApprovalRequester Requester(ApprovalRequest request) =>
-        new(request.RequesterKind == RequesterKind.Token ? "token" : "clientGrant", request.RequesterLabel, request.ClientId);
+        new(request.RequesterKind == RequesterKind.Token ? "token" : "clientGrant", DisplayText.Clean(request.RequesterLabel), request.ClientId);
 
     public static async Task<ApprovalOwner> OwnerAsync(IIdentityQueries identity, Guid userId, CancellationToken ct) =>
         await identity.GetUserSummaryAsync(userId, ct) is { } user

@@ -51,6 +51,9 @@ public sealed class SpaceDeletionPersistenceTests(StorageDatabaseFixture fixture
     /// <summary>Every user is an active user with role User.</summary>
     private sealed class ActiveUsers : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) =>
             Task.FromResult<IdentityUserSummary?>(new IdentityUserSummary(userId, "user", "User", GlobalRole.User, IdentityUserStatus.Active, null));

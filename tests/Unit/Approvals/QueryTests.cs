@@ -26,9 +26,9 @@ public sealed class QueryTests
     private static CurrentPrincipal Pwa(Guid user, GlobalRole role = GlobalRole.User) =>
         new(PrincipalType.User, user, user, role, null, Guid.NewGuid(), SessionKind.Pwa);
 
-    private ApprovalRequest Add(Guid? owner = null, TimeSpan? age = null)
+    private ApprovalRequest Add(Guid? owner = null, TimeSpan? age = null, string label = "Asistente")
     {
-        var request = ApprovalRequest.Create(new NewApprovalRequest(owner ?? Ana, RequesterKind.Token, Guid.NewGuid(), "Asistente",
+        var request = ApprovalRequest.Create(new NewApprovalRequest(owner ?? Ana, RequesterKind.Token, Guid.NewGuid(), label,
             "test.noop", ApprovalFixtures.Json("""{"a":1}"""), ApprovalFixtures.Json($$"""[{"id":"{{NoopOperation.Node}}","version":1}]"""),
             [NoopOperation.Node], "Operación de prueba")
         { AiText = ApprovalFixtures.Json("""[{"label":"Motivo","value":"urgente"}]""") }, TimeSpan.FromHours(1),
@@ -61,6 +61,18 @@ public sealed class QueryTests
         Assert.All(list.Items, x => Assert.Equal(("pending", null, "token", "Asistente"), (x.Status, x.Owner, x.Requester.Kind, x.Requester.Label)));
         Assert.Equal(new ApprovalCounts(2, 0), count.Value);
         Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
+    public async Task The_stored_requester_name_is_cleaned_when_it_is_shown()
+    {
+        var request = Add(label: "Asis\u202Etente\r\nfalso\u200B");
+
+        var item = Assert.Single((await List(Pwa(Ana))).Value!.Items);
+        var detail = (await Get(Pwa(Ana), request.Id)).Value!;
+
+        Assert.Equal(("Asistente falso", "Asistente falso"), (item.Requester.Label, detail.Requester.Label));
+        Assert.Equal("Asis\u202Etente\r\nfalso\u200B", request.RequesterLabel);
     }
 
     [Theory]
@@ -202,6 +214,9 @@ public sealed class QueryTests
 
     private sealed class FakeIdentity : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct)
         {
             var name = userId == Ana ? "ana" : userId == Luis ? "luis" : "root";

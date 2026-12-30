@@ -178,6 +178,9 @@ public sealed class ExecutionEndpointTests(IdentityDatabaseFixture fixture) : IC
     /// <summary>Identity does not resolve AI grants yet: the credential of the test request is taken as alive.</summary>
     private sealed class AnyCredential(IIdentityQueries inner) : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            inner.GetAiCredentialLabelAsync(credential, ct);
+
         public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) =>
             Task.FromResult<CurrentPrincipal?>(new CurrentPrincipal(PrincipalType.Token, credential.Id, Guid.NewGuid(), GlobalRole.User,
                 null, null, null));

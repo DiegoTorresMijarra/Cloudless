@@ -41,6 +41,15 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
         };
     }
 
+    public async Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct)
+    {
+        if (credential.Type == AiCredentialType.Token) return (await tokens.FindByIdAsync(new TokenId(credential.Id), ct))?.Name;
+        if (credential.Type != AiCredentialType.ClientGrant || await grants.GetAsync(new ClientGrantId(credential.Id), ct) is not { } grant)
+            return null;
+
+        return (await provider.ListClientsAsync(ct)).FirstOrDefault(c => c.ClientId.Value == grant.ClientId)?.DisplayName;
+    }
+
     private async Task<CurrentPrincipal?> GrantPrincipalAsync(ClientGrantId id, CancellationToken ct)
     {
         if (await grants.GetAsync(id, ct) is not { IsRevoked: false } grant) return null;

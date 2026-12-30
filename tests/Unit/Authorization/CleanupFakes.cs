@@ -84,6 +84,9 @@ internal sealed class CleanupAssignments : IAdminAssignmentRepository
 
 internal sealed class CleanupIdentity(params IdentityUserSummary[] users) : IIdentityQueries
 {
+    public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Answers queued for a user, consumed one per read before falling back to the fixed users: simulates a role that changes between reads.</summary>
     public Dictionary<Guid, Queue<IdentityUserSummary?>> Script { get; } = [];

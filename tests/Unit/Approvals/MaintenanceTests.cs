@@ -277,6 +277,9 @@ public class MaintenanceTests
 
     private sealed class FakeIdentity : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public HashSet<AiCredentialRef> Invalid { get; } = [];
         public HashSet<AiCredentialRef> Failing { get; } = [];
 

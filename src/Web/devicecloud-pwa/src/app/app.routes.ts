@@ -3,9 +3,6 @@ import { adminGuard, authGuard, setupGuard, setupPageGuard, superadminGuard } fr
 import { DEV_ROUTES } from './dev/dev.routes';
 import { ShellState } from './shared/native/shell';
 
-/** Page of the administration that a later issue builds (0163-0168, 0038). */
-const pendingPage = () => import('./features/admin/pending-page').then((m) => m.PendingPage);
-
 /** Only in the Android app (pwa.md section 15.2). */
 const serverRoute = {
   path: 'setup/server',
@@ -62,6 +59,11 @@ export const routes: Routes = [
     path: 'invitation',
     title: $localize`Invitación · Device Cloud`,
     loadComponent: () => import('./features/invitation/invitation-page').then((m) => m.InvitationPage),
+  },
+  {
+    path: 'consent',
+    title: $localize`Autorizar una aplicación · Device Cloud`,
+    loadComponent: () => import('./features/consent/consent-page').then((m) => m.ConsentPage),
   },
   ...DEV_ROUTES,
   {
@@ -215,8 +217,8 @@ export const routes: Routes = [
             path: 'oauth-clients',
             title: $localize`Clientes OAuth · Device Cloud`,
             canActivate: [superadminGuard],
-            data: { heading: $localize`Clientes OAuth` },
-            loadComponent: pendingPage,
+            loadComponent: () =>
+              import('./features/admin/oauth-clients/oauth-clients-page').then((m) => m.OAuthClientsPage),
           },
           { path: '**', redirectTo: '' },
         ],

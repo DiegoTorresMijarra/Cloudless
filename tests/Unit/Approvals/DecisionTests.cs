@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DeviceCloud.Approvals.Application;
 using DeviceCloud.Approvals.Application.Ports;
 using DeviceCloud.Approvals.Application.Requests;
@@ -297,7 +298,7 @@ public sealed class DecisionTests
     {
         public List<(ApprovalRequest, CurrentPrincipal)> Calls { get; } = [];
 
-        public Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct)
+        public Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, JsonElement? shown, CancellationToken ct)
         {
             Assert.False(ct.CanBeCanceled);
             Calls.Add((request, approver));

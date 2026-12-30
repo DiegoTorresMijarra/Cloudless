@@ -58,7 +58,7 @@ internal sealed class FolderOperation(ApprovalProbe probe) : IApprovalOperation
 
 internal sealed class ProbeExecutor(ApprovalProbe probe) : IApprovalExecutor
 {
-    public Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct)
+    public Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, System.Text.Json.JsonElement? shown, CancellationToken ct)
     {
         probe.Executions.Enqueue((request.Id, request.Status, approver.UserId));
         return Task.FromResult(new ApprovalOutcome(ApprovalStatus.Succeeded));

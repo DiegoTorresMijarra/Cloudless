@@ -261,8 +261,27 @@ public class WriteInlineFileTests
         Assert.IsType<ApprovalExecution.Succeeded>(await WriteOp().ExecuteAsync(approver, parameters, default));
 
         Assert.Equal("Sustituir el contenido de «notas.txt»: la carpeta no guarda Versiones y el contenido actual se perderá", ok.Summary);
-        Assert.Contains("Se perderá 1 Versión anterior de «notas.txt»", view.GetProperty("warnings")[0].GetString());
+        Assert.Equal("La carpeta no guarda Versiones: se perderá el contenido actual de «notas.txt»", Assert.Single(view.GetProperty("warnings").EnumerateArray()).GetString());
         Assert.Equal(approver.PrincipalId, Assert.Single(await _versions.ListAsync(file.Id, default)).UploadedBy.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Without_versioning_write_and_restore_say_that_the_current_content_is_lost(bool restore)
+    {
+        var file = Notes(old: 1);
+        Policy(enabled: false);
+        IApprovalOperation operation = restore ? RestoreOp() : WriteOp();
+        var parameters = restore
+            ? Json(new { nodeId = file.Id.Value, versionId = (await Oldest(file)).Id.Value })
+            : await Staged("notas.txt", "nuevo", "new_version");
+
+        var ok = Assert.IsType<ApprovalPreparation.Ok>(await operation.PrepareAsync(Ai, parameters, default));
+        var warnings = (await operation.DescribeAsync(Person, parameters, default)).Content.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).ToList();
+
+        Assert.Contains("la carpeta no guarda Versiones y el contenido actual se perderá", ok.Summary);
+        Assert.Equal("La carpeta no guarda Versiones: se perderá el contenido actual de «notas.txt»", warnings[0]);
     }
 
     [Fact]

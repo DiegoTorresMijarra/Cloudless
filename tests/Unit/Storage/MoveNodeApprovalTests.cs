@@ -213,6 +213,55 @@ public class MoveNodeApprovalTests
         Assert.Contains(("write", _shared.Id.Value), _authorization.Checked);
     }
 
+    private async Task<ApprovalExecution> ApproveThenExecuteAsync(Action between)
+    {
+        IApprovalOperation sut = Sut();
+        var view = await sut.DescribeAsync(_lucia, Move(), default);
+        between();
+        return await sut.ExecuteShownAsync(_lucia, Move(), view.Shown, default);
+    }
+
+    [Theory]
+    [InlineData("readers")]
+    [InlineData("readers-unknown")]
+    [InlineData("versions")]
+    public async Task What_grew_since_it_was_shown_moves_nothing(string grown)
+    {
+        _readers.Add(1);
+        _versions.Nearest = node => node == _shared.Id ? VersioningPolicy.Create(true, 3, null) : null;
+        _versions.Candidates = 1;
+
+        var done = await ApproveThenExecuteAsync(() =>
+        {
+            if (grown == "readers")
+                _readers.Add(1);
+            else if (grown == "readers-unknown")
+                _readers.Truncated = true;
+            else
+                _versions.Candidates = 2;
+        });
+
+        Assert.Equal("approval_target_changed", Assert.IsType<ApprovalExecution.Failed>(done).Code);
+        Assert.Equal(_root.Id, _nodes.Nodes[_source.Id].ParentId);
+    }
+
+    [Fact]
+    public async Task With_fewer_readers_and_fewer_Versions_lost_than_shown_it_moves()
+    {
+        _readers.Add(2);
+        _versions.Nearest = node => node == _shared.Id ? VersioningPolicy.Create(true, 3, null) : null;
+        _versions.Candidates = 2;
+
+        var done = await ApproveThenExecuteAsync(() =>
+        {
+            _readers.Readers.RemoveAt(0);
+            _versions.Candidates = 1;
+        });
+
+        Assert.IsType<ApprovalExecution.Succeeded>(done);
+        Assert.Equal(_shared.Id, _nodes.Nodes[_source.Id].ParentId);
+    }
+
     [Fact]
     public async Task Cancelling_right_after_the_commit_still_succeeds_with_audit_and_events()
     {

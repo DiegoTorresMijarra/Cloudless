@@ -156,23 +156,10 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
         or AclErrors.AceAffectsSelf or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceNotFound or AclErrors.AclTooLarge;
 
     /// <summary>The whole path of the folder, eliding the parts the approver cannot read.</summary>
-    private async Task<string> PathOfAsync(CurrentPrincipal approver, Guid nodeId, CancellationToken ct)
-    {
-        var chain = (await storage.GetAncestorIdsAsync(nodeId, ct)).Reverse().ToList();
-        if (chain.Count == 0)
-            chain.Add(nodeId);
-        var names = await storage.GetNodeNamesAsync(chain, ct);
-        var parts = new List<string>();
-        foreach (var id in chain)
-        {
-            var readable = await authorization.AuthorizeAsync(approver, DeviceCloud.Authorization.Contracts.NodeActions.Read, id, ct) is AuthorizationDecision.Allowed;
-            var part = readable && names.TryGetValue(id, out var name) ? DisplayText.Clean(name) : "…";
-            if (part != "…" || parts.Count == 0 || parts[^1] != "…")
-                parts.Add(part);
-        }
-
-        return string.Join('/', parts);
-    }
+    private Task<string> PathOfAsync(CurrentPrincipal approver, Guid nodeId, CancellationToken ct) =>
+        TrimmedPath.OfNodeAsync(storage, nodeId,
+            async (id, token) => await authorization.AuthorizeAsync(approver, DeviceCloud.Authorization.Contracts.NodeActions.Read, id, token) is AuthorizationDecision.Allowed,
+            name => DisplayText.Clean(name), ct);
 
     private (Parameters? Request, string? Error) Parse(JsonElement parameters)
     {

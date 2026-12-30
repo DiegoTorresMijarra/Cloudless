@@ -15,4 +15,7 @@ public static class McpErrorCodes
     public const string Busy = "busy";
 
     public const string Timeout = "timeout";
+
+    /// <summary>A <c>requestState</c> that does not confirm this very call (mcp.md 5.2).</summary>
+    public const string ConfirmationInvalid = "confirmation_invalid";
 }

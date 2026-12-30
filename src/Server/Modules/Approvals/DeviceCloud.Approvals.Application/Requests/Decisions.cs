@@ -68,7 +68,7 @@ public sealed class ApproveRequest(
                 ["paramsHash"] = request.ParamsHash,
                 ["reauthenticated"] = sensitive ? "true" : "false",
             });
-        return new ApproveResult(Outcome: await executor.ExecuteAsync(request, approver, CancellationToken.None));
+        return new ApproveResult(Outcome: await executor.ExecuteAsync(request, approver, view.Shown, CancellationToken.None));
     }
 
     private static string Name(ReauthenticationFailure failure) => failure switch

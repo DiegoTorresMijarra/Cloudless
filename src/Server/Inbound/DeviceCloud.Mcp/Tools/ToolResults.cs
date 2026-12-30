@@ -81,6 +81,7 @@ public static class ToolResults
         McpErrorCodes.RateLimited => "Se ha superado un límite de uso. Vuelve a intentarlo más tarde.",
         McpErrorCodes.Busy => "El servicio está ocupado. Vuelve a intentarlo en unos segundos.",
         McpErrorCodes.Timeout => "La operación ha tardado demasiado. Vuelve a intentarlo.",
+        McpErrorCodes.ConfirmationInvalid => "La confirmación no es válida. Vuelve a pedir la acción.",
         DeniedCode => "No tienes permiso para esta acción sobre este elemento.",
         _ when code.EndsWith("_not_found", StringComparison.Ordinal) => "No existe el elemento indicado.",
         _ when code.EndsWith("_busy", StringComparison.Ordinal) => "El servicio está ocupado. Vuelve a intentarlo en unos segundos.",

@@ -141,6 +141,12 @@ public sealed class VersionManagement(
     internal async Task<bool> IsUnderDeviceRootAsync(Guid nodeId, CancellationToken ct) =>
         (await nodes.GetAncestorsAsync(new NodeId(nodeId), ct)).Any(a => a.Node.Kind == NodeKind.DeviceRoot);
 
+    /// <summary>Whether restoring replaces the current content for good (versioning off), read without locks. It authorizes nothing.</summary>
+    internal async Task<bool> ReplacesOnRestoreAsync(Guid nodeId, CancellationToken ct) =>
+        await nodes.GetAsync(new NodeId(nodeId), ct) is { } file
+        && !(await writer.EffectivePolicyAsync(file, ct)).Enabled
+        && (await versions.ListAsync(file.Id, ct)).Any(v => v.IsCurrent);
+
     /// <summary>The Versions that restoring would lose, read without locks. It authorizes nothing.</summary>
     internal async Task<IReadOnlyList<Guid>> LostByRestoreAsync(Guid nodeId, Guid versionId, CancellationToken ct)
     {

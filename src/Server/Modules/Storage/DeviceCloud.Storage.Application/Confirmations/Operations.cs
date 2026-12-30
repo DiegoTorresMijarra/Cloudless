@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Contracts;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -81,7 +82,7 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
             ["role"] = "target",
             ["kind"] = node.IsFile ? "file" : "folder",
             ["name"] = DisplayText.Clean(node.Name),
-            ["path"] = "/" + string.Join('/', node.Path.Select(p => DisplayText.Clean(p))),
+            ["path"] = TrimmedPath.Of(node.Path.Select(p => DisplayText.Clean(p))),
         };
         if (node.FileCount is { } files)
             seen["fileCount"] = files;

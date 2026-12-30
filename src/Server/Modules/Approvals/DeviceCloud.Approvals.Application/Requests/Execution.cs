@@ -23,7 +23,7 @@ public sealed class ApprovalExecutor(
     private const int SaveAttempts = 3;
 
 
-    public async Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct)
+    public async Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, JsonElement? shown, CancellationToken ct)
     {
         context.Set(AuditContextKeys.ApprovalId, request.Id.ToString());
         context.Set(AuditContextKeys.ApprovalOperation, request.Operation);
@@ -31,7 +31,7 @@ public sealed class ApprovalExecutor(
         context.Set(AuditContextKeys.RequesterId, request.RequesterCredentialId.ToString());
         try
         {
-            return await CloseAsync(request, approver, await RunAsync(request, approver));
+            return await CloseAsync(request, approver, await RunAsync(request, approver, shown));
         }
         finally
         {
@@ -42,12 +42,12 @@ public sealed class ApprovalExecutor(
         }
     }
 
-    private async Task<ApprovalExecution> RunAsync(ApprovalRequest request, CurrentPrincipal approver)
+    private async Task<ApprovalExecution> RunAsync(ApprovalRequest request, CurrentPrincipal approver, JsonElement? shown)
     {
         using var timeout = new CancellationTokenSource(settings.Current.ExecutionTimeout, time);
         try
         {
-            return await StepsAsync(request, approver, timeout.Token);
+            return await StepsAsync(request, approver, shown, timeout.Token);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
@@ -60,7 +60,7 @@ public sealed class ApprovalExecutor(
         }
     }
 
-    private async Task<ApprovalExecution> StepsAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct)
+    private async Task<ApprovalExecution> StepsAsync(ApprovalRequest request, CurrentPrincipal approver, JsonElement? shown, CancellationToken ct)
     {
         var credential = request.RequesterKind == RequesterKind.Token
             ? AiCredentialRef.Token(request.RequesterCredentialId)
@@ -78,7 +78,7 @@ public sealed class ApprovalExecutor(
             return new ApprovalExecution.Failed(TargetChanged) { HiddenFromRequester = operation.HidesTargetChange };
 
         ct.ThrowIfCancellationRequested();
-        return await operation.ExecuteAsync(approver, parameters, ct);
+        return await operation.ExecuteShownAsync(approver, parameters, shown, ct);
     }
 
     private async Task<ApprovalOutcome> CloseAsync(ApprovalRequest request, CurrentPrincipal approver, ApprovalExecution execution)

@@ -6,6 +6,7 @@ import { ApiError, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { TOKEN_ACTIONS, TokenApi, TokenKind, TokenSummary } from '../../shared/api/token-api';
 import { AuthService } from '../../core/auth/auth.service';
+import { samePerson } from '../../core/auth/same-person';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { FormError } from '../../shared/ui/form-error';
 import { TokenList } from '../../shared/tokens/token-list';
@@ -209,7 +210,7 @@ export class TokensPage {
       return;
     }
 
-    const asker = this.auth.user()?.id;
+    const stillThere = samePerson(this.auth);
     const result = await this.call(
       this.api.issue({
         name: value.name.trim(),
@@ -220,8 +221,7 @@ export class TokensPage {
         ...(value.kind === 'ai' ? { requireOutOfBandApproval: raw.requireOutOfBandApproval } : {}),
       }),
     );
-    // The secret is shown once, and only to who asked for it.
-    if (result === null || this.auth.user()?.id !== asker) return;
+    if (result === null || !stillThere()) return;
     const issued = result.value;
     await this.dialogs.showOneTimeLink({
       title: $localize`Token ${quoted(issued.name)}:name:`,

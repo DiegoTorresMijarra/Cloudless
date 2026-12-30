@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -28,19 +30,22 @@ internal static class ConsentEndpoints
             if (result.ErrorCode is { } code)
                 return Problem(StatusCodes.Status404NotFound, code);
             http.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(new { client = result.Client, scopes = result.Scopes });
+            return Results.Json(new { client = result.Client, scopes = result.Scopes, user = result.User, existingGrant = result.ExistingGrant },
+                OmitNulls);
         });
 
-        endpoints.MapPost("/api/auth/consent", async (ConsentAnswer answer, HttpContext http, IIdentityGrantService grants,
+        endpoints.MapPost("/api/auth/consent", async (ConsentAnswer? answer, HttpContext http, IIdentityGrantService grants,
             GrantConsent grant) =>
         {
             if (await SignedInAsync(http, grants) is not { } user)
                 return Results.Unauthorized();
-            if (!http.Request.Headers.ContainsKey(AntiforgeryHeader) || answer.Approve is not { } approve)
+            if (!http.Request.Headers.ContainsKey(AntiforgeryHeader) || answer?.Approve is not { } approve)
                 return Problem(StatusCodes.Status400BadRequest, IdentityErrorCodes.ConsentRequestInvalid);
-            var result = await grant.ExecuteAsync(user.UserId, user.SecurityStamp, answer.RequestId, approve, http.RequestAborted);
+            var scope = new ConsentScope(answer.ScopeNodeIds, answer.ScopeActions, answer.RequireOutOfBandApproval, answer.IfMatch);
+            var result = await grant.ExecuteAsync(user.UserId, user.SecurityStamp, answer.RequestId, approve, scope,
+                http.Connection.RemoteIpAddress?.ToString(), http.RequestAborted);
             if (result.ErrorCode is { } code)
-                return Problem(StatusCodes.Status400BadRequest, code);
+                return Problem(StatusOf(code), code, result.NodeId);
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(new { redirectUri = http.Request.PathBase + result.RedirectUri });
         });
@@ -62,8 +67,25 @@ internal static class ConsentEndpoints
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
     }
 
-    private static IResult Problem(int status, string code) =>
-        Results.Problem(statusCode: status, title: code, extensions: new Dictionary<string, object?> { ["code"] = code });
+    private static readonly JsonSerializerOptions OmitNulls =
+        new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
-    internal sealed record ConsentAnswer(string? RequestId, bool? Approve);
+    private static int StatusOf(string code) => code switch
+    {
+        IdentityErrorCodes.NodeNotFound => StatusCodes.Status404NotFound,
+        IdentityErrorCodes.NodeActionDenied => StatusCodes.Status403Forbidden,
+        IdentityErrorCodes.GrantVersionMismatch => StatusCodes.Status412PreconditionFailed,
+        _ => StatusCodes.Status400BadRequest,
+    };
+
+    private static IResult Problem(int status, string code, Guid? nodeId = null)
+    {
+        var extensions = new Dictionary<string, object?> { ["code"] = code };
+        if (nodeId is not null)
+            extensions["nodeId"] = nodeId;
+        return Results.Problem(statusCode: status, title: code, extensions: extensions);
+    }
+
+    internal sealed record ConsentAnswer(string? RequestId, bool? Approve, IReadOnlyList<string>? ScopeNodeIds = null,
+        IReadOnlyList<string>? ScopeActions = null, bool? RequireOutOfBandApproval = null, int? IfMatch = null);
 }

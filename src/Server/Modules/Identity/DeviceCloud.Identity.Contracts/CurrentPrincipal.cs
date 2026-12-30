@@ -44,6 +44,11 @@ public sealed record CurrentPrincipal(
 /// <summary>Names of the claims of the access tokens (identity.md 6.1). Shared by the issuer and the inbound adapters.</summary>
 public static class IdentityClaims
 {
+    public const string ClientId = "dc_client";
+    public const string GrantId = "dc_grant";
+    public const string RequireOutOfBandApproval = "dc_oob";
+    public const string CredentialExpiresAt = "dc_credential_expires";
+    public const string TokenKind = "dc_token_kind";
     public const string Subject = "sub";
     public const string Role = "dc_role";
     public const string Kind = "dc_kind";

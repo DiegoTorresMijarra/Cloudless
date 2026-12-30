@@ -81,7 +81,7 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
             ["role"] = "target",
             ["kind"] = node.IsFile ? "file" : "folder",
             ["name"] = DisplayText.Clean(node.Name),
-            ["path"] = "/" + string.Join('/', node.Path.Select(DisplayText.Clean)),
+            ["path"] = "/" + string.Join('/', node.Path.Select(p => DisplayText.Clean(p))),
         };
         if (node.FileCount is { } files)
             seen["fileCount"] = files;

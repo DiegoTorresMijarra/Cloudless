@@ -48,6 +48,9 @@ public sealed class Token
     public TokenPrefix Prefix { get; private set; }
     public SecretHash SecretHash { get; private set; }
     public TokenScope Scope { get; private set; } = null!;
+
+    /// <summary>A sensitive operation asked with this Token needs an approval given elsewhere (U3). Only meaningful for <c>ai</c>.</summary>
+    public bool RequireOutOfBandApproval { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset? LastUsedAt { get; private set; }
@@ -59,7 +62,8 @@ public sealed class Token
     /// <param name="expiresAt">Mandatory: null or not after <paramref name="now"/> is <c>expiration_required</c>.</param>
     /// <param name="maxLifetime"><c>ApiTokenMaxLifetime</c>; a later expiry is <c>expiration_too_long</c>.</param>
     public static Token Issue(TokenId id, UserId owner, TokenKind kind, string name, TokenPrefix prefix,
-        SecretHash secretHash, TokenScope scope, DateTimeOffset now, DateTimeOffset? expiresAt, TimeSpan maxLifetime)
+        SecretHash secretHash, TokenScope scope, DateTimeOffset now, DateTimeOffset? expiresAt, TimeSpan maxLifetime,
+        bool? requireOutOfBandApproval = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         var trimmed = name?.Trim();
@@ -74,8 +78,11 @@ public sealed class Token
         {
             Id = id, OwnerUserId = owner, Kind = kind, Name = trimmed, Prefix = prefix, SecretHash = secretHash,
             Scope = scope, CreatedAt = now, ExpiresAt = expiry,
+            RequireOutOfBandApproval = kind == TokenKind.Ai && (requireOutOfBandApproval ?? true),
         };
     }
+
+    public void SetRequireOutOfBandApproval(bool value) => RequireOutOfBandApproval = Kind == TokenKind.Ai && value;
 
     public bool IsRevoked => RevokedAt is not null;
 

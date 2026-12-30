@@ -121,7 +121,9 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         if (location is null) return (null, JobErrorCodes.NodeNotFound);
 
         var deviceShaped = new CurrentPrincipal(PrincipalType.Device, deviceId, principal.UserId, principal.Role, null, null, SessionKind.Device);
-        var nonInteractive = new CurrentPrincipal(PrincipalType.User, principal.UserId, principal.UserId, principal.Role, null, null, SessionKind.OAuthClient);
+        // An OAuthClient Session without a grant reaches nothing (authorization.md 16.1): the check is limited to the folder being asked about.
+        var folderOnly = new TokenScope([targetFolderId], [NodeActions.BackupManage, NodeActions.Write]);
+        var nonInteractive = new CurrentPrincipal(PrincipalType.User, principal.UserId, principal.UserId, principal.Role, folderOnly, null, SessionKind.OAuthClient);
 
         Guid? existing = null;
         var rootIds = await storage.ListDeviceRootIdsAsync(deviceId, ct);

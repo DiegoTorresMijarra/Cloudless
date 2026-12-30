@@ -22,6 +22,11 @@ public static class IdentityAuditActions
     public const string DeviceRevoked = "identity.device.revoked";
     public const string DeviceRelinkForced = "identity.device.relink_forced";
     public const string SessionRevoked = "identity.session.revoked";
+    public const string ClientGrantRevoked = "identity.client_grant.revoked";
+    public const string ClientGrantCreated = "identity.client_grant.created";
+    public const string ClientGrantUpdated = "identity.client_grant.updated";
+    public const string ConsentDenied = "identity.consent.denied";
+    public const string TokenUpdated = "identity.token.updated";
     public const string SessionReuseDetected = "identity.session.reuse_detected";
     public const string SessionRevocationFailed = "identity.session.revocation_failed";
     public const string TokenIssued = "identity.token.issued";

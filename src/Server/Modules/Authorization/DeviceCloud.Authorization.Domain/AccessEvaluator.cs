@@ -46,7 +46,10 @@ public sealed record EvaluationInput
 
 public enum AccessBasis { Owner, Superadmin, AdminAssignment, Acl }
 
-public enum AccessDenialReason { SensitiveActionNotAllowed, OutOfTokenScope, OutOfDeviceReach, NoAce, DeniedByAce, NotGrantedByAce }
+public enum AccessDenialReason { SensitiveActionNotAllowed, OutOfTokenScope,
+
+    /// <summary>Step 3.2 for an OAuthClient Session: the action or the Node is outside the grant (authorization.md 16.1).</summary>
+    OutOfClientGrant, OutOfDeviceReach, NoAce, DeniedByAce, NotGrantedByAce }
 
 public enum DecidedBy { None, Individual, Groups }
 
@@ -100,9 +103,12 @@ public static class AccessEvaluator
             return Denied(AccessDenialReason.SensitiveActionNotAllowed, EvaluationTrace.Empty);
         }
 
-        if (i.Principal == PrincipalKind.Token && ((i.TokenScopeActions & i.Action) == 0 || !i.InTokenScope))
+        // A Token and an OAuthClient Session are limited to their scope (the grant); without one, nothing is in it (fail closed).
+        var scoped = i.Principal == PrincipalKind.Token || i.Session == AccessSessionKind.OAuthClient;
+        if (scoped && ((i.TokenScopeActions & i.Action) == 0 || !i.InTokenScope))
         {
-            return Denied(AccessDenialReason.OutOfTokenScope, EvaluationTrace.Empty);
+            var reason = i.Principal == PrincipalKind.Token ? AccessDenialReason.OutOfTokenScope : AccessDenialReason.OutOfClientGrant;
+            return Denied(reason, EvaluationTrace.Empty);
         }
 
         if (i.Principal == PrincipalKind.User && i.Session == AccessSessionKind.Device && !i.InDeviceReach)

@@ -289,7 +289,9 @@ public sealed class AuthorizationPropertyTests(IdentityDatabaseFixture fixture) 
             case 0:
                 return new CurrentPrincipal(PrincipalType.User, user, user, role, null, Guid.NewGuid(), SessionKind.Pwa);
             case 1:
-                return new CurrentPrincipal(PrincipalType.User, user, user, role, null, Guid.NewGuid(), SessionKind.OAuthClient);
+                scopeNodes = q.ScopeNodes.Select(n => m.Ids[n % m.Count]).Distinct().ToArray();
+                return new CurrentPrincipal(PrincipalType.User, user, user, role,
+                    new TokenScope(scopeNodes, DomainActionsNames((DomainActions)q.ScopeMask)), Guid.NewGuid(), SessionKind.OAuthClient);
             case 2:
                 var device = q.Device < 2 ? m.DeviceIds[q.Device] : Guid.NewGuid();
                 return new CurrentPrincipal(PrincipalType.Device, device, user, role, null, Guid.NewGuid(), SessionKind.Device);
@@ -310,6 +312,7 @@ public sealed class AuthorizationPropertyTests(IdentityDatabaseFixture fixture) 
             path.Add(new PathNode(m.Ids[n], m.Cut[n], m.Aces[n].Values.Select(a => ToAce(m, a)).ToArray()));
 
         var isToken = q.Kind == 3;
+        var isScoped = isToken || q.Kind == 1;
         var scope = (DomainActions)q.ScopeMask;
         var scopeIndexes = q.ScopeNodes.Select(n => n % m.Count).Distinct().ToList();
         var deviceRoots = Enumerable.Range(0, m.Count).Where(n => q.Device < 2 && m.DeviceOf[n] == q.Device).ToList();
@@ -322,8 +325,8 @@ public sealed class AuthorizationPropertyTests(IdentityDatabaseFixture fixture) 
             UserId = m.Users[q.User],
             Role = m.Roles[q.User],
             Action = action,
-            TokenScopeActions = isToken ? scope : DomainActions.None,
-            InTokenScope = isToken && scopeIndexes.Any(r => m.InSubtree(node, r)),
+            TokenScopeActions = isScoped ? scope : DomainActions.None,
+            InTokenScope = isScoped && scopeIndexes.Any(r => m.InSubtree(node, r)),
             InDeviceReach = q.Kind == 2 && deviceRoots.Any(r => m.InSubtree(node, r)),
             OwnerUserId = m.Users[0],
             AssignedToSpace = adminIndex is 0 or 1 && m.Assign[2 * adminIndex],
@@ -346,6 +349,9 @@ public sealed class AuthorizationPropertyTests(IdentityDatabaseFixture fixture) 
 
         if (i.Principal == PrincipalKind.Token && ((i.TokenScopeActions & action) == 0 || !i.InTokenScope))
             return "D:OutOfTokenScope";
+
+        if (i.Principal == PrincipalKind.User && i.Session == AccessSessionKind.OAuthClient && ((i.TokenScopeActions & action) == 0 || !i.InTokenScope))
+            return "D:OutOfClientGrant";
 
         if (i.Principal == PrincipalKind.User && i.Session == AccessSessionKind.Device && !i.InDeviceReach)
             return "D:OutOfDeviceReach";

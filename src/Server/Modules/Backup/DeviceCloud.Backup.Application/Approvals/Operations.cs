@@ -86,15 +86,15 @@ internal static class JobApprovals
     /// <summary>For the summary, which the AI can read: only over the paths it wrote itself.</summary>
     public static string SummaryWarnings(IEnumerable<SourceInput> written) => string.Concat(Warnings(written.Select(s => s.ClientPath)).Select(w => ". " + w));
 
-    public static string PathText(string path) => DisplayText.CleanUpTo(path);
+    public static string PathText(string path) => DisplayText.Clean(path, int.MaxValue);
 
-    public static string ScheduleText(ScheduleInput s) => DisplayText.CleanUpTo(
+    public static string ScheduleText(ScheduleInput s) => DisplayText.Clean(
         (s.Kind == "cron" ? $"cron {s.Cron}" : $"cada {s.IntervalMinutes} minutos") + $" ({s.TimeZone})"
-        + (s.WifiOnly ? ", solo con wifi" : "") + (s.ChargingOnly ? ", solo cargando" : ""));
+        + (s.WifiOnly ? ", solo con wifi" : "") + (s.ChargingOnly ? ", solo cargando" : ""), int.MaxValue);
 
-    public static string FiltersText(FiltersInput? f) => f is null ? "sin filtros" : DisplayText.CleanUpTo(
+    public static string FiltersText(FiltersInput? f) => f is null ? "sin filtros" : DisplayText.Clean(
         $"incluir [{string.Join(", ", f.Include ?? [])}], excluir [{string.Join(", ", f.Exclude ?? [])}], tamaño máximo {f.MaxFileSizeBytes?.ToString() ?? "sin límite"}"
-        + (f.ExcludeHidden ? ", sin ocultos" : ""));
+        + (f.ExcludeHidden ? ", sin ocultos" : ""), int.MaxValue);
 
     public static string DeleteModeText(string mode) => mode == "propagate" ? "se propagan (propagate)" : "se conservan (keep)";
 

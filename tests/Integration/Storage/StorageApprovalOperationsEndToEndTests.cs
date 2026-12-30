@@ -2,6 +2,7 @@ using System.Net;
 using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Audit.Infrastructure.Persistence;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Integration.Tests.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,8 @@ public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixtu
         await using var scope = w.Host.Factory.Services.CreateAsyncScope();
         var entry = Assert.Single(await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
             .Where(e => e.Action == "storage.node.trashed").ToListAsync());
+        // The approver, not the AI credential that asked, which acts for the same user.
+        Assert.Equal(("user", (Guid?)w.User), (entry.PrincipalType.ToLowerInvariant(), entry.PrincipalId));
         Assert.Equal(w.User, entry.PrincipalUserId);
         Assert.Contains(request.Id.ToString(), System.Text.Json.JsonSerializer.Serialize(entry.DetailsJson));
     }
@@ -55,6 +58,45 @@ public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixtu
         Assert.Equal("failed", stored.GetProperty("status").GetString());
         Assert.Contains("approval_target_changed", stored.GetRawText());
         Assert.Equal("active", await StateAsync(w));
+    }
+
+    [Fact]
+    public async Task Approving_writes_the_file_as_the_approver_and_the_audit_carries_the_approval()
+    {
+        await using var w = await WorldAsync("Notas");
+        ApprovalSummary request;
+        await using (var scope = w.Host.Factory.Services.CreateAsyncScope())
+        {
+            var ai = await AiAsync(w, ["read", "write"]);
+            var stored = await scope.ServiceProvider.GetRequiredService<WriteInlineFile>().StoreAsync(ai,
+                new InlineWriteRequest(w.Folder, "resumen.md", DeviceCloud.Storage.Contracts.NamePolicy.FailIfExists),
+                "hola"u8.ToArray(), null, CancellationToken.None);
+            var result = await scope.ServiceProvider.GetRequiredService<IApprovalsFacade>().RequestAsync(ai, "storage.write_inline_file",
+                System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    parentId = w.Folder,
+                    name = "resumen.md",
+                    onConflict = "fail",
+                    sha256 = stored.Sha256,
+                    size = stored.Size,
+                }), null, CancellationToken.None);
+            request = Assert.IsType<RequestApprovalResult.Created>(result).Approval;
+        }
+
+        var detail = await DetailAsync(w, request.Id);
+        var response = await ApproveAsync(w, request.Id, detail);
+
+        Assert.Equal("hola", detail.GetProperty("view").GetProperty("content").GetProperty("preview").GetString());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var done = await DetailAsync(w, request.Id);
+        Assert.True(done.GetProperty("status").GetString() == "succeeded", done.GetRawText());
+        await using var reads = w.Host.Factory.Services.CreateAsyncScope();
+        var entry = Assert.Single(await reads.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
+            .Where(e => e.Action == "storage.version.created").ToListAsync());
+        Assert.Equal(("user", (Guid?)w.User), (entry.PrincipalType.ToLowerInvariant(), entry.PrincipalId));
+        var details = System.Text.Json.JsonSerializer.Serialize(entry.DetailsJson);
+        Assert.Contains(request.Id.ToString(), details);
+        Assert.DoesNotContain("hola", details);
     }
 
     private sealed record World(OidcTestHost Host, string Bearer, Guid Folder, Guid Root, Guid User) : IAsyncDisposable
@@ -87,16 +129,21 @@ public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixtu
     private static async Task<ApprovalSummary> RequestTrashAsync(World w)
     {
         await using var scope = w.Host.Factory.Services.CreateAsyncScope();
-        // The executor loads the principal of the requester again: the token has to exist.
-        var issued = await SendAsync(w.Host, HttpMethod.Post, "/api/tokens",
-            new { name = "asistente", kind = "ai", scopeNodeIds = new[] { w.Root }, scopeActions = new[] { "read", "delete" }, expiresAt = DateTimeOffset.UtcNow.AddDays(30) }, w.Bearer);
-        Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
-        var token = (await JsonAsync(issued)).GetProperty("id").GetGuid();
-        var ai = new CurrentPrincipal(PrincipalType.Token, token, w.User, GlobalRole.User,
-            new TokenScope([w.Root], ["read", "delete"]), null, null) { TokenKind = TokenCredentialKind.Ai };
+        var ai = await AiAsync(w, ["read", "delete"]);
         var result = await scope.ServiceProvider.GetRequiredService<IApprovalsFacade>().RequestAsync(ai, "storage.trash_node",
             System.Text.Json.JsonSerializer.SerializeToElement(new { nodeId = w.Folder }), null, CancellationToken.None);
         return Assert.IsType<RequestApprovalResult.Created>(result).Approval;
+    }
+
+    /// <summary>The executor loads the principal of the requester again: the token has to exist.</summary>
+    private static async Task<CurrentPrincipal> AiAsync(World w, string[] actions)
+    {
+        var issued = await SendAsync(w.Host, HttpMethod.Post, "/api/tokens",
+            new { name = "asistente", kind = "ai", scopeNodeIds = new[] { w.Root }, scopeActions = actions, expiresAt = DateTimeOffset.UtcNow.AddDays(30) }, w.Bearer);
+        Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
+        var token = (await JsonAsync(issued)).GetProperty("id").GetGuid();
+        return new CurrentPrincipal(PrincipalType.Token, token, w.User, GlobalRole.User,
+            new TokenScope([w.Root], actions), null, null) { TokenKind = TokenCredentialKind.Ai };
     }
 
     private static async Task<System.Text.Json.JsonElement> DetailAsync(World w, Guid id) =>

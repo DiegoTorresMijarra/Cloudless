@@ -65,7 +65,7 @@ public sealed class RegisterOAuthClient(IIdentityProvider provider, CheckGlobalR
             return new(error, null);
 
         var registered = await provider.RegisterClientAsync(new OAuthClientRegistration(client.DisplayName,
-            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes, client.RequireConsent), ct);
+            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes, client.RequireConsent, actor.UserId), ct);
         await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientRegistered, registered.ClientId, sourceAddress, ct);
         return new(null, registered.ClientId.Value);
     }
@@ -119,7 +119,8 @@ public sealed class UpdateOAuthClient(IIdentityProvider provider, CheckGlobalRol
 /// Disabling is final: it revokes every Session of the client and admits no new authorization. Disabling again completes an interrupted
 /// disabling: it revokes what is left and records the disabling if it was never recorded.
 /// </summary>
-public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
+public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock,
+    IClientGrantRepository grants, IIdentityEventPublisher events)
 {
     public async Task<string?> ExecuteAsync(CurrentPrincipal actor, string clientId, string? sourceAddress, CancellationToken ct)
     {
@@ -132,8 +133,21 @@ public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRo
 
         var sessions = await provider.ListSessionsAsync(new SessionQuery { ClientId = client.ClientId, Status = SessionStatus.Active }, ct);
         await provider.DisableClientAsync(client.ClientId, ct);
+
+        // Listed after the mark, so that a grant consented while disabling is revoked too. A retry finds the ones left.
+        var clientIdValue = client.ClientId.Value;
+        foreach (var grant in await grants.ListActiveByClientAsync(clientIdValue, CancellationToken.None))
+        {
+            if (!await grants.RevokeAsync(grant.Id, new UserId(actor.UserId), clock.GetUtcNow(), CancellationToken.None))
+                continue;
+            await ClientGrantAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), grant.Id, "client_disabled", sourceAddress,
+                CancellationToken.None);
+            await events.PublishAsync(new ClientGrantRevoked(grant.Id.Value, grant.UserId.Value, clientIdValue), CancellationToken.None);
+        }
+
         if (!client.DisableAudited)
         {
+            await events.PublishAsync(new OAuthClientDisabled(clientIdValue), CancellationToken.None);
             await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientDisabled, client.ClientId,
                 sourceAddress, CancellationToken.None);
             await provider.MarkDisableAuditedAsync(client.ClientId, CancellationToken.None);

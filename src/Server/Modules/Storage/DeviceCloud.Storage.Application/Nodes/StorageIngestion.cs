@@ -16,7 +16,7 @@ namespace DeviceCloud.Storage.Application.Nodes;
 /// transaction that holds a single node lock (<c>FOR SHARE</c> on the parent), so it can never cross with a subtree operation that locks by
 /// <c>Id</c> (storage.md 6.14, N2). A folder created before a later segment fails stays: the call is idempotent and the retry continues.
 /// </summary>
-public sealed class StorageIngestion(
+public sealed partial class StorageIngestion(
     INodeRepository nodes,
     NodeUseCases useCases,
     NodeTrash trash,
@@ -133,7 +133,10 @@ public sealed class StorageIngestion(
 
     private sealed record Commit(CurrentPrincipal Principal, DecisionBasis? ParentBasis, NodeId ParentId, NodeName Name, BlobHash Hash, long Size,
         DateTimeOffset SourceMTime, PrincipalRef By, DeviceId? Device, Guid? ReservationId, long Share, NamePolicy NamePolicy, bool MakeCurrent,
-        string? IdempotencyKey);
+        string? IdempotencyKey)
+    {
+        public Action<LockedCommit>? Check { get; init; }
+    }
 
     private sealed record Committed(Node File, bool FileCreated, FileVersion Stored, FileVersion? Replaced, WrittenVersion Written);
 
@@ -143,7 +146,12 @@ public sealed class StorageIngestion(
             ? new CommitVersionResult.Created(v.VersionId.Value, v.NodeId.Value, makeCurrent || v.IsCurrent, v.FileName)
             : null;
 
-    public async Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct)
+    public Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct) =>
+        CommitGuardedAsync(principal, request, null, ct);
+
+    /// <summary><see cref="CommitVersionAsync"/> with a last check under the locks: what it throws rolls the commit back and reaches the caller.</summary>
+    private async Task<CommitVersionResult> CommitGuardedAsync(CurrentPrincipal principal, CommitVersionRequest request, Action<LockedCommit>? check,
+        CancellationToken ct)
     {
         // A repeated commit answers what the first one did, before any check of the present state (ingest.md I2).
         if (request.IdempotencyKey is { } key && await FindCommittedVersionAsync(key, request.MakeCurrent, ct) is { } repeated)
@@ -171,7 +179,7 @@ public sealed class StorageIngestion(
 
         var commit = new Commit(principal, access.Basis, parentId, name, hash, request.Size, request.SourceMTime,
             NodeAccessGuard.ToPrincipalRef(principal), request.DeviceId is { } d ? new DeviceId(d) : null,
-            request.QuotaReservationId, request.ReservedShareBytes, request.NamePolicy, request.MakeCurrent, request.IdempotencyKey);
+            request.QuotaReservationId, request.ReservedShareBytes, request.NamePolicy, request.MakeCurrent, request.IdempotencyKey) { Check = check };
         Committed committed;
         try
         {
@@ -287,6 +295,12 @@ public sealed class StorageIngestion(
         var policy = await writer.EffectivePolicyAsync(file, ct);
         var incoming = new FileVersion(FileVersionId.New(), file.Id, hash, size, sourceMTime, now, by, device, IdempotencyKey: idempotencyKey);
         var admission = VersionHistory.Admit(existing, incoming, policy.Enabled, now, makeCurrent);
+        if (commit.Check is { } check)
+        {
+            var chain = (await nodes.GetAncestorsAsync(parent.Id, ct)).Select(a => a.Node).ToList();
+            check(new LockedCommit(file, fileCreated, chain.Any(n => n.Kind == NodeKind.DeviceRoot), existing, admission,
+                VersionLoss.Of(existing, admission, policy, now)));
+        }
 
         // 4. Blobs in hash order (the new one and, with a replacement, the old one).
         var blob = await writer.LockBlobsAsync(hash, admission.Replaced, ct);

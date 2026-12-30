@@ -51,7 +51,7 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
             if (!Guid.TryParse(row.Subject, out var userId) || row.ClientId is null)
                 continue; // not a Session of this product
 
-            var (kind, device) = ReadProperties(row.Properties, row.ClientId);
+            var (kind, device, grant) = ReadProperties(row.Properties, row.ClientId);
             if (query.Kinds is { } kinds && !kinds.Contains(kind))
                 continue;
             if (query.DeviceId is { } wanted && device != wanted)
@@ -63,6 +63,7 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
                 row.Status == Statuses.Valid ? SessionStatus.Active : SessionStatus.Revoked, null)
             {
                 Scopes = row.Scopes is null ? [] : JsonSerializer.Deserialize<string[]>(row.Scopes) ?? [],
+                GrantId = grant,
             });
         }
         return sessions;
@@ -109,6 +110,8 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
         ThirdPartyClients.Apply(descriptor, registration.RedirectUris, registration.AllowedScopes);
         descriptor.Properties[FirstPartyClients.KindProperty] = ThirdPartyClients.Value(ThirdPartyClients.KindThirdParty);
         descriptor.Properties[ThirdPartyClients.CreatedAtProperty] = ThirdPartyClients.Value(clock.GetUtcNow());
+        if (registration.CreatedByUserId is { } createdBy)
+            descriptor.Properties[ThirdPartyClients.CreatedByProperty] = JsonSerializer.SerializeToElement(createdBy);
         var application = await applications.CreateAsync(descriptor, ct);
         return (await DescribeAsync(application, ct))!;
     }
@@ -202,6 +205,7 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
             Date(descriptor, ThirdPartyClients.DisabledAtProperty))
         {
             DisableAudited = descriptor.Properties.ContainsKey(ThirdPartyClients.DisableAuditedProperty),
+            CreatedByUserId = descriptor.Properties.TryGetValue(ThirdPartyClients.CreatedByProperty, out var by) ? by.GetGuid() : null,
         };
     }
 
@@ -222,17 +226,20 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
             .ToDictionary(n => n.Session, n => new DateTimeOffset(DateTime.SpecifyKind(n.At!.Value, DateTimeKind.Utc)));
     }
 
-    private static (SessionKind Kind, DeviceId? Device) ReadProperties(string? properties, string clientId)
+    private static (SessionKind Kind, DeviceId? Device, Guid? Grant) ReadProperties(string? properties, string clientId)
     {
         var fallback = clientId is FirstPartyClients.Pwa or FirstPartyClients.Android ? SessionKind.Pwa : clientId == FirstPartyClients.Agent ? SessionKind.Device : SessionKind.OAuthClient;
         if (string.IsNullOrEmpty(properties))
-            return (fallback, null);
+            return (fallback, null, null);
 
         using var document = JsonDocument.Parse(properties);
         var kind = document.RootElement.TryGetProperty(SessionClaims.KindProperty, out var k) ? SessionClaims.ParseKind(k.GetString()) : null;
         DeviceId? device = document.RootElement.TryGetProperty(SessionClaims.DeviceProperty, out var d) && Guid.TryParse(d.GetString(), out var id)
             ? new DeviceId(id)
             : null;
-        return (kind ?? fallback, device);
+        Guid? grant = document.RootElement.TryGetProperty(SessionClaims.GrantProperty, out var g) && Guid.TryParse(g.GetString(), out var grantId)
+            ? grantId
+            : null;
+        return (kind ?? fallback, device, grant);
     }
 }

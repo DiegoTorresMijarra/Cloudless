@@ -28,6 +28,7 @@ public static class IdentityErrorCodes
     public const string DeviceNotRelinkRequired = "device_not_relink_required";
     public const string ForbiddenScopeAction = "forbidden_scope_action";
     public const string InvalidScope = "invalid_scope";
+    public const string GrantScopeRequired = "grant_scope_required";
     public const string NodeActionDenied = "node_action_denied";
     public const string ExpirationRequired = "expiration_required";
     public const string ExpirationTooLong = "expiration_too_long";
@@ -40,6 +41,8 @@ public static class IdentityErrorCodes
     public const string ClientNotFound = "client_not_found";
     public const string ClientIsFirstParty = "client_is_first_party";
     public const string ConsentRequestInvalid = "consent_request_invalid";
+    public const string NodeNotFound = "node_not_found";
+    public const string GrantVersionMismatch = "grant_version_mismatch";
     public const string UsernameTaken = "username_taken";
     public const string SetupAlreadyCompleted = "setup_already_completed";
     public const string InstallationCodeInvalid = "installation_code_invalid";

@@ -42,7 +42,8 @@ public sealed class TokenUseCaseTests
         public Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Id == id));
         public Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Prefix == prefix));
         public Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct) => throw new NotSupportedException();
-        public Task UpdateAsync(Token token, CancellationToken ct) { Updates++; return Task.CompletedTask; }
+        public Action? Updated { get; set; }
+        public Task UpdateAsync(Token token, CancellationToken ct) { Updates++; Updated?.Invoke(); return Task.CompletedTask; }
         public Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -95,9 +96,53 @@ public sealed class TokenUseCaseTests
 
     private async Task<string> IssuedSecret(string kind = "api_key") => (await Issue(kind)).Token!.Secret;
 
+    // Escenarios: aprobación fuera de banda por defecto y desactivarla (issue 0259)
+    private Task<RevokeTokenResult> Update(Guid token, bool value, Guid? actor = null) =>
+        new UpdateToken(_users, _tokens, _audit, _clock).ExecuteAsync(actor ?? _diego.Id.Value, token, value, "192.0.2.7", CancellationToken.None);
+
+    [Theory]
+    [InlineData("ai", true)]
+    [InlineData("api_key", false)]
+    public async Task Only_an_ai_Token_asks_for_out_of_band_approval_by_default(string kind, bool expected)
+    {
+        await Issue(kind);
+
+        Assert.Equal(expected, _tokens.Stored.Single().RequireOutOfBandApproval);
+    }
+
+    [Fact]
+    public async Task The_owner_switches_out_of_band_approval_off_and_it_is_audited()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+
+        Assert.Null((await Update(token.Id.Value, false)).ErrorCode);
+
+        Assert.False(token.RequireOutOfBandApproval);
+        Assert.Equal(1, _tokens.Updates);
+        var record = Assert.Single(_audit.Records, r => r.Action == "identity.token.updated");
+        Assert.Equal((token.Id.Value, AuditOutcome.Succeeded, "false"),
+            (record.TargetId!.Value, record.Outcome, record.Details["requireOutOfBandApproval"]));
+    }
+
+    [Fact]
+    public async Task The_Token_of_somebody_else_is_token_not_found_and_the_denial_is_audited()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+        var ana = Add("ana", GlobalRole.Superadmin);
+
+        Assert.Equal("token_not_found", (await Update(token.Id.Value, false, ana.Id.Value)).ErrorCode);
+
+        Assert.True(token.RequireOutOfBandApproval);
+        Assert.Equal(0, _tokens.Updates);
+        var record = Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.AccessDenied);
+        Assert.Equal(AuditOutcome.Denied, record.Outcome);
+    }
+
     // Escenario: principal actual de una credencial de IA (issue 0259)
     private Task<CurrentPrincipal?> AiPrincipal(AiCredentialRef credential) =>
-        new DeviceCloud.Identity.Application.Queries.IdentityQueries(_users, null!, null!, null!, _tokens, _clock)
+        new DeviceCloud.Identity.Application.Queries.IdentityQueries(_users, null!, null!, null!, _tokens, _clock, new FakeClientGrants())
             .GetAiCredentialPrincipalAsync(credential, CancellationToken.None);
 
     [Fact]
@@ -464,5 +509,25 @@ public sealed class TokenUseCaseTests
 
         Assert.Equal(2, counted);
         Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
+    public async Task A_request_cancelled_after_the_token_was_saved_still_audits_the_change()
+    {
+        var token = Assert.Single((await IssueAndList("ai")));
+        using var request = new CancellationTokenSource();
+        _tokens.Updated = request.Cancel;
+
+        var result = await new UpdateToken(_users, _tokens, _audit, _clock)
+            .ExecuteAsync(_diego.Id.Value, token.Id.Value, false, "192.0.2.7", request.Token);
+
+        Assert.Null(result.ErrorCode);
+        Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.TokenUpdated);
+    }
+
+    private async Task<IReadOnlyList<Token>> IssueAndList(string kind)
+    {
+        await Issue(kind);
+        return _tokens.Stored;
     }
 }

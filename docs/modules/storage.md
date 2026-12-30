@@ -1039,6 +1039,8 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 | `PUT /api/admin/users/{id}/quota` | `{quotaBytes}` | `204` | `400 invalid_quota`, `403 user_not_manageable`, `404` |
 | `POST /api/admin/users/{id}/spaces/reassign` | `{toUserId}` | `200 {reassignedSpaceIds}` | `400 invalid_target`, `403 user_not_manageable`, `403 cannot_take_ownership`, `403 owner_change_requires_superadmin`, `403 space_not_manageable` (E3, 0081; para un admin, las reglas del destino antes que `target_not_active` y que `space_not_manageable`), `404 user_not_found`, `409 user_not_deactivated`, `409 target_not_active`, `409 same_user`, `409 space_owner_changed` |
 
+**`GET /api/me/storage` con una credencial con alcance** ([Q152](../research/05-preguntas-resueltas.md#q152)). Los totales (`usedBytes`, `quotaBytes`, `percent`, `reservedBytes`) son siempre los del usuario. Con un Token de cualquier tipo o una Sesión `OAuthClient`, `spaces` solo lista los Espacios propios cuya raíz puede leer (la misma regla que `GET /api/spaces`); una Sesión `OAuthClient` sin concesión no ve ninguno. Se decide por tipo de principal y de Sesión, no por la presencia de un alcance, y todo lo que no sea la Sesión `Pwa` del usuario se filtra. Las raíces se autorizan en bloque (`IAuthorizationQueries.AuthorizeManyAsync`); filtrar no es un acceso denegado: no se audita `storage.access.denied` ni `storage.superadmin.access`. La Sesión `Pwa` y `GET /api/admin/users/{id}/storage` no cambian.
+
 `409 space_owner_changed` (E3): `PUT …/owner`, `DELETE /api/spaces/{id}` y `…/spaces/reassign` escriben de forma condicional sobre el propietario leído al empezar; si cambió entre medias, responden `409` sin aplicar nada, aunque la autorización no dependiera del propietario (authorization.md §7.6).
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
@@ -1358,6 +1360,33 @@ Reglas **(decisiones locales)**:
 - **Contenido de una escritura pendiente de aprobación** (N9): la operación aprobable guarda el contenido con `StoreBlob` al pedirla y solo lleva `{sha256, size}` en los parámetros; `ExecuteAsync` llama a `WriteInlineFile` con `contentSha256` (si el Blob ya no está, `Failed(blob_unavailable)`). La gracia del GC (§6.9, 7 días) protege el Blob sin referencias mientras la solicitud vive (1 h). El autor de la Versión es el principal (Token o usuario con cliente). Se audita `storage.version.created` como cualquier alta.
 - **Operaciones aprobables de Storage** ([approvals.md §3.2](approvals.md#32-operaciones-aprobables)), en `Storage.Application`: `storage.trash_node` (`TrashNode`), `storage.delete_version` (`DeleteVersion` con `confirm: true`), `storage.purge_trashed_node` (`PurgeTrashedNode` con `confirm: true`), `storage.write_inline_file` (`WriteInlineFile` con `confirm: true` y el contenido por `contentSha256`, N9), `storage.restore_version` (`RestoreVersion` tras `PreviewRestoreVersion`, U2) y `storage.move_node` (`MoveNode`, U5) **(decisión local)**. El texto libre de la IA (nombre de un fichero nuevo, nombre nuevo de un Nodo) va en `aiText`, no en el resumen (N5). La huella de una carpeta objetivo incluye además el número de ficheros activos de su subárbol (N6). `PrepareAsync` autoriza la acción con el principal de la IA; `ExecuteAsync`, con el aprobador. La huella de objetivos es (`NodeId`, `ParentId`, `NormalizedName`, `State`, Versión actual) de cada objetivo.
 
+**Implementado en 0284** (`storage.trash_node`, `storage.delete_version` y `storage.purge_trashed_node`, en `Storage.Application/Confirmations`; las demás operaciones llegan con sus issues). Las tres son de dos capas. Los parámetros son un objeto JSON con exactamente estas propiedades, todas GUID en cadena; cualquier otra forma es `invalid_request`:
+
+| Operación | Parámetros | Acciones que pide | Códigos al preparar (además de `invalid_request` y del rechazo de una Sesión `Device`) | Resultado de la ejecución |
+|---|---|---|---|---|
+| `storage.trash_node` | `{nodeId}` | `delete` | `node_not_found`, `node_action_denied`, `root_node_immutable`, `node_in_trash` | `{trashRootId, nodeCount, expiresAt}` |
+| `storage.delete_version` | `{nodeId, versionId}` | `delete` e `history` | `node_not_found`, `node_action_denied`, `not_a_file`, `node_in_trash`, `version_not_found`, `cannot_delete_current_version` | `{nodeId, versionId}` |
+| `storage.purge_trashed_node` | `{nodeId}` | `delete` | `node_not_found`, `node_action_denied`, `not_in_trash`, `not_a_trash_root` | `{nodeId}` |
+
+- La ejecución corre con el aprobador y falla con el código de Storage que devuelva el caso de uso.
+- **Purga a medias**: si la purga falla después de borrar algún lote, la ejecución termina en `Failed` con `purge_in_progress` y `Details = {nodesPurged, versionsPurged, bytesFreed}` (lo ya borrado); la purga diaria termina el trabajo. Para ello `PurgeTrash.PurgeNodeAsync` admite un aviso por lote confirmado (`Action<PurgedSoFar>`).
+- **Vista para quien aprueba**: `targets` (`role: "target"`, `kind` `file`/`folder`, `name`, `path`, `fileCount`, `sizeBytes`), `details` (`Espacio` y, en una Versión, `Versión subida (UTC)`) y `warnings`; `viewHash` es su SHA-256 en hexadecimal. Si el objetivo ya no existe o no se puede leer, `targets` va vacío con «El elemento ya no existe o no tienes acceso a él.».
+- `DescribeTrashTargetAsync` devuelve `TrashTarget(NodeId, IsFile, Name, SpaceName, Path, FileCount, NodeCount, SizeBytes)` (los antecesores ocultos salen como «…») y `DescribeVersionTargetAsync`, `VersionTarget(VersionId, File, UploadedAt, SizeBytes, IsCurrent)`.
+- **Huella**: `nodeId`, `parentId`, `normalizedName`, `state`, Versión actual, ficheros activos y Nodos del subárbol y, en una Versión, `versionId` y si es la actual. Un cambio entre la petición y la aprobación falla con `approval_target_changed`.
+
+**Implementado en 0285, parte de Storage** (`storage.write_inline_file` y `storage.restore_version`, de dos capas; `storage.move_node` sigue pendiente).
+
+| Operación | Parámetros (exactos) | Acciones que pide | Resultado de la ejecución |
+|---|---|---|---|
+| `storage.write_inline_file` | `{parentId, name, onConflict: fail\|keep_both\|new_version, sha256, size}` | `write` en la carpeta y, con `new_version` sobre un fichero existente, en él | `{nodeId, versionId, finalName, isCurrent}` |
+| `storage.restore_version` | `{nodeId, versionId}` | `restore` | `{nodeId, versionId}` |
+
+- `WriteInlineFile.WriteAsync(principal, request, content, confirm, sourceAddress, ct, maxBytes)`: sin `confirm`, una escritura que perdería Versiones devuelve `ConfirmationRequired` sin guardar nada. `StoreAsync` guarda el contenido con `StoreBlob` y devuelve `{sha256, size}` para la solicitud; el hash sale siempre del contenido recibido, nunca de lo que escriba la IA.
+- Códigos de la escritura: `content_too_large`, `device_root_read_only_for_ai` (IA, al pedir, al aprobar y bajo el bloqueo), `blob_unavailable` (el contenido ya no está), `node_not_found`, `node_action_denied`, `parent_not_folder`, `node_in_trash`, `invalid_name`, `name_conflict`, `quota_exceeded` (al ejecutar, sin reserva).
+- `PreviewRestoreAsync` devuelve cuántas Versiones se perderían al restaurar. Si al ejecutar se perderían Versiones distintas de las previstas, `approval_target_changed`; la comprobación se repite bajo el bloqueo del `File`.
+- La vista de la escritura lleva `content {size, sha256, preview, previewTruncated}`; `preview` son hasta 500 caracteres saneados y solo existe si el inicio del contenido es texto UTF-8. El nombre de un fichero nuevo va en `aiText`.
+- El límite de 2 escrituras pendientes por credencial (`write_too_many_pending`) **no está aplicado todavía**: necesita un cambio en Approvals.
+
 ### 14.2 EXIF (Q108)
 
 **Resuelta** [Q108](../research/05-preguntas-resueltas.md#q108) (decisión del usuario, 2026-11-11): se aprueba **`MetadataExtractor`** (Apache-2.0, sin dependencias nativas) **solo en `DeviceCloud.Storage.Infrastructure`**, detrás de `IImageMetadataReader`.
@@ -1371,6 +1400,8 @@ Reglas **(decisiones locales)**:
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `Storage:Metadata:MaxHeaderBytes` | 1 MiB | 64 KiB–16 MiB | Propuesta local |
+
+Las operaciones aprobables de 0284 (§14.1) no añaden ajustes.
 
 Los tamaños máximos de `read_text` (por tramo) y `write_file` son ajustes del adaptador MCP ([mcp.md §8](mcp.md#8-límites-y-dos)), que los pasa a los casos de uso.
 

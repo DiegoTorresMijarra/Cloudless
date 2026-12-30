@@ -147,7 +147,7 @@ public class AuditLogTests
         var actions = typeof(IdentityAuditActions).GetFields()
             .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).ToArray();
 
-        Assert.Equal(33, actions.Length); // identity.md 7.2, rows expanded, plus 12.3 (0151) and identity.device.unlinked of 13.2 (0182)
+        Assert.Equal(38, actions.Length); // identity.md 7.2, rows expanded, plus 12.3 (0151), identity.device.unlinked of 13.2 (0182), 15.6 (0259) and 15.2 (0260)
         Assert.Equal(actions.Length, actions.Distinct().Count());
         Assert.All(actions, a => Assert.Matches("^identity(\\.[a-z_]+)+$", a));
     }

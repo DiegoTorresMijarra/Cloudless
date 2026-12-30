@@ -9,6 +9,7 @@ import { NoticeService } from '../core/notice/notice.service';
 import { Me } from '../shared/api/identity-api';
 import { settle, text } from '../features/form-testing';
 import { SecurityNotices } from './security-notices';
+import { ApprovalCounter } from '../core/approvals/approval-counter';
 import { Shell } from './shell';
 
 describe('Shell', () => {
@@ -16,6 +17,7 @@ describe('Shell', () => {
   let auth: { user: typeof user; isAdmin: ReturnType<typeof computed<boolean>>; logout: ReturnType<typeof vi.fn>; onPersonGone: ReturnType<typeof vi.fn> };
   let stopListening: ReturnType<typeof vi.fn>;
   let fixture: ComponentFixture<Shell>;
+  let approvals: { watch: ReturnType<typeof vi.fn>; pending: ReturnType<typeof signal<number>>; rejectedBySuperadmin: ReturnType<typeof signal<number>> };
   let securityNotices: { watch: ReturnType<typeof vi.fn> };
 
   const me = (role: Me['role']): Me => ({ id: 'u1', userName: 'ana', displayName: 'Ana Pérez', role, principalType: 'user' });
@@ -25,8 +27,9 @@ describe('Shell', () => {
     stopListening = vi.fn();
     auth = { onPersonGone: vi.fn(() => stopListening), user, isAdmin: computed(() => user()?.role === 'admin' || user()?.role === 'superadmin'), logout: vi.fn(async () => undefined) };
     securityNotices = { watch: vi.fn() };
+    approvals = { watch: vi.fn(), pending: signal(0), rejectedBySuperadmin: signal(0) };
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: AuthService, useValue: auth }, { provide: SecurityNotices, useValue: securityNotices }],
+      providers: [provideRouter([]), { provide: AuthService, useValue: auth }, { provide: SecurityNotices, useValue: securityNotices }, { provide: ApprovalCounter, useValue: approvals }],
     });
     fixture = TestBed.createComponent(Shell);
     await settle(fixture);
@@ -61,6 +64,7 @@ describe('Shell', () => {
     expect(links()).toEqual([
       ['Archivos', '/files'],
       ['Dispositivos', '/devices'],
+      ['Aprobaciones', '/approvals'],
       ['Cuenta', '/account'],
       ['Tokens', '/tokens'],
     ]);
@@ -71,6 +75,19 @@ describe('Shell', () => {
     await settle(fixture);
     const labels = links().map(([label]) => label);
     expect(labels.slice(labels.indexOf('Administración') + 1)).toEqual(['Usuarios', 'Grupos', 'Espacios', 'Cuotas', 'Auditoría', 'Mis asignaciones']);
+  });
+
+  it('shows the pending approvals next to «Aprobaciones» and watches them for whoever is signed in (issue 0292)', async () => {
+    expect(approvals.watch.mock.calls).toEqual([['u1']]);
+    approvals.pending.set(2);
+    await settle(fixture);
+    expect(text(fixture, 'a[href="/approvals"]')).toBe('Aprobaciones 2 pendientes');
+    approvals.rejectedBySuperadmin.set(1);
+    await fixture.whenStable();
+    expect(text(fixture, 'a[href="/approvals"]')).toBe('Aprobaciones 3 pendientes');
+    user.set(null);
+    await settle(fixture);
+    expect(approvals.watch).toHaveBeenLastCalledWith(null);
   });
 
   it('hides the admin menu from a user', () => {

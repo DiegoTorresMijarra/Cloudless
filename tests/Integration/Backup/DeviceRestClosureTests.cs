@@ -82,6 +82,7 @@ public sealed partial class RestoreEndpointsTests
     {
         await using var w = await StartAsync();
         var path = $"/api/nodes/{w.Portatil.Root}";
+        await w.Host.SeedGrantAsync(w.Lucia, OidcTestHost.MinterClient, w.Portatil.Root);
         var oauth = await w.Host.MintAsync("oauth_client", w.Lucia);
 
         foreach (var bearer in new[] { w.Pwa, await AiTokenAsync(w, w.Portatil.Root), oauth })

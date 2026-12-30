@@ -10,6 +10,9 @@ public enum SessionStatus { Active = 0, Revoked = 1 }
 public sealed record SessionInfo(SessionId Id, SessionKind Kind, UserId UserId, DeviceId? DeviceId, ClientId ClientId,
     DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, SessionStatus Status, string? UserAgent)
 {
+    /// <summary>The client grant the Session was opened under; null for first-party Sessions.</summary>
+    public Guid? GrantId { get; init; }
+
     /// <summary>Scopes granted to the Session.</summary>
     public IReadOnlyList<string> Scopes { get; init; } = [];
 }
@@ -47,7 +50,19 @@ public sealed record SessionSubject(UserId UserId, GlobalRole Role, SessionKind 
     /// rehash of the same one) leaves the cookie worthless, although an own change keeps the Security Stamp. <c>null</c> for tokens.
     /// </summary>
     public string? CredentialVersion { get; init; }
+
+    /// <summary>The grant a third-party client Session was issued under (claim <c>dc_grant</c>).</summary>
+    public Guid? GrantId { get; init; }
+
+    /// <summary>What that grant allows now; set by the validation of the Session.</summary>
+    public SessionGrant? Grant { get; init; }
 }
+
+/// <summary>The grant a user has in force for a client.</summary>
+public sealed record LiveGrant(ClientGrantId Id, IReadOnlyList<string> GrantedScopes);
+
+/// <summary>The live scope of a client grant, as read for one request.</summary>
+public sealed record SessionGrant(ClientGrantId Id, Domain.TokenScope Scope, bool RequireOutOfBandApproval);
 
 /// <summary>Why a grant or a Session validation was refused. The wire never tells which one (anti-enumeration).</summary>
 public enum GrantDenialReason
@@ -59,6 +74,9 @@ public enum GrantDenialReason
     SessionNotCurrent,
     SecurityStampChanged,
     DeviceNotActive,
+
+    /// <summary>A third-party client Session without a live grant of its user and client.</summary>
+    ClientGrantMissing,
 
     /// <summary>The request itself is malformed (<c>invalid_request</c>); nothing was consumed.</summary>
     InvalidRequest,
@@ -92,10 +110,13 @@ public sealed record OAuthClientDescriptor(ClientId ClientId, string DisplayName
 {
     /// <summary>The disabling of the client is already in the audit log; until then a retry has to record it.</summary>
     public bool DisableAudited { get; init; }
+
+    /// <summary>Who registered a third-party client; null for first-party clients and for those registered before it was stored.</summary>
+    public Guid? CreatedByUserId { get; init; }
 }
 
 public sealed record OAuthClientRegistration(string DisplayName, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes,
-    bool RequireConsent);
+    bool RequireConsent, Guid? CreatedByUserId = null);
 
 public sealed record OAuthClientUpdate(string? DisplayName, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes);
 
@@ -125,6 +146,8 @@ public interface IIdentityProvider
 /// <summary>Input facade: the adapter asks the application for decisions during the OAuth flows (use cases of 0023, 0024 and 0028).</summary>
 public interface IIdentityGrantService
 {
+    Task<LiveGrant?> FindLiveGrantAsync(UserId user, ClientId client, CancellationToken ct);
+
     Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct);
 
     Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct);

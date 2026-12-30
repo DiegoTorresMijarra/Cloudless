@@ -20,6 +20,11 @@ public sealed record ConsentDecision(UserId UserId, string QueryHash, bool Appro
 /// </summary>
 public interface IConsentTickets
 {
+    /// <summary>Takes the request: false if it was already answered. <see cref="Release"/> gives it back when the answer was refused.</summary>
+    bool TryConsume(string requestId);
+
+    void Release(string requestId);
+
     string IssueRequest(ConsentRequest request);
 
     ConsentRequest? ReadRequest(string? requestId);

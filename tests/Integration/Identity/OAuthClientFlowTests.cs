@@ -8,6 +8,7 @@ using DeviceCloud.Audit.Infrastructure.Persistence;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
+using DeviceCloud.Identity.Infrastructure.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +20,7 @@ using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 namespace DeviceCloud.Integration.Tests.Identity;
 
 /// <summary>Issue 0032: third-party OAuth clients registered by hand, their consent and their Sessions, over HTTP with PostgreSQL.</summary>
-public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string Loopback = "http://127.0.0.1/callback";
     private const string LoopbackRequest = "http://127.0.0.1:51234/callback";
@@ -587,7 +588,7 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
         }
     }
 
-    private async Task<OidcTestHost> StartAsync(TimeProvider? clock = null)
+    private async Task<OidcTestHost> StartAsync(TimeProvider? clock = null, Microsoft.Extensions.Logging.ILoggerProvider? logs = null)
     {
         var database = _database = $"oauthclient_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -596,7 +597,7 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
             await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
             await create.ExecuteNonQueryAsync();
         }
-        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock,
+        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock, logProvider: logs,
             settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
     }
 
@@ -617,7 +618,25 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
     {
         var response = await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", new { displayName = name, redirectUris, allowedScopes = scopes }, admin);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await JsonAsync(response)).GetProperty("clientId").GetString()!;
+        var clientId = (await JsonAsync(response)).GetProperty("clientId").GetString()!;
+        await SeedConsentFoldersAsync(host);
+        return clientId;
+    }
+
+    /// <summary>A folder of their own for every seeded user: what <see cref="ConsentAsync"/> marks.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, Guid> ConsentFolders = new();
+
+    private static async Task SeedConsentFoldersAsync(OidcTestHost host)
+    {
+        List<Guid> users;
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+            users = [.. (await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Users.AsNoTracking().ToListAsync()).Select(u => u.Id.Value)];
+        foreach (var user in users)
+        {
+            var folder = Guid.NewGuid();
+            if (ConsentFolders.TryAdd(user, folder))
+                await SeedOwnedNodeAsync(host, new UserId(user), $"consent {folder:N}", folder);
+        }
     }
 
     private static async Task<List<JsonElement>> ListAsync(OidcTestHost host, string admin)
@@ -652,11 +671,16 @@ public sealed class OAuthClientFlowTests(IdentityDatabaseFixture fixture) : ICla
         return Query(response.Headers.Location!, "requestId")!;
     }
 
-    private static Task<HttpResponseMessage> ConsentAsync(HttpClient browser, string requestId, bool approve)
+    private static async Task<HttpResponseMessage> ConsentAsync(HttpClient browser, string requestId, bool approve)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/consent") { Content = JsonContent.Create(new { requestId, approve }) };
+        object body = new { requestId, approve };
+        var shown = await browser.GetAsync($"/api/auth/consent/{requestId}");
+        if (approve && shown.IsSuccessStatusCode
+            && ConsentFolders.TryGetValue((await JsonAsync(shown)).GetProperty("user").GetProperty("id").GetGuid(), out var folder))
+            body = new { requestId, approve, scopeNodeIds = new[] { folder }, scopeActions = new[] { "read" } };
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/consent") { Content = JsonContent.Create(body) };
         request.Headers.Add(AntiforgeryHeader, "1");
-        return browser.SendAsync(request);
+        return await browser.SendAsync(request);
     }
 
     /// <summary>Answers the consent and follows the returned URL: the redirection to the client.</summary>

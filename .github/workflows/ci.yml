@@ -310,12 +310,45 @@ jobs:
         with:
           global-json-file: global.json
       - name: Contract tests (IBlobStore with FileSystem, SeaweedFS and RustFS via Testcontainers, runner socket)
-        run: dotnet test tests/Contracts -c Release --logger "trx;LogFileName=contracts.trx"
+        run: dotnet test tests/Contracts -c Release --filter "FullyQualifiedName!~DeviceCloud.Contract.Tests.Mcp." --logger "trx;LogFileName=contracts.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-results-contracts
           path: "**/TestResults/*.trx"
+
+  # The MCP contract against the server image (issue 0295): its own job, the S3 engines of `contracts` leave no disk for the image build.
+  mcp-contracts:
+    needs: unit-architecture
+    if: ${{ github.event_name != 'schedule' && !inputs.only_android_e2e && !inputs.only_msi && !inputs.only_windows && !inputs.only_android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DC_E2E_LOGS: ${{ github.workspace }}/mcp-contract-logs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Server/DeviceCloud.Host/Dockerfile
+          load: true
+          tags: devicecloud-server:mcp-contract-ci
+      - name: MCP contract tests
+        env:
+          DC_E2E_SERVER_IMAGE: devicecloud-server:mcp-contract-ci
+        run: dotnet test tests/Contracts -c Release --filter "FullyQualifiedName~DeviceCloud.Contract.Tests.Mcp." --logger "trx;LogFileName=mcp-contracts.trx"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mcp-contract-logs
+          path: |
+            mcp-contract-logs/
+            tests/Contracts/TestResults/*.trx
 
   # The Windows adapters of the PC agent (issue 0194): their contract suites only compile and run on Windows.
   windows-agent:
@@ -418,7 +451,7 @@ jobs:
       - name: Contract tests (IBlobStore, Testcontainers, DinD)
         run: |
           export DOCKER_HOST="$DIND_HOST"
-          dotnet test tests/Contracts -c Release --logger "trx;LogFileName=contracts.trx"
+          dotnet test tests/Contracts -c Release --filter "FullyQualifiedName!~DeviceCloud.Contract.Tests.Mcp." --logger "trx;LogFileName=contracts.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

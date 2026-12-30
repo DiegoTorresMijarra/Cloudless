@@ -258,9 +258,10 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
     private Task<World> WorldAsync(string folderName = "2024") => WorldAsync(fixture, folderName);
 
     internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, string folderName,
-        IdentityRole role = IdentityRole.User, Dictionary<string, string>? settings = null, Action<IServiceCollection>? configure = null)
+        IdentityRole role = IdentityRole.User, Dictionary<string, string>? settings = null, Action<IServiceCollection>? configure = null,
+        TimeProvider? clock = null)
     {
-        var mcp = await McpHost.StartAsync(fixture, harness: false, settings: settings, configure: configure);
+        var mcp = await McpHost.StartAsync(fixture, harness: false, settings: settings, configure: configure, clock: clock);
         await SeedUserAsync(mcp.Host, "root", IdentityRole.Superadmin);
         var ana = await SeedUserAsync(mcp.Host, "ana", role);
         var space = await SendAsync(mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Casa", ownerUserId = ana.Value },
@@ -323,7 +324,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         }
 
         /// <summary>A new ai Token of ana and its client.</summary>
-        public async Task<McpClient> ClientAsync(bool oob, bool confirm, string[]? actions = null, Guid? scope = null, string? protocol = null)
+        public async Task<McpClient> ClientAsync(bool? oob, bool confirm, string[]? actions = null, Guid? scope = null, string? protocol = null)
         {
             var issued = await SendAsync(mcp.Host, HttpMethod.Post, "/api/tokens",
                 new
@@ -358,13 +359,15 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         public async Task<JsonElement> DetailAsync(Guid id) =>
             await JsonAsync(await SendAsync(mcp.Host, HttpMethod.Get, $"/api/approvals/{id}", null, bearer));
 
-        public async Task<JsonElement> ApproveAsync(Guid id)
+        public Task<JsonElement> ApproveAsync(Guid id) => ApproveAsync(mcp.Host, bearer, id);
+
+        internal static async Task<JsonElement> ApproveAsync(OidcTestHost host, string bearer, Guid id)
         {
-            var detail = await DetailAsync(id);
+            var detail = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/approvals/{id}", null, bearer));
             string? proof = null;
             if (detail.TryGetProperty("requiresReauthentication", out var sensitive) && sensitive.GetBoolean())
             {
-                var reauth = await SendAsync(mcp.Host, HttpMethod.Post, "/api/auth/reauthenticate",
+                var reauth = await SendAsync(host, HttpMethod.Post, "/api/auth/reauthenticate",
                     new { password = IdentityHttp.Password, purpose = "approval", targetId = id.ToString() }, bearer);
                 proof = (await JsonAsync(reauth)).GetProperty("reauthProof").GetString();
             }
@@ -380,7 +383,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
             };
             message.Headers.Authorization = new("Bearer", bearer);
             message.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
-            var response = await mcp.Host.SecureClient().SendAsync(message);
+            var response = await host.SecureClient().SendAsync(message);
             var body = await response.Content.ReadAsStringAsync();
             Assert.True(response.IsSuccessStatusCode, body);
             return JsonDocument.Parse(body).RootElement;

@@ -11,9 +11,23 @@ namespace DeviceCloud.Identity.Application.Clients;
 
 /// <summary>A client as the administration screens show it. <c>CreatedAt</c> is <c>null</c> for first-party clients.</summary>
 public sealed record OAuthClientView(string ClientId, string DisplayName, string Kind, IReadOnlyList<string> RedirectUris,
-    IReadOnlyList<string> AllowedScopes, DateTimeOffset? CreatedAt, DateTimeOffset? DisabledAt);
+    IReadOnlyList<string> AllowedScopes, DateTimeOffset? CreatedAt, DateTimeOffset? DisabledAt)
+{
+    /// <summary><c>public</c> or <c>confidential</c>; it never changes.</summary>
+    public string ClientType { get; init; } = "";
 
-public sealed record RegisterOAuthClientResult(string? ErrorCode, string? ClientId);
+    public DateTimeOffset? SecretRotatedAt { get; init; }
+}
+
+public sealed record RegisterOAuthClientResult(string? ErrorCode, string? ClientId)
+{
+    /// <summary>Only for a confidential client, and only in the answer of its registration.</summary>
+    public string? ClientSecret { get; init; }
+
+    public override string ToString() => $"{nameof(RegisterOAuthClientResult)} {{ ErrorCode = {ErrorCode}, ClientId = {ClientId} }}";
+}
+
+public sealed record UpdateOAuthClientResult(string? ErrorCode, string? Reason = null);
 
 public sealed record ListOAuthClientsResult(string? ErrorCode, IReadOnlyList<OAuthClientView> Clients);
 
@@ -51,8 +65,14 @@ internal static class ThirdPartyClientRules
             null, Guid.TryParse(client.Value, out var id) ? id : null, new Dictionary<string, string>(), sourceAddress), ct);
 }
 
-public sealed class RegisterOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
+#pragma warning disable CS9113 // skeleton
+public sealed class RegisterOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock,
+    ISecretGenerator secrets)
 {
+    public Task<RegisterOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string? displayName, IReadOnlyList<string>? redirectUris,
+        IReadOnlyList<string>? allowedScopes, string? clientType, string? sourceAddress, CancellationToken ct) =>
+        ExecuteAsync(actor, displayName, redirectUris, allowedScopes, sourceAddress, ct);
+
     public async Task<RegisterOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string? displayName, IReadOnlyList<string>? redirectUris,
         IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct)
     {
@@ -73,6 +93,10 @@ public sealed class RegisterOAuthClient(IIdentityProvider provider, CheckGlobalR
 
 public sealed class UpdateOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
 {
+    public async Task<UpdateOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string clientId, string? displayName,
+        IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? allowedScopes, string? clientType, string? sourceAddress, CancellationToken ct) =>
+        new(await ExecuteAsync(actor, clientId, displayName, redirectUris, allowedScopes, sourceAddress, ct));
+
     public async Task<string?> ExecuteAsync(CurrentPrincipal actor, string clientId, string? displayName, IReadOnlyList<string>? redirectUris,
         IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct)
     {

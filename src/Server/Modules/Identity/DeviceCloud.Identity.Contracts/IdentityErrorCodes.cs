@@ -50,6 +50,10 @@ public static class IdentityErrorCodes
     public const string InvalidRedirectUri = "invalid_redirect_uri";
     public const string ClientNotFound = "client_not_found";
     public const string ClientIsFirstParty = "client_is_first_party";
+    public const string ClientTypeImmutable = "client_type_immutable";
+
+    /// <summary><c>reason</c> of <see cref="InvalidRedirectUri"/>: a confidential client only takes https redirect URIs.</summary>
+    public const string LoopbackNotAllowedForConfidential = "loopback_not_allowed_for_confidential";
     public const string ConsentRequestInvalid = "consent_request_invalid";
     public const string NodeNotFound = "node_not_found";
     public const string GrantVersionMismatch = "grant_version_mismatch";

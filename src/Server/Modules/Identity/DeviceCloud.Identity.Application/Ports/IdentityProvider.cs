@@ -113,10 +113,22 @@ public sealed record OAuthClientDescriptor(ClientId ClientId, string DisplayName
 
     /// <summary>Who registered a third-party client; null for first-party clients and for those registered before it was stored.</summary>
     public Guid? CreatedByUserId { get; init; }
+
+    /// <summary>The client authenticates with a secret (Q118).</summary>
+    public bool Confidential { get; init; }
+
+    /// <summary>When the current secret was issued; null for public clients.</summary>
+    public DateTimeOffset? SecretRotatedAt { get; init; }
 }
 
 public sealed record OAuthClientRegistration(string DisplayName, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes,
-    bool RequireConsent, Guid? CreatedByUserId = null);
+    bool RequireConsent, Guid? CreatedByUserId = null)
+{
+    /// <summary>Present for a confidential client. The authorization server only keeps its hash.</summary>
+    public string? ClientSecret { get; init; }
+
+    public override string ToString() => $"{nameof(OAuthClientRegistration)} {{ DisplayName = {DisplayName} }}"; // never the secret
+}
 
 public sealed record OAuthClientUpdate(string? DisplayName, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes);
 

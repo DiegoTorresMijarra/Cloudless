@@ -580,7 +580,14 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
             await create.ExecuteNonQueryAsync();
         }
         return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock, logProvider: logs,
-            settings: new Dictionary<string, string>(settings ?? []) { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: configure);
+            settings: WithDefaultRateLimit(settings), configureServices: configure);
+    }
+
+    private static Dictionary<string, string> WithDefaultRateLimit(Dictionary<string, string>? settings)
+    {
+        var merged = new Dictionary<string, string>(settings ?? []);
+        merged.TryAdd("Identity:RateLimitPerMinute", "1000");
+        return merged;
     }
 
     private static async Task<(string Token, UserId Id)> SuperadminAsync(OidcTestHost host)

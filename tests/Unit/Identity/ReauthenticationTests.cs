@@ -25,6 +25,8 @@ public sealed class ReauthenticationTests
 
     private sealed class FakeSecrets : ISecretGenerator
     {
+        public string NewClientSecret() => throw new NotSupportedException();
+
         private int _counter;
         public GeneratedToken NewToken(TokenKind kind) => throw new NotSupportedException();
         public SecretHash HashToken(string token) => SecretHash.FromBytes(SHA256.HashData(Encoding.UTF8.GetBytes(token)));

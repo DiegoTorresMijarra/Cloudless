@@ -177,6 +177,9 @@ public interface IApprovalOperation
     // caso de uso que haga todos los pasos (p. ej. UpdateJob con enabled), con Approvals:ExecutionTimeout (N7).
     // Public: resultado que verá la IA (sin secretos). ShownOnce: secretos que solo ve el aprobador en esta respuesta.
     Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
+    // Por defecto llama a ExecuteAsync. `shown` es lo que la vista aprobada dejó en el servidor (ApprovalView.Shown, nunca sale
+    // de él): la usa la operación cuyas consecuencias pueden crecer sin que cambie la huella (storage.move_node).
+    Task<ApprovalExecution> ExecuteShownAsync(CurrentPrincipal approver, JsonElement parameters, JsonElement? shown, CancellationToken ct);
 }
 
 // ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary, AiText? aiText) | Rejected(code)

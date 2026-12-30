@@ -34,6 +34,9 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
 
     private sealed record Readers(IReadOnlyList<NewReader> Users, bool Incomplete);
 
+    /// <summary>What the approved view said would happen: it may happen less, never more.</summary>
+    private sealed record Shown(int Versions, IReadOnlyList<Guid> Readers, bool Incomplete);
+
     public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
     {
         if (Parse(parameters) is not { } wanted)
@@ -114,7 +117,8 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             });
             // The hash also covers the readers that are not listed: any change shows the request again (approval_stale).
             var seen = JsonSerializer.SerializeToUtf8Bytes(new { content, readers = readers.Users.Select(r => r.UserId).Order().ToArray() });
-            return new ApprovalView(content, Convert.ToHexStringLower(SHA256.HashData(seen)));
+            var shown = new Shown(preview.AffectedVersions, readers.Users.Select(r => r.UserId).ToArray(), readers.Incomplete);
+            return new ApprovalView(content, Convert.ToHexStringLower(SHA256.HashData(seen)), JsonSerializer.SerializeToElement(shown));
         }
         catch (NodeException)
         {
@@ -141,16 +145,32 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
         return JsonSerializer.SerializeToElement(seen);
     }
 
-    public async Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    public Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>
+        ExecuteShownAsync(approver, parameters, null, ct);
+
+    public async Task<ApprovalExecution> ExecuteShownAsync(CurrentPrincipal approver, JsonElement parameters, JsonElement? shown, CancellationToken ct)
     {
         if (Parse(parameters) is not { } wanted)
             return new ApprovalExecution.Failed(ApprovalTexts.InvalidRequest);
         try
         {
             var preview = await PreviewAsync(approver, wanted, ct);
+            var seen = shown?.Deserialize<Shown>();
+            if (seen is not null && Moves(preview))
+            {
+                var readers = await ReadersAsync(preview, ct);
+                if (readers.Incomplete && !seen.Incomplete || readers.Users.Any(r => !seen.Readers.Contains(r.UserId)))
+                    return new ApprovalExecution.Failed(ApprovalTexts.TargetChanged);
+            }
+            var versions = seen?.Versions ?? preview.AffectedVersions;
             // One call, one transaction: moving and renaming cannot be left half done.
             await moves.MoveWithinSpaceAsync(approver, wanted.NodeId,
-                new UpdateNodeCommand(wanted.Name, wanted.ParentId, Confirm: preview.AffectedVersions > 0), null, ct);
+                new UpdateNodeCommand(wanted.Name, wanted.ParentId, Confirm: versions > 0),
+                purged =>
+                {
+                    if (purged > versions)
+                        throw new NodeException(ApprovalTexts.TargetChanged);
+                }, null, ct);
             return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(
                 new { nodeId = wanted.NodeId, parentId = preview.ParentId.Value, name = preview.Name }));
         }

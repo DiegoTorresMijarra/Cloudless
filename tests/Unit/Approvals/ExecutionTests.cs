@@ -52,7 +52,7 @@ public sealed class ExecutionTests : IExecutionLog
         var executor = new ApprovalExecutor(new ApprovalOperations([_operation]), _repository, _identity, _settings, _audit, _context,
             _events, this, _instance, executionClock ?? new FakeTime(Now));
         var outcome = await new DetachedApprovalExecutor(new Scopes(this, executor), _settings, this, new RunningExecutions(), waitClock ?? new FakeTime(Now))
-            .ExecuteAsync(request, approver, new CancellationToken(canceled: true))
+            .ExecuteAsync(request, approver, null, new CancellationToken(canceled: true))
             .WaitAsync(TimeSpan.FromSeconds(30));
         return (_repository.Items.Single(), outcome);
     }

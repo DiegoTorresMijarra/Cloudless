@@ -17,5 +17,5 @@ public sealed record ApprovalOutcome(ApprovalStatus Status, JsonElement? Result 
 /// </summary>
 public interface IApprovalExecutor
 {
-    Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct);
+    Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, JsonElement? shown, CancellationToken ct);
 }

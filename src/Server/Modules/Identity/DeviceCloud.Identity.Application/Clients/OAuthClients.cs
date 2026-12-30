@@ -88,14 +88,37 @@ public sealed class UpdateOAuthClient(IIdentityProvider provider, CheckGlobalRol
         if (client is null)
             return error;
 
-        await provider.UpdateClientAsync(existing.ClientId, new OAuthClientUpdate(client.DisplayName,
-            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes), ct);
-        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientUpdated, existing.ClientId, sourceAddress, ct);
+        try
+        {
+            await provider.UpdateClientAsync(existing.ClientId, new OAuthClientUpdate(client.DisplayName,
+                [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes), ct);
+        }
+        catch (IdentityConcurrencyException)
+        {
+            return IdentityErrorCodes.ConcurrentUpdate;
+        }
+        // The change is written: nothing from here on can be cancelled halfway.
+        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientUpdated, existing.ClientId,
+            sourceAddress, CancellationToken.None);
+
+        // A Session that holds a scope the client no longer has is over. It is computed from what is stored, so saving again completes
+        // an interrupted pass.
+        var sessions = await provider.ListSessionsAsync(new SessionQuery { ClientId = existing.ClientId, Status = SessionStatus.Active },
+            CancellationToken.None);
+        foreach (var session in sessions.Where(s => s.Scopes.Except(client.AllowedScopes).Any()))
+        {
+            if (await provider.RevokeSessionAsync(session.Id, CancellationToken.None))
+                await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), session.Id, session.Kind,
+                    "client_scopes_reduced", sourceAddress, CancellationToken.None);
+        }
         return null;
     }
 }
 
-/// <summary>Disabling is final: it revokes every Session of the client and admits no new authorization.</summary>
+/// <summary>
+/// Disabling is final: it revokes every Session of the client and admits no new authorization. Disabling again completes an interrupted
+/// disabling: it revokes what is left and records the disabling if it was never recorded.
+/// </summary>
 public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
 {
     public async Task<string?> ExecuteAsync(CurrentPrincipal actor, string clientId, string? sourceAddress, CancellationToken ct)
@@ -106,14 +129,18 @@ public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRo
         var (notFound, client) = await ThirdPartyClientRules.FindAsync(provider, clientId, ct);
         if (client is null)
             return notFound;
-        if (client.DisabledAt is not null)
-            return null;
 
         var sessions = await provider.ListSessionsAsync(new SessionQuery { ClientId = client.ClientId, Status = SessionStatus.Active }, ct);
         await provider.DisableClientAsync(client.ClientId, ct);
-        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientDisabled, client.ClientId, sourceAddress, ct);
+        if (!client.DisableAudited)
+        {
+            await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientDisabled, client.ClientId,
+                sourceAddress, CancellationToken.None);
+            await provider.MarkDisableAuditedAsync(client.ClientId, CancellationToken.None);
+        }
         foreach (var session in sessions)
-            await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), session.Id, session.Kind, "client_disabled", sourceAddress, ct);
+            await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), session.Id, session.Kind, "client_disabled",
+                sourceAddress, CancellationToken.None);
         return null;
     }
 }

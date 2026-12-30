@@ -10,6 +10,7 @@ internal static class ThirdPartyClients
     public const string KindThirdParty = "third_party";
     public const string CreatedAtProperty = "dc_created_at";
     public const string DisabledAtProperty = "dc_disabled_at";
+    public const string DisableAuditedProperty = "dc_disable_audited";
 
     public static async Task<(bool ThirdParty, bool Disabled)> StateOfAsync(IOpenIddictApplicationManager applications, object application, CancellationToken ct)
     {
@@ -25,6 +26,17 @@ internal static class ThirdPartyClients
         var permissions = await applications.GetPermissionsAsync(application, ct);
         return scopes.All(s => permissions.Contains(Permissions.Prefixes.Scope + s));
     }
+
+    /// <summary>
+    /// An https redirect_uri has to be, character by character, one of the registered ones. OpenIddict frees the port of any loopback
+    /// URI of a native client (a client that also has an http loopback one), https included.
+    /// </summary>
+    public static async Task<bool> AllowsRedirectUriAsync(IOpenIddictApplicationManager applications, object application,
+        string? redirectUri, CancellationToken ct) =>
+        !IsHttps(redirectUri) || (await applications.GetRedirectUrisAsync(application, ct)).Contains(redirectUri!, StringComparer.Ordinal);
+
+    public static bool IsHttps(string? redirectUri) =>
+        Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     /// <summary>
     /// Writes redirect URIs and scopes. A loopback URI is stored without port and the client is native: that is what makes OpenIddict

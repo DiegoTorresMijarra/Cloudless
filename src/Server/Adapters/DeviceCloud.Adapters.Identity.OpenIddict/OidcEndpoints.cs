@@ -42,7 +42,8 @@ internal static class OidcEndpoints
     /// registered ones, which also need the consent of the user (issue 0032). The cookie is re-validated every time.
     /// </summary>
     private static async Task<IResult> Authorize(HttpContext http, IIdentityGrantService grants,
-        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IConsentTickets tickets, TimeProvider clock)
+        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens,
+        IConsentTickets tickets, TimeProvider clock)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
@@ -58,6 +59,10 @@ internal static class OidcEndpoints
             return Error(Errors.UnauthorizedClient, "This client is disabled.");
         if (thirdParty && !await ThirdPartyClients.AllowsScopesAsync(applications, application, scopes, http.RequestAborted))
             return Error(Errors.InvalidScope, "The client is not allowed to request those scopes.");
+        // Answered here and not through OpenIddict, which would send the error to the very redirect_uri that is refused.
+        if (thirdParty && !await ThirdPartyClients.AllowsRedirectUriAsync(applications, application, request.RedirectUri, http.RequestAborted))
+            return Results.Text("error:invalid_request\nerror_description:The redirect_uri is not registered for this client.\n",
+                statusCode: StatusCodes.Status400BadRequest);
 
         var subject = await ReadLoginCookieAsync(http, request, grants, thirdParty ? SessionKind.OAuthClient : SessionKind.Pwa);
         if (subject is null)
@@ -68,7 +73,7 @@ internal static class OidcEndpoints
         }
 
         var applicationId = await applications.GetIdAsync(application, http.RequestAborted);
-        if (thirdParty && await RequireConsentAsync(http, request, subject, applicationId!, authorizations, tickets) is { } pending)
+        if (thirdParty && await RequireConsentAsync(http, request, subject, applicationId!, authorizations, tokens, clock, tickets) is { } pending)
             return pending;
 
         var descriptor = new OpenIddictAuthorizationDescriptor
@@ -92,10 +97,12 @@ internal static class OidcEndpoints
     /// <summary>
     /// <c>null</c> when the user consents to exactly this request: either now (the answer of <c>POST /api/auth/consent</c> comes in
     /// <c>dc_consent</c> and is bound to the user and to the rest of the query string: client, redirect_uri, scopes, PKCE and state)
-    /// or before (a live Session of the client covers the scopes). Otherwise, what the client or the browser must get.
+    /// or before, which only counts for an https redirect_uri (any local program can listen on loopback, RFC 8252 8.6) and while a
+    /// Session of the client that covers the scopes has a usable token. Otherwise, what the client or the browser must get.
     /// </summary>
     private static async Task<IResult?> RequireConsentAsync(HttpContext http, OpenIddictRequest request, SessionSubject subject,
-        string applicationId, IOpenIddictAuthorizationManager authorizations, IConsentTickets tickets)
+        string applicationId, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, TimeProvider clock,
+        IConsentTickets tickets)
     {
         if (string.IsNullOrEmpty(request.RedirectUri))
             return Error(Errors.InvalidRequest, "The redirect_uri parameter is required.");
@@ -110,11 +117,16 @@ internal static class OidcEndpoints
             return decision.Approved ? null : Error(Errors.AccessDenied, "The user denied the request.");
 
         var scopes = request.GetScopes();
-        if (!request.HasPromptValue(PromptValues.Consent))
+        if (!request.HasPromptValue(PromptValues.Consent) && ThirdPartyClients.IsHttps(request.RedirectUri))
         {
-            await foreach (var _ in authorizations.FindAsync(subject.UserId.Value.ToString(), applicationId, Statuses.Valid,
+            // Materialized first: the connection cannot read the tokens while it is still reading the entries.
+            var live = new List<string>();
+            await foreach (var authorization in authorizations.FindAsync(subject.UserId.Value.ToString(), applicationId, Statuses.Valid,
                 AuthorizationTypes.Permanent, scopes, http.RequestAborted))
-                return null;
+                live.Add((await authorizations.GetIdAsync(authorization, http.RequestAborted))!);
+            foreach (var id in live)
+                if (await HasUsableTokenAsync(tokens, id, clock.GetUtcNow(), http.RequestAborted))
+                    return null;
         }
         if (request.HasPromptValue(PromptValues.None))
             return Error(Errors.ConsentRequired, "The user has not consented to the request.");
@@ -125,6 +137,22 @@ internal static class OidcEndpoints
     }
 
     private const string ConsentPagePath = "/consent";
+
+    /// <summary>
+    /// A code never exchanged leaves the entry with no access or refresh token, and an expired Session with no live one: neither is a
+    /// Session the user sees or can revoke, so neither remembers anything.
+    /// </summary>
+    private static async Task<bool> HasUsableTokenAsync(IOpenIddictTokenManager tokens, string authorizationId, DateTimeOffset now, CancellationToken ct)
+    {
+        await foreach (var token in tokens.FindByAuthorizationIdAsync(authorizationId, ct))
+        {
+            if (await tokens.HasTypeAsync(token, [TokenTypeIdentifiers.AccessToken, TokenTypeIdentifiers.RefreshToken], ct)
+                && await tokens.HasStatusAsync(token, Statuses.Valid, ct)
+                && (await tokens.GetExpirationDateAsync(token, ct) is not { } expires || expires > now))
+                return true;
+        }
+        return false;
+    }
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
         IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider,
@@ -144,10 +172,15 @@ internal static class OidcEndpoints
         if (stored is null || !SessionClaims.TryReadSubject(stored, request.ClientId, out var subject) || SessionClaims.SessionOf(stored) is not { } session)
             return Error(Errors.InvalidGrant, "The token is not valid.");
 
-        // A disabled client gets nothing more, not even for a code or a refresh token issued before (issue 0032).
+        // A disabled client gets nothing more, not even for a code or a refresh token issued before (issue 0032); nor does a
+        // third-party client get again a scope it no longer has.
         var client = await applications.FindByClientIdAsync(request.ClientId!, http.RequestAborted);
-        if (client is not null && (await ThirdPartyClients.StateOfAsync(applications, client, http.RequestAborted)).Disabled)
-            return Error(Errors.InvalidGrant, "The token is not valid.");
+        if (client is not null)
+        {
+            var (thirdParty, disabled) = await ThirdPartyClients.StateOfAsync(applications, client, http.RequestAborted);
+            if (disabled || (thirdParty && !await ThirdPartyClients.AllowsScopesAsync(applications, client, stored.GetScopes(), http.RequestAborted)))
+                return Error(Errors.InvalidGrant, "The token is not valid.");
+        }
 
         // The user may have been deactivated, or had the stamp regenerated, since the code or the refresh token was issued; the
         // role is the current one, not the one the token carries.

@@ -39,7 +39,7 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
                 .Any(t => t.Authorization!.Id == a.Id && (t.Type == TokenTypeIdentifiers.AccessToken || t.Type == TokenTypeIdentifiers.RefreshToken)));
 
         var rows = await authorizations
-            .Select(a => new { a.Id, a.Subject, a.Status, a.CreationDate, a.Properties, ClientId = a.Application!.ClientId })
+            .Select(a => new { a.Id, a.Subject, a.Status, a.CreationDate, a.Properties, a.Scopes, ClientId = a.Application!.ClientId })
             .ToListAsync(ct);
         if (query.ClientId is { } client)
             rows = rows.Where(r => r.ClientId == client.Value).ToList();
@@ -60,7 +60,10 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
             var created = row.CreationDate is { } c ? new DateTimeOffset(DateTime.SpecifyKind(c, DateTimeKind.Utc)) : DateTimeOffset.MinValue;
             sessions.Add(new SessionInfo(new SessionId(row.Id), kind, new UserId(userId), device, new ClientId(row.ClientId), created,
                 lastUsed.TryGetValue(row.Id, out var used) ? used : null,
-                row.Status == Statuses.Valid ? SessionStatus.Active : SessionStatus.Revoked, null));
+                row.Status == Statuses.Valid ? SessionStatus.Active : SessionStatus.Revoked, null)
+            {
+                Scopes = row.Scopes is null ? [] : JsonSerializer.Deserialize<string[]>(row.Scopes) ?? [],
+            });
         }
         return sessions;
     }
@@ -116,22 +119,46 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
         var current = (await DescribeAsync(application, ct))!;
         descriptor.DisplayName = update.DisplayName ?? current.DisplayName;
         ThirdPartyClients.Apply(descriptor, update.RedirectUris ?? current.RedirectUris, update.AllowedScopes ?? current.AllowedScopes);
-        await applications.UpdateAsync(application, descriptor, ct);
+        try
+        {
+            await applications.UpdateAsync(application, descriptor, ct);
+        }
+        catch (OpenIddictExceptions.ConcurrencyException e)
+        {
+            throw new IdentityConcurrencyException("The client was changed meanwhile.", e);
+        }
     }
 
     public async Task DisableClientAsync(ClientId clientId, CancellationToken ct)
     {
-        var (application, descriptor) = await ThirdPartyAsync(clientId, ct);
-        // The mark goes first: nothing new is issued from here on, and then what already exists is revoked.
-        if (!descriptor.Properties.ContainsKey(ThirdPartyClients.DisabledAtProperty))
-        {
-            descriptor.Properties[ThirdPartyClients.DisabledAtProperty] = ThirdPartyClients.Value(clock.GetUtcNow());
-            await applications.UpdateAsync(application, descriptor, ct);
-        }
-        await RevokeSessionsAsync(new SessionQuery { ClientId = clientId }, ct);
+        // The mark goes first: nothing new is issued from here on, and then what already exists is revoked, whoever is waiting.
+        await SetOnceAsync(clientId, ThirdPartyClients.DisabledAtProperty, ct);
+        await RevokeSessionsAsync(new SessionQuery { ClientId = clientId }, CancellationToken.None);
     }
 
-    public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) => Task.CompletedTask;
+    public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) =>
+        SetOnceAsync(clientId, ThirdPartyClients.DisableAuditedProperty, ct);
+
+    /// <summary>Writes a timestamp property that is not there yet, reading again when somebody else wrote the client meanwhile.</summary>
+    private async Task SetOnceAsync(ClientId clientId, string property, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (application, descriptor) = await ThirdPartyAsync(clientId, ct);
+            if (descriptor.Properties.ContainsKey(property))
+                return;
+            descriptor.Properties[property] = ThirdPartyClients.Value(clock.GetUtcNow());
+            try
+            {
+                await applications.UpdateAsync(application, descriptor, ct);
+                return;
+            }
+            catch (OpenIddictExceptions.ConcurrencyException) when (attempt < 5)
+            {
+                db.ChangeTracker.Clear(); // otherwise the next read returns the stale tracked entity
+            }
+        }
+    }
 
     public async Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct)
     {
@@ -172,7 +199,10 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
                 .Select(p => p[Permissions.Prefixes.Scope.Length..])],
             descriptor.ConsentType == ConsentTypes.Explicit,
             Date(descriptor, ThirdPartyClients.CreatedAtProperty) ?? DateTimeOffset.MinValue,
-            Date(descriptor, ThirdPartyClients.DisabledAtProperty));
+            Date(descriptor, ThirdPartyClients.DisabledAtProperty))
+        {
+            DisableAudited = descriptor.Properties.ContainsKey(ThirdPartyClients.DisableAuditedProperty),
+        };
     }
 
     private static DateTimeOffset? Date(OpenIddictApplicationDescriptor descriptor, string property) =>

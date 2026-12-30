@@ -556,7 +556,7 @@ Para clientes OAuth de terceros (MCP) el flujo es el mismo, con un paso de **con
 1. `/connect/authorize` de un cliente de terceros (solo `GET`, con `redirect_uri` obligatorio) usa la cookie de login y, sin consentimiento, redirige a `/consent?requestId=<id>`. El `requestId` es un tique cifrado con Data Protection (10 minutos, no se guarda nada) ligado al usuario, su `SecurityStamp`, el cliente, el `redirect_uri`, los scopes y la consulta completa (PKCE y `state` incluidos).
 2. La pantalla llama a `GET /api/auth/consent/{requestId}` (§10.1) para mostrar la petición y a `POST /api/auth/consent` para responder. La respuesta `redirectUri` es `/connect/authorize?<consulta original>&dc_consent=<respuesta>` (con el `PathBase`); la PWA navega a ella.
 3. La respuesta (`dc_consent`, 2 minutos) solo vale para ese usuario y para exactamente esa consulta: si cambia cualquier parámetro, se vuelve a pedir consentimiento. Aprobada, emite el código; denegada, redirige al cliente con `error=access_denied`.
-4. **Recordado**: si el usuario tiene una autorización viva de ese cliente que cubre los scopes pedidos, no se pregunta de nuevo (salvo `prompt=consent`). Revocar las Sesiones del cliente lo olvida. Con `prompt=none` y sin consentimiento, `error=consent_required`.
+4. **Recordado** (decisión local): solo con `redirect_uri` `https`, y solo si el usuario tiene una autorización viva de ese cliente que cubre los scopes pedidos **y** tiene un access o refresh token vigente (ni revocado ni caducado); un código que no se llegó a canjear o una Sesión caducada no cuentan, así que revocar las Sesiones del cliente lo olvida. Con `redirect_uri` `http` de *loopback* se pregunta siempre (RFC 8252 §8.6). Con `prompt=consent` se pregunta siempre; con `prompt=none` y sin consentimiento recordado, `error=consent_required`.
 
 ### 6.5 Sesiones y refresh rotatorio con detección de reutilización
 - Cada `POST /connect/token` con `grant_type=refresh_token` canjea el refresh token y emite uno nuevo (rotación). La caducidad se renueva en cada uso: `PwaRefreshLifetime` (30 días) para `Pwa` y `OAuthClient`; `DeviceRefreshLifetime` (180 días) para `Device` **(valor por defecto: decisión local)**.
@@ -816,10 +816,13 @@ La ruta `POST /devices/register` de la [arquitectura §6](../research/03-arquite
 |---|---|---|---|
 | `GET /api/admin/oauth-clients` | - | `200 [{clientId, displayName, kind, redirectUris, allowedScopes, createdAt, disabledAt}]` (`kind`: `first_party_pwa`, `first_party_agent`, `third_party`; `createdAt` es `null` en los de primera parte) | `403` |
 | `POST /api/admin/oauth-clients` | `{displayName, redirectUris[], allowedScopes[]}` | `201 {clientId}` | `400 invalid_display_name`, `400 invalid_redirect_uri`, `400 invalid_scope`, `403` |
-| `PATCH /api/admin/oauth-clients/{clientId}` | `{displayName?, redirectUris?, allowedScopes?}` | `204` | `409 client_is_first_party`, `404 client_not_found` |
+| `PATCH /api/admin/oauth-clients/{clientId}` | `{displayName?, redirectUris?, allowedScopes?}` | `204` | `409 client_is_first_party`, `404 client_not_found`, `409 concurrent_update` |
 | `POST /api/admin/oauth-clients/{clientId}/disable` | - | `204` | `409 client_is_first_party`, `404 client_not_found` |
 
-Las URI *loopback* se guardan y se listan **sin puerto** (el cliente queda como nativo y se acepta cualquier puerto, RFC 8252 §7.3); el puerto de una URI `https`, el host y la ruta deben coincidir exactamente, y `127.0.0.1` y `localhost` no son intercambiables. Deshabilitar es definitivo y repetirlo responde `204`. Un access token de un cliente de terceros sin el scope `dc.api` no sirve en la API (`401`).
+Las URI *loopback* se guardan y se listan **sin puerto** (el cliente queda como nativo y se acepta cualquier puerto, RFC 8252 §7.3); una URI `https` debe coincidir literalmente en `/connect/authorize` (puerto incluido; si no, `400` sin redirección), y `127.0.0.1` y `localhost` no son intercambiables. Un access token de un cliente de terceros sin el scope `dc.api` no sirve en la API (`401`).
+
+- **Retirar scopes** (decisión local): un `PATCH` que reduce `allowedScopes` revoca las Sesiones activas del cliente que tengan algún scope retirado (`identity.session.revoked`, motivo `client_scopes_reduced`), y `/connect/token` responde `invalid_grant` si el token guardado tiene un scope ya no permitido. Reducir solo `redirectUris` no revoca nada. Un `PATCH` que pierde una carrera con otra escritura del cliente responde `409 concurrent_update`. Un cliente deshabilitado sigue admitiendo `PATCH`; no recupera el acceso.
+- **Deshabilitar** es definitivo y repetirlo responde `204`; al repetirlo se completa lo que una interrupción dejara pendiente (revocar y auditar las Sesiones que sigan activas y, si faltaba, `identity.oauth_client.disabled`) sin duplicar la auditoría.
 
 E8 amplía esta tabla con los clientes confidenciales y la rotación de su secreto ([§15.9](#159-clientes-oauth-confidenciales-q118), Q118).
 

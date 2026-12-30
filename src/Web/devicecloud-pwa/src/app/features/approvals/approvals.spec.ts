@@ -578,6 +578,33 @@ describe('Aprobaciones (issue 0292)', () => {
   });
 
 
+describe('failed executions (issue 0292)', () => {
+  it('sends to check the Tokens when issuing one failed without knowing what was done', async () => {
+    await open('/approvals/a1', 'user');
+    flush(getDetail(), detail({ operation: 'identity.issue_token', status: 'failed', failureCode: 'timeout' }));
+    await tick();
+
+    expect(text()).toContain('No se sabe si llegó a hacerse algo');
+    expect(byId('check-tokens')?.getAttribute('href')).toBe('/tokens');
+  });
+
+  it('says that the request is still pending after a 503, not that the connection was lost', async () => {
+    await open('/approvals/a1', 'user');
+    flush(getDetail(), detail());
+    await tick();
+
+    await click('approve');
+    flush(await approve(), {}, { status: 503, statusText: 'Service Unavailable' });
+    await tick();
+    flush(getDetail(), detail());
+    await tick();
+
+    expect(text()).toContain('La solicitud sigue pendiente. Inténtalo de nuevo en un momento.');
+    expect(text()).not.toContain('Se perdió la conexión');
+  });
+});
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

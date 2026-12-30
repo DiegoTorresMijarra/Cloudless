@@ -2,6 +2,7 @@ using DeviceCloud.Api.Approvals;
 using DeviceCloud.Approvals.Infrastructure;
 using DeviceCloud.Approvals.Infrastructure.Settings;
 using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Jobs.Maintenance;
 
 namespace DeviceCloud.Host.Approvals;
 
@@ -27,6 +28,11 @@ public static class ApprovalsHostExtensions
         builder.Services.AddApprovalsUseCases();
         if (builder.Configuration.GetValue(ApplyMigrationsKey, true))
             builder.Services.AddHostedService<ApprovalsMigrationHostedService>();
+        // After the migrations: hosted services start in the order of registration.
+        builder.Services.AddHostedService<MarkInterruptedApprovalsJobService>();
+        builder.Services.AddHostedService<ExpireApprovalsJobService>();
+        builder.Services.AddHostedService<CancelInactiveCredentialsJobService>();
+        builder.Services.AddHostedService<PurgeApprovalsJobService>();
         return builder;
     }
 }

@@ -70,6 +70,16 @@ public static class ApprovalsUseCases
         services.AddScoped<GetApproval>();
         services.TryAddSingleton<IApprovalCursorProtector, DataProtectionApprovalCursors>();
         services.AddSingleton(new ApprovalsInstance(Guid.CreateVersion7()));
+        services.AddScoped<ExpireApprovals>();
+        services.AddScoped<MarkInterruptedApprovals>();
+        services.AddScoped<CancelPendingRequests>();
+        services.AddScoped<CancelApprovalsOfInactiveCredentials>();
+        services.AddScoped<PurgeApprovals>();
+        services.AddScoped<PurgeConfirmationNonces>();
+        services.AddScoped<IIdentityEventHandler<TokenRevoked>, RevokedRequesterHandlers>();
+        services.AddScoped<IIdentityEventHandler<ClientGrantRevoked>, RevokedRequesterHandlers>();
+        services.AddScoped<IIdentityEventHandler<OAuthClientDisabled>, RevokedRequesterHandlers>();
+        services.AddScoped<IIdentityEventHandler<UserDeactivated>, RevokedRequesterHandlers>();
         return services;
     }
 }

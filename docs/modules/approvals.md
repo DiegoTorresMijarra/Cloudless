@@ -295,6 +295,14 @@ Reglas transversales:
 - `PurgeApprovals` y `PurgeConfirmationNonces` diarios.
 Todos idempotentes y por lotes.
 
+Cómo quedó (issue 0274):
+- Lotes de 100. `ExpireApprovals`, `MarkInterruptedApprovals` y la cancelación dejan una entrada de auditoría por pasada con `Details.count` (la de cancelación, además, `reason`), principal Sistema; nada si no cambian ninguna fila. La cancelación por credencial no publica evento. `MarkInterruptedApprovals` publica `ApprovalDecided` con `Status = Interrupted` (§14).
+- Periodos: caducar, `Approvals:Maintenance:Interval`; interrumpidas, al arrancar (reintentado hasta que funcione) y cada 5 min; credenciales, cada 5 min; purgas, a diario (la primera a los 5 min).
+- La reconciliación pregunta a `GetAiCredentialPrincipalAsync` por cada credencial con pendientes. Un error de Identity no cancela: la credencial se vuelve a mirar en la pasada siguiente. Los manejadores de eventos cancelan sin preguntar; el de `UserDeactivated`, todas las pendientes del dueño.
+- Solapamiento de dos procesos en un despliegue (el diseño supone uno, ADR-0002): el nuevo puede marcar `Interrupted` una ejecución viva del anterior; si termina, su resultado la cierra igualmente (la transición final admite `Interrupted` de la misma instancia), y no hay doble ejecución porque aprobar es una actualización condicionada. Lo que el anterior empiece **después** de la pasada de arranque del nuevo y no termine queda `Executing` hasta el siguiente arranque.
+
+**`IAuditContext`** (adaptador en `Audit.Application`): una sola instancia (*singleton*) sobre `AsyncLocal`, no un servicio *scoped*. Los valores puestos con `Set` llegan a lo que se llama después desde ese flujo asíncrono, no suben al llamador de un método `async`, y `Remove` los quita. Solo admite las claves de `AuditContextKeys`; al escribir una entrada no pisa los `Details` que ya trae.
+
 ### 6.6 Token de confirmación de MRTR
 - `IssueConfirmation(requester, tool, paramsHash)`: `ConfirmationPayload(Jti = uuid v4, CredentialId, Tool, ParamsHash, IssuedAt)` protegido con `IConfirmationProtector` y vida `Mcp:Confirmation:Lifetime` (5 min, **propuesta local**). Es el `requestState` de `InputRequiredException`. Se audita dentro de `mcp.tool.called` (`outcome = confirmation_requested`).
 - `RedeemConfirmation`: firma y caducidad (`Unprotect`); misma credencial (el mismo Token o la misma concesión), misma tool y mismo `ParamsHash` que la llamada actual; y `TryConsumeAsync(Jti)` (un solo uso, también tras reiniciar el proceso). Cualquier fallo → `Invalid(reason)` con `reason` ∈ `bad_signature`, `expired`, `other_credential`, `other_tool`, `params_changed`, `replayed`.

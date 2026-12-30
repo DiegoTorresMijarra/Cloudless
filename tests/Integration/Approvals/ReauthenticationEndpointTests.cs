@@ -94,7 +94,9 @@ public sealed class ReauthenticationEndpointTests(IdentityDatabaseFixture fixtur
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         var stored = await api.GetAsync(id);
-        Assert.Equal((ApprovalStatus.Pending, 1, false), (stored.Status, stored.Version, stored.Reauthenticated));
+        // Deactivating the owner also cancels the request (approvals.md 6.5); closing the Session leaves it pending.
+        var expected = deactivate ? (ApprovalStatus.Cancelled, 2, false) : (ApprovalStatus.Pending, 1, false);
+        Assert.Equal(expected, (stored.Status, stored.Version, stored.Reauthenticated));
         Assert.Empty(api.Probe.Executions);
     }
 }

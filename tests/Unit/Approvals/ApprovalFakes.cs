@@ -81,11 +81,11 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         var items = Items.Where(x => query.OwnerUserId is null || x.OwnerUserId == query.OwnerUserId)
             .Where(x => query.Status is null || (query.AsOf is { } now && x.Status == ApprovalStatus.Pending && x.IsExpired(now)
                 ? ApprovalStatus.Expired : x.Status) == query.Status)
-            .Where(x => query.After is null || x.CreatedAt < query.After.CreatedAt)
+            .Where(x => query.After is null || x.CreatedAt < query.After.Key)
             .OrderByDescending(x => x.CreatedAt).Take(query.Limit + 1).ToList();
         if (items.Count <= query.Limit) return Task.FromResult(new ApprovalPage(items, null));
         items.RemoveAt(query.Limit);
-        return Task.FromResult(new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode()));
+        return Task.FromResult(new ApprovalPage(items, new ApprovalCursor(false, items[^1].CreatedAt, items[^1].Id, query.AsOf ?? default).Encode()));
     }
 
     public Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct) =>

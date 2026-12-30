@@ -90,31 +90,63 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         return changed == 1;
     }
 
+    private static readonly TimeSpan DecisionMargin = TimeSpan.FromSeconds(5);
+
     public async Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(query.Limit);
         var requests = Requests;
         if (query.OwnerUserId is { } owner) requests = requests.Where(x => x.OwnerUserId == owner);
-        if (query.Status is { } status)
-        {
-            // A due request still stored as Pending belongs to Expired.
-            requests = (status, query.AsOf) switch
-            {
-                (ApprovalStatus.Pending, { } now) => requests.Where(x => x.Status == status && x.ExpiresAt > now),
-                (ApprovalStatus.Expired, { } now) =>
-                    requests.Where(x => x.Status == status || x.Status == ApprovalStatus.Pending && x.ExpiresAt <= now),
-                _ => requests.Where(x => x.Status == status),
-            };
-        }
-        if (query.After is { } after)
-            requests = requests.Where(x => EF.Functions.LessThan(ValueTuple.Create(x.CreatedAt, x.Id), ValueTuple.Create(after.CreatedAt, after.Id)));
+        var after = query.After;
+        // The split between pending and the rest is the one of the first page, so a request that leaves the pending group
+        // afterwards is not listed twice.
+        var snapshot = query.AsOf is null ? null : after?.Snapshot ?? query.AsOf;
 
-        var items = await requests.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(query.Limit + 1).ToListAsync(ct);
+        var items = new List<(ApprovalRequest Request, bool Pending)>(query.Limit + 1);
+        var grouped = query.Status == ApprovalStatus.Pending || query.Status is null && query.AsOf is not null;
+        if (grouped && after is null or { Pending: true })
+        {
+            var pending = requests.Where(x => x.Status == ApprovalStatus.Pending);
+            if (query.AsOf is { } now) pending = pending.Where(x => x.ExpiresAt > now);
+            if (after is not null)
+                pending = pending.Where(x => EF.Functions.GreaterThan(ValueTuple.Create(x.ExpiresAt, x.Id), ValueTuple.Create(after.Key, after.Id)));
+            var page = await pending.OrderBy(x => x.ExpiresAt).ThenBy(x => x.Id).Take(query.Limit + 1).ToListAsync(ct);
+            items.AddRange(page.Select(x => (x, true)));
+        }
+
+        if (query.Status != ApprovalStatus.Pending && items.Count <= query.Limit)
+        {
+            var rest = requests;
+            if (query.Status is { } status)
+            {
+                // A due request still stored as Pending belongs to Expired.
+                rest = status == ApprovalStatus.Expired && query.AsOf is { } now
+                    ? rest.Where(x => x.Status == status || x.Status == ApprovalStatus.Pending && x.ExpiresAt <= now)
+                    : rest.Where(x => x.Status == status);
+            }
+            else if (snapshot is { } first)
+            {
+                // Out: what was pending at the first page. After it, the margin covers a decision dated just before that page and
+                // committed after it: a request that has just changed may be missing, but never appears twice.
+                var left = after is null ? first : first - DecisionMargin;
+                rest = rest.Where(x => !(x.ExpiresAt > first && (x.Status == ApprovalStatus.Pending || (x.DecidedAt ?? x.FinishedAt) > left)));
+            }
+
+            if (after is { Pending: false })
+                rest = rest.Where(x => EF.Functions.LessThan(ValueTuple.Create(x.CreatedAt, x.Id), ValueTuple.Create(after.Key, after.Id)));
+            var page = await rest.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(query.Limit + 1 - items.Count).ToListAsync(ct);
+            var shown = items.Select(x => x.Request.Id).ToHashSet();
+            items.AddRange(page.Where(x => !shown.Contains(x.Id)).Select(x => (x, false)));
+        }
+
         if (items.Count <= query.Limit)
-            return new ApprovalPage(items, null);
+            return new ApprovalPage([.. items.Select(x => x.Request)], null);
         items.RemoveAt(query.Limit);
-        return new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode());
+        var last = items[^1];
+        var next = new ApprovalCursor(last.Pending, last.Pending ? last.Request.ExpiresAt : last.Request.CreatedAt, last.Request.Id,
+            snapshot ?? DateTimeOffset.MinValue);
+        return new ApprovalPage([.. items.Select(x => x.Request)], next.Encode());
     }
 
     public async Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct)

@@ -50,7 +50,7 @@ public sealed class QueryEndpointTests(IdentityDatabaseFixture fixture) : IClass
         var summary = await OkAsync(api, "/api/approvals/summary", users.AnaBearer);
         var response = await api.SendAsync(HttpMethod.Get, $"/api/approvals/{first.Id}", users.AnaBearer);
 
-        Assert.Equal([second.Id, first.Id], Ids(list));
+        Assert.Equal([first.Id, second.Id], Ids(list));
         var item = list.GetProperty("items")[0];
         Assert.Equal("pending", item.GetProperty("status").GetString());
         Assert.Equal("token", item.GetProperty("requester").GetProperty("kind").GetString());

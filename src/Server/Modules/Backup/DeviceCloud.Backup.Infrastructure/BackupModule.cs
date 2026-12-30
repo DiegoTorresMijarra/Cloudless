@@ -24,6 +24,12 @@ public static class BackupModule
         services.AddSingleton<IBackupSettings, BackupSettings>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, BackupSettingCatalog>());
         services.AddScoped<IBackupEventPublisher, InProcessBackupEventPublisher>();
+        return services;
+    }
+
+    /// <summary>The approvable operations (approvals.md §3.2). Their use cases need the database, like the rest of the module (issue 0290).</summary>
+    public static IServiceCollection AddBackupApprovalOperations(this IServiceCollection services)
+    {
         services.AddScoped<IApprovalOperation, CreateJobApproval>();
         services.AddScoped<IApprovalOperation, UpdateJobApproval>();
         services.AddScoped<IApprovalOperation, DeleteJobApproval>();

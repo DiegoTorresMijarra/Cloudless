@@ -223,7 +223,7 @@ public sealed class DecisionTests
         var entry = Assert.Single(_audit.Records);
         Assert.Equal(("approvals.request.rejected_by_superadmin", AuditOutcome.Succeeded), (entry.Action, entry.Outcome));
         Assert.Equal(
-            new[] { $"credential={request.RequesterCredentialId}", "operation=test.noop", $"owner={Ana}" },
+            new[] { $"approvalId={request.Id}", $"credential={request.RequesterCredentialId}", "operation=test.noop", $"owner={Ana}" },
             entry.Details!.Select(x => $"{x.Key}={x.Value}").Order());
         var decided = Assert.IsType<ApprovalDecided>(Assert.Single(_events.Published));
         Assert.Equal((request.Id, Ana, "Rejected", true), (decided.ApprovalId, decided.OwnerUserId, decided.Status, decided.DecidedBySuperadmin));

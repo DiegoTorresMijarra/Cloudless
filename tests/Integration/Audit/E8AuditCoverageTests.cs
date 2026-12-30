@@ -74,13 +74,16 @@ public sealed class E8AuditCoverageTests(IdentityDatabaseFixture fixture) : ICla
         Assert.Equal(("User", w.User), Principal(approved));
         Assert.Equal(("User", w.User), Principal(trashed));
         Assert.Equal(("User", w.User), Principal(executed));
-        Assert.Equal("approval_requested", called.GetProperty("details").GetProperty("data").GetProperty("code").GetString());
+        Assert.Equal("approval_requested", called.GetProperty("details").GetProperty("data").GetProperty("outcome").GetString());
         Assert.Equal(Address, called.GetProperty("sourceAddress").GetString());
         Assert.All(new[] { trashed, executed }, i => Assert.Equal(JsonValueKind.Null, i.GetProperty("sourceAddress").ValueKind));
 
         var everything = string.Join(" ", items.Select(i => i.GetRawText()));
-        Assert.All(new[] { token.Secret, IdentityHttp.Password, "secreto-carpeta", "a.txt", "dc_rp_", "nodeId\":{" },
+        Assert.All(new[] { token.Secret, IdentityHttp.Password, "a.txt", "dc_rp_", "nodeId\":{" },
             secret => Assert.DoesNotContain(secret, everything));
+        // The storage entry records the folder name since E3; the MCP and approval entries must not carry it.
+        Assert.All(new[] { created, called, approved, executed },
+            i => Assert.DoesNotContain("secreto-carpeta", i.GetRawText()));
     }
 
     [Fact]

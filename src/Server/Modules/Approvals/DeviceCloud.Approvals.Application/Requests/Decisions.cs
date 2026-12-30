@@ -204,7 +204,10 @@ internal sealed class Decision(
         return current.IsExpired(time.GetUtcNow()) ? await ExpireAsync(current) : ApprovalErrorCodes.VersionMismatch;
     }
 
-    public Task AuditAsync(string action, AuditOutcome outcome, ApprovalRequest request, Dictionary<string, string> details) =>
-        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.User(approver.UserId), action, outcome,
+    public Task AuditAsync(string action, AuditOutcome outcome, ApprovalRequest request, Dictionary<string, string> details)
+    {
+        details[AuditContextKeys.ApprovalId] = request.Id.ToString(); // the audit query chains by it (authorization.md §8.4)
+        return audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.User(approver.UserId), action, outcome,
             request.TargetNodeIds is [var node, ..] ? node : null, request.Id, details, sourceAddress), CancellationToken.None);
+    }
 }

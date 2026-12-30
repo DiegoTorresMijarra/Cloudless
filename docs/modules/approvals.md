@@ -386,9 +386,9 @@ Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutad
 
 | Acción | Cuándo | Principal |
 |---|---|---|
-| `approvals.request.created` | Alta (`Details`: operación, `paramsHash`, credencial, cliente, `mcpCallId`) | La credencial de IA |
-| `approvals.request.approved` / `approvals.request.rejected` | Decisión (`approved` lleva `Details.reauthenticated`, Q117) | El dueño (Sesión `Pwa`) |
-| `approvals.request.rejected_by_superadmin` | El superadmin rechaza una solicitud ajena (Q113; `Details`: dueño, operación, credencial, cliente) | Superadmin (Sesión `Pwa`) |
+| `approvals.request.created` | Alta (`Details`: `approvalId`, operación, `paramsHash`, credencial, cliente, `mcpCallId`) | La credencial de IA |
+| `approvals.request.approved` / `approvals.request.rejected` | Decisión (`Details.approvalId`; `approved` lleva `Details.reauthenticated`, Q117) | El dueño (Sesión `Pwa`) |
+| `approvals.request.rejected_by_superadmin` | El superadmin rechaza una solicitud ajena (Q113; `Details`: `approvalId`, dueño, operación, credencial, cliente) | Superadmin (Sesión `Pwa`) |
 | `approvals.request.executed` / `approvals.request.failed` | Fin de la ejecución (`failureCode`) | El dueño |
 | `approvals.request.cancelled` | Por la credencial o por credencial no vigente (`reason`) | La credencial o Sistema |
 | `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada) | Sistema |

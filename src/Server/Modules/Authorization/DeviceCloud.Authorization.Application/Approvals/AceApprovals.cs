@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using DeviceCloud.Approvals.Contracts;
@@ -58,6 +59,9 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
         if (node is null)
             return new ApprovalPreparation.Rejected(AclErrors.NodeNotFound);
 
+        if ((await storage.GetNodeLocationAsync(request.NodeId, ct))?.Kind == StorageNodeKind.File)
+            return new ApprovalPreparation.Rejected(AclErrors.NotAFolder);
+
         var who = $"{DisplayText.Quote(request.Name)} ({Noun(request.Type)})";
         var text = new List<object>
         {
@@ -79,29 +83,37 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
         var warnings = new List<string>();
         var allow = ParsedMask(request.Allow);
 
+        var deny = ParsedMask(request.Deny);
+
         if (await MaySeeAclAsync(approver, request.NodeId, ct))
         {
             var current = principal is null
                 ? null
                 : (await acls.GetAsync(request.NodeId, ct))?.Aces.FirstOrDefault(a => a.Principal == Reference(request.Type, principal.Id));
             details.Add(new { label = "Permisos actuales", value = Describe(current?.Allow ?? default, current?.Deny ?? default) });
-            var deny = ParsedMask(request.Deny);
             details.Add(new { label = "Permisos nuevos", value = Describe(allow, deny) });
             Warn(warnings, allow);
             if (current is not null && ((current.Allow & ~allow) != 0 || (deny & ~current.Deny) != 0))
                 warnings.Add("Se le quita acceso.");
+            if (current is not null && (current.Deny & ~deny) != 0)
+                warnings.Add("Se quita una denegación: puede ganar acceso por una carpeta superior o por un grupo.");
         }
         else
         {
             if (!Removes)
-                details.Add(new { label = "Permisos nuevos", value = Describe(allow, ParsedMask(request.Deny)) });
+                details.Add(new { label = "Permisos nuevos", value = Describe(allow, deny) });
             Warn(warnings, allow);
             warnings.Add("No puedes ver los permisos actuales de esta carpeta.");
         }
 
+        if (Removes)
+            warnings.Add("Pasarán a valer los permisos heredados.");
+        if (principal?.Members is { } members)
+            details.Add(new { label = "Miembros del grupo", value = members.ToString(CultureInfo.InvariantCulture) });
+
         var content = new
         {
-            targets = new[] { new { role = "target", kind = "folder", name = node } },
+            targets = new[] { new { role = "target", kind = "folder", name = node, path = await PathOfAsync(approver, request.NodeId, ct) } },
             principal = new
             {
                 type = request.Type,
@@ -109,7 +121,6 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
                 displayName = principal?.DisplayName,
                 exists = principal is not null,
             },
-            members = principal?.Members,
             details,
             warnings,
         };
@@ -138,8 +149,34 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
             ? await useCases.RemoveAceAsync(approver, request.NodeId, request.Type, id, _version, ct)
             : await useCases.SetAceAsync(approver, request.NodeId, request.Type, id, request.Allow, request.Deny, _version, ct);
         if (!result.Succeeded)
-            return new ApprovalExecution.Failed(result.Error == AclErrors.AclVersionMismatch ? TargetChanged : result.Error!);
+        {
+            var code = result.Error == AclErrors.AclVersionMismatch ? TargetChanged : result.Error!;
+            return new ApprovalExecution.Failed(code) { HiddenFromRequester = TellsAboutThePrincipal(code) };
+        }
         return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(new { nodeId = request.NodeId }));
+    }
+
+    /// <summary>The codes that depend on who the principal is: the AI only learns that the execution failed.</summary>
+    private static bool TellsAboutThePrincipal(string code) => code is AclErrors.PrincipalNotFound or AclErrors.PrincipalNotActive
+        or AclErrors.AceAffectsSelf or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceNotFound or AclErrors.AclTooLarge;
+
+    /// <summary>The whole path of the folder, eliding the parts the approver cannot read.</summary>
+    private async Task<string> PathOfAsync(CurrentPrincipal approver, Guid nodeId, CancellationToken ct)
+    {
+        var chain = (await storage.GetAncestorIdsAsync(nodeId, ct)).Reverse().ToList();
+        if (chain.Count == 0)
+            chain.Add(nodeId);
+        var names = await storage.GetNodeNamesAsync(chain, ct);
+        var parts = new List<string>();
+        foreach (var id in chain)
+        {
+            var readable = await authorization.AuthorizeAsync(approver, DeviceCloud.Authorization.Contracts.NodeActions.Read, id, ct) is AuthorizationDecision.Allowed;
+            var part = readable && names.TryGetValue(id, out var name) ? DisplayText.Clean(name) : "…";
+            if (part != "…" || parts.Count == 0 || parts[^1] != "…")
+                parts.Add(part);
+        }
+
+        return string.Join('/', parts);
     }
 
     private (Parameters? Request, string? Error) Parse(JsonElement parameters)

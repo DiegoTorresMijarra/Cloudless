@@ -189,14 +189,14 @@ internal sealed class OidcTestHost : IAsyncDisposable
         return JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
     }
 
-    /// <summary>The live grant of the pair, creating it on one folder that does not exist when there is none.</summary>
-    public async Task<Guid> SeedGrantAsync(Guid user, string clientId)
+    /// <summary>The live grant of the pair, creating it over <paramref name="nodes"/> (by default one folder that does not exist) when there is none.</summary>
+    public async Task<Guid> SeedGrantAsync(Guid user, string clientId, params Guid[] nodes)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var grants = scope.ServiceProvider.GetRequiredService<IClientGrantRepository>();
         if (await grants.GetActiveAsync(new UserId(user), clientId, CancellationToken.None) is { } existing)
             return existing.Id.Value;
-        var grant = ClientGrant.Create(ClientGrantId.New(), new UserId(user), clientId, [Guid.NewGuid()], ["read"],
+        var grant = ClientGrant.Create(ClientGrantId.New(), new UserId(user), clientId, nodes is { Length: > 0 } ? nodes : [Guid.NewGuid()], ["read"],
             ["openid", "profile", "offline_access", "dc.api"], requireOutOfBandApproval: false, maxNodes: 50, DateTimeOffset.UtcNow);
         Assert.True(await grants.AddAsync(grant, CancellationToken.None));
         return grant.Id.Value;

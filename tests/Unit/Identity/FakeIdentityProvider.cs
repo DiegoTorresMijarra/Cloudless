@@ -30,7 +30,29 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
         Task.FromResult<IReadOnlyList<SessionInfo>>([.. Sessions.Where(s => (query.ClientId is null || s.ClientId == query.ClientId)
             && (query.Status is null || s.Status == query.Status))]);
 
-    public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var index = Sessions.FindIndex(s => s.Id == id && s.Status == SessionStatus.Active);
+        if (index < 0)
+            return Task.FromResult(false);
+        Sessions[index] = Sessions[index] with { Status = SessionStatus.Revoked };
+        return Task.FromResult(true);
+    }
+
+    /// <summary>Runs inside <see cref="DisableClientAsync"/>, to interrupt the caller there.</summary>
+    public Action? WhileDisabling { get; set; }
+
+    /// <summary>The next write of a client finds that somebody else wrote it first.</summary>
+    public bool ConcurrentWrite { get; set; }
+
+    public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var index = Clients.FindIndex(c => c.ClientId == clientId);
+        Clients[index] = Clients[index] with { DisableAudited = true };
+        return Task.CompletedTask;
+    }
 
     public Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct) => throw new NotSupportedException();
 
@@ -45,6 +67,8 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
 
     public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct)
     {
+        if (ConcurrentWrite)
+            throw new IdentityConcurrencyException("The client was changed meanwhile.");
         Writes.Add("update");
         var index = Clients.FindIndex(c => c.ClientId == clientId);
         var c = Clients[index];
@@ -60,6 +84,7 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
     public Task DisableClientAsync(ClientId clientId, CancellationToken ct)
     {
         Writes.Add("disable");
+        WhileDisabling?.Invoke();
         var index = Clients.FindIndex(c => c.ClientId == clientId);
         Clients[index] = Clients[index] with { DisabledAt = DateTimeOffset.UnixEpoch };
         for (var i = 0; i < Sessions.Count; i++)

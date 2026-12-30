@@ -131,6 +131,8 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
         await RevokeSessionsAsync(new SessionQuery { ClientId = clientId }, ct);
     }
 
+    public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) => Task.CompletedTask;
+
     public async Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct)
     {
         var all = new List<object>();

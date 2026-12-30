@@ -149,21 +149,106 @@ public sealed class OAuthClientManagementTests
         Assert.Equal("client_not_found", await Disable().ExecuteAsync(Superadmin, "nope", null, Ct));
     }
 
+    private SessionId AddSession(ClientId client, params string[] scopes)
+    {
+        var id = new SessionId(Guid.NewGuid());
+        _provider.Sessions.Add(new SessionInfo(id, SessionKind.OAuthClient, new UserId(Guid.NewGuid()), null, client,
+            DateTimeOffset.UnixEpoch, null, SessionStatus.Active, null) { Scopes = scopes });
+        return id;
+    }
+
+    private IEnumerable<string> AuditedActions => _audit.Records.Select(r => r.Action).Order();
+
     [Fact]
     public async Task Disabling_audits_each_revoked_Session_and_is_idempotent()
     {
         var client = _provider.AddThirdParty();
-        var session = new SessionId(Guid.NewGuid());
-        _provider.Sessions.Add(new SessionInfo(session, SessionKind.OAuthClient, new UserId(Guid.NewGuid()), null, client.ClientId,
-            DateTimeOffset.UnixEpoch, null, SessionStatus.Active, null));
+        var session = AddSession(client.ClientId);
 
         Assert.Null(await Disable().ExecuteAsync(Superadmin, "third", null, Ct));
         Assert.Null(await Disable().ExecuteAsync(Superadmin, "third", null, Ct));
 
-        Assert.Equal(["disable"], _provider.Writes);
-        Assert.Equal(["identity.oauth_client.disabled", "identity.session.revoked"], _audit.Records.Select(r => r.Action).Order());
+        Assert.Equal(["identity.oauth_client.disabled", "identity.session.revoked"], AuditedActions);
         var revoked = Assert.Single(_audit.Records, r => r.Action == "identity.session.revoked");
         Assert.Equal(session.Value, revoked.TargetId);
+    }
+
+    [Fact]
+    public async Task A_retry_completes_an_interrupted_disabling_and_audits_it()
+    {
+        var client = _provider.AddThirdParty();
+        _provider.Clients[^1] = client with { DisabledAt = DateTimeOffset.UnixEpoch };
+        var session = AddSession(client.ClientId);
+
+        Assert.Null(await Disable().ExecuteAsync(Superadmin, "third", null, Ct));
+
+        Assert.Equal(SessionStatus.Revoked, _provider.Sessions.Single().Status);
+        Assert.Equal(["identity.oauth_client.disabled", "identity.session.revoked"], AuditedActions);
+        Assert.Equal(session.Value, _audit.Records.Single(r => r.Action == "identity.session.revoked").TargetId);
+    }
+
+    [Fact]
+    public async Task A_retry_after_the_disabling_was_audited_only_records_the_Sessions_left()
+    {
+        var client = _provider.AddThirdParty();
+        _provider.Clients[^1] = client with { DisabledAt = DateTimeOffset.UnixEpoch, DisableAudited = true };
+        AddSession(client.ClientId);
+
+        Assert.Null(await Disable().ExecuteAsync(Superadmin, "third", null, Ct));
+
+        Assert.Equal(["identity.session.revoked"], AuditedActions);
+    }
+
+    [Fact]
+    public async Task Cancelling_once_the_client_is_marked_does_not_stop_the_revocation_nor_the_audit()
+    {
+        var client = _provider.AddThirdParty();
+        AddSession(client.ClientId);
+        using var caller = new CancellationTokenSource();
+        _provider.WhileDisabling = caller.Cancel;
+
+        Assert.Null(await Disable().ExecuteAsync(Superadmin, "third", null, caller.Token));
+
+        Assert.Equal(["identity.oauth_client.disabled", "identity.session.revoked"], AuditedActions);
+        Assert.True(_provider.Clients[^1].DisableAudited);
+    }
+
+    [Fact]
+    public async Task Removing_a_scope_revokes_the_Sessions_that_hold_it()
+    {
+        var client = _provider.AddThirdParty();
+        var holding = AddSession(client.ClientId, "openid", "dc.api");
+        AddSession(client.ClientId, "openid");
+
+        Assert.Null(await Update().ExecuteAsync(Superadmin, "third", null, null, ["openid"], null, Ct));
+        Assert.Null(await Update().ExecuteAsync(Superadmin, "third", null, null, ["openid"], null, Ct));
+
+        Assert.Equal([SessionStatus.Revoked, SessionStatus.Active], _provider.Sessions.Select(s => s.Status));
+        var revoked = Assert.Single(_audit.Records, r => r.Action == "identity.session.revoked");
+        Assert.Equal(holding.Value, revoked.TargetId);
+    }
+
+    [Fact]
+    public async Task Changing_the_redirect_uris_revokes_nothing()
+    {
+        var client = _provider.AddThirdParty();
+        AddSession(client.ClientId, "openid", "dc.api");
+
+        Assert.Null(await Update().ExecuteAsync(Superadmin, "third", null, ["https://otro.example.org/cb"], null, null, Ct));
+
+        Assert.Equal(SessionStatus.Active, _provider.Sessions.Single().Status);
+    }
+
+    [Fact]
+    public async Task An_update_that_loses_a_race_is_a_concurrency_conflict()
+    {
+        _provider.AddThirdParty();
+        _provider.ConcurrentWrite = true;
+
+        var error = await Update().ExecuteAsync(Superadmin, "third", "Otro", null, null, null, Ct);
+
+        Assert.Equal("concurrent_update", error);
+        Assert.Empty(_audit.Records);
     }
 
     [Fact]

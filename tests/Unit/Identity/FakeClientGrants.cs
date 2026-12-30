@@ -19,6 +19,9 @@ internal sealed class FakeClientGrants : IClientGrantRepository
     /// <summary>Runs right after a grant is stored, to force what happens at that instant.</summary>
     public Action? OnSaved { get; set; }
 
+    /// <summary>Runs right before an update is written, to force what happens at that instant.</summary>
+    public Action? OnUpdating { get; set; }
+
     public int Touches { get; private set; }
 
     public Task<ClientGrant?> GetAsync(ClientGrantId id, CancellationToken ct) => Task.FromResult(Stored.SingleOrDefault(g => g.Id == id));
@@ -40,7 +43,11 @@ internal sealed class FakeClientGrants : IClientGrantRepository
         return true;
     }
 
-    public Task<bool> UpdateIfVersionAsync(ClientGrant grant, int expectedVersion, CancellationToken ct) => Task.FromResult(!grant.IsRevoked);
+    public Task<bool> UpdateIfVersionAsync(ClientGrant grant, int expectedVersion, CancellationToken ct)
+    {
+        OnUpdating?.Invoke();
+        return Task.FromResult(!grant.IsRevoked);
+    }
 
     public Task<bool> RevokeAsync(ClientGrantId id, UserId by, DateTimeOffset now, CancellationToken ct)
     {

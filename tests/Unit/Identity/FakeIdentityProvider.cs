@@ -28,6 +28,7 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
 
     public Task<IReadOnlyList<SessionInfo>> ListSessionsAsync(SessionQuery query, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<SessionInfo>>([.. Sessions.Where(s => (query.ClientId is null || s.ClientId == query.ClientId)
+            && (query.UserId is null || s.UserId == query.UserId) && (query.Kinds is null || query.Kinds.Contains(s.Kind))
             && (query.Status is null || s.Status == query.Status))]);
 
     public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct)

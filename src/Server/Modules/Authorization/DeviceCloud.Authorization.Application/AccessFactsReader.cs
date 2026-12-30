@@ -26,6 +26,9 @@ internal sealed class AccessFactsReader(
     internal sealed record PrincipalShape(EvaluationInput Input, bool IsToken, bool IsDevice, AccessSessionKind Session, AccessRole Role)
     {
         public bool PwaUser => !IsToken && Session == AccessSessionKind.Pwa;
+
+        /// <summary>Limited to a <c>TokenScope</c>: a Token, or an OAuthClient Session with its grant (authorization.md 16.1).</summary>
+        public bool IsScoped => IsToken || Session == AccessSessionKind.OAuthClient;
     }
 
     /// <summary>The facts read from the stores for a user of the PWA.</summary>

@@ -55,7 +55,7 @@ public sealed class AuthorizationService(
         var shape = AccessFactsReader.ShapeOf(principal, location);
         var input = shape.Input;
         var reachable = true;
-        if (shape.IsToken)
+        if (shape.IsScoped)
         {
             var scope = principal.Scope;
             var scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
@@ -71,7 +71,7 @@ public sealed class AuthorizationService(
             input = input with { InDeviceReach = reachable };
         }
 
-        // Outside the Token scope or the Device reach the filters already answer every action: no ACL fact is worth reading.
+        // Outside the Token or grant scope or the Device reach the filters already answer every action: no ACL fact is worth reading.
         if (!reachable)
             return Allowed(AccessEvaluator.EvaluateAll(input));
 
@@ -110,7 +110,7 @@ public sealed class AuthorizationService(
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> paths = new Dictionary<Guid, IReadOnlyList<Guid>>();
         HashSet<Guid> tokenRoots = [], deviceRoots = [];
         var scopeActions = NodeActions.None;
-        if (first is { IsToken: true } && !sensitiveOutsidePwa)
+        if (first is { IsScoped: true } && !sensitiveOutsidePwa)
         {
             var scope = principal.Scope;
             scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
@@ -141,7 +141,7 @@ public sealed class AuthorizationService(
                 continue;
             }
 
-            if (shape.IsToken)
+            if (shape.IsScoped)
                 input = input with
                 {
                     TokenScopeActions = scopeActions,
@@ -152,7 +152,8 @@ public sealed class AuthorizationService(
 
             var early = AccessEvaluator.Evaluate(input);
             if (early is EvaluationResult.Allowed
-                || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfDeviceReach })
+                || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfClientGrant
+                    or AccessDenialReason.OutOfDeviceReach })
                 result[id] = await MapAsync(early, location, id, action, principal, null, ct);
             else
                 needFacts.Add((id, shape with { Input = input }, location));
@@ -187,7 +188,7 @@ public sealed class AuthorizationService(
         if ((isToken || session != AccessSessionKind.Pwa) && NodeActionCatalog.IsSensitive(flag))
             return await MapAsync(AccessEvaluator.Evaluate(input), location, nodeId, action, principal, null, ct);
 
-        if (isToken)
+        if (shape.IsScoped)
         {
             var scope = principal.Scope;
             var scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
@@ -209,7 +210,8 @@ public sealed class AuthorizationService(
         // Without ACL facts the evaluator already answers the filters, the superadmin and the owner; only an ACL denial needs more.
         var early = AccessEvaluator.Evaluate(input);
         if (early is EvaluationResult.Allowed
-            || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfDeviceReach })
+            || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfClientGrant
+                or AccessDenialReason.OutOfDeviceReach })
             return await MapAsync(early, location, nodeId, action, principal, null, ct);
 
         var pwa = await facts.ReadPwaFactsAsync(shape with { Input = input }, location, nodeId, useCache: true, ct);
@@ -233,6 +235,7 @@ public sealed class AuthorizationService(
                     AccessDenialReason.SensitiveActionNotAllowed => DenialReason.SensitiveActionNotAllowed,
                     AccessDenialReason.OutOfTokenScope => DenialReason.OutOfTokenScope,
                     AccessDenialReason.OutOfDeviceReach => DenialReason.OutOfDeviceReach,
+                    AccessDenialReason.OutOfClientGrant => DenialReason.OutOfClientGrant,
                     AccessDenialReason.NoAce => DenialReason.NoAce,
                     AccessDenialReason.DeniedByAce => DenialReason.DeniedByAce,
                     _ => DenialReason.NotGrantedByAce,

@@ -257,11 +257,12 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
     /// <summary>Space "Casa" of ana: a folder with two files, the first with two Versions, and an empty folder beside it.</summary>
     private Task<World> WorldAsync(string folderName = "2024") => WorldAsync(fixture, folderName);
 
-    internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, string folderName)
+    internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, string folderName,
+        IdentityRole role = IdentityRole.User, Action<IServiceCollection>? configure = null)
     {
-        var mcp = await McpHost.StartAsync(fixture, harness: false);
+        var mcp = await McpHost.StartAsync(fixture, harness: false, configure: configure);
         await SeedUserAsync(mcp.Host, "root", IdentityRole.Superadmin);
-        var ana = await SeedUserAsync(mcp.Host, "ana", IdentityRole.User);
+        var ana = await SeedUserAsync(mcp.Host, "ana", role);
         var space = await SendAsync(mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Casa", ownerUserId = ana.Value },
             await LoginAsync(mcp.Host, "root"));
         Assert.Equal(HttpStatusCode.Created, space.StatusCode);
@@ -355,21 +356,32 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         public async Task<JsonElement> DetailAsync(Guid id) =>
             await JsonAsync(await SendAsync(mcp.Host, HttpMethod.Get, $"/api/approvals/{id}", null, bearer));
 
-        public async Task ApproveAsync(Guid id)
+        public async Task<JsonElement> ApproveAsync(Guid id)
         {
             var detail = await DetailAsync(id);
+            string? proof = null;
+            if (detail.TryGetProperty("requiresReauthentication", out var sensitive) && sensitive.GetBoolean())
+            {
+                var reauth = await SendAsync(mcp.Host, HttpMethod.Post, "/api/auth/reauthenticate",
+                    new { password = IdentityHttp.Password, purpose = "approval", targetId = id.ToString() }, bearer);
+                proof = (await JsonAsync(reauth)).GetProperty("reauthProof").GetString();
+            }
+
             var message = new HttpRequestMessage(HttpMethod.Post, $"/api/approvals/{id}/approve")
             {
                 Content = System.Net.Http.Json.JsonContent.Create(new
                 {
                     paramsHash = detail.GetProperty("paramsHash").GetString(),
                     viewHash = detail.GetProperty("viewHash").GetString(),
+                    reauthProof = proof,
                 }),
             };
             message.Headers.Authorization = new("Bearer", bearer);
             message.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
             var response = await mcp.Host.SecureClient().SendAsync(message);
-            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.True(response.IsSuccessStatusCode, body);
+            return JsonDocument.Parse(body).RootElement;
         }
 
         public async Task<string> StateAsync(Guid node) =>
@@ -386,6 +398,13 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
 
         public async Task<string> RequestCallIdsAsync() =>
             string.Join(" ", await RowsAsync("""SELECT "McpCallId" FROM approvals.approval_requests""", null));
+
+        /// <summary>Everything that was written down: the audit and the stored results of the requests.</summary>
+        public async Task<string> EverythingStoredAsync() => string.Join(" ", await RowsAsync(
+            """
+            SELECT coalesce("Details"::text, '') FROM audit.audit_entries
+            UNION ALL SELECT coalesce("ResultJson"::text, '') FROM approvals.approval_requests
+            """, null));
 
         public async Task<string> AuditDetailsAsync(string action) =>
             string.Join(" ", await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries WHERE "Action" = $1""", action));

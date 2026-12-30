@@ -9,12 +9,26 @@ public interface IApprovalsFacade
     Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
         string? mcpCallId, CancellationToken ct, bool deliverAsTask = false);
 
+    /// <summary>The request as the credential that made it reads it; null when it is not its own or does not exist.</summary>
+    Task<RequesterApproval?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
+
+    /// <summary>The credential withdraws its own pending request; a decided or running one is left as it is.</summary>
+    Task<CancelResult> CancelByRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
+
     /// <summary>The signed, single use token of a confirmation; only an AI credential asks for one.</summary>
     Task<string> IssueConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash, CancellationToken ct);
 
     Task<ConfirmationRedemption> RedeemConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash,
         string token, CancellationToken ct);
 }
+
+/// <summary>What the credential that asked may know of its request: nothing of the targets, nor of who decided.</summary>
+/// <param name="Status">The state of the request in lower case.</param>
+/// <param name="DeliveredAsTask">The request was answered with an MCP task.</param>
+public sealed record RequesterApproval(Guid ApprovalId, string Operation, string Status, DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt, DateTimeOffset? DecidedAt, JsonElement? Result, string? FailureCode, bool DeliveredAsTask = false);
+
+public enum CancelResult { Cancelled, NotPending, NotFound }
 
 public abstract record ConfirmationRedemption
 {
@@ -42,7 +56,8 @@ public abstract record RequestApprovalResult
 {
     public sealed record Created(ApprovalSummary Approval) : RequestApprovalResult;
 
-    public sealed record Existing(ApprovalSummary Approval) : RequestApprovalResult;
+    /// <param name="DeliveredAsTask">The first call of the request was answered with an MCP task.</param>
+    public sealed record Existing(ApprovalSummary Approval, bool DeliveredAsTask = false) : RequestApprovalResult;
 
     public sealed record Rejected(string Code) : RequestApprovalResult
     {

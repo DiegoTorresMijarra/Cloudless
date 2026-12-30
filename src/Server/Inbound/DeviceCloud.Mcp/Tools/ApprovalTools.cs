@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using DeviceCloud.Approvals.Application.Requests;
+using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Identity.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -35,6 +36,13 @@ public sealed class ApprovalTools
         if (found is null)
             return ToolResults.Error(code!);
 
+        return Answer(new(found.ApprovalId, found.Operation, found.Status, found.CreatedAt, found.ExpiresAt, found.DecidedAt,
+            found.Result, found.FailureCode));
+    }
+
+    /// <summary>What the AI sees of a request: the same for <c>get_approval</c> and for a finished task.</summary>
+    internal static CallToolResult Answer(RequesterApproval found)
+    {
         var answer = ToolResults.Ok(new ApprovalState(found.ApprovalId, found.Operation, found.Status, found.CreatedAt,
             found.ExpiresAt, found.DecidedAt, found.Result, found.FailureCode));
         // The stored result has no declared type: the names of Nodes it may carry are marked here.

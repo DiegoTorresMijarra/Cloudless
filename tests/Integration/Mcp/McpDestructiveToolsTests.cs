@@ -291,6 +291,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         public Guid User => user;
         public string Bearer => bearer;
         public Guid Root { get; init; }
+        public string ConnectionString => fixture.ConnectionStringFor(mcp.Database);
         public Guid Folder { get; set; }
         public Guid Other { get; set; }
         public Guid File { get; set; }

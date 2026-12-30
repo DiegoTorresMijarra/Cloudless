@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Server;
 
 namespace DeviceCloud.Mcp;
 
@@ -93,7 +94,10 @@ public static class McpAdapter
                 "invalid_configuration: Mcp:ReadText:MaxBytesPerHourPerCredential must not be smaller than Mcp:ReadText:MaxBytes.")
             .Validate(o => o.ToolTimeout >= TimeSpan.FromSeconds(5) && o.ToolTimeout <= TimeSpan.FromSeconds(300),
                 "invalid_configuration: Mcp:ToolTimeout must be between 5 and 300 seconds.")
+            .Validate(o => o.Tasks.PollInterval >= TimeSpan.FromSeconds(2) && o.Tasks.PollInterval <= TimeSpan.FromSeconds(60),
+                "invalid_configuration: Mcp:Tasks:PollInterval must be between 2 and 60 seconds.")
             .ValidateOnStart();
+        services.AddOptions<McpServerOptions>().Configure(McpTasks.Register);
         return services;
     }
 

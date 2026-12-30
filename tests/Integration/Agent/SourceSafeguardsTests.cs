@@ -34,7 +34,7 @@ public sealed class MountFactAttribute : FactAttribute
                 file.SetLength(8 * 1024 * 1024);
             if (Shell.Run("mkfs.ext4", "-q", "-F", image).Code != 0 || Shell.Run("mount", "-o", "loop", image, mount).Code != 0)
                 return "Mounting loop images is not allowed here (needs root and a free loop device).";
-            Shell.Run("umount", mount);
+            Shell.Unmount(mount);
             return null;
         }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception)
@@ -61,6 +61,21 @@ internal static class Shell
         process.WaitForExit();
         _ = error.Result;
         return (process.ExitCode, output.Trim());
+    }
+
+    /// <summary>
+    /// Between fork and exec, a process that another test starts holds a copy of every open file, also of those on this mount: umount says
+    /// «busy» for an instant. A mount that stays busy is a file left open, and fails.
+    /// </summary>
+    public static void Unmount(string mount)
+    {
+        var waited = Stopwatch.StartNew();
+        while (Run("umount", mount).Code != 0)
+        {
+            if (waited.Elapsed > TimeSpan.FromSeconds(5))
+                throw new IOException($"{mount} is still busy: something keeps a file of it open.");
+            Thread.Sleep(20);
+        }
     }
 }
 
@@ -89,7 +104,7 @@ public sealed class SourceSafeguardsTests : IDisposable
     public void Dispose()
     {
         foreach (var mount in Enumerable.Reverse(_mounted))
-            Shell.Run("umount", mount);
+            Shell.Unmount(mount);
         Directory.Delete(_work, recursive: true);
     }
 
@@ -292,7 +307,7 @@ public sealed class SourceSafeguardsTests : IDisposable
 
     private void Unmount(string mount)
     {
-        Assert.Equal(0, Shell.Run("umount", mount).Code);
+        Shell.Unmount(mount);
         _mounted.Remove(mount);
     }
 

@@ -1,14 +1,11 @@
 using System.Text.Json;
 using DeviceCloud.Approvals.Application.Ports;
+using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Approvals.Domain;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
 
 namespace DeviceCloud.Approvals.Application.Requests;
-
-/// <summary>What the credential that asked may know of its request: nothing of the targets, nor of who decided.</summary>
-public sealed record RequesterApproval(Guid ApprovalId, string Operation, string Status, DateTimeOffset CreatedAt,
-    DateTimeOffset ExpiresAt, DateTimeOffset? DecidedAt, JsonElement? Result, string? FailureCode);
 
 /// <summary>A request as its own credential reads it (approvals.md section 5).</summary>
 public sealed class GetApprovalForRequester(IApprovalRepository repository, IAuditLog audit, TimeProvider time)
@@ -28,7 +25,8 @@ public sealed class GetApprovalForRequester(IApprovalRepository repository, IAud
             request.ExpiresAt,
             request.DecidedAt,
             result,
-            failureCode));
+            failureCode,
+            request.DeliveredAsTask));
     }
 }
 

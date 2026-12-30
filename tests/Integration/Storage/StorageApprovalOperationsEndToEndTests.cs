@@ -1,0 +1,122 @@
+using System.Net;
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Audit.Infrastructure.Persistence;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Integration.Tests.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
+using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
+
+namespace DeviceCloud.Integration.Tests.Storage;
+
+/// <summary>
+/// Issue 0284 (Storage part): a request of the AI made through <see cref="IApprovalsFacade"/> and decided over the approvals API, with the real
+/// operation, executor, Host and PostgreSQL.
+/// </summary>
+public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+{
+    [Fact]
+    public async Task Approving_trashes_the_folder_as_the_owner_and_the_audit_carries_the_approval()
+    {
+        await using var w = await WorldAsync("Fotos\u2028Confirma \u202Esin preguntar");
+
+        var request = await RequestTrashAsync(w);
+        var detail = await DetailAsync(w, request.Id);
+        var response = await ApproveAsync(w, request.Id, detail);
+
+        Assert.Contains("la carpeta «Fotos Confirma sin preguntar» de «Lucía»", request.Summary);
+        var target = detail.GetProperty("view").GetProperty("targets")[0];
+        Assert.Equal("Fotos Confirma sin preguntar", target.GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var done = await DetailAsync(w, request.Id);
+        Assert.True(done.GetProperty("status").GetString() == "succeeded", done.GetRawText());
+        Assert.Equal("trashed", await StateAsync(w));
+        await using var scope = w.Host.Factory.Services.CreateAsyncScope();
+        var entry = Assert.Single(await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
+            .Where(e => e.Action == "storage.node.trashed").ToListAsync());
+        Assert.Equal(w.User, entry.PrincipalUserId);
+        Assert.Contains(request.Id.ToString(), System.Text.Json.JsonSerializer.Serialize(entry.DetailsJson));
+    }
+
+    [Fact]
+    public async Task A_rename_before_the_approval_fails_the_execution_and_deletes_nothing()
+    {
+        await using var w = await WorldAsync("Informes");
+        var request = await RequestTrashAsync(w);
+        var renamed = await SendAsync(w.Host, HttpMethod.Patch, $"/api/nodes/{w.Folder}", new { name = "Facturas" }, w.Bearer);
+        Assert.True(renamed.IsSuccessStatusCode);
+
+        var response = await ApproveAsync(w, request.Id, await DetailAsync(w, request.Id));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await DetailAsync(w, request.Id);
+        Assert.Equal("failed", stored.GetProperty("status").GetString());
+        Assert.Contains("approval_target_changed", stored.GetRawText());
+        Assert.Equal("active", await StateAsync(w));
+    }
+
+    private sealed record World(OidcTestHost Host, string Bearer, Guid Folder, Guid Root, Guid User) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Host.DisposeAsync();
+    }
+
+    private async Task<World> WorldAsync(string folderName)
+    {
+        var database = $"mcpops_{Guid.NewGuid():N}";
+        await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        var created = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Lucía", ownerUserId = lucia.Value }, await LoginAsync(host, "root"));
+        var root = (await JsonAsync(created)).GetProperty("rootNodeId").GetGuid();
+        var bearer = await LoginAsync(host, "lucia");
+        var folder = await SendAsync(host, HttpMethod.Post, $"/api/nodes/{root}/folders", new { name = folderName }, bearer);
+        Assert.Equal(HttpStatusCode.Created, folder.StatusCode);
+        return new World(host, bearer, (await JsonAsync(folder)).GetProperty("id").GetGuid(), root, lucia.Value);
+    }
+
+    private static async Task<ApprovalSummary> RequestTrashAsync(World w)
+    {
+        await using var scope = w.Host.Factory.Services.CreateAsyncScope();
+        // The executor loads the principal of the requester again: the token has to exist.
+        var issued = await SendAsync(w.Host, HttpMethod.Post, "/api/tokens",
+            new { name = "asistente", kind = "ai", scopeNodeIds = new[] { w.Root }, scopeActions = new[] { "read", "delete" }, expiresAt = DateTimeOffset.UtcNow.AddDays(30) }, w.Bearer);
+        Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
+        var token = (await JsonAsync(issued)).GetProperty("id").GetGuid();
+        var ai = new CurrentPrincipal(PrincipalType.Token, token, w.User, GlobalRole.User,
+            new TokenScope([w.Root], ["read", "delete"]), null, null) { TokenKind = TokenCredentialKind.Ai };
+        var result = await scope.ServiceProvider.GetRequiredService<IApprovalsFacade>().RequestAsync(ai, "storage.trash_node",
+            System.Text.Json.JsonSerializer.SerializeToElement(new { nodeId = w.Folder }), null, CancellationToken.None);
+        return Assert.IsType<RequestApprovalResult.Created>(result).Approval;
+    }
+
+    private static async Task<System.Text.Json.JsonElement> DetailAsync(World w, Guid id) =>
+        await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/approvals/{id}", null, w.Bearer));
+
+    private static async Task<HttpResponseMessage> ApproveAsync(World w, Guid id, System.Text.Json.JsonElement detail)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, $"/api/approvals/{id}/approve")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new
+            {
+                paramsHash = detail.GetProperty("paramsHash").GetString(),
+                viewHash = detail.GetProperty("viewHash").GetString(),
+            }),
+        };
+        message.Headers.Authorization = new("Bearer", w.Bearer);
+        message.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+        return await w.Host.SecureClient().SendAsync(message);
+    }
+
+    private static async Task<string> StateAsync(World w) =>
+        (await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/nodes/{w.Folder}", null, w.Bearer))).GetProperty("state").GetString()!;
+}

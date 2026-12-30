@@ -475,6 +475,47 @@ describe('Aprobaciones (issue 0292)', () => {
   });
 
 
+  describe('what is approved is never cut (mid-epic review)', () => {
+    const long = (mark: string) => `${mark} ${'x'.repeat(30_000)} fin-${mark}`;
+    const view = {
+      targets: [{ role: 'target', kind: 'folder', name: long('nombre'), path: long('ruta') }],
+      details: [{ label: 'Motivo', value: long('detalle') }],
+      warnings: [long('aviso')],
+      content: { preview: long('fragmento'), previewTruncated: false },
+      extra: long('resto'),
+    };
+    const shown = async () => {
+      await open('/approvals/a1');
+      await show({ view, summary: long('resumen'), aiText: [{ label: 'nota', value: long('ia') }] });
+    };
+
+    it('shows every text whole', async () => {
+      await shown();
+      for (const mark of ['nombre', 'ruta', 'detalle', 'aviso', 'fragmento', 'resto', 'resumen', 'ia']) {
+        expect(text(), mark).toContain(`fin-${mark}`);
+      }
+    });
+
+    it('puts long texts in scrollable blocks that the keyboard reaches, each with a name', async () => {
+      await shown();
+      const blocks = [...document.querySelectorAll<HTMLElement>('[data-testid="long-text"]')];
+      expect(blocks.length).toBeGreaterThanOrEqual(7);
+      for (const block of blocks) {
+        expect(block.getAttribute('tabindex')).toBe('0');
+        expect(block.getAttribute('role')).toBe('group');
+        expect((block.getAttribute('aria-label') ?? '').trim()).not.toBe('');
+        expect(block.className).toContain('overflow-y-auto');
+      }
+    });
+
+    it('leaves short texts out of the tab order', async () => {
+      await open('/approvals/a1');
+      await show({ view: { details: [{ label: 'Motivo', value: 'corto' }] } });
+      expect(text()).toContain('corto');
+      expect(document.querySelector('[data-testid="long-text"]')).toBeNull();
+    });
+  });
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

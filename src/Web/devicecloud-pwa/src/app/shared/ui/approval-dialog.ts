@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ApiError, toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
 import { ApprovalsApi } from '../../shared/api/approvals-api';
-import { LongText } from '../../shared/ui/long-text';
+import { LongText } from './long-text';
 
 export interface DecisionData {
   readonly title: string;

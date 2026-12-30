@@ -232,6 +232,7 @@ export const routes: Routes = [
           {
             path: 'oauth-clients',
             title: $localize`Clientes OAuth · Device Cloud`,
+            canDeactivate: [(page: { canLeave(): boolean | Promise<boolean> }) => page.canLeave()],
             canActivate: [superadminGuard],
             loadComponent: () =>
               import('./features/admin/oauth-clients/oauth-clients-page').then((m) => m.OAuthClientsPage),

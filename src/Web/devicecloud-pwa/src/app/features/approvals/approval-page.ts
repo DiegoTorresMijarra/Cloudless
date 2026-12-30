@@ -16,11 +16,11 @@ import { FormError } from '../../shared/ui/form-error';
 import { LongText } from '../../shared/ui/long-text';
 import { quoted } from '../../shared/ui/untrusted-text';
 import { onRevisit } from '../../shared/ui/revisit';
-import { ApprovalDialog, DecisionData, DecisionResult } from './approval-dialog';
+import { ApprovalDialog, DecisionData, DecisionResult } from '../../shared/ui/approval-dialog';
 import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind, UNSURE_CODES } from './approval-labels';
 import { parseView } from './approval-view';
 import { ApprovalViewSection } from './approval-view-section';
-import { ShownOncePanel } from './shown-once-panel';
+import { ShownOncePanel } from '../../shared/ui/shown-once-panel';
 
 /** The longest wait `setTimeout` accepts. */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;

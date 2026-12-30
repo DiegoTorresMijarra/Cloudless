@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { AuthService } from '../../core/auth/auth.service';
-import { AppDialogs } from '../../shared/ui/app-dialogs';
+import { AppDialogs } from './app-dialogs';
 import { ApprovalDialog, DecisionData } from './approval-dialog';
-import { clean } from './approval-labels';
+import { untrustedText } from './untrusted-text';
 
 interface Secret {
   readonly key: string;
@@ -17,10 +17,15 @@ const LABELS: Readonly<Record<string, string>> = {
   url: $localize`Enlace`,
   link: $localize`Enlace`,
   expiresAt: $localize`Caduca`,
+  clientId: $localize`Identificador (client_id)`,
+  clientSecret: $localize`Secreto`,
 };
 
+/** Come with a secret but are not one: leaving without copying them loses nothing. */
+const NOT_SECRET: ReadonlySet<string> = new Set(['expiresAt', 'clientId']);
+
 /**
- * What an approval shows only once (the secret of a Token, an invitation link). It lives in this component alone: no
+ * What is shown only once (the secret of a Token or of a confidential client, an invitation link). It lives in this component alone: no
  * store, storage, URL or log. Erased on close, on leaving the request, and when the person or the Session goes.
  */
 @Component({
@@ -31,7 +36,7 @@ const LABELS: Readonly<Record<string, string>> = {
     @if (secrets().length) {
       <section class="dc-card mt-4" tabindex="-1" data-testid="shown-once" aria-labelledby="shown-once-title">
         <h2 i18n id="shown-once-title">Solo se muestra ahora</h2>
-        <p i18n class="mt-2">Cópialo antes de cerrar. No se volverá a mostrar, y la IA no lo ve.</p>
+        <p class="mt-2">{{ notice() }}</p>
         @for (secret of secrets(); track secret.key; let index = $index) {
           <div class="dc-field mt-3">
             <label class="dc-label" [for]="'shown-once-' + index">{{ secret.label }}</label>
@@ -59,7 +64,8 @@ const LABELS: Readonly<Record<string, string>> = {
 })
 export class ShownOncePanel {
   /** The request on screen: another one erases the panel. */
-  readonly requestId = input.required<string>();
+  readonly requestId = input('');
+  readonly notice = input($localize`Cópialo antes de cerrar. No se volverá a mostrar, y la IA no lo ve.`);
   /** A secret may be on its way: leaving now would lose it too. */
   readonly awaiting = input(false);
 
@@ -89,9 +95,9 @@ export class ShownOncePanel {
     this.secrets.set(
       entries.map(([key, v]) => ({
         key,
-        label: Object.hasOwn(LABELS, key) ? LABELS[key] : clean(key, 60),
+        label: Object.hasOwn(LABELS, key) ? LABELS[key] : untrustedText(key, 60),
         value: typeof v === 'string' ? v : JSON.stringify(v),
-        copied: key === 'expiresAt',
+        copied: NOT_SECRET.has(key),
       })),
     );
   }

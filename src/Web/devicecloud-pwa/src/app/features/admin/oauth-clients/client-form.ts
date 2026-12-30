@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, input, output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { OAuthClientData } from '../../../shared/api/oauth-client-api';
+import { CONFIDENTIAL_LOOPBACK_TEXT } from '../../../core/http/error-messages';
+import { OAuthClientData, OAuthClientType } from '../../../shared/api/oauth-client-api';
 
 /** Scopes the server accepts when registering a client (identity.md section 6.8). */
 export const OAUTH_SCOPES = ['openid', 'profile', 'offline_access', 'dc.api'] as const;
@@ -16,6 +17,23 @@ export interface ClientFieldErrors {
   readonly name?: string;
   readonly uris?: string;
   readonly scopes?: string;
+  readonly type?: string;
+}
+
+/** The hosts a confidential client cannot use, whatever the scheme and the port (identity.md section 15.9). */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+function isLoopback(uri: string): boolean {
+  try {
+    return LOOPBACK_HOSTS.has(new URL(uri).hostname);
+  } catch {
+    // Not a URL: the server says so.
+    return false;
+  }
+}
+
+export function clientTypeName(type: OAuthClientType | undefined): string {
+  return type === 'confidential' ? $localize`Confidencial` : $localize`Público`;
 }
 
 /** Fields of a third-party OAuth client, for the registration and the edit (issue 0038). The server validates them. */
@@ -31,6 +49,53 @@ export interface ClientFieldErrors {
       novalidate
       [attr.aria-busy]="busy()"
     >
+      @if (initial()) {
+        <div class="dc-field">
+          <label i18n class="dc-label" [for]="idPrefix() + '-client-type'">Tipo de cliente</label>
+          <input
+            class="dc-input"
+            type="text"
+            readonly
+            [id]="idPrefix() + '-client-type'"
+            [value]="typeName(initial()?.clientType)"
+            [attr.aria-invalid]="errors().type ? true : null"
+            [attr.aria-describedby]="errors().type ? idPrefix() + '-client-type-error' : null"
+          />
+          @if (errors().type; as message) {
+            <p class="dc-field-error" [id]="idPrefix() + '-client-type-error'">{{ message }}</p>
+          }
+        </div>
+      } @else {
+        <fieldset class="dc-field">
+          <legend i18n class="dc-label">Tipo de cliente</legend>
+          <label class="flex min-h-11 items-center gap-2">
+            <input
+              type="radio"
+              class="size-5 shrink-0"
+              formControlName="type"
+              value="public"
+              [id]="idPrefix() + '-client-type-public'"
+            />
+            <span i18n
+              >Público (aplicaciones de escritorio o de línea de órdenes, sin secreto)</span
+            >
+          </label>
+          <label class="flex min-h-11 items-center gap-2">
+            <input
+              type="radio"
+              class="size-5 shrink-0"
+              formControlName="type"
+              value="confidential"
+              [id]="idPrefix() + '-client-type-confidential'"
+            />
+            <span i18n
+              >Confidencial (servicios web que guardan un secreto, como el conector de
+              claude.ai)</span
+            >
+          </label>
+        </fieldset>
+      }
+
       <div class="dc-field">
         <label i18n class="dc-label" [for]="idPrefix() + '-client-name'">Nombre visible</label>
         <input
@@ -60,17 +125,27 @@ export interface ClientFieldErrors {
           autocapitalize="none"
           required
           [id]="idPrefix() + '-client-uris'"
-          [attr.aria-invalid]="errors().uris ? true : null"
+          [attr.aria-invalid]="urisError() ? true : null"
           [attr.aria-describedby]="
             idPrefix() +
             '-client-uris-hint' +
-            (errors().uris ? ' ' + idPrefix() + '-client-uris-error' : '')
+            (urisError() ? ' ' + idPrefix() + '-client-uris-error' : '')
           "
         ></textarea>
-        <p i18n class="dc-hint" [id]="idPrefix() + '-client-uris-hint'">
-          Una por línea: https, o http solo en 127.0.0.1 o localhost (sirve cualquier puerto).
+        <p class="dc-hint" [id]="idPrefix() + '-client-uris-hint'">
+          @if (confidential()) {
+            <ng-container i18n
+              >Una por línea, siempre https: 127.0.0.1, [::1] y localhost no se
+              admiten.</ng-container
+            >
+          } @else {
+            <ng-container i18n
+              >Una por línea: https, o http solo en 127.0.0.1 o localhost (sirve cualquier
+              puerto).</ng-container
+            >
+          }
         </p>
-        @if (errors().uris; as message) {
+        @if (urisError(); as message) {
           <p class="dc-field-error" [id]="idPrefix() + '-client-uris-error'">{{ message }}</p>
         }
       </div>
@@ -118,6 +193,7 @@ export class ClientForm implements OnInit {
 
   protected readonly scopes = signal<readonly string[]>(OAUTH_SCOPES);
   protected readonly form = new FormGroup({
+    type: new FormControl<OAuthClientType>('public', { nonNullable: true }),
     name: new FormControl('', { nonNullable: true }),
     uris: new FormControl('', { nonNullable: true }),
     scopes: new FormGroup<Record<string, FormControl<boolean>>>({}),
@@ -137,6 +213,7 @@ export class ClientForm implements OnInit {
     const initial = this.initial();
     const allowed: readonly string[] = initial?.allowedScopes ?? OAUTH_SCOPES;
     this.form.setValue({
+      type: initial?.clientType ?? 'public',
       name: initial?.displayName ?? '',
       uris: initial?.redirectUris.join('\n') ?? '',
       scopes: Object.fromEntries(this.scopes().map((scope) => [scope, allowed.includes(scope)])),
@@ -147,14 +224,35 @@ export class ClientForm implements OnInit {
     return SCOPE_LABELS.get(scope) ?? scope;
   }
 
+  protected typeName(type: OAuthClientType | undefined): string {
+    return clientTypeName(type);
+  }
+
+  protected confidential(): boolean {
+    return (this.initial()?.clientType ?? this.form.controls.type.value) === 'confidential';
+  }
+
+  /** What is typed is checked before what the server answered to the last attempt. */
+  protected urisError(): string | undefined {
+    return this.confidential() && this.uris().some(isLoopback)
+      ? CONFIDENTIAL_LOOPBACK_TEXT
+      : this.errors().uris;
+  }
+
+  private uris(): string[] {
+    return this.form.controls.uris.value
+      .split('\n')
+      .map((uri) => uri.trim())
+      .filter((uri) => uri !== '');
+  }
+
   protected send(): void {
-    const { name, uris, scopes } = this.form.getRawValue();
+    if (this.confidential() && this.uris().some(isLoopback)) return;
+    const { type, name, scopes } = this.form.getRawValue();
     this.save.emit({
+      ...(!this.initial() && type === 'confidential' ? { clientType: type } : {}),
       displayName: name.trim(),
-      redirectUris: uris
-        .split('\n')
-        .map((uri) => uri.trim())
-        .filter((uri) => uri !== ''),
+      redirectUris: this.uris(),
       allowedScopes: this.scopes().filter((scope) => scopes[scope]),
     });
   }

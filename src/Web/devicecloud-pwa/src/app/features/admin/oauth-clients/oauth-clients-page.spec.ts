@@ -69,7 +69,10 @@ describe('OAuthClientsPage', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AppDialogs, useValue: { confirm, open: open_ } },
-        { provide: AuthService, useValue: { user, onPersonGone: (l: () => void) => (gone.push(l), () => undefined) } },
+        {
+          provide: AuthService,
+          useValue: { user, onPersonGone: (l: () => void) => (gone.push(l), () => undefined) },
+        },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -236,10 +239,12 @@ describe('OAuthClientsPage', () => {
   });
 
   describe('confidential clients (issue 0309)', () => {
-    const byId = <T extends HTMLElement = HTMLElement>(id: string) => element().querySelector<T>(`[data-testid="${id}"]`);
+    const byId = <T extends HTMLElement = HTMLElement>(id: string) =>
+      element().querySelector<T>(`[data-testid="${id}"]`);
     const secretInput = () => byId<HTMLInputElement>('shown-once-clientSecret');
     const secretOnScreen = () =>
-      element().innerHTML.includes(SECRET) || all('input, textarea').some((i) => (i as HTMLInputElement).value.includes(SECRET));
+      element().innerHTML.includes(SECRET) ||
+      all('input, textarea').some((i) => (i as HTMLInputElement).value.includes(SECRET));
     const described = (selector: string) =>
       (element().querySelector(selector)?.getAttribute('aria-describedby') ?? '')
         .split(' ')
@@ -260,7 +265,10 @@ describe('OAuthClientsPage', () => {
     }
 
     async function answer(request: ReturnType<typeof backend.expectOne>) {
-      request.flush({ clientId: 'c-2', clientSecret: SECRET }, { status: 201, statusText: 'Created' });
+      request.flush(
+        { clientId: 'c-2', clientSecret: SECRET },
+        { status: 201, statusText: 'Created' },
+      );
       await settle(harness.fixture);
     }
 
@@ -284,9 +292,15 @@ describe('OAuthClientsPage', () => {
 
     it('offers the two types, public by default, each one explained', async () => {
       await open([]);
-      expect(element().querySelector<HTMLInputElement>('#new-client-type-public')?.checked).toBe(true);
-      expect(element().textContent).toContain('Público (aplicaciones de escritorio o de línea de órdenes, sin secreto)');
-      expect(element().textContent).toContain('Confidencial (servicios web que guardan un secreto, como el conector de claude.ai)');
+      expect(element().querySelector<HTMLInputElement>('#new-client-type-public')?.checked).toBe(
+        true,
+      );
+      expect(element().textContent).toContain(
+        'Público (aplicaciones de escritorio o de línea de órdenes, sin secreto)',
+      );
+      expect(element().textContent).toContain(
+        'Confidencial (servicios web que guardan un secreto, como el conector de claude.ai)',
+      );
     });
 
     it('registers a confidential client and shows client_id and secret once, with «Copiar»', async () => {
@@ -299,7 +313,9 @@ describe('OAuthClientsPage', () => {
       await list([PWA, WEB]);
       expect(byId<HTMLInputElement>('shown-once-clientId')?.value).toBe('c-2');
       expect(secretInput()?.value).toBe(SECRET);
-      expect(byId('shown-once')!.textContent).toContain('No se volverá a mostrar. Si lo pierdes, rota el secreto');
+      expect(byId('shown-once')!.textContent).toContain(
+        'No se volverá a mostrar. Si lo pierdes, rota el secreto',
+      );
       expect(element().textContent).not.toContain('No tiene secreto');
       expect(element().querySelector('[role="status"]')?.textContent ?? '').not.toContain(SECRET);
       await click(byId('copy-clientSecret')!);
@@ -309,21 +325,24 @@ describe('OAuthClientsPage', () => {
       expect(secretOnScreen()).toBe(false);
     });
 
-    it.each(['http://127.0.0.1/callback', 'https://localhost:8443/callback', 'http://[::1]:5000/callback'])(
-      'says on the field that %s needs https and does not send it',
-      async (uri) => {
-        await open([]);
-        await choose('confidential');
-        type(harness.fixture, '#new-client-name', 'x');
-        type(harness.fixture, '#new-client-uris', `https://ok.example/cb\n${uri}`);
-        await settle(harness.fixture);
-        expect(element().querySelector('#new-client-uris')?.getAttribute('aria-invalid')).toBe('true');
-        expect(described('#new-client-uris')).toContain('no admite 127.0.0.1, [::1] ni localhost');
-        submit(harness.fixture);
-        await settle(harness.fixture);
-        backend.expectNone(URL_);
-      },
-    );
+    it.each([
+      'http://127.0.0.1/callback',
+      'https://localhost:8443/callback',
+      'http://[::1]:5000/callback',
+    ])('says on the field that %s needs https and does not send it', async (uri) => {
+      await open([]);
+      await choose('confidential');
+      type(harness.fixture, '#new-client-name', 'x');
+      type(harness.fixture, '#new-client-uris', `https://ok.example/cb\n${uri}`);
+      await settle(harness.fixture);
+      expect(element().querySelector('#new-client-uris')?.getAttribute('aria-invalid')).toBe(
+        'true',
+      );
+      expect(described('#new-client-uris')).toContain('no admite 127.0.0.1, [::1] ni localhost');
+      submit(harness.fixture);
+      await settle(harness.fixture);
+      backend.expectNone(URL_);
+    });
 
     it('marks the field when the server rejects a loopback address', async () => {
       await open([]);
@@ -333,7 +352,9 @@ describe('OAuthClientsPage', () => {
         { status: 400, statusText: 'Bad Request' },
       );
       await settle(harness.fixture);
-      expect(element().querySelector('#new-client-uris')?.getAttribute('aria-invalid')).toBe('true');
+      expect(element().querySelector('#new-client-uris')?.getAttribute('aria-invalid')).toBe(
+        'true',
+      );
       expect(described('#new-client-uris')).toContain('no admite 127.0.0.1, [::1] ni localhost');
     });
 
@@ -351,7 +372,11 @@ describe('OAuthClientsPage', () => {
       backend.expectNone(`${URL_}/c-2`);
       await save('https://other.example/cb');
       const patch = backend.expectOne(`${URL_}/c-2`);
-      expect(Object.keys(patch.request.body).sort()).toEqual(['allowedScopes', 'displayName', 'redirectUris']);
+      expect(Object.keys(patch.request.body).sort()).toEqual([
+        'allowedScopes',
+        'displayName',
+        'redirectUris',
+      ]);
       patch.flush(
         { code: 'invalid_redirect_uri', reason: 'loopback_not_allowed_for_confidential' },
         { status: 400, statusText: 'Bad Request' },
@@ -363,11 +388,18 @@ describe('OAuthClientsPage', () => {
     it('marks the type on client_type_immutable', async () => {
       await open([PWA, WEB]);
       await click(rows()[1].querySelector('button')!);
-      element().querySelector('#edit-client-uris')!.closest('form')!.dispatchEvent(new Event('submit'));
+      element()
+        .querySelector('#edit-client-uris')!
+        .closest('form')!
+        .dispatchEvent(new Event('submit'));
       await settle(harness.fixture);
-      backend.expectOne(`${URL_}/c-2`).flush({ code: 'client_type_immutable' }, { status: 400, statusText: 'Bad Request' });
+      backend
+        .expectOne(`${URL_}/c-2`)
+        .flush({ code: 'client_type_immutable' }, { status: 400, statusText: 'Bad Request' });
       await settle(harness.fixture);
-      expect(described('#edit-client-type')).toContain('El tipo de cliente no se puede cambiar; registra otro');
+      expect(described('#edit-client-type')).toContain(
+        'El tipo de cliente no se puede cambiar; registra otro',
+      );
     });
 
     it('lists the type of each client and the date of the secret of a confidential one', async () => {
@@ -375,7 +407,9 @@ describe('OAuthClientsPage', () => {
       expect(rows()[0].textContent).toContain('Público');
       expect(rows()[0].querySelector('[data-testid="oauth-client-secret-date"]')).toBeNull();
       expect(rows()[1].textContent).toContain('Confidencial');
-      expect(rows()[1].querySelector('[data-testid="oauth-client-secret-date"]')?.textContent).toContain('2026');
+      expect(
+        rows()[1].querySelector('[data-testid="oauth-client-secret-date"]')?.textContent,
+      ).toContain('2026');
       expect(element().textContent).not.toContain('Rotar secreto');
     });
 
@@ -403,6 +437,7 @@ describe('OAuthClientsPage', () => {
 
     it('asks before another registration replaces a secret not yet copied', async () => {
       await registered();
+      await choose('confidential');
       await fill('other', 'https://other.example/cb');
       expect(open_).toHaveBeenCalledOnce();
       backend.expectNone(URL_);

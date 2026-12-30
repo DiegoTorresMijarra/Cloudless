@@ -44,7 +44,11 @@ public abstract record RequestApprovalResult
 
     public sealed record Existing(ApprovalSummary Approval) : RequestApprovalResult;
 
-    public sealed record Rejected(string Code) : RequestApprovalResult;
+    public sealed record Rejected(string Code) : RequestApprovalResult
+    {
+        /// <summary>Those of <see cref="ApprovalPreparation.Rejected.Details"/>, when the operation is the one that refuses.</summary>
+        public IReadOnlyDictionary<string, string>? Details { get; init; }
+    }
 
     /// <summary>The code of this result is <see cref="ApprovalRequestErrorCodes.TooManyPending"/>.</summary>
     public sealed record TooMany(TimeSpan RetryAfter) : RequestApprovalResult;

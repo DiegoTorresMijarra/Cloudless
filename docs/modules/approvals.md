@@ -190,7 +190,9 @@ public interface IApprovalOperation
 //   público es execution_failed y el código real solo lo ve quien aprueba. IApprovalOperation.HidesTargetChange
 //   (falso por defecto) hace lo mismo con approval_target_changed.
 // Rejected.TargetChanged (init; falso): el rechazo dice que el objetivo ya no es el de la solicitud (p. ej. la
-//   `revision` de update_job). Al pedir se responde `code`; al aprobar, approval_target_changed.
+//   `revision` de update_job, o una Ejecución que ya terminó en cancel_run). Al pedir se responde `code`; al aprobar, approval_target_changed.
+// Rejected.Details (init; opcional): lo que puede saber quien pide además del código, nunca un valor que no escribió
+//   (p. ej. `reason` de invalid_client_path). Pasa igual a RequestApprovalResult.Rejected.Details.
 ```
 
 Operaciones de E8:

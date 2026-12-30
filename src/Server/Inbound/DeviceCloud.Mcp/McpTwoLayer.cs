@@ -96,6 +96,7 @@ internal static class McpTwoLayer
             RequestApprovalResult.Existing existing => Required(services, existing.Approval),
             RequestApprovalResult.TooMany tooMany =>
                 ToolResults.Error("too_many_pending_approvals", (int)Math.Ceiling(tooMany.RetryAfter.TotalSeconds)),
+            RequestApprovalResult.Rejected { Details: { } details } refused => ToolResults.Error(refused.Code, details: details),
             RequestApprovalResult.Rejected refused => await refusedAsync(refused.Code),
             _ => throw new InvalidOperationException($"Unknown result of a request of {operation}."),
         };

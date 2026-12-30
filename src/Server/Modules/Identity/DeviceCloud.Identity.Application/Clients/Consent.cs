@@ -22,7 +22,7 @@ public sealed record ConsentGrantView(IReadOnlyList<Guid> ScopeNodeIds, IReadOnl
     bool RequireOutOfBandApproval, IReadOnlyList<ConsentNodeView> Nodes);
 
 public sealed record ConsentDescription(string? ErrorCode, ConsentClientView? Client = null, IReadOnlyList<string>? Scopes = null,
-    ConsentUserView? User = null, ConsentGrantView? ExistingGrant = null);
+    ConsentUserView? User = null, ConsentGrantView? ExistingGrant = null, string? Resource = null);
 
 public sealed record GrantConsentResult(string? ErrorCode, string? RedirectUri = null, Guid? NodeId = null);
 

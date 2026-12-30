@@ -123,6 +123,10 @@ export class ApprovalPage {
   /** The context whose rejection was already acknowledged: once per visit. */
   private acknowledged = -1;
   private reading: Subscription | null = null;
+  /** The view last read of this request: another one means it has to be reviewed again (Q154). */
+  private seenView: string | null = null;
+  /** The question is open and nothing has been sent: the request can still be read again under it. */
+  private asking = false;
   private settleRead: (() => void) | null = null;
   private expiry: ReturnType<typeof setTimeout> | null = null;
 
@@ -170,11 +174,13 @@ export class ApprovalPage {
         this.error.set(null);
         this.notice.set('');
         this.busy.set(false);
+        this.seenView = null;
+        this.asking = false;
         if (user !== null) void this.load();
       });
     });
     onRevisit(() => {
-      if (!this.busy() && this.auth.user()) void this.load();
+      if ((!this.busy() || this.asking) && this.auth.user()) void this.load();
     });
     inject(DestroyRef).onDestroy(() => {
       this.context++;
@@ -248,7 +254,8 @@ export class ApprovalPage {
     this.notice.set('');
     let initialError: string | undefined;
     for (;;) {
-      const data = question(painted);
+      const data = { ...question(painted), stillValid };
+      this.asking = true;
       const answer = await this.dialogs.open<DecisionResult, DecisionData>(ApprovalDialog, {
         data: asksPassword(painted)
           ? { ...data, password: { targetId: painted.id, stillValid, initialError, send: (proof) => send(painted, current, proof) } }
@@ -256,6 +263,7 @@ export class ApprovalPage {
         labelledBy: 'approval-dialog-title',
         role: 'alertdialog',
       });
+      this.asking = false;
       if (!current()) return;
       let sent: Promise<unknown>;
       if (typeof answer === 'object' && 'sent' in answer) {
@@ -330,9 +338,16 @@ export class ApprovalPage {
     });
   }
 
-  private paint(detail: ApprovalDetail, serverOffset: number): void {
+  private paint(read: ApprovalDetail, serverOffset: number): void {
     this.stopExpiry();
     this.notFound.set(false);
+    // The same content keeps the same object, so an open question about it is left alone.
+    const painted = this.detail();
+    const detail = painted && JSON.stringify(painted) === JSON.stringify(read) ? painted : read;
+    if (this.seenView !== null && this.seenView !== detail.viewHash && detail.status === 'pending') {
+      this.notice.set($localize`Ha cambiado desde que la abriste; revísala otra vez`);
+    }
+    this.seenView = detail.viewHash;
     this.detail.set(detail);
     this.acknowledge(detail);
     const at = Date.parse(detail.expiresAt);

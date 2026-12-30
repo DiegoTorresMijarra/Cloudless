@@ -337,6 +337,57 @@ describe('Aprobaciones (issue 0292)', () => {
   });
 
 
+  describe('a view that changes underneath (issue 0292)', () => {
+    const CHANGED = 'Ha cambiado desde que la abriste; revísala otra vez';
+    const comeBack = async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tick();
+    };
+
+    it('warns, aloud, when the reread brings another view', async () => {
+      await open('/approvals/a1');
+      await show();
+      await comeBack();
+      await show({ viewHash: 'view-2' });
+      expect(harness.routeNativeElement!.querySelector('[role="status"]')!.textContent).toContain(CHANGED);
+    });
+
+    it('closes the open dialog, and approving starts over', async () => {
+      await open('/approvals/a1');
+      await show();
+      await click('approve');
+      await comeBack();
+      await show({ viewHash: 'view-2' });
+      expect(byId('confirm-approve')).toBeNull();
+      expect(text()).toContain(CHANGED);
+      await click('approve');
+      expect(byId<HTMLButtonElement>('confirm-approve')!.disabled).toBe(true);
+    });
+
+    it('does not bother when nothing changed: the dialog stays', async () => {
+      const same = { requiresReauthentication: true, expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+      await open('/approvals/a1');
+      await show(same);
+      await click('approve');
+      await comeBack();
+      await show(same);
+      expect(byId('confirm-approve')).not.toBeNull();
+      expect(text()).not.toContain(CHANGED);
+    });
+
+    it('warns after a failed read and a retry', async () => {
+      await open('/approvals/a1');
+      await show();
+      await comeBack();
+      await flush(getDetail(), {}, { status: 500, statusText: 'x' });
+      [...harness.routeNativeElement!.querySelectorAll('button')].find((b) => b.textContent!.includes('Reintentar'))!.click();
+      await tick();
+      await show({ viewHash: 'view-2' });
+      expect(text()).toContain(CHANGED);
+    });
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

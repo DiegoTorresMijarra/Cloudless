@@ -162,7 +162,11 @@ public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFi
     [Fact]
     public async Task The_token_of_one_user_finds_nothing_of_another_and_cannot_tell_it_from_what_does_not_exist()
     {
-        await using var w = await DestructiveAsync("2024", settings: new() { ["Mcp:RateLimit:RequestsPerMinute"] = "1000", ["Mcp:RateLimit:RequestsPerMinutePerUser"] = "5000" });
+        await using var w = await DestructiveAsync("2024", settings: new()
+        {
+            ["Mcp:RateLimit:RequestsPerMinute"] = "1000", ["Mcp:RateLimit:RequestsPerMinutePerUser"] = "5000",
+            ["Mcp:RateLimit:ExpensiveCallsPerMinute"] = "200",
+        });
         var root = await LoginAsync(w.Mcp.Host, "root");
         var luis = await SeedUserAsync(w.Mcp.Host, "luis", IdentityRole.User);
         var bearer = await LoginAsync(w.Mcp.Host, "luis");
@@ -226,6 +230,7 @@ public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFi
                 var foreign = await ai.CallToolAsync(tool, args(node, version, job, run, approval));
                 var unknown = await ai.CallToolAsync(tool, args(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
                 Assert.True(foreign.IsError is true, $"{tool}: {Raw(foreign)}");
+                Assert.DoesNotContain("rate_limited", Raw(foreign)); // two limited answers would match and prove nothing
                 Assert.True(Raw(unknown) == Raw(foreign), $"{tool}: {Raw(foreign)} / {Raw(unknown)}");
                 seen.Add(Raw(foreign));
             }

@@ -47,9 +47,12 @@ public sealed partial class PasswordManagementTests
         }
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => Task.FromResult(Credentials.FirstOrDefault(c => c.UserId == userId));
 
+        public Action? AfterSecretReplaced { get; set; }
+
         public async Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct)
         {
             await SavePasswordCredentialAsync(credential, ct);
+            AfterSecretReplaced?.Invoke();
             return true;
         }
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct)
@@ -70,10 +73,12 @@ public sealed partial class PasswordManagementTests
         {
             foreach (var old in Stored.Where(i => i.UserId == invitation.UserId && i.Purpose == invitation.Purpose)) old.Invalidate(invitation.CreatedAt);
             Stored.Add(invitation);
+            AfterAdd?.Invoke();
             return Task.CompletedTask;
         }
 
         public List<PasswordResetNotice> Notices { get; } = [];
+        public Action? AfterAdd { get; set; }
 
         public Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, PasswordResetNotice? notice, CancellationToken ct)
         {
@@ -113,6 +118,7 @@ public sealed partial class PasswordManagementTests
 
         public Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             if (Fail) throw new InvalidOperationException("provider down");
             Revocations.Add(query);
             return Task.FromResult(2);
@@ -194,6 +200,38 @@ public sealed partial class PasswordManagementTests
         _scope.Restrict(_lucia.Id.Value);
 
         Assert.True((await Reset().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, null, CancellationToken.None)).Succeeded);
+    }
+
+    // The write is committed: a caller that goes away then cannot leave the rest undone.
+    [Fact]
+    public async Task A_caller_cancelling_once_the_password_is_saved_does_not_leave_the_other_sessions_open()
+    {
+        using var gone = new CancellationTokenSource();
+        _users.AfterSecretReplaced = gone.Cancel;
+
+        ChangePasswordResult? result = null;
+
+        Assert.Null(await Record.ExceptionAsync(async () => result = await Change().ExecuteAsync(_lucia.Id.Value, null, Old, New, "192.0.2.1", gone.Token)));
+
+
+        Assert.True(result!.Succeeded);
+        Assert.Single(_provider.Revocations);
+        Audited(IdentityAuditActions.PasswordChanged);
+    }
+
+    [Fact]
+    public async Task A_caller_cancelling_once_the_reset_link_is_stored_does_not_lose_its_audit()
+    {
+        using var gone = new CancellationTokenSource();
+        _invitations.AfterAdd = gone.Cancel;
+
+        ReissueInvitationResult? result = null;
+
+        Assert.Null(await Record.ExceptionAsync(async () => result = await Reset().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, null, gone.Token)));
+
+
+        Assert.True(result!.Succeeded);
+        Audited(IdentityAuditActions.PasswordResetIssued);
     }
 
     private Task<ChangePasswordResult> ChangeAs(User user, string current, string next, Guid? session = null) =>

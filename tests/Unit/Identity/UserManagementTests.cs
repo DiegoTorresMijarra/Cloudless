@@ -32,10 +32,13 @@ public sealed class UserManagementTests
         public Task AddAsync(User user, CancellationToken ct) { Users[user.Id.Value] = user; return Task.CompletedTask; }
         public Task AddAsync(User user, UserCredential password, CancellationToken ct) => AddAsync(user, ct);
 
+        public Action? AfterUpdate { get; set; }
+
         public Task UpdateAsync(User user, CancellationToken ct)
         {
             if (FailUpdateWith is { } e) throw e;
             Updates++;
+            AfterUpdate?.Invoke();
             return Task.CompletedTask;
         }
 
@@ -76,6 +79,7 @@ public sealed class UserManagementTests
 
         public Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             if (Fail) throw new InvalidOperationException("provider down");
             Revocations.Add(query);
             return Task.FromResult(2);
@@ -91,7 +95,7 @@ public sealed class UserManagementTests
     private sealed class FakeEvents : IIdentityEventPublisher
     {
         public List<IIdentityEvent> Published { get; } = [];
-        public Task PublishAsync(IIdentityEvent @event, CancellationToken ct) { Published.Add(@event); return Task.CompletedTask; }
+        public Task PublishAsync(IIdentityEvent @event, CancellationToken ct) { ct.ThrowIfCancellationRequested(); Published.Add(@event); return Task.CompletedTask; }
     }
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
@@ -122,6 +126,22 @@ public sealed class UserManagementTests
     }
 
     private ChangeUserRole ChangeRole() => new(_users, _provider, _events, _audit, _clock);
+
+    [Fact]
+    public async Task A_caller_cancelling_once_the_new_role_is_saved_does_not_leave_sessions_audit_or_event_undone()
+    {
+        using var gone = new CancellationTokenSource();
+        _users.AfterUpdate = gone.Cancel;
+
+        UserCommandResult? result = null;
+
+        Assert.Null(await Record.ExceptionAsync(async () => result = await ChangeRole().ExecuteAsync(_root.Id.Value, _lucia.Id.Value, "admin", null, gone.Token)));
+
+
+        Assert.Null(result!.ErrorCode);
+        Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.UserRoleChanged);
+        Assert.Single(_events.Published);
+    }
     private UpdateUserProfile Update() => new(_users, _audit, _clock, _scope);
     private ListUsers List() => new(_users, _audit, _clock, _scope);
     private GetUser Get() => new(_users, new FakeDevices(), new FakeTokens(), _audit, _clock, _scope);

@@ -26,6 +26,21 @@ public sealed class OAuthClientManagementTests
     private DisableOAuthClient Disable() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock, _grants, _events);
     private ListOAuthClients List() => new(_provider, new CheckGlobalRole(_audit, _clock));
 
+    [Fact]
+    public async Task A_caller_cancelling_once_the_client_is_registered_does_not_lose_its_audit()
+    {
+        using var gone = new CancellationTokenSource();
+        _provider.AfterRegister = gone.Cancel;
+
+        RegisterOAuthClientResult? result = null;
+
+        Assert.Null(await Record.ExceptionAsync(async () => result = await Register().ExecuteAsync(Superadmin, "Claude Desktop", ["https://cliente.example.org/cb"], ["openid"], null, gone.Token)));
+
+
+        Assert.Null(result!.ErrorCode);
+        Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.OAuthClientRegistered);
+    }
+
     private static CurrentPrincipal Principal(ContractsRole role) =>
         new(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(), role, null, Guid.NewGuid(), SessionKind.Pwa);
 

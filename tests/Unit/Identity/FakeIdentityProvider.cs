@@ -57,12 +57,15 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
 
     public Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct) => throw new NotSupportedException();
 
+    public Action? AfterRegister { get; set; }
+
     public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct)
     {
         Writes.Add("register");
         var client = new OAuthClientDescriptor(new ClientId(NewClientId), registration.DisplayName, OAuthClientKind.ThirdParty,
             registration.RedirectUris, registration.AllowedScopes, registration.RequireConsent, DateTimeOffset.UnixEpoch, null);
         Clients.Add(client);
+        AfterRegister?.Invoke();
         return Task.FromResult(client);
     }
 

@@ -10,6 +10,9 @@ public static class IdentityErrorCodes
     public const string InvalidDisplayName = "invalid_display_name";
     public const string RoleNotAssignable = "role_not_assignable";
     public const string UserNotManageable = "user_not_manageable";
+
+    /// <summary>An AI asked to manage users and its owner is neither admin nor superadmin (issue 0289).</summary>
+    public const string UserManagementNotAllowed = "user_management_not_allowed";
     public const string InvalidRole = "invalid_role";
     public const string InsufficientRole = "insufficient_role";
     public const string UserNotFound = "user_not_found";

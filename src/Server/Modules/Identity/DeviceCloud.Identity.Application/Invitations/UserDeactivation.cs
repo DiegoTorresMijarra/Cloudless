@@ -73,18 +73,19 @@ public sealed class DeactivateUser(IUserRepository users, IUserDeactivationStore
             return new UserCommandResult(IdentityErrorCodes.ConcurrentUpdate);
         }
 
+        // The change is committed: a cancellation from here on must not lose its audit, its events or its result.
         var principal = AuditPrincipal.User(actor.Id.Value);
         int? revokedSessions = null;
         try
         {
             // No kind filter: Pwa, Device and OAuthClient Sessions of the user all go (Device Sessions do not depend on the stamp).
-            revokedSessions = await provider.RevokeSessionsAsync(new SessionQuery { UserId = target.Id }, ct);
+            revokedSessions = await provider.RevokeSessionsAsync(new SessionQuery { UserId = target.Id }, CancellationToken.None);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // The user is already Deactivated with a new stamp: every Session and Token is refused on its next use anyway.
             await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.SessionRevocationFailed, AuditOutcome.Failed, null,
-                target.Id.Value, new Dictionary<string, string> { ["reason"] = "user_deactivated" }, sourceAddress), ct);
+                target.Id.Value, new Dictionary<string, string> { ["reason"] = "user_deactivated" }, sourceAddress), CancellationToken.None);
         }
 
         var details = new Dictionary<string, string>
@@ -95,13 +96,13 @@ public sealed class DeactivateUser(IUserRepository users, IUserDeactivationStore
         if (revokedSessions is { } sessions)
             details["revokedSessions"] = sessions.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.UserDeactivated, AuditOutcome.Succeeded, null, target.Id.Value,
-            details, sourceAddress), ct);
+            details, sourceAddress), CancellationToken.None);
 
-        await events.PublishAsync(new UserDeactivated(target.Id.Value, actor.Id.Value), ct);
+        await events.PublishAsync(new UserDeactivated(target.Id.Value, actor.Id.Value), CancellationToken.None);
         foreach (var device in outcome.RevokedDevices)
-            await events.PublishAsync(new DeviceRevoked(device.Value, target.Id.Value), ct);
+            await events.PublishAsync(new DeviceRevoked(device.Value, target.Id.Value), CancellationToken.None);
         foreach (var token in outcome.RevokedTokens)
-            await events.PublishAsync(new TokenRevoked(token.Value, target.Id.Value), ct);
+            await events.PublishAsync(new TokenRevoked(token.Value, target.Id.Value), CancellationToken.None);
         foreach (var grant in outcome.RevokedGrants)
         {
             var clientId = (await grants.GetAsync(grant, CancellationToken.None))?.ClientId;
@@ -158,10 +159,11 @@ public sealed class ReactivateUser(IUserRepository users, IIdentityEventPublishe
             return new UserCommandResult(IdentityErrorCodes.ConcurrentUpdate);
         }
 
+        // The change is committed: a cancellation from here on must not lose its audit, its events or its result.
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.UserReactivated,
             AuditOutcome.Succeeded, null, target.Id.Value,
-            new Dictionary<string, string> { ["status"] = target.Status.ToString().ToLowerInvariant() }, sourceAddress), ct);
-        await events.PublishAsync(new UserReactivated(target.Id.Value), ct);
+            new Dictionary<string, string> { ["status"] = target.Status.ToString().ToLowerInvariant() }, sourceAddress), CancellationToken.None);
+        await events.PublishAsync(new UserReactivated(target.Id.Value), CancellationToken.None);
         return new UserCommandResult(null);
     }
 }

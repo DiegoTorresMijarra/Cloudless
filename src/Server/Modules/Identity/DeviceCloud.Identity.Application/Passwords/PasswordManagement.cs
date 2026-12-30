@@ -148,10 +148,10 @@ public sealed class UnlockUser(IUserRepository users, AccountUnlock unlock, IAud
             return new UserCommandResult(decision.DeniedCode);
         }
 
-        await unlock.ExecuteAsync(target, ct); // atomic: never concurrent_update
+        await unlock.ExecuteAsync(target, CancellationToken.None); // atomic: never concurrent_update. Committed: the audit is written whatever happens to ct.
 
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.UserUnlocked,
-            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string>(), sourceAddress), ct);
+            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string>(), sourceAddress), CancellationToken.None);
         return new UserCommandResult(null);
     }
 }

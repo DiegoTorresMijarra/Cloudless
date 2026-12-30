@@ -570,7 +570,7 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
     }
 
     private async Task<OidcTestHost> StartAsync(TimeProvider? clock = null, Microsoft.Extensions.Logging.ILoggerProvider? logs = null,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null, Dictionary<string, string>? settings = null)
     {
         var database = _database = $"oauthclient_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -580,7 +580,7 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
             await create.ExecuteNonQueryAsync();
         }
         return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock, logProvider: logs,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: configure);
+            settings: new Dictionary<string, string>(settings ?? []) { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: configure);
     }
 
     private static async Task<(string Token, UserId Id)> SuperadminAsync(OidcTestHost host)

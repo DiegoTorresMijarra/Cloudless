@@ -8,9 +8,31 @@ public sealed class McpOptions
     public long MaxRequestBodyBytes { get; set; } = 16 * 1024 * 1024;
 
     public McpWriteFileOptions WriteFile { get; set; } = new();
+
+    public McpRateLimitOptions RateLimit { get; set; } = new();
+
+    public int MaxConcurrentCallsPerCredential { get; set; } = 4;
+
+    /// <summary>In the whole server.</summary>
+    public int MaxConcurrentExpensiveCalls { get; set; } = 8;
+
+    public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(30);
+}
+
+public sealed class McpRateLimitOptions
+{
+    public int RequestsPerMinute { get; set; } = 120;
+
+    public int RequestsPerMinutePerUser { get; set; } = 240;
+
+    public int ExpensiveCallsPerMinute { get; set; } = 20;
+
+    public int UnauthorizedPerMinutePerAddress { get; set; } = 30;
 }
 
 public sealed class McpWriteFileOptions
 {
     public long MaxBytes { get; set; } = 10 * 1024 * 1024;
+
+    public long MaxBytesPerHourPerCredential { get; set; } = 256 * 1024 * 1024;
 }

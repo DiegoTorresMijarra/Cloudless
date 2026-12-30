@@ -22,8 +22,6 @@ public sealed class ApprovalExecutor(
     private const string TargetChanged = "approval_target_changed";
     private const int SaveAttempts = 3;
 
-    /// <summary>Failures that would tell the AI who exists: the approver sees them, the stored result does not.</summary>
-    private static readonly string[] DirectoryFailures = ["principal_not_found", "user_not_found"];
 
     public async Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct)
     {
@@ -76,7 +74,7 @@ public sealed class ApprovalExecutor(
         if (await operation.PrepareAsync(requester, parameters, ct) is ApprovalPreparation.Rejected rejected)
             return new ApprovalExecution.Failed(rejected.Code);
         var current = await operation.FingerprintAsync(parameters, ct);
-        if (TargetFingerprint.From(current).Json != request.Targets.Json) return new ApprovalExecution.Failed(TargetChanged);
+        if (TargetFingerprint.From(current).Json != request.Targets.Json) return new ApprovalExecution.Failed(TargetChanged) { HiddenFromRequester = operation.HidesTargetChange };
 
         ct.ThrowIfCancellationRequested();
         return await operation.ExecuteAsync(approver, parameters, ct);
@@ -139,7 +137,7 @@ public sealed class ApprovalExecutor(
 
     private (ApprovalTransition, ApprovalOutcome) Fail(ApprovalRequest request, ApprovalExecution.Failed failed)
     {
-        var details = DirectoryFailures.Contains(failed.Code)
+        var details = failed.HiddenFromRequester
             ? Json($$"""{"failureCode":"{{ExecutionFailed}}"}""")
             : failed.Details;
         ApprovalTransition transition;

@@ -4,8 +4,10 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using DeviceCloud.Audit.Infrastructure.Persistence;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Tokens;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -23,25 +25,25 @@ public sealed partial class TokenFlowTests
 {
     private const string McpProbe = "/test/mcp-probe";
 
-    /// <summary>A protected route marked as the MCP resource, as <c>/mcp</c> will be (0265).</summary>
+    /// <summary>A protected route marked as the MCP resource, as <c>/mcp</c> will be (0265). The endpoint is set
+    /// before the Host routes, so the request goes through the whole pipeline of the Host.</summary>
     private sealed class McpProbeEndpoint : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            app.Use(async (context, continuation) =>
+            {
+                if (context.Request.Path == McpProbe)
+                {
+                    context.SetEndpoint(new Endpoint(_ => Task.CompletedTask,
+                        new EndpointMetadataCollection(new AuthorizeAttribute(), new McpResourceEndpoint()), "mcp-probe"));
+                }
+
+                await continuation(context);
+            });
             next(app);
-            app.UseRouting();
-            app.UseAuthentication();
-            app.UseAuthorization();
-            app.UseEndpoints(e => e.MapGet(McpProbe, () => Results.Ok()).RequireAuthorization().WithMetadata(new McpResourceEndpoint()));
         };
     }
-
-    // Anonymous by design: a bearer changes nothing there (see AnonymousAccessTests).
-    private static readonly string[] IgnoreTheBearer =
-    [
-        "POST /api/auth/login", "POST /api/invitations/inspect", "POST /api/invitations/accept", "GET /api/setup/status", "POST /api/setup",
-        "GET /api/content/{ticket}", "HEAD /api/content/{ticket}",
-    ];
 
     // The routes come from the Host, so a new one is swept without touching this test.
     [Fact]
@@ -62,7 +64,7 @@ public sealed partial class TokenFlowTests
         using var client = host.SecureClient();
         var accepted = new List<string>();
 
-        foreach (var (method, pattern) in routes.Where(r => !IgnoreTheBearer.Contains($"{r.Method} {r.Pattern}")))
+        foreach (var (method, pattern) in routes) // anonymous routes included
         {
             var path = Regex.Replace(pattern, @"\{\*?(\w+)\}", m => m.Groups[1].Value.Contains("id", StringComparison.OrdinalIgnoreCase) ? Guid.NewGuid().ToString() : "x");
             using var request = new HttpRequestMessage(new HttpMethod(method), path);
@@ -104,8 +106,8 @@ public sealed partial class TokenFlowTests
             Assert.Equal("Token", entry.PrincipalType.ToString());
             Assert.Equal(token.Id.Value, entry.PrincipalId);
             using var details = JsonDocument.Parse(entry.DetailsJson);
-            Assert.Equal("token_kind_not_allowed", details.RootElement.GetProperty("reason").GetString());
-            Assert.Equal("api.request", details.RootElement.GetProperty("operation").GetString());
+            Assert.Equal("token_kind_not_allowed", details.RootElement.GetProperty("data").GetProperty("reason").GetString());
+            Assert.Equal("api.request", details.RootElement.GetProperty("data").GetProperty("operation").GetString());
         }
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(host, HttpMethod.Get, McpProbe, null, secret)).StatusCode);
@@ -127,5 +129,24 @@ public sealed partial class TokenFlowTests
             var response = await MeAsync(host, bad);
             Assert.Equal((HttpStatusCode.Unauthorized, "invalid_token"), (response.StatusCode, await CodeAsync(response)));
         }
+    }
+
+    // An ai Token is still issued over REST; what it is as a principal is what /mcp will see.
+    [Fact]
+    public async Task A_valid_ai_token_is_a_Token_principal_of_its_owner_with_its_scope()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
+        var issued = await JsonAsync(await IssueAsync(host, await LoginAsync(host, "diego"), "ai"));
+        var secret = issued.GetProperty("token").GetString()!;
+        Assert.StartsWith("dc_ai_", secret);
+
+        using var scope = host.Factory.Services.CreateScope();
+        var principal = (await scope.ServiceProvider.GetRequiredService<ValidateToken>()
+            .ExecuteAsync(secret, acceptsAiTokens: true, null, CancellationToken.None)).Principal!;
+
+        Assert.Equal(DeviceCloud.Identity.Contracts.PrincipalType.Token, principal.Type);
+        Assert.Equal([Node], principal.Scope!.ScopeNodeIds);
+        Assert.Equal(["read", "history"], principal.Scope.ScopeActions);
     }
 }

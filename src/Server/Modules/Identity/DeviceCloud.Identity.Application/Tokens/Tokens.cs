@@ -145,8 +145,6 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
     /// <param name="sourceAddress">Recorded with a refusal by kind.</param>
     public async Task<TokenValidation> ExecuteAsync(string? bearer, bool acceptsAiTokens, string? sourceAddress, CancellationToken ct)
     {
-        _ = audit; // skeleton (0261): the refusal by kind is not enforced yet
-
         if (!TokenFormat.TryParse(bearer, out var kind, out var prefix)) return Reject("malformed");
 
         var token = await tokens.FindByPrefixAsync(prefix, ct);
@@ -159,6 +157,16 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
 
         var owner = await users.GetAsync(token.OwnerUserId, ct);
         if (owner is not { Status: UserStatus.Active }) return Reject("owner_not_active");
+
+        // After every validity check, so that only the holder of a live Token learns why; before anything is touched (identity.md 15.3, U1).
+        if (token.Kind == TokenKind.Ai && !acceptsAiTokens)
+        {
+            Rejected.Add(1, new KeyValuePair<string, object?>("reason", IdentityErrorCodes.TokenKindNotAllowed));
+            await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Token(token.Id.Value, owner.Id.Value), IdentityAuditActions.AccessDenied,
+                AuditOutcome.Denied, null, null,
+                new Dictionary<string, string> { ["reason"] = IdentityErrorCodes.TokenKindNotAllowed, ["operation"] = "api.request" }, sourceAddress), ct);
+            return new TokenValidation(null, IdentityErrorCodes.TokenKindNotAllowed);
+        }
 
         if (token.TouchLastUsed(now))
         {

@@ -3,6 +3,8 @@ import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@a
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { signal } from '@angular/core';
+import { AuthService } from '../../core/auth/auth.service';
 import { TokenSummary } from '../../shared/api/token-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { settle, submit, text, type } from '../form-testing';
@@ -30,6 +32,7 @@ describe('TokensPage (/tokens, issue 0037)', () => {
   let backend: HttpTestingController;
   let dialogs: { showOneTimeLink: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
   let harness: RouterTestingHarness;
+  const person = signal<{ id: string } | null>({ id: 'u-ana' });
 
   beforeEach(() => {
     dialogs = { showOneTimeLink: vi.fn(async () => undefined), confirm: vi.fn(async () => true) };
@@ -39,9 +42,11 @@ describe('TokensPage (/tokens, issue 0037)', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AppDialogs, useValue: dialogs },
+        { provide: AuthService, useValue: { user: person } },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
+    person.set({ id: 'u-ana' });
   });
 
   afterEach(() => backend.verify());
@@ -90,6 +95,20 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     buttonIn(rows()[0], 'Revocar').click();
     await settle(harness.fixture);
     expect(dialogs.confirm.mock.calls[0][0].title).toBe('¿Revocar el Token «copias› de ‹fiar»?');
+  });
+
+  it('does not show a secret that arrives once the person who asked for it is gone', async () => {
+    await open([]);
+    type(harness.fixture, '#token-name', 'Copias del NAS');
+    type(harness.fixture, '#token-node-ids', NODE);
+    check('read');
+    submit(harness.fixture);
+    await settle(harness.fixture);
+    const post = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/tokens');
+    person.set(null);
+    post.flush({ ...token(), token: SECRET }, { status: 201, statusText: 'Created' });
+    await settle(harness.fixture);
+    expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
   });
 
   it('marks an expired Token', async () => {

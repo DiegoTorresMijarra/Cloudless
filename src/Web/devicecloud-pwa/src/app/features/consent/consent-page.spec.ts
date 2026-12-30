@@ -609,4 +609,71 @@ describe('ConsentPage', () => {
     await settle(harness.fixture);
     expect(dialog.openDialogs).toHaveLength(0);
   });
+
+  describe('when the person is gone', () => {
+    const LUIS = { id: 'u-luis', userName: 'luis' };
+    const URL_GET = '/api/auth/consent/ticket%2Fa';
+
+    async function openAsAna() {
+      await open();
+      await answer(request('x', ['openid'], grant()));
+      await permissions('n-docs', ['read', 'token.issue']);
+    }
+
+    async function gone(next: { id: string; userName: string } | null) {
+      auth.user.set(next);
+      for (const [listener] of auth.onPersonGone.mock.calls) listener();
+      await settle(harness.fixture);
+    }
+
+    function nothingOfAna() {
+      expect(folders()).toEqual([]);
+      expect(one('consent-current-grant')).toBeNull();
+      expect(element().textContent).not.toContain('Casa/Docs');
+      expect(element().textContent).not.toContain('cuenta de ana');
+    }
+
+    it('drops what came from them when the Session ends, and keeps what the application asks', async () => {
+      await openAsAna();
+      await gone(null);
+      nothingOfAna();
+      expect(one('consent-client-id')?.textContent).toContain('c-1');
+      expect(box('read')?.checked).toBe(false);
+      expect(approve().disabled).toBe(true);
+    });
+
+    it('starts over for who comes next, with their own grant', async () => {
+      await openAsAna();
+      await gone(LUIS);
+      nothingOfAna();
+      const own = { existingGrant: { version: 1, scopeNodeIds: ['n-luis'], scopeActions: ['write'], requireOutOfBandApproval: true, nodes: [{ id: 'n-luis', name: 'Mías', path: 'Luis/Mías' }] } };
+      await answer({ ...request('x', ['openid'], own), user: LUIS });
+      await permissions('n-luis', ['write', 'token.issue']);
+      expect(folders()).toHaveLength(1);
+      expect(folders()[0]).toContain('Luis/Mías');
+      expect(box('write')?.checked).toBe(true);
+      expect(box('read')?.checked).toBe(false);
+    });
+
+    it('ignores an answer to their decision that arrives late', async () => {
+      await openAsAna();
+      const call = await post();
+      await gone(null);
+      call.flush({ redirectUri: REDIRECT });
+      await settle(harness.fixture);
+      expect(location.assign).not.toHaveBeenCalled();
+    });
+
+    it('ignores a reload of their grant that arrives late', async () => {
+      await openAsAna();
+      (await post()).flush({ code: 'grant_version_mismatch' }, { status: 412, statusText: '412' });
+      await settle(harness.fixture);
+      const reload = backend.expectOne(URL_GET);
+      await gone(null);
+      reload.flush(request('x', ['openid'], grant()));
+      await settle(harness.fixture);
+      nothingOfAna();
+      expect(one('consent-current-grant')).toBeNull();
+    });
+  });
 });

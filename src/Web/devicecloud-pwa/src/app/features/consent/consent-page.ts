@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
@@ -52,7 +52,9 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
       } @else if (view(); as view) {
         <p i18n class="mt-4">Una aplicación quiere acceder a tu cuenta.</p>
         <p class="mt-2 font-semibold break-all" data-testid="consent-subject">
-          <ng-container i18n>Vas a dar acceso a la cuenta de {{ view.userName }}</ng-container>
+          @if (view.userName) {
+            <ng-container i18n>Vas a dar acceso a la cuenta de {{ view.userName }}</ng-container>
+          }
         </p>
         <dl class="mt-3 rounded-md border border-gray-300 p-3 dark:border-gray-600">
           <dt i18n class="dc-hint">Nombre que declara la aplicación</dt>
@@ -109,16 +111,19 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
           <dc-current-grant class="mt-5" data-testid="consent-current-grant" [grant]="grant" [chosen]="selection()" />
         }
 
-        @if (session() !== 'other') {
-          <dc-scope-editor
-            class="mt-5 block"
-            [value]="selection()"
-            (valueChange)="choose($event)"
-            [previous]="previous()"
-            [canPick]="session() === 'ready'"
-            [foldersError]="foldersError()"
-            [actionsError]="actionsError()"
-          />
+        <!-- A new editor for each person: whatever the old one still awaits has nowhere to land. -->
+        @for (current of [person()]; track current) {
+          @if (session() !== 'other') {
+            <dc-scope-editor
+              class="mt-5 block"
+              [value]="selection()"
+              (valueChange)="choose($event)"
+              [previous]="previous()"
+              [canPick]="session() === 'ready'"
+              [foldersError]="foldersError()"
+              [actionsError]="actionsError()"
+            />
+          }
         }
 
         <div class="mt-4" [attr.aria-busy]="busy()">
@@ -216,10 +221,40 @@ export class ConsentPage {
       this.selection().actions.length > 0,
   );
 
+  /** Counts the people who have left: what was asked for one of them is dropped when it arrives. */
+  protected readonly person = signal(0);
+  private someoneLeft = false;
+
   constructor() {
+    this.startOverForTheNextPerson();
     // Outside the shell, which does this for every other screen: the folder picker shows one person's folders.
     closeDialogsOnSignOut();
     void this.load();
+  }
+
+  /** The request of the application is nobody's; everything else goes with the person, before anyone else looks. */
+  private startOverForTheNextPerson(): void {
+    const forget = () => {
+      this.person.update((n) => n + 1);
+      this.someoneLeft = true;
+      this.request.update((r) => r && { client: r.client, scopes: r.scopes, user: { id: '', userName: '' } });
+      this.selection.set(EMPTY_SCOPE);
+      this.stale.set(false);
+      this.error.set(null);
+      this.foldersError.set(null);
+      this.actionsError.set(null);
+      this.busy.set(false);
+    };
+    inject(DestroyRef).onDestroy(this.auth.onPersonGone(forget));
+    const userId = computed(() => this.auth.user()?.id ?? null);
+    effect(() => {
+      if (userId() === null || !this.someoneLeft) return;
+      untracked(() => {
+        this.someoneLeft = false;
+        this.request.set(null);
+        void this.load();
+      });
+    });
   }
 
   /** Whether the request was read. */
@@ -229,9 +264,11 @@ export class ConsentPage {
       return false;
     }
     this.error.set(null);
+    const person = this.person();
     try {
       const first = this.request() === null;
       const request = await firstValueFrom(this.api.get(this.requestId));
+      if (person !== this.person()) return false;
       this.request.set(request);
       // A reload keeps what was chosen.
       if (!first) return true;
@@ -239,13 +276,15 @@ export class ConsentPage {
       void this.openSession();
       return true;
     } catch (error) {
-      this.fail(toApiError(error));
+      if (person === this.person()) this.fail(toApiError(error));
       return false;
     }
   }
 
   private async openSession(): Promise<void> {
+    const person = this.person();
     const restored = await this.auth.ensureSession().catch(() => false);
+    if (person !== this.person()) return;
     if (!restored) {
       if (sessionStorage.getItem(SIGN_IN_KEY) === this.requestId) this.restored.set(false);
       else this.signIn();
@@ -255,6 +294,7 @@ export class ConsentPage {
     this.restored.set(true);
     if (this.session() !== 'ready') return;
     const checked = await checkGrantable(this.nodes, this.selection().folders);
+    if (person !== this.person()) return;
     const problems = new Map(checked.map((folder) => [folder.id, folder.problem]));
     this.selection.update((scope) => ({
       ...scope,
@@ -286,6 +326,7 @@ export class ConsentPage {
     this.foldersError.set(null);
     this.actionsError.set(null);
     const scope = this.selection();
+    const person = this.person();
     const version = this.request()?.existingGrant?.version;
     try {
       const { redirectUri } = await firstValueFrom(
@@ -302,10 +343,12 @@ export class ConsentPage {
             : { requestId: this.requestId, approve, scopeNodeIds: [], scopeActions: [] },
         ),
       );
+      if (person !== this.person()) return;
       // Stays busy: the page is being left.
       if (isSameOriginPath(redirectUri)) this.location.assign(redirectUri);
       else this.fatal.set(UNSAFE_ADDRESS);
     } catch (error) {
+      if (person !== this.person()) return;
       await this.rejected(toApiError(error));
       this.busy.set(false);
     }
@@ -314,7 +357,9 @@ export class ConsentPage {
   private async rejected(error: ApiError): Promise<void> {
     if (error.code === 'grant_version_mismatch') {
       // Without a fresh read, what is held is the grant that was replaced: it is not shown as current.
+      const person = this.person();
       const reread = await this.load();
+      if (person !== this.person()) return;
       this.stale.set(reread);
       this.error.set(
         reread

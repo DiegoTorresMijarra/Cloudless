@@ -6,6 +6,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Tasks" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />

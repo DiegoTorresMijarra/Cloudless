@@ -1,5 +1,6 @@
 using DeviceCloud.Approvals.Application;
 using DeviceCloud.Approvals.Application.Requests;
+using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Approvals.Domain;
 using DeviceCloud.Identity.Contracts;
 using Xunit;

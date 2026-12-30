@@ -43,13 +43,20 @@ public sealed class ApproveRequest(
         if (!string.Equals(viewHash, view.ViewHash, StringComparison.Ordinal))
             return new ApproveResult(ApprovalErrorCodes.Stale, view);
 
-        // Nothing goes to Executing unless somebody is going to run it.
+        // Step 4 bis: the proof is spent just before the transition, so that it can never serve twice.
+        var sensitive = SensitiveOperations.Require(operation);
+        if (sensitive)
+        {
+            if (string.IsNullOrEmpty(reauthProof)) return new ApproveResult(ApprovalsErrorCodes.ReauthenticationRequired);
+            var check = await reauthentication.ConsumeAsync(approver, "approval", request.Id, reauthProof, ct);
+            if (check.Failure is { } failure)
+                return new ApproveResult(ApprovalsErrorCodes.ReauthenticationInvalid, Reason: Name(failure));
+        }
 
-        _ = reauthentication; // Issue 0304: the password of a sensitive operation is checked here, before the transition.
         var previous = request.Version;
         var now = time.GetUtcNow();
         if (request.IsExpired(now)) return new ApproveResult(await decision.ExpireAsync(request));
-        var transition = request.Approve(approver.UserId, approver.SessionId!.Value, instance.Id, reauthenticated: false, now);
+        var transition = request.Approve(approver.UserId, approver.SessionId!.Value, instance.Id, reauthenticated: sensitive, now);
         // From the moment the decision is stored, the client going away cancels nothing.
         if (!await repository.TryTransitionAsync(request.Id, previous, transition, CancellationToken.None))
             return new ApproveResult(await decision.LostAsync(request.Id));
@@ -59,10 +66,19 @@ public sealed class ApproveRequest(
             {
                 ["operation"] = request.Operation,
                 ["paramsHash"] = request.ParamsHash,
-                ["reauthenticated"] = "false",
+                ["reauthenticated"] = sensitive ? "true" : "false",
             });
         return new ApproveResult(Outcome: await executor.ExecuteAsync(request, approver, CancellationToken.None));
     }
+
+    private static string Name(ReauthenticationFailure failure) => failure switch
+    {
+        ReauthenticationFailure.Expired => "expired",
+        ReauthenticationFailure.Consumed => "consumed",
+        ReauthenticationFailure.OtherSession => "other_session",
+        ReauthenticationFailure.OtherTarget => "other_target",
+        _ => "unknown",
+    };
 }
 
 /// <summary>Reject a pending request: nothing runs. Returns the error code, or null.</summary>

@@ -8,5 +8,11 @@ namespace DeviceCloud.Approvals.Application.Requests;
 /// </summary>
 public static class SensitiveOperations
 {
-    public static bool Require(IApprovalOperation operation) => operation.RequiresReauthentication;
+    private static readonly HashSet<string> Names = new(StringComparer.Ordinal)
+    {
+        "authorization.set_ace", "authorization.remove_ace", "identity.issue_token", "identity.manage_user", "replication.configure",
+        "backup.create_job", "backup.update_job",
+    };
+
+    public static bool Require(IApprovalOperation operation) => operation.RequiresReauthentication || Names.Contains(operation.Operation);
 }

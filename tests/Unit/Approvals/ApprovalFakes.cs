@@ -76,6 +76,7 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         if ((!closing && stored.Version != expectedVersion) || stored.Status != transition.From) return Task.FromResult(false);
         Set(stored, nameof(ApprovalRequest.Status), transition.To);
         Set(stored, nameof(ApprovalRequest.Version), stored.Version + 1);
+        if (transition.Reauthenticated) Set(stored, nameof(ApprovalRequest.Reauthenticated), true);
         if (closing)
         {
             typeof(ApprovalRequest).GetProperty(nameof(ApprovalRequest.ResultJson))!.SetValue(stored, transition.ResultJson);

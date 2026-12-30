@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DeviceCloud.Api.Approvals;
 
-/// <summary><c>ReauthProof</c> belongs to issue 0304; it is not read yet.</summary>
 public sealed record ApproveBody(string? ParamsHash, string? ViewHash, string? ReauthProof);
 
 public sealed record ApproveResponse(
@@ -51,7 +50,7 @@ public static class ApprovalEndpoints
                 if (result.Code is { } code)
                     return result.View is { } view
                         ? Problem(code, new Dictionary<string, object?> { ["view"] = view.Content, ["viewHash"] = view.ViewHash })
-                        : Problem(code);
+                        : result.Reason is { } reason ? Problem(code, new Dictionary<string, object?> { ["reason"] = reason }) : Problem(code);
                 if (result.Unavailable)
                     return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                         detail: "Este servidor todavía no puede ejecutar la operación. La solicitud sigue pendiente.");
@@ -96,7 +95,8 @@ public static class ApprovalEndpoints
     internal static int StatusOf(string code) => code switch
     {
         ApprovalsErrorCodes.NotFound => StatusCodes.Status404NotFound,
-        ApprovalsErrorCodes.OwnerOnly or ApprovalsErrorCodes.SuperadminRequired or ApprovalsErrorCodes.InteractiveSessionRequired => StatusCodes.Status403Forbidden,
+        ApprovalsErrorCodes.OwnerOnly or ApprovalsErrorCodes.SuperadminRequired or ApprovalsErrorCodes.InteractiveSessionRequired
+            or ApprovalsErrorCodes.ReauthenticationRequired or ApprovalsErrorCodes.ReauthenticationInvalid => StatusCodes.Status403Forbidden,
         ApprovalsErrorCodes.ParamsMismatch or ApprovalsErrorCodes.Stale or ApprovalsErrorCodes.NotPending or ApprovalsErrorCodes.Expired
             => StatusCodes.Status409Conflict,
         ApprovalsErrorCodes.VersionMismatch => StatusCodes.Status412PreconditionFailed,

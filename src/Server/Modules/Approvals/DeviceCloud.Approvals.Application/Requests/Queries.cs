@@ -221,7 +221,7 @@ public sealed class GetApproval(
             request.Version,
             pending && own && operation is not null,
             pending && (own || superadmin),
-            operation?.RequiresReauthentication ?? false,
+            operation is not null && SensitiveOperations.Require(operation),
             own ? null : await Reading.OwnerAsync(identity, request.OwnerUserId, ct)));
     }
 

@@ -33,7 +33,7 @@ public sealed class ReauthenticationEndpointTests(IdentityDatabaseFixture fixtur
     {
         await using var connection = new NpgsqlConnection(api.ConnectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("SELECT \"Details\"::jsonb ->> 'reauthenticated' FROM audit.audit_entries " +
+        await using var command = new NpgsqlCommand("SELECT \"Details\"::jsonb -> 'data' ->> 'reauthenticated' FROM audit.audit_entries " +
             "WHERE \"TargetId\" = @id AND \"Action\" = 'approvals.request.approved'", connection);
         command.Parameters.AddWithValue("id", id);
         return await command.ExecuteScalarAsync() as string;

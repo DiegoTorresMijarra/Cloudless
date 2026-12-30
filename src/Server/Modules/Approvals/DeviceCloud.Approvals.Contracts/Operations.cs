@@ -46,6 +46,13 @@ public interface IApprovalOperation
     /// The services of the operation live in a scope of the execution, not of the HTTP request.
     /// </summary>
     Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="ExecuteAsync"/> knowing what the approver was shown (<see cref="ApprovalView.Shown"/> of the view whose hash was
+    /// approved): for an operation whose consequences may grow without the fingerprint changing, while shrinking is accepted.
+    /// </summary>
+    Task<ApprovalExecution> ExecuteShownAsync(CurrentPrincipal approver, JsonElement parameters, JsonElement? shown, CancellationToken ct) =>
+        ExecuteAsync(approver, parameters, ct);
 }
 
 public abstract record ApprovalPreparation
@@ -64,7 +71,8 @@ public abstract record ApprovalPreparation
 }
 
 /// <summary><see cref="ViewHash"/> is the SHA-256 (lowercase hex) of what is shown to the approver.</summary>
-public sealed record ApprovalView(JsonElement Content, string ViewHash);
+/// <summary><see cref="Shown"/> never leaves the server: it goes back to <see cref="IApprovalOperation.ExecuteShownAsync"/>.</summary>
+public sealed record ApprovalView(JsonElement Content, string ViewHash, JsonElement? Shown = null);
 
 public abstract record ApprovalExecution
 {

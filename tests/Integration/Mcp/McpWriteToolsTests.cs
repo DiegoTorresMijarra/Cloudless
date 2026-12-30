@@ -238,9 +238,10 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
         var ai = await w.ClientAsync(oob: false, confirm: true, actions: Writer);
         hook.OnLock = (_, _, _) => throw new StorageBusyException("forced");
 
-        var busy = await ai.CallToolAsync("write_file", Write(w.Folder, "b.txt", "x"));
+        var busy = await ai.CallToolAsync("write_file", Write(w.Folder, "busy.txt", "x"));
 
-        Assert.Equal(("storage_busy", 5), (Text(busy, "code"), busy.StructuredContent!.Value.GetProperty("retryAfterSeconds").GetInt32()));
+        Assert.True(busy.StructuredContent!.Value.TryGetProperty("retryAfterSeconds", out var after) && after.ValueKind == JsonValueKind.Number, Raw(busy));
+        Assert.Equal(("storage_busy", 5), (Text(busy, "code"), after.GetInt32()));
     }
 
     [Fact]

@@ -71,9 +71,19 @@ public static class ToolResults
         return Error(code);
     }
 
-    /// <summary>A refusal of a use case with its data, which keeps its JSON types.</summary>
-    public static Task<CallToolResult> RefusalAsync(string code, object? details, string notFoundCode, IAuthorizationService authorization,
-        CurrentPrincipal principal, CancellationToken ct, params Guid[] nodeIds) => Task.FromResult(Error(code));
+    /// <summary>A refusal of a use case with its data, which keeps its JSON types and is not said about a Node that cannot be read.</summary>
+    public static async Task<CallToolResult> RefusalAsync(string code, object? details, string notFoundCode, IAuthorizationService authorization,
+        CurrentPrincipal principal, CancellationToken ct, params Guid[] nodeIds)
+    {
+        var error = await ErrorAsync(code, notFoundCode, authorization, principal, ct, nodeIds);
+        if (details is null || error.StructuredContent!.Value.GetProperty("code").GetString() != code)
+            return error;
+
+        var content = JsonObject.Create(error.StructuredContent!.Value)!;
+        content["details"] = JsonSerializer.SerializeToNode(details, JsonSerializerOptions.Web);
+        error.StructuredContent = JsonSerializer.SerializeToElement(content);
+        return error;
+    }
 
     public static CallToolResult NotImplemented() => Error(McpErrorCodes.NotImplemented);
 

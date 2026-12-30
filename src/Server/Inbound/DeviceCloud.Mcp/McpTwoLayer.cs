@@ -56,8 +56,8 @@ internal static class McpTwoLayer
         return await handler.ExecuteAsync(principal, json, ct) switch
         {
             ApprovalExecution.Succeeded done => ToolResults.Ok(done.Public),
-            ApprovalExecution.Failed { Details: { } details } failed => ToolResults.Error(failed.Code,
-                details: details.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ToString())),
+            ApprovalExecution.Failed { Details: { } details } failed => await ToolResults.RefusalAsync(failed.Code, details, notFoundCode,
+                services.GetRequiredService<IAuthorizationService>(), principal, ct, nodeIds),
             ApprovalExecution.Failed failed => await RefusedAsync(failed.Code),
             _ => throw new InvalidOperationException($"Unknown result of {operation}."),
         };

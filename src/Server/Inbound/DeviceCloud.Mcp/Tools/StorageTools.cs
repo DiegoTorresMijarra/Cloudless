@@ -66,17 +66,10 @@ public sealed class StorageTools
             ? Task.FromResult(InvalidLimit(MaxSearchResults))
             : RunAsync(context, nodeId, async (services, principal) =>
             {
-                try
-                {
-                    var page = await services.GetRequiredService<SearchNodes>().SearchAsync(
-                        principal, nodeId, query, Math.Min(limit ?? MaxSearchResults, MaxSearchResults), cursor, Address(services), ct);
-                    return ToolResults.Ok(new SearchFilesResult(page.Items.Select(i => new SearchItem(
-                        i.Id, i.Kind, i.Name, i.ParentId, TrimmedPath.Of(i.Path.Select(p => p.Name)), i.Current?.Size, i.Current?.UploadedAt)).ToList(), page.NextCursor));
-                }
-                catch (NodeException refused) when (refused.Extensions?.TryGetValue("minChars", out var minChars) == true)
-                {
-                    return ToolResults.Error(refused.Code, details: new Dictionary<string, string> { ["minChars"] = $"{minChars}" });
-                }
+                var page = await services.GetRequiredService<SearchNodes>().SearchAsync(
+                    principal, nodeId, query, Math.Min(limit ?? MaxSearchResults, MaxSearchResults), cursor, Address(services), ct);
+                return ToolResults.Ok(new SearchFilesResult(page.Items.Select(i => new SearchItem(
+                    i.Id, i.Kind, i.Name, i.ParentId, TrimmedPath.Of(i.Path.Select(p => p.Name)), i.Current?.Size, i.Current?.UploadedAt)).ToList(), page.NextCursor));
             }, ct);
 
     [McpServerTool(Name = "list_versions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -170,20 +163,8 @@ public sealed class StorageTools
     private static CallToolResult InvalidLimit(int max) =>
         ToolResults.Error(McpErrorCodes.InvalidArguments, details: new Dictionary<string, string> { ["limit"] = $"Debe estar entre 1 y {max}." });
 
-    /// <summary>Runs a query of the use cases and maps its refusals: a Node that cannot be read answers as one that does not exist.</summary>
-    private static async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, Guid? nodeId,
-        Func<IServiceProvider, CurrentPrincipal, Task<CallToolResult>> query, CancellationToken ct)
-    {
-        var services = context.Services!;
-        var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
-        try
-        {
-            return await query(services, principal);
-        }
-        catch (NodeException refused)
-        {
-            return await ToolResults.ErrorAsync(refused.Code, services.GetRequiredService<IAuthorizationService>(), principal, ct,
-                nodeId is { } id ? [id] : []);
-        }
-    }
+    private static Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, Guid? nodeId,
+        Func<IServiceProvider, CurrentPrincipal, Task<CallToolResult>> query, CancellationToken ct) =>
+        StorageToolErrors.RunAsync(context, nodeId is { } id ? [id] : [],
+            () => query(context.Services!, context.Services!.GetRequiredService<ICurrentPrincipalAccessor>().Current!), ct);
 }

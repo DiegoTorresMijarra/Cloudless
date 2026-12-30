@@ -103,21 +103,21 @@ public class MaintenanceTests
     }
 
     [Fact]
-    public async Task An_execution_of_this_instance_is_interrupted_only_after_the_limit()
+    public async Task An_execution_of_any_instance_is_interrupted_only_after_the_limit()
     {
         var old = Executing(Instance, Ten.AddMinutes(-11));
         var recent = Executing(Instance, Ten.AddMinutes(-9));
         var foreign = Executing(OtherInstance, Ten.AddMinutes(-30));
 
-        Assert.Equal(1, await Interrupt.RunAsync(CancellationToken.None));
+        Assert.Equal(2, await Interrupt.RunAsync(CancellationToken.None));
 
         Assert.Equal(ApprovalStatus.Interrupted, old.Status);
         Assert.Equal(ApprovalStatus.Executing, recent.Status);
-        Assert.Equal(ApprovalStatus.Executing, foreign.Status);
-        var decided = Assert.IsType<ApprovalDecided>(Assert.Single(_events.Published));
-        Assert.Equal((old.Id, Owner, "Interrupted", false),
-            (decided.ApprovalId, decided.OwnerUserId, decided.Status, decided.DecidedBySuperadmin));
-        SingleAudit("approvals.request.interrupted", 1);
+        Assert.Equal(ApprovalStatus.Interrupted, foreign.Status);
+        Assert.Equal(new[] { old.Id, foreign.Id }.Order(), _events.Published.Cast<ApprovalDecided>().Select(x => x.ApprovalId).Order());
+        Assert.All(_events.Published.Cast<ApprovalDecided>(),
+            x => Assert.Equal((Owner, "Interrupted", false), (x.OwnerUserId, x.Status, x.DecidedBySuperadmin)));
+        SingleAudit("approvals.request.interrupted", 2);
 
         Forget();
         Assert.Equal(0, await Interrupt.RunAsync(CancellationToken.None));

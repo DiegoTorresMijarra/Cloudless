@@ -91,7 +91,7 @@ public sealed class DecisionEndpointTests(IdentityDatabaseFixture fixture) : ICl
     }
 
     [Fact]
-    public async Task An_admin_and_the_superadmin_cannot_approve_or_reject_a_foreign_request()
+    public async Task An_admin_cannot_decide_a_foreign_request_and_the_superadmin_cannot_approve_it()
     {
         await using var api = await ApprovalApiHost.StartAsync(fixture);
         var users = await SeedAsync(api);
@@ -100,11 +100,10 @@ public sealed class DecisionEndpointTests(IdentityDatabaseFixture fixture) : ICl
         await ProblemAsync(await api.ApproveAsync(id, users.LuisBearer), HttpStatusCode.NotFound, "approval_not_found");
         await ProblemAsync(await api.RejectAsync(id, users.LuisBearer), HttpStatusCode.NotFound, "approval_not_found");
         await ProblemAsync(await api.ApproveAsync(id, users.RootBearer), HttpStatusCode.Forbidden, "approval_owner_only");
-        await ProblemAsync(await api.RejectAsync(id, users.RootBearer), HttpStatusCode.Forbidden, "approval_owner_only");
 
         await AssertPendingAsync(api, id);
         var denied = (await api.AuditAsync(id)).Where(x => x.Action == "approvals.access.denied").ToList();
-        Assert.Equal(4, denied.Count);
+        Assert.Equal(3, denied.Count);
         Assert.All(denied, x => Assert.Equal("Denied", x.Outcome));
     }
 

@@ -77,6 +77,20 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal((ApprovalStatus.Executing, ApprovalStatus.Interrupted), statuses);
     }
 
+    /// <summary>For instance an old process that was still approving when the new one had done its startup pass.</summary>
+    [Fact]
+    public async Task The_periodic_pass_interrupts_a_stale_execution_of_any_instance()
+    {
+        await using var api = await ApprovalApiHost.StartAsync(fixture);
+        var users = await DecisionEndpointTests.SeedAsync(api);
+        var id = (await api.RequestAsync(users.Ana)).Id;
+        await ExecutingAsync(api, id, Guid.CreateVersion7(), TimeSpan.FromMinutes(11));
+
+        await Job<MarkInterruptedApprovalsJobService>(api).RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(ApprovalStatus.Interrupted, (await api.GetAsync(id)).Status);
+    }
+
     [Fact]
     public async Task The_reconciliation_covers_a_revocation_whose_event_was_lost_and_due_requests_expire()
     {

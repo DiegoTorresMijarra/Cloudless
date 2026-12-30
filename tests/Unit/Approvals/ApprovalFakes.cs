@@ -16,6 +16,14 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
     /// <summary>Runs once, before the next conditional update: what another request does in between.</summary>
     public Action? BeforeTransition { get; set; }
 
+    public List<(Guid Id, DateTimeOffset At)> Acknowledged { get; } = [];
+
+    public Task AcknowledgeAsync(Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        Acknowledged.Add((id, now));
+        return Task.CompletedTask;
+    }
+
     public List<ApprovalTransition> Transitions { get; } = [];
 
     /// <summary>How many of the next closings throw.</summary>
@@ -128,9 +136,9 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingInstanceId != instanceId, batch,
             x => x.Interrupt(x.ExecutingSince!.Value));
 
-    public Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+    public Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(DateTimeOffset executingBefore, int batch,
         CancellationToken ct) =>
-        Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingInstanceId == instanceId && x.ExecutingSince < executingBefore,
+        Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingSince < executingBefore,
             batch, x => x.Interrupt(executingBefore));
 
     public Task<IReadOnlyList<PendingRequester>> ListPendingRequestersAsync(Guid after, int batch, CancellationToken ct) =>

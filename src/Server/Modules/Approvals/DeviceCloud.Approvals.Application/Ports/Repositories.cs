@@ -86,6 +86,9 @@ public interface IApprovalRepository
     /// (<c>Succeeded</c> or <c>Failed</c>) depends instead on the state (<c>Executing</c> or <c>Interrupted</c>) and on the
     /// executing instance, not on the version.
     /// </summary>
+    /// <summary>Records that the owner saw that the superadmin rejected the request; anything else changes nothing.</summary>
+    Task AcknowledgeAsync(Guid id, DateTimeOffset now, CancellationToken ct);
+
     Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct);
 
     Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct);
@@ -111,7 +114,7 @@ public interface IApprovalRepository
     Task<IReadOnlyList<ApprovalRef>> MarkInterruptedOfOtherInstancesAsync(Guid instanceId, int batch, CancellationToken ct);
 
     /// <summary>Interrupts the executions of <paramref name="instanceId"/> started before <paramref name="executingBefore"/>.</summary>
-    Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+    Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(DateTimeOffset executingBefore, int batch,
         CancellationToken ct);
 
     /// <summary>The credentials with pending requests, by id, after <paramref name="after"/>.</summary>

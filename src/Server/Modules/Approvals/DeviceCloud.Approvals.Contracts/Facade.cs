@@ -8,6 +8,30 @@ public interface IApprovalsFacade
 {
     Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
         string? mcpCallId, CancellationToken ct, bool deliverAsTask = false);
+
+    /// <summary>The signed, single use token of a confirmation; only an AI credential asks for one.</summary>
+    Task<string> IssueConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash, CancellationToken ct);
+
+    Task<ConfirmationRedemption> RedeemConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash,
+        string token, CancellationToken ct);
+}
+
+public abstract record ConfirmationRedemption
+{
+    public sealed record Valid : ConfirmationRedemption;
+
+    /// <summary><see cref="Reason"/> is one of <see cref="ConfirmationRejectionReasons"/>.</summary>
+    public sealed record Invalid(string Reason) : ConfirmationRedemption;
+}
+
+public static class ConfirmationRejectionReasons
+{
+    public const string BadSignature = "bad_signature";
+    public const string Expired = "expired";
+    public const string OtherCredential = "other_credential";
+    public const string OtherTool = "other_tool";
+    public const string ParamsChanged = "params_changed";
+    public const string Replayed = "replayed";
 }
 
 /// <summary><see cref="SimilarInterruptedId"/>: an equal request interrupted in the last 24 hours, whose outcome is unknown.</summary>

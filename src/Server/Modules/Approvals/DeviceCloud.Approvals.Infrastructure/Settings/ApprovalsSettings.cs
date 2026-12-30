@@ -48,3 +48,19 @@ internal sealed class ApprovalsSettingsProvider(IOptionsMonitor<ApprovalsOptions
 {
     public ApprovalsSettingsSnapshot Current => options.CurrentValue.ToSnapshot();
 }
+
+/// <summary>
+/// The bound section <c>Mcp:Confirmation</c>: the MCP adapter documents the setting, and Approvals, which issues the token,
+/// reads it without referencing the adapter.
+/// </summary>
+public sealed class ConfirmationOptions
+{
+    public const string SectionName = "Mcp:Confirmation";
+
+    public TimeSpan Lifetime { get; set; } = TimeSpan.FromMinutes(5);
+}
+
+internal sealed class ConfirmationSettings(IOptions<ConfirmationOptions> options) : IConfirmationSettings
+{
+    public TimeSpan Lifetime => options.Value.Lifetime;
+}

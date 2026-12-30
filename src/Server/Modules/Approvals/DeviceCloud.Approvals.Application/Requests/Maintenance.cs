@@ -68,9 +68,12 @@ public sealed class MarkInterruptedApprovals(IApprovalRepository repository, App
     public Task<int> RunAtStartupAsync(CancellationToken ct) =>
         InterruptAsync((batch, token) => repository.MarkInterruptedOfOtherInstancesAsync(instance.Id, batch, token), ct);
 
-    /// <summary>The executions of this instance that have been running for longer than <c>ExecutingStaleAfter</c>.</summary>
+    /// <summary>
+    /// Every execution that has been running for longer than <c>ExecutingStaleAfter</c>, whichever instance started it: a
+    /// late result still closes it.
+    /// </summary>
     public Task<int> RunAsync(CancellationToken ct) =>
-        InterruptAsync((batch, token) => repository.MarkStaleInterruptedAsync(instance.Id,
+        InterruptAsync((batch, token) => repository.MarkStaleInterruptedAsync(
             time.GetUtcNow() - settings.Current.ExecutingStaleAfter, batch, token), ct);
 
     private Task<int> InterruptAsync(Func<int, CancellationToken, Task<IReadOnlyList<ApprovalRef>>> change, CancellationToken ct) =>

@@ -1,3 +1,5 @@
+using DeviceCloud.Approvals.Infrastructure.Settings;
+using DeviceCloud.Approvals.Application.Settings;
 using DeviceCloud.Approvals.Application.Ports;
 using DeviceCloud.Approvals.Application.Requests;
 using DeviceCloud.Approvals.Contracts;
@@ -56,7 +58,11 @@ public static class ApprovalsUseCases
     public static IServiceCollection AddApprovalsUseCases(this IServiceCollection services)
     {
         services.TryAddScoped<IRequesterLabelSource, NoRequesterLabels>();
-        services.AddScoped<IApprovalsFacade, RequestApproval>();
+        services.AddScoped<RequestApproval>();
+        services.AddScoped<IApprovalsFacade, ApprovalsFacade>();
+        services.AddScoped<Confirmations>();
+        services.TryAddSingleton<IConfirmationProtector, DataProtectionConfirmations>();
+        services.AddSingleton<IConfirmationSettings, ConfirmationSettings>();
         services.TryAddSingleton<IExecutionLog, LoggerExecutionLog>();
         services.AddScoped<ApprovalExecutor>();
         services.AddSingleton<IApprovalExecutionScopes, ApprovalExecutionScopes>();
@@ -65,6 +71,7 @@ public static class ApprovalsUseCases
         services.AddScoped<IApprovalExecutor, DetachedApprovalExecutor>();
         services.AddScoped<ApproveRequest>();
         services.AddScoped<RejectRequest>();
+        services.AddScoped<AcknowledgeApprovalNotice>();
         services.AddScoped<ListApprovals>();
         services.AddScoped<GetApprovalSummaryCount>();
         services.AddScoped<GetApproval>();

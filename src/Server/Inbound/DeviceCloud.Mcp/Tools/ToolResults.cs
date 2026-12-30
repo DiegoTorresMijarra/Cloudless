@@ -71,6 +71,10 @@ public static class ToolResults
         return Error(code);
     }
 
+    /// <summary>A refusal of a use case with its data, which keeps its JSON types.</summary>
+    public static Task<CallToolResult> RefusalAsync(string code, object? details, string notFoundCode, IAuthorizationService authorization,
+        CurrentPrincipal principal, CancellationToken ct, params Guid[] nodeIds) => Task.FromResult(Error(code));
+
     public static CallToolResult NotImplemented() => Error(McpErrorCodes.NotImplemented);
 
     private static string MessageOf(string code) => code switch

@@ -329,8 +329,9 @@ public sealed partial class OAuthClientFlowTests
             ["encoding"] = "base64",
         };
 
-        Assert.Equal("not_implemented", (await CallAsync(client, "write_file", arguments)).Code);
-        Assert.Equal("not_implemented", (await CallAsync(client, "write_file", arguments)).Code);
+        // The folder does not exist: the bytes are charged all the same.
+        Assert.Equal("node_not_found", (await CallAsync(client, "write_file", arguments)).Code);
+        Assert.Equal("node_not_found", (await CallAsync(client, "write_file", arguments)).Code);
         var third = await CallAsync(client, "write_file", arguments);
 
         Assert.Equal((true, "rate_limited"), (third.Error, third.Code));

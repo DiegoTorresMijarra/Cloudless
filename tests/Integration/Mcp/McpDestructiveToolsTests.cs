@@ -258,9 +258,9 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
     private Task<World> WorldAsync(string folderName = "2024") => WorldAsync(fixture, folderName);
 
     internal static async Task<World> WorldAsync(IdentityDatabaseFixture fixture, string folderName,
-        IdentityRole role = IdentityRole.User, Action<IServiceCollection>? configure = null)
+        IdentityRole role = IdentityRole.User, Dictionary<string, string>? settings = null, Action<IServiceCollection>? configure = null)
     {
-        var mcp = await McpHost.StartAsync(fixture, harness: false, configure: configure);
+        var mcp = await McpHost.StartAsync(fixture, harness: false, settings: settings, configure: configure);
         await SeedUserAsync(mcp.Host, "root", IdentityRole.Superadmin);
         var ana = await SeedUserAsync(mcp.Host, "ana", role);
         var space = await SendAsync(mcp.Host, HttpMethod.Post, "/api/spaces", new { name = "Casa", ownerUserId = ana.Value },
@@ -288,6 +288,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         private readonly List<McpClient> _clients = [];
 
         public McpHost Mcp => mcp;
+        public Guid User => user;
         public string Bearer => bearer;
         public Guid Root { get; init; }
         public Guid Folder { get; set; }
@@ -405,6 +406,11 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
             SELECT coalesce("Details"::text, '') FROM audit.audit_entries
             UNION ALL SELECT coalesce("ResultJson"::text, '') FROM approvals.approval_requests
             """, null));
+
+        public Task<long> BlobsAsync() => CountAsync("SELECT count(*) FROM storage.blobs", null);
+
+        public async Task<string> AllAuditAsync() =>
+            string.Join(" ", await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries""", null));
 
         public async Task<string> AuditDetailsAsync(string action) =>
             string.Join(" ", await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries WHERE "Action" = $1""", action));

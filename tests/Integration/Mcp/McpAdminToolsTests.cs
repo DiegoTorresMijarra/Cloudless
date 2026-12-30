@@ -16,7 +16,7 @@ public sealed class McpAdminToolsTests(IdentityDatabaseFixture fixture) : IClass
 {
     private Task<McpDestructiveToolsTests.World> WorldAsync(IdentityRole role = IdentityRole.User,
         Action<IServiceCollection>? configure = null) =>
-        McpDestructiveToolsTests.WorldAsync(fixture, "2024", role, configure);
+        McpDestructiveToolsTests.WorldAsync(fixture, "2024", role, configure: configure);
 
     [Fact]
     public async Task Set_acl_is_never_asked_in_the_conversation_and_runs_when_the_owner_approves()

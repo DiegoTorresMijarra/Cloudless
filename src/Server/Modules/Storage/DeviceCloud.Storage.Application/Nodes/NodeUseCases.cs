@@ -48,6 +48,18 @@ public class NodeException(string code, string? message = null) : Exception(mess
     public IReadOnlyDictionary<string, object?>? Extensions { get; init; }
 }
 
+/// <summary>Lets an inbound adapter read the code of a refusal without depending on the domain.</summary>
+public static class StorageRefusal
+{
+    /// <returns>The code of a refusal of a use case or of a domain rule, or <c>null</c> for any other failure.</returns>
+    public static string? CodeOf(Exception e) => e switch
+    {
+        NodeException refused => refused.Code,
+        StorageDomainException broken => broken.Code,
+        _ => null,
+    };
+}
+
 public sealed record PathItem(Guid? Id, string? Name)
 {
     /// <summary>A run of consecutive ancestors the caller cannot read (storage.md §12.2): no id and no name.</summary>

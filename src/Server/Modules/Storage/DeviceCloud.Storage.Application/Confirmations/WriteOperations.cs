@@ -16,7 +16,7 @@ namespace DeviceCloud.Storage.Application.Confirmations;
 /// <c>storage.write_inline_file</c>: <see cref="WriteInlineFile"/> with the content already stored (storage.md 14.1, N9). The parameters are built by
 /// the server from <see cref="WriteInlineFile.StoreAsync"/>, never from a hash that the AI sends.
 /// </summary>
-public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IApprovalOperation
+public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IConfirmableOperation
 {
     /// <summary>The limit of mcp.md 6.3 (N9).</summary>
     public const int MaxPendingPerCredential = 2;
@@ -33,6 +33,57 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
     public string Operation => "storage.write_inline_file";
     public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
 
+    /// <summary>The question of the two layers. It does not need the Blob: the content is stored only if the write goes ahead.</summary>
+    public async Task<ConfirmationPreview> PreviewAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } write)
+            return new ConfirmationPreview.Rejected(ApprovalTexts.InvalidRequest);
+        try
+        {
+            var plan = await ingestion.CheckInlineAsync(requester, write.Request, write.Hash, write.Size, fromAi: true, null, ct);
+            var (question, aiText) = await SentenceAsync(requester, write, plan, asking: true, ct);
+            // A new File never loses anything; should the File go between the two looks, the name of the AI goes apart, at the end.
+            if (aiText is not null)
+                question += "\nNombre indicado por la IA: " + DisplayText.Quote(plan.Name.Value);
+            return new ConfirmationPreview.Ok(question, JsonSerializer.SerializeToElement(new
+            {
+                question,
+                affectedVersions = plan.Lost.Count,
+                replaces = plan.Replaces,
+                fingerprint = await FingerprintAsync(parameters, ct),
+            }));
+        }
+        catch (NodeException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+    }
+
+    /// <summary>The sentence of a write: <paramref name="asking"/> for the person now, otherwise for the summary that is stored.</summary>
+    private async Task<(string Sentence, AiText? AiText)> SentenceAsync(CurrentPrincipal requester, Write write, InlinePlan plan, bool asking,
+        CancellationToken ct)
+    {
+        if (plan.File is { } file)
+        {
+            var quoted = DisplayText.Quote(file.Name.Value);
+            if (plan.Replaces)
+                return ($"Sustituir el contenido de {quoted}: {ApprovalTexts.CurrentContentLost(plan.Lost.Count, asking)}", null);
+            if (plan.Lost.Count == 0)
+                return ($"Guardar una Versión nueva de {quoted}", null);
+            return (asking
+                ? ApprovalTexts.Warning(plan.Lost.Count, file.Name.Value)
+                : $"Guardar una Versión nueva de {quoted}: {ApprovalTexts.LosingWhenAsked(plan.Lost.Count)}", null);
+        }
+
+        var folder = await describe.DescribeTrashTargetAsync(requester, write.Request.ParentId, null, ct);
+        return ($"Crear un fichero en la carpeta {DisplayText.Quote(folder.Name)} de {DisplayText.Quote(folder.SpaceName)} con el nombre indicado por la IA",
+            AiText.Of(("Nombre del fichero", plan.Name.Value)));
+    }
+
     public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
     {
         if (Parse(parameters) is not { } write)
@@ -42,21 +93,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
             var plan = await ingestion.CheckInlineAsync(requester, write.Request, write.Hash, write.Size, fromAi: true, null, ct);
             if (!await ingestion.HasBlobAsync(write.Hash, write.Size, ct))
                 return new ApprovalPreparation.Rejected(NodeErrorCodes.BlobUnavailable);
-            var folder = await describe.DescribeTrashTargetAsync(requester, write.Request.ParentId, null, ct);
-            string summary;
-            AiText? aiText = null;
-            if (plan.File is { } file)
-            {
-                var quoted = DisplayText.Quote(file.Name.Value);
-                summary = plan.Replaces
-                    ? $"Sustituir el contenido de {quoted}: {ApprovalTexts.CurrentContentLostWhenAsked(plan.Lost.Count)}"
-                    : $"Guardar una Versión nueva de {quoted}" + (plan.Lost.Count > 0 ? $": {ApprovalTexts.LosingWhenAsked(plan.Lost.Count)}" : "");
-            }
-            else
-            {
-                summary = $"Crear un fichero en la carpeta {DisplayText.Quote(folder.Name)} de {DisplayText.Quote(folder.SpaceName)} con el nombre indicado por la IA";
-                aiText = AiText.Of(("Nombre del fichero", plan.Name.Value));
-            }
+            var (summary, aiText) = await SentenceAsync(requester, write, plan, asking: false, ct);
             Guid[] targets = plan.File is { } existing ? [write.Request.ParentId, existing.Id.Value] : [write.Request.ParentId];
             return new ApprovalPreparation.Ok(targets, await FingerprintAsync(parameters, ct), summary, aiText);
         }
@@ -92,7 +129,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
             name = DisplayText.Clean(target.Name),
             path = TrimmedPath.Of(target.Path.Select(p => DisplayText.Clean(p))),
         };
-        var (preview, truncated) = await ingestion.HasBlobAsync(write.Hash, write.Size, ct) ? await PreviewAsync(write, ct) : (null, false);
+        var (preview, truncated) = await ingestion.HasBlobAsync(write.Hash, write.Size, ct) ? await SnippetAsync(write, ct) : (null, false);
         return ApprovalTexts.View(new
         {
             targets = new[] { seen },
@@ -151,7 +188,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
         }
         catch (NodeException e)
         {
-            return new ApprovalExecution.Failed(e.Code);
+            return ApprovalTexts.Failed(e);
         }
         catch (StorageDomainException e)
         {
@@ -160,7 +197,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
     }
 
     /// <summary>The start of the content, only when it is UTF-8 text; a bounded prefix is read.</summary>
-    private async Task<(string? Preview, bool Truncated)> PreviewAsync(Write write, CancellationToken ct)
+    private async Task<(string? Preview, bool Truncated)> SnippetAsync(Write write, CancellationToken ct)
     {
         var buffer = new byte[(int)Math.Min(write.Size, PreviewBytes)];
         await using (var stream = await blobStore.OpenReadAsync(write.Hash, null, ct))
@@ -208,10 +245,51 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
 }
 
 /// <summary><c>storage.restore_version</c>: <see cref="VersionManagement.RestoreAsync"/> after its preview.</summary>
-public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, VersionManagement versions) : IApprovalOperation
+public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, VersionManagement versions) : IConfirmableOperation
 {
     public string Operation => "storage.restore_version";
     public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
+
+    public async Task<ConfirmationPreview> PreviewAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not var (node, version))
+            return new ConfirmationPreview.Rejected(ApprovalTexts.InvalidRequest);
+        try
+        {
+            var (question, lost, replaces) = await SentenceAsync(requester, node, version, asking: true, ct);
+            return new ConfirmationPreview.Ok(question, JsonSerializer.SerializeToElement(new
+            {
+                question,
+                affectedVersions = lost,
+                replaces,
+                fingerprint = await FingerprintAsync(parameters, ct),
+            }));
+        }
+        catch (NodeException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+    }
+
+    /// <summary>Refuses as the restore of an AI does and says what it would lose, for the question and for the stored summary.</summary>
+    private async Task<(string Sentence, int Lost, bool Replaces)> SentenceAsync(CurrentPrincipal requester, Guid node, Guid version, bool asking,
+        CancellationToken ct)
+    {
+        var lost = await versions.PreviewRestoreAsync(requester, node, version, null, ct);
+        // Every request is the AI's; the preview goes first, so a File it cannot see stays node_not_found.
+        if (await versions.IsUnderDeviceRootAsync(node, ct))
+            throw new NodeException(NodeErrorCodes.DeviceRootReadOnlyForAi);
+        var target = await describe.DescribeVersionTargetAsync(requester, node, version, null, ct);
+        var replaces = await versions.ReplacesOnRestoreAsync(node, ct);
+        var loss = replaces ? $": {ApprovalTexts.CurrentContentLost(lost, asking)}"
+            : lost > 0 ? $": {(asking ? ApprovalTexts.Losing(lost) : ApprovalTexts.LosingWhenAsked(lost))}" : "";
+        return ($"Restaurar una Versión anterior de {DisplayText.Quote(target.File.Name)} de {DisplayText.Quote(target.File.SpaceName)}" + loss,
+            lost, replaces);
+    }
 
     public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
     {
@@ -219,14 +297,7 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
             return new ApprovalPreparation.Rejected(ApprovalTexts.InvalidRequest);
         try
         {
-            var lost = await versions.PreviewRestoreAsync(requester, node, version, null, ct);
-            // Every request is the AI's; the preview goes first, so a File it cannot see stays node_not_found.
-            if (await versions.IsUnderDeviceRootAsync(node, ct))
-                return new ApprovalPreparation.Rejected(NodeErrorCodes.DeviceRootReadOnlyForAi);
-            var target = await describe.DescribeVersionTargetAsync(requester, node, version, null, ct);
-            var summary = $"Restaurar una Versión anterior de {DisplayText.Quote(target.File.Name)} de {DisplayText.Quote(target.File.SpaceName)}"
-                + (await versions.ReplacesOnRestoreAsync(node, ct) ? $": {ApprovalTexts.CurrentContentLostWhenAsked(lost)}"
-                    : lost > 0 ? $": {ApprovalTexts.LosingWhenAsked(lost)}" : "");
+            var (summary, _, _) = await SentenceAsync(requester, node, version, asking: false, ct);
             return new ApprovalPreparation.Ok([node], await FingerprintAsync(parameters, ct), summary);
         }
         catch (NodeException e)
@@ -304,7 +375,7 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
         }
         catch (NodeException e)
         {
-            return new ApprovalExecution.Failed(e.Code);
+            return ApprovalTexts.Failed(e);
         }
         catch (StorageDomainException e)
         {
@@ -343,8 +414,13 @@ internal static class ApprovalTexts
     public static string Warning(int lost, string fileName) => $"S{Losing(lost)[1..]} de {DisplayText.Quote(fileName)}";
 
     /// <summary>A folder without versioning loses the current content; <paramref name="lost"/> counts it among the Versions.</summary>
-    public static string CurrentContentLostWhenAsked(int lost) =>
-        "la carpeta no guarda Versiones y el contenido actual se perderá" + (lost > 1 ? $"; además, {LosingWhenAsked(lost - 1)}" : "");
+    public static string CurrentContentLost(int lost, bool asking) =>
+        "la carpeta no guarda Versiones y el contenido actual se perderá"
+        + (lost > 1 ? $"; además, {(asking ? Losing(lost - 1) : LosingWhenAsked(lost - 1))}" : "");
+
+    /// <summary>A refusal of the execution with its data, such as the scope of a quota.</summary>
+    public static ApprovalExecution.Failed Failed(NodeException e) => new(e.Code,
+        e.Extensions is { } details ? JsonSerializer.SerializeToElement(details) : null);
 
     public static string[] LossWarnings(int lost, bool replaces, string fileName)
     {

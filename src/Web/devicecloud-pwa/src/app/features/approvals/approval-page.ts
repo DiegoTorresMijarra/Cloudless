@@ -11,7 +11,7 @@ import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { formatDateTime } from '../../shared/ui/format';
 import { FormError } from '../../shared/ui/form-error';
 import { onRevisit } from '../../shared/ui/revisit';
-import { ApprovalDialog, DecisionData } from './approval-dialog';
+import { ApprovalDialog, DecisionData, DecisionResult } from './approval-dialog';
 import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck } from './approval-labels';
 import { parseView } from './approval-view';
 import { ApprovalViewSection } from './approval-view-section';
@@ -74,15 +74,21 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
         @if (outcome(); as message) {
           <p class="dc-warning mt-4">{{ message }}</p>
         }
-        @if (undecided() && d.requiresReauthentication) {
-          <p i18n class="dc-warning mt-4">Para aprobar esta solicitud hay que volver a escribir la contraseña, y eso todavía no está disponible en esta pantalla.</p>
+        @if (d.rejectedBySuperadmin) {
+          <p class="dc-warning mt-4" data-testid="rejected-by">
+            @if (rejecter(); as name) {
+              <ng-container i18n>Rechazada por el superadmin «{{ name }}» el {{ date(d.decidedAt ?? '') }}</ng-container>
+            } @else {
+              <ng-container i18n>Rechazada por el superadmin</ng-container>
+            }
+          </p>
         }
-        @if (undecided()) {
+        @if (undecided() || rejectable()) {
           <div class="mt-4 flex flex-wrap gap-3">
-            @if (!d.requiresReauthentication) {
+            @if (undecided()) {
               <button i18n type="button" class="dc-button dc-button-primary" data-testid="approve" [disabled]="busy()" (click)="approve()">Aprobar</button>
             }
-            @if (d.canReject) {
+            @if (rejectable()) {
               <button i18n type="button" class="dc-button dc-button-danger" data-testid="reject" [disabled]="busy()" (click)="reject()">Rechazar</button>
             }
           </div>
@@ -110,6 +116,8 @@ export class ApprovalPage {
 
   /** Changes with the request or the account on screen: an answer of an older one is dropped. */
   private context = 0;
+  /** The context whose rejection was already acknowledged: once per visit. */
+  private acknowledged = -1;
   private reading: Subscription | null = null;
   private settleRead: (() => void) | null = null;
   private expiry: ReturnType<typeof setTimeout> | null = null;
@@ -117,6 +125,15 @@ export class ApprovalPage {
   protected readonly undecided = computed(() => {
     const d = this.detail();
     return d !== null && d.canDecide && d.status === 'pending' && !this.expired();
+  });
+  /** Apart from `undecided`: the superadmin can reject what only the owner can approve. */
+  protected readonly rejectable = computed(() => {
+    const d = this.detail();
+    return d !== null && d.canReject && d.status === 'pending' && !this.expired();
+  });
+  protected readonly rejecter = computed(() => {
+    const by = this.detail()?.decidedBy;
+    return by ? clean(by.displayName || by.userName, 100) : '';
   });
   protected readonly statusLabel = computed(() => {
     const d = this.detail();
@@ -170,6 +187,7 @@ export class ApprovalPage {
 
   protected async approve(): Promise<void> {
     await this.decide(
+      this.undecided,
       (d) => ({
         title: $localize`¿Aprobar esta solicitud?`,
         message: clean(d.summary, 500),
@@ -179,18 +197,23 @@ export class ApprovalPage {
         cancelId: 'cancel-decision',
         needsCheck: needsCheck(d.operation) || parsesUnknown(d),
       }),
-      async (d, current) => {
-        const outcome = await firstValueFrom(this.api.approve(d.id, d.version, { paramsHash: d.paramsHash, viewHash: d.viewHash }));
+      async (d, current, reauthProof) => {
+        const body = { paramsHash: d.paramsHash, viewHash: d.viewHash, ...(reauthProof === undefined ? {} : { reauthProof }) };
+        const outcome = await firstValueFrom(this.api.approve(d.id, d.version, body));
         if (current()) this.panel().show(outcome.shownOnce);
       },
+      (d) => d.requiresReauthentication,
     );
   }
 
   protected async reject(): Promise<void> {
     await this.decide(
+      this.rejectable,
       (d) => ({
         title: $localize`¿Rechazar esta solicitud?`,
-        message: clean(d.summary, 500),
+        message: d.canDecide
+          ? clean(d.summary, 500)
+          : $localize`Rechazar no ejecuta nada. El dueño verá que el superadmin rechazó su solicitud.`,
         confirmLabel: $localize`Rechazar`,
         confirmId: 'confirm-reject',
         cancelLabel: $localize`Cancelar`,
@@ -201,34 +224,70 @@ export class ApprovalPage {
   }
 
   /** One decision at a time, over the painted detail, and never sent again by itself. */
-  private async decide(question: (d: ApprovalDetail) => DecisionData, send: (d: ApprovalDetail, current: () => boolean) => Promise<unknown>): Promise<void> {
+  private async decide(
+    allowed: () => boolean,
+    question: (d: ApprovalDetail) => DecisionData,
+    send: (d: ApprovalDetail, current: () => boolean, proof?: string) => Promise<unknown>,
+    asksPassword: (d: ApprovalDetail) => boolean = () => false,
+  ): Promise<void> {
     const painted = this.detail();
-    if (!painted || this.busy() || !this.undecided()) return;
+    if (!painted || this.busy() || !allowed()) return;
     const context = this.context;
+    const userId = this.auth.user()?.id;
+    const requestId = this.id();
     const current = () => context === this.context;
+    // Signals first, so the dialog notices a change even before the effect of this page runs.
+    const stillValid = () => this.auth.user()?.id === userId && this.id() === requestId && this.detail() === painted && allowed() && current();
     this.busy.set(true);
     this.notice.set('');
-    const confirmed = await this.dialogs.open<boolean, DecisionData>(ApprovalDialog, {
-      data: question(painted),
-      labelledBy: 'approval-dialog-title',
-      role: 'alertdialog',
-    });
-    if (!current()) return;
-    // Expired or read again while the question was open: what was asked about is no longer on screen.
-    if (confirmed !== true || this.detail() !== painted || !this.undecided()) {
-      this.busy.set(false);
-      return;
-    }
-    try {
-      await send(painted, current);
-    } catch (error) {
+    let initialError: string | undefined;
+    for (;;) {
+      const data = question(painted);
+      const answer = await this.dialogs.open<DecisionResult, DecisionData>(ApprovalDialog, {
+        data: asksPassword(painted)
+          ? { ...data, password: { targetId: painted.id, stillValid, initialError, send: (proof) => send(painted, current, proof) } }
+          : data,
+        labelledBy: 'approval-dialog-title',
+        role: 'alertdialog',
+      });
       if (!current()) return;
-      this.notice.set(decisionError(error));
+      let sent: Promise<unknown>;
+      if (typeof answer === 'object' && 'sent' in answer) {
+        sent = answer.sent;
+      } else if (answer === true && stillValid()) {
+        sent = send(painted, current);
+      } else {
+        // Cancelled, locked out, or expired while the question was open: what was asked about is no longer decided.
+        if (typeof answer === 'object') this.notice.set(answer.notice);
+        this.busy.set(false);
+        return;
+      }
+      try {
+        await sent;
+      } catch (error) {
+        if (!current()) return;
+        const apiError = toApiError(error);
+        // The request did not change: ask for the password again. The proof used is gone.
+        if ((apiError.code === 'reauthentication_invalid' || apiError.code === 'reauthentication_required') && stillValid()) {
+          initialError = describeError(apiError).text;
+          continue;
+        }
+        this.notice.set(decisionError(error));
+      }
+      break;
     }
     if (!current()) return;
     this.counter.refresh();
     await this.load();
     if (current()) this.busy.set(false);
+  }
+
+  /** The owner opening a rejection of the superadmin marks it as seen; if it fails, the next visit tries again. */
+  private acknowledge(detail: ApprovalDetail): void {
+    const own = !detail.owner || detail.owner.userName === this.auth.user()?.userName;
+    if (!detail.rejectedBySuperadmin || !own || this.acknowledged === this.context) return;
+    this.acknowledged = this.context;
+    this.api.acknowledge(detail.id).subscribe({ next: () => this.counter.refresh(), error: () => undefined });
   }
 
   private clear(): void {
@@ -269,6 +328,7 @@ export class ApprovalPage {
     this.stopExpiry();
     this.notFound.set(false);
     this.detail.set(detail);
+    this.acknowledge(detail);
     const at = Date.parse(detail.expiresAt);
     if (detail.status !== 'pending' || Number.isNaN(at)) return;
     const watch = () => {

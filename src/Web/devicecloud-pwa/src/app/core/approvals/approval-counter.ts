@@ -7,7 +7,8 @@ const PERIOD_MS = 60_000;
 
 /**
  * The number next to «Aprobaciones» (issue 0292): asked on entry, on coming back to the tab and every 60 s while it
- * is visible. Never two requests at once, and a failure is silent. Issue 0306 adds `rejectedBySuperadmin`.
+ * is visible. Never two requests at once, and a failure is silent. The unseen rejections of the superadmin
+ * are counted apart (issue 0306).
  */
 @Injectable({ providedIn: 'root' })
 export class ApprovalCounter {
@@ -15,7 +16,9 @@ export class ApprovalCounter {
   private readonly document = inject(DOCUMENT);
   private readonly count = signal(0);
   readonly pending = this.count.asReadonly();
-  readonly rejectedBySuperadmin = signal(0).asReadonly();
+  private readonly rejections = signal(0);
+  /** Own requests the superadmin rejected and the owner has not opened yet. */
+  readonly rejectedBySuperadmin = this.rejections.asReadonly();
 
   private userId: string | null = null;
   private request: Subscription | null = null;
@@ -28,6 +31,7 @@ export class ApprovalCounter {
     if (userId === this.userId) return;
     this.userId = userId;
     this.count.set(0);
+    this.rejections.set(0);
     this.request?.unsubscribe();
     this.request = null;
     this.again = false;
@@ -66,8 +70,9 @@ export class ApprovalCounter {
       }
     };
     const request = this.api.summary().subscribe({
-      next: ({ pending }) => {
+      next: ({ pending, rejectedBySuperadmin }) => {
         this.count.set(pending);
+        this.rejections.set(rejectedBySuperadmin);
         finish();
       },
       error: finish,

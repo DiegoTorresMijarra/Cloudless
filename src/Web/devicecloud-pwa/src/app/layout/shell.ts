@@ -118,7 +118,8 @@ export class Shell {
 
   protected readonly user = this.auth.user;
   private readonly approvals = inject(ApprovalCounter);
-  protected readonly pending = this.approvals.pending;
+  /** Pending requests plus the unseen rejections of the superadmin (issue 0306). */
+  protected readonly pending = computed(() => this.approvals.pending() + this.approvals.rejectedBySuperadmin());
   protected readonly isAdmin = this.auth.isAdmin;
   protected readonly updateAvailable = this.update.available;
   protected readonly online = inject(ConnectivityService).online;

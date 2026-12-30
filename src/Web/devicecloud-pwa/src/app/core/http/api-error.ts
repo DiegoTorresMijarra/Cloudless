@@ -75,7 +75,8 @@ export function toApiError(error: unknown): ApiError {
     status: error.status,
     code,
     reasons,
-    retryAfterSeconds: retryAfter(error.headers.get('Retry-After')),
+    // `account_locked` says the wait in the body, not in the header.
+    retryAfterSeconds: retryAfter(error.headers.get('Retry-After')) ?? (typeof body?.['retryAfterSeconds'] === 'number' ? body['retryAfterSeconds'] : null),
     ...(typeof aceCount === 'number' ? { aceCount } : {}),
     ...(typeof affectedVersions === 'number' ? { affectedVersions } : {}),
     ...(typeof affectedTrashedNodes === 'number' ? { affectedTrashedNodes } : {}),

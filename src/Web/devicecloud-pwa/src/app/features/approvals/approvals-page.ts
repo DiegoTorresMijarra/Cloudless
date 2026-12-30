@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { ApprovalCounter } from '../../core/approvals/approval-counter';
 import { AuthService } from '../../core/auth/auth.service';
 import { toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
@@ -32,6 +33,9 @@ import { STATUS_LABELS, clean } from './approval-labels';
         }
       </select>
     </div>
+    @if (rejections(); as count) {
+      <p i18n class="dc-warning mt-3" data-testid="superadmin-rejections">{count, plural, =1 {El superadmin rechazó 1 solicitud de tus IA} other {El superadmin rechazó {{ count }} solicitudes de tus IA}}</p>
+    }
     <app-form-error [message]="error()" />
     <ul class="mt-3">
       @for (item of ordered(); track item.id) {
@@ -39,6 +43,9 @@ import { STATUS_LABELS, clean } from './approval-labels';
           <a class="break-words" [routerLink]="['/approvals', item.id]">{{ text(item.summary, 500) }}</a>
           <p class="mt-1">
             <span class="dc-badge">{{ label(item.status) }}</span>
+            @if (item.rejectedBySuperadmin) {
+              <span i18n class="dc-badge ms-2">Rechazada por el superadmin</span>
+            }
             <span i18n class="ms-2 break-words">Lo pide {{ text(item.requester.label) }} ({{ text(item.requester.kind, 40) }})</span>
           </p>
           @if (scope() === 'all' && item.owner) {
@@ -64,6 +71,7 @@ export class ApprovalsPage {
   private readonly api = inject(ApprovalsApi);
   private readonly auth = inject(AuthService);
   private request: Subscription | null = null;
+  protected readonly rejections = inject(ApprovalCounter).rejectedBySuperadmin;
 
   protected readonly statuses = Object.entries(STATUS_LABELS);
   protected readonly isSuperadmin = computed(() => this.auth.user()?.role === 'superadmin');

@@ -497,6 +497,9 @@
       <trans-unit id="1930275077930425064" datatype="html">
         <source>Heredada de «<x id="name" equiv-text="source.name"/>»</source>
       </trans-unit>
+      <trans-unit id="1930285798494314162" datatype="html">
+        <source>Para aprobar esta operación tienes que volver a escribir tu contraseña</source>
+      </trans-unit>
       <trans-unit id="1930649375128913456" datatype="html">
         <source>La actualización está descargada y comprobada.</source>
       </trans-unit>
@@ -556,6 +559,9 @@
       </trans-unit>
       <trans-unit id="2040721513727255768" datatype="html">
         <source>Pedida el <x id="INTERPOLATION" equiv-text="{{ date(d.createdAt) }}"/>. Caduca el <x id="INTERPOLATION_1" equiv-text="{{ date(d.expiresAt) }}"/>.</source>
+      </trans-unit>
+      <trans-unit id="2043189488084854332" datatype="html">
+        <source>Contraseña incorrecta</source>
       </trans-unit>
       <trans-unit id="2045819020955025743" datatype="html">
         <source>Versionado por defecto</source>
@@ -727,6 +733,9 @@
       </trans-unit>
       <trans-unit id="2337442223503892181" datatype="html">
         <source>permitido</source>
+      </trans-unit>
+      <trans-unit id="2338187829309316046" datatype="html">
+        <source>Vuelve a escribir tu contraseña para aprobar</source>
       </trans-unit>
       <trans-unit id="2341935071540528928" datatype="html">
         <source>Sin restricciones de batería</source>
@@ -1051,6 +1060,9 @@
       </trans-unit>
       <trans-unit id="2859516965164935202" datatype="html">
         <source>El Dispositivo no está activo</source>
+      </trans-unit>
+      <trans-unit id="2867096855298315924" datatype="html">
+        <source>{VAR_PLURAL, plural, =1 {El superadmin rechazó 1 solicitud de tus IA} other {El superadmin rechazó <x id="INTERPOLATION"/> solicitudes de tus IA}}</source>
       </trans-unit>
       <trans-unit id="2870090435658206123" datatype="html">
         <source>Escribe tu nombre de usuario y tu contraseña</source>
@@ -1409,6 +1421,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3429212754664649127" datatype="html">
         <source>Caduca</source>
+      </trans-unit>
+      <trans-unit id="3430069955184609355" datatype="html">
+        <source>Tu cuenta está bloqueada temporalmente; vuelve a intentarlo más tarde</source>
       </trans-unit>
       <trans-unit id="3430854010693779805" datatype="html">
         <source>Nombre del nuevo grupo</source>
@@ -2907,6 +2922,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5687787191231845886" datatype="html">
         <source>Copia el enlace y envíaselo a la persona por un canal de confianza. No se volverá a mostrar.</source>
       </trans-unit>
+      <trans-unit id="5716923913108191124" datatype="html">
+        <source>Tu cuenta está bloqueada temporalmente; vuelve a intentarlo en <x id="PH" equiv-text="minutes"/> minutos</source>
+      </trans-unit>
       <trans-unit id="5720977173873132773" datatype="html">
         <source>Con la firma correcta, instálalo (pide permisos de administrador):</source>
       </trans-unit>
@@ -3600,8 +3618,14 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6891498660070523281" datatype="html">
         <source> del APK</source>
       </trans-unit>
+      <trans-unit id="6901084748407044604" datatype="html">
+        <source>Rechazada por el superadmin «<x id="INTERPOLATION" equiv-text="{{ name }}"/>» el <x id="INTERPOLATION_1" equiv-text="{{ date(d.decidedAt ?? &apos;&apos;) }}"/></source>
+      </trans-unit>
       <trans-unit id="6905910518720468083" datatype="html">
         <source>superó la duración máxima</source>
+      </trans-unit>
+      <trans-unit id="6916009047497534588" datatype="html">
+        <source>Tu cuenta está bloqueada temporalmente</source>
       </trans-unit>
       <trans-unit id="6918301403434793475" datatype="html">
         <source>El propietario del Espacio ha cambiado mientras tanto. Revísalo y vuelve a intentarlo</source>
@@ -4179,9 +4203,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7906226933710115153" datatype="html">
         <source>La carpeta tiene al menos <x id="files" equiv-text="fileCount"/> ficheros y <x id="size" equiv-text="formatBytes(totalBytes)"/>; el máximo para descargar en ZIP es <x id="maxFiles" equiv-text="maxFiles"/> ficheros y <x id="maxSize" equiv-text="formatBytes(maxBytes)"/>. Para copias grandes, usa el export a disco.</source>
       </trans-unit>
-      <trans-unit id="7913095625814093137" datatype="html">
-        <source>Para aprobar esta solicitud hay que volver a escribir la contraseña, y eso todavía no está disponible en esta pantalla.</source>
-      </trans-unit>
       <trans-unit id="7913488075045955114" datatype="html">
         <source>Miembro añadido</source>
       </trans-unit>
@@ -4341,6 +4362,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8167294030468848400" datatype="html">
         <source>Permisos de este fichero</source>
       </trans-unit>
+      <trans-unit id="8171461125536045287" datatype="html">
+        <source>Rechazar no ejecuta nada. El dueño verá que el superadmin rechazó su solicitud.</source>
+      </trans-unit>
       <trans-unit id="8175282139864089112" datatype="html">
         <source>El propietario de un Espacio personal no se puede cambiar</source>
       </trans-unit>
@@ -4388,6 +4412,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8225986707323434793" datatype="html">
         <source> Escribe estos datos en la aplicación. No tiene secreto: usa el flujo de código de autorización con PKCE. </source>
+      </trans-unit>
+      <trans-unit id="8232153870880157961" datatype="html">
+        <source>Tu cuenta está bloqueada temporalmente; vuelve a intentarlo en 1 minuto</source>
       </trans-unit>
       <trans-unit id="8240663805440356644" datatype="html">
         <source>Copias · Device Cloud</source>
@@ -4553,6 +4580,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8512497358609964108" datatype="html">
         <source>Subido</source>
+      </trans-unit>
+      <trans-unit id="8518141571159748583" datatype="html">
+        <source>Rechazada por el superadmin</source>
       </trans-unit>
       <trans-unit id="8518792366152333500" datatype="html">
         <source>hay que volver a vincular el Dispositivo</source>

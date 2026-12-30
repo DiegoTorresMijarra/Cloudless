@@ -34,6 +34,7 @@ export interface ApprovalListItem {
   readonly expiresAt: string;
   /** Only in `scope=all`. */
   readonly owner?: ApprovalOwner | null;
+  readonly rejectedBySuperadmin?: boolean;
 }
 
 export interface ApprovalDetail extends ApprovalListItem {
@@ -47,6 +48,8 @@ export interface ApprovalDetail extends ApprovalListItem {
   readonly canDecide: boolean;
   readonly canReject: boolean;
   readonly requiresReauthentication: boolean;
+  readonly decidedAt?: string | null;
+  readonly decidedBy?: (ApprovalOwner & { readonly isSuperadmin: boolean }) | null;
 }
 
 export interface ApprovalOutcome {
@@ -80,8 +83,18 @@ export class ApprovalsApi {
     return this.http.get<ApprovalDetail>(`${BASE}/${encodeURIComponent(id)}`, { observe: 'response' });
   }
 
-  approve(id: string, version: number, body: { paramsHash: string; viewHash: string }): Observable<ApprovalOutcome> {
+  approve(id: string, version: number, body: { paramsHash: string; viewHash: string; reauthProof?: string }): Observable<ApprovalOutcome> {
     return this.http.post<ApprovalOutcome>(`${BASE}/${encodeURIComponent(id)}/approve`, body, { headers: ifMatch(version) });
+  }
+
+  /** A single-use proof, tied to this request (identity.md 15.10). The caller hands it to `approve` and forgets it. */
+  reauthenticate(password: string, targetId: string): Observable<{ reauthProof: string; expiresAt: string }> {
+    return this.http.post<{ reauthProof: string; expiresAt: string }>('/api/auth/reauthenticate', { password, purpose: 'approval', targetId });
+  }
+
+  /** The owner saw that the superadmin rejected it. Idempotent. */
+  acknowledge(id: string): Observable<void> {
+    return this.http.post<void>(`${BASE}/${encodeURIComponent(id)}/acknowledge`, null);
   }
 
   reject(id: string, version: number): Observable<void> {

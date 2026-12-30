@@ -477,6 +477,7 @@ describe('Aprobaciones (issue 0292)', () => {
       await flush(backend.expectOne(ACK), ...problem(500, 'internal_error'));
       expect(text()).not.toContain('Algo ha fallado');
       await TestBed.inject(Router).navigateByUrl('/approvals');
+      await tick();
       backend.expectOne((r) => r.url === LIST);
       await TestBed.inject(Router).navigateByUrl('/approvals/a1');
       await tick();

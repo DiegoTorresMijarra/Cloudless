@@ -159,7 +159,7 @@ public sealed class AuthorizationService(
                 needFacts.Add((id, shape with { Input = input }, location));
         }
 
-        var read = await facts.ReadPwaFactsManyAsync(needFacts, ct);
+        var read = await facts.ReadPwaFactsManyAsync(needFacts, paths, ct);
         foreach (var (id, _, location) in needFacts)
         {
             var pwa = read[id];

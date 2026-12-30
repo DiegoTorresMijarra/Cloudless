@@ -88,7 +88,8 @@ internal sealed class AccessFactsReader(
     /// call, one snapshot over the union of the paths and the paths again. A Node whose path changed in between is read again, as in 5.4.
     /// </summary>
     public async Task<IReadOnlyDictionary<Guid, PwaFacts>> ReadPwaFactsManyAsync(
-        IReadOnlyList<(Guid NodeId, PrincipalShape Shape, NodeLocation Location)> items, CancellationToken ct)
+        IReadOnlyList<(Guid NodeId, PrincipalShape Shape, NodeLocation Location)> items,
+        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> knownPaths, CancellationToken ct)
     {
         var result = new Dictionary<Guid, PwaFacts>(items.Count);
         if (items.Count == 0) return result;
@@ -110,7 +111,8 @@ internal sealed class AccessFactsReader(
 
         var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
         var pending = items.ToList();
-        var before = await storage.GetAncestorIdsManyAsync(pending.Select(i => i.NodeId).ToList(), ct);
+        // The paths the scope filter was computed with are reused, so that filter and ACL are read over the same path and it costs no extra query.
+        var before = knownPaths.Count > 0 ? knownPaths : await storage.GetAncestorIdsManyAsync(pending.Select(i => i.NodeId).ToList(), ct);
         for (var attempt = 0; attempt < attempts && pending.Count > 0; attempt++)
         {
             IReadOnlyList<Guid> PathOf(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> paths, Guid id) =>

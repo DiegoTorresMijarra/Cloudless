@@ -12,11 +12,16 @@ public static class DisplayText
     public static string Clean(string text, int max = MaxGraphemes, string ellipsis = "…")
     {
         var clean = new StringBuilder(text.Length);
-        foreach (var c in text.ReplaceLineEndings(" "))
+        var line = text.ReplaceLineEndings(" ");
+        for (var i = 0; i < line.Length; i++)
         {
-            if (c is '\t' or '\u2028' or '\u2029')
+            var c = line[i];
+            // The "tag" characters (U+E0000–U+E007F) are invisible text, written as a surrogate pair.
+            if (c == '\uDB40' && i + 1 < line.Length && line[i + 1] is >= '\uDC00' and <= '\uDC7F')
+                i++;
+            else if (c is '\t' or '\u2028' or '\u2029')
                 clean.Append(' ');
-            else if (!char.IsControl(c) && c is not ((>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') or '\u200E' or '\u200F'
+            else if (!char.IsControl(c) && c is not ((>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') or '\u200E' or '\u200F' or '\u061C' or '\u00AD'
                          or (>= '\u200B' and <= '\u200D') or '\u2060' or '\uFEFF'))
                 clean.Append(c);
         }

@@ -39,8 +39,16 @@ public interface IUserRepository
     /// <summary>Optimistic concurrency by <c>RowVersion</c>; the user must have been read through this repository's scope. Throws <see cref="IdentityConcurrencyException"/>.</summary>
     Task UpdateAsync(User user, CancellationToken ct);
 
+    /// <summary>Always what is stored now, also when the scope had already read it.</summary>
     Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct);
     Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct);
+
+    /// <summary>
+    /// Stores a new hash of an existing credential only if the stored one is still <paramref name="expectedSecret"/>, the one the
+    /// credential was read with: a password changed or reset meanwhile wins and nothing is written. False in that case. The credential
+    /// is no longer tracked afterwards, so a later save cannot write it back.
+    /// </summary>
+    Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct);
 }
 
 /// <summary>What <see cref="IUserLockoutStore.RegisterFailedLoginAsync"/> did with a failure.</summary>
@@ -71,9 +79,10 @@ public interface IUserLockoutStore
 
     /// <summary>
     /// A correct password: resets the counter and an expired lockout, conditional on the user being Active and not locked at
-    /// <paramref name="now"/>. <c>false</c> if a concurrent request locked (or deactivated) the user first: the login must be refused.
+    /// <paramref name="now"/> and on the stored password hash still being <paramref name="expectedSecret"/>, in one statement.
+    /// <c>false</c> if a concurrent request locked or deactivated the user, or replaced the hash, first.
     /// </summary>
-    Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct);
+    Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, string expectedSecret, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>Ends the lockout and resets the counter in one update, whatever else changed concurrently.</summary>
     Task UnlockAsync(UserId id, CancellationToken ct);
@@ -192,4 +201,30 @@ public interface ITokenStore
     Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct);
     Task UpdateAsync(Token token, CancellationToken ct);
     Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct);
+}
+
+/// <summary>Proofs of reauthentication (identity.md 15.10). Only the hash of each proof is stored.</summary>
+public interface IReauthenticationProofRepository
+{
+    Task AddAsync(ReauthenticationProof proof, CancellationToken ct);
+
+    /// <summary>
+    /// One atomic conditional update with every condition in it: marks the proof consumed only if it belongs to that user, Session, purpose
+    /// and object, is not consumed and has not expired. False otherwise, including the loser of a race.
+    /// </summary>
+    Task<bool> TryConsumeAsync(SecretHash hash, UserId userId, SessionId sessionId, string purpose, Guid targetId, DateTimeOffset now,
+        CancellationToken ct);
+
+    /// <summary>Read without consuming, to tell why <see cref="TryConsumeAsync"/> updated nothing.</summary>
+    Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct);
+
+    /// <summary>Deletes up to <paramref name="limit"/> proofs that expired or were consumed before <paramref name="before"/>; returns how many.</summary>
+    Task<int> DeleteSpentAsync(DateTimeOffset before, int limit, CancellationToken ct);
+}
+
+/// <summary>Excludes two passes of the maintenance work of Identity, also between processes (issue 0311).</summary>
+public interface IIdentityMaintenanceLock
+{
+    /// <summary>Null when another pass holds it; disposing the result releases it.</summary>
+    Task<IAsyncDisposable?> TryAcquireAsync(CancellationToken ct);
 }

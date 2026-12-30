@@ -27,6 +27,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<DeviceLinkCode> DeviceLinkCodes => Set<DeviceLinkCode>();
+    public DbSet<ReauthenticationProof> ReauthenticationProofs => Set<ReauthenticationProof>();
     public DbSet<Token> Tokens => Set<Token>();
     public DbSet<PasswordResetNotice> PasswordResetNotices => Set<PasswordResetNotice>();
 
@@ -140,6 +141,20 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.HasIndex(c => c.UserId).IsUnique().HasDatabaseName("ux_device_link_codes_current_per_user")
                 .HasFilter("\"RedeemedAt\" IS NULL AND \"InvalidatedAt\" IS NULL");
             b.HasIndex(c => c.TargetDeviceId).HasFilter("\"TargetDeviceId\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<ReauthenticationProof>(b =>
+        {
+            b.ToTable("reauthentication_proofs");
+            b.HasKey(p => p.Id);
+            b.Property(p => p.Id).ValueGeneratedNever();
+            b.Property(p => p.UserId).HasConversion(Converters.UserId);
+            b.Property(p => p.SessionId).HasConversion(Converters.SessionId);
+            b.Property(p => p.Purpose).HasMaxLength(32);
+            b.Property(p => p.ProofHash).HasConversion(Converters.SecretHash, Converters.SecretHashComparer);
+            b.HasOne<User>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(p => p.ProofHash).IsUnique().HasDatabaseName("ux_reauthentication_proofs_proof_hash");
+            b.HasIndex(p => new { p.UserId, p.CreatedAt });
         });
 
         modelBuilder.Entity<Token>(b =>

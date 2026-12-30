@@ -87,6 +87,22 @@ public sealed class E8AuditCoverageTests(IdentityDatabaseFixture fixture) : ICla
     }
 
     [Fact]
+    public async Task A_request_its_credential_cancels_is_read_by_its_approvalId()
+    {
+        await using var w = await McpDestructiveToolsTests.WorldAsync(fixture, "2024");
+        var token = await TokenAsync(w.Mcp, w.Bearer, w.Root);
+        await using var ai = await ClientAsync(w.Mcp, token.Secret);
+        var asked = await ai.CallToolAsync("delete_node", Node(w.Folder));
+        var approvalId = asked.StructuredContent!.Value.GetProperty("approvalId").GetGuid();
+        await ai.CallToolAsync("cancel_approval", new Dictionary<string, object?> { ["approvalId"] = approvalId });
+
+        var items = await AuditAsync(w.Mcp, await LoginAsync(w.Mcp.Host, "root"), $"approvalId={approvalId}");
+
+        var request = items.Select(Action).Where(a => a.StartsWith("approvals.", StringComparison.Ordinal)).Reverse();
+        Assert.Equal(["approvals.request.created", "approvals.request.cancelled"], request);
+    }
+
+    [Fact]
     public async Task An_admin_sees_only_the_calls_on_the_Spaces_it_manages()
     {
         await using var w = await McpDestructiveToolsTests.WorldAsync(fixture, "2024");

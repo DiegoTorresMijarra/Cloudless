@@ -1,0 +1,56 @@
+import { test, expect } from '../support/fixtures';
+import { createActiveUser, userPassword } from '../support/identity';
+import { login } from '../support/pages';
+import { expectNoA11yViolations } from '../support/axe';
+import { personalRootNodeId } from '../support/storage';
+
+// Issue 0301: out-of-band approval of AI Tokens, at issue time and afterwards. Needs the server of issue 0259.
+const BOX = 'Exigir aprobación fuera de banda (recomendado para agentes que funcionan solos)';
+const WARNING = 'Las acciones destructivas podrán confirmarse dentro del cliente de IA, sin pasar por Device Cloud';
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`Aprobación fuera de banda, tema ${colorScheme}`, () => {
+    test.use({ colorScheme });
+
+    test('emitir un Token de IA la exige y se puede desactivar y volver a exigir', async ({ page }) => {
+      const user = await createActiveUser('user', `e2e-aprobacion-${colorScheme}`);
+      const node = await personalRootNodeId(user.userName);
+      await login(page, user.userName, userPassword);
+      await page.goto('/tokens');
+
+      // An API key has no box.
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tokens');
+      await expect(page.getByText('una API key solo sirve para la API REST')).toBeVisible();
+      await expect(page.getByLabel(BOX)).toHaveCount(0);
+
+      await page.getByLabel('Tipo', { exact: true }).selectOption('ai');
+      await expect(page.getByLabel(BOX)).toBeChecked();
+      await page.getByLabel('Nombre', { exact: true }).fill('Asistente');
+      await page.getByLabel('Leer (read)').check();
+      await page.getByLabel('Identificadores de Nodo').fill(node);
+      await expectNoA11yViolations(page, 'emisión de un Token de IA');
+      await page.getByRole('button', { name: 'Emitir el Token' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click();
+
+      const row = page.getByTestId('token-row').filter({ hasText: 'Asistente' });
+      const badge = row.getByTestId('token-approval');
+      await expect(badge).toHaveText('Aprobación fuera de banda');
+      await expectNoA11yViolations(page, 'lista con un Token de IA');
+
+      await row.getByRole('button', { name: 'Dejar de exigir aprobación', exact: true }).click();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toContainText(WARNING);
+      await expectNoA11yViolations(page, 'confirmación al desactivar');
+      await dialog.getByRole('button', { name: 'Desactivar', exact: true }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Aprobación fuera de banda desactivada' })).toBeVisible();
+      await expect(row.getByTestId('token-status')).toHaveText('Vigente');
+      await expect(badge).toHaveCount(0);
+
+      // Read again from the server, and turned on without confirmation.
+      await page.reload();
+      await row.getByRole('button', { name: 'Exigir aprobación fuera de banda', exact: true }).click();
+      await expect(badge).toHaveText('Aprobación fuera de banda');
+      await expect(dialog).toHaveCount(0);
+    });
+  });
+}

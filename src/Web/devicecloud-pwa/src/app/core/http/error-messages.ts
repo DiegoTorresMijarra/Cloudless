@@ -17,6 +17,14 @@ const MESSAGES: Readonly<Record<string, string>> = {
   invitation_invalid: $localize`El enlace no es válido o ha caducado`,
   invalid_current_password: $localize`La contraseña actual no es correcta`,
   password_policy_violation: $localize`La contraseña no cumple la política`,
+  reauthentication_required: $localize`Vuelve a escribir tu contraseña para aprobar`,
+  reauthentication_invalid: $localize`Vuelve a escribir tu contraseña para aprobar`,
+  account_locked: $localize`Tu cuenta está bloqueada temporalmente`,
+  approval_expired: $localize`La solicitud ha caducado`,
+  approval_not_pending: $localize`La solicitud ya se ha decidido`,
+  approval_params_mismatch: $localize`La solicitud ha cambiado; vuelve a abrirla`,
+  approval_stale: $localize`Ha cambiado desde que la abriste; revísala otra vez`,
+  approval_owner_only: $localize`Solo su dueño puede decidir esta solicitud`,
   session_revocation_failed:
     $localize`La contraseña se cambió, pero no se pudieron cerrar tus demás sesiones. Ciérralas desde la lista de sesiones.`,
   session_not_found: $localize`Esa sesión ya no existe`,
@@ -44,6 +52,9 @@ const MESSAGES: Readonly<Record<string, string>> = {
   invalid_device_name: $localize`El nombre del Dispositivo debe tener entre 1 y 64 caracteres, sin caracteres de control`,
   forbidden_scope_action: $localize`Un Token no puede tener las acciones share, admin ni token.issue`,
   invalid_scope: $localize`El alcance no es válido: revisa los identificadores de Nodo y las acciones`,
+  grant_scope_required: $localize`Elige al menos una carpeta y una acción`,
+  grant_not_found: $localize`Esta conexión ya no existe`,
+  grant_version_mismatch: $localize`Otra persona cambió esta conexión; revisa los datos`,
   invalid_redirect_uri: $localize`Alguna dirección de retorno no es válida: usa https, o http solo en 127.0.0.1 o localhost, sin comodines ni fragmentos`,
   client_not_found: $localize`El cliente OAuth no existe`,
   client_is_first_party: $localize`Los clientes de Device Cloud no se pueden cambiar`,
@@ -205,6 +216,7 @@ export function describeError(error: ApiError, context: ErrorContext = {}): User
     // The same text whether it does not exist or there is no access: the server does not tell them apart (Q90).
     return { text: $localize`No existe o no tienes acceso`, details: [] };
   }
+  if (error.code === 'grant_version_mismatch') return { text: MESSAGES['grant_version_mismatch'], details: [] };
   if (error.status === 412) return { text: $localize`Otra persona lo cambió; revisa los datos`, details: [] };
   if (error.code === 'rate_limited') {
     const text =

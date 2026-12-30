@@ -40,6 +40,7 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
   template: `
     <h1 i18n>Tu cuenta</h1>
     <p class="mt-2"><a i18n class="dc-touch" routerLink="/tokens">Tokens</a></p>
+    <p class="mt-2"><a i18n class="dc-touch" routerLink="/account/connections">Conexiones de IA</a></p>
     @if (native) {
       <p class="mt-2"><a i18n class="dc-touch" routerLink="/setup/server">Cambiar de servidor</a></p>
     }

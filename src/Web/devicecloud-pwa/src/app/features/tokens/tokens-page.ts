@@ -60,12 +60,20 @@ import {
 
         <div class="dc-field">
           <label i18n class="dc-label" for="token-kind">Tipo</label>
-          <select class="dc-input" id="token-kind" formControlName="kind">
+          <select class="dc-input" id="token-kind" formControlName="kind" aria-describedby="token-kind-hint">
             @for (kind of kinds; track kind) {
               <option [value]="kind">{{ kindLabels[kind] }}</option>
             }
           </select>
+          <p i18n class="dc-hint" id="token-kind-hint">Un Token de IA solo sirve para conectar un cliente MCP; una API key solo sirve para la API REST</p>
         </div>
+
+        @if (form.controls.kind.value === 'ai') {
+          <label class="flex min-h-11 items-center gap-2">
+            <input type="checkbox" class="size-5" id="token-approval" formControlName="requireOutOfBandApproval" />
+            <span i18n>Exigir aprobación fuera de banda (recomendado para agentes que funcionan solos)</span>
+          </label>
+        }
 
         <fieldset
           class="dc-field"
@@ -133,7 +141,13 @@ import {
     <section class="mt-6" aria-labelledby="tokens-list-title">
       <h2 i18n id="tokens-list-title">Tus Tokens</h2>
       <div class="mt-4">
-        <app-token-list [tokens]="tokens()" [busy]="busy()" (revoke)="revoke($event)" />
+        <app-token-list
+          [tokens]="tokens()"
+          [busy]="busy()"
+          [approvalEditable]="true"
+          (revoke)="revoke($event)"
+          (toggleApproval)="toggleApproval($event)"
+        />
       </div>
     </section>
   `,
@@ -156,7 +170,11 @@ export class TokensPage {
     actions: new FormArray(TOKEN_ACTIONS.map(() => new FormControl(false, { nonNullable: true }))),
     nodeIds: '',
     expiresOn: dateAfter(new Date(), TOKEN_DEFAULT_DAYS),
+    requireOutOfBandApproval: true,
   });
+
+  /** Set while a change of approval is under way, dialog included, so that a double click sends one request. */
+  private changingApproval = false;
 
   protected readonly tokens = signal<readonly TokenSummary[]>([]);
   protected readonly busy = signal(false);
@@ -195,6 +213,7 @@ export class TokensPage {
         scopeNodeIds: parseNodeIds(value.nodeIds),
         scopeActions: value.actions,
         expiresAt: expiresAtOf(value.expiresOn, now),
+        ...(value.kind === 'ai' ? { requireOutOfBandApproval: raw.requireOutOfBandApproval } : {}),
       }),
     );
     if (result === null) return;
@@ -223,6 +242,33 @@ export class TokensPage {
     await this.reloadAnnouncing($localize`Token revocado`);
   }
 
+  /** Only turning it off asks first: it is the change that lowers the protection (pwa.md section 16.1). */
+  protected async toggleApproval(token: TokenSummary): Promise<void> {
+    if (this.changingApproval || this.busy()) return;
+    this.changingApproval = true;
+    try {
+      const require = !token.requireOutOfBandApproval;
+      if (!require) {
+        const confirmed = await this.dialogs.confirm({
+          title: $localize`¿Dejar de exigir aprobación fuera de banda en «${token.name}»?`,
+          message: $localize`Las acciones destructivas podrán confirmarse dentro del cliente de IA, sin pasar por Device Cloud`,
+          confirmLabel: $localize`Desactivar`,
+        });
+        if (!confirmed) return;
+      }
+      // After any failure the list is read again: the change may have reached the server even so.
+      const result = await this.call(this.api.setOutOfBandApproval(token.id, require), {
+        describe: (failure) =>
+          failure.code === 'token_not_found' ? { text: $localize`Este Token ya no existe`, details: [] } : describeError(failure),
+        reloadOnAnyFailure: true,
+      });
+      if (result === null) return;
+      await this.reloadAnnouncing(require ? $localize`Aprobación fuera de banda activada` : $localize`Aprobación fuera de banda desactivada`);
+    } finally {
+      this.changingApproval = false;
+    }
+  }
+
   private resetForm(): void {
     this.form.reset({
       name: '',
@@ -230,6 +276,7 @@ export class TokensPage {
       actions: TOKEN_ACTIONS.map(() => false),
       nodeIds: '',
       expiresOn: dateAfter(new Date(), TOKEN_DEFAULT_DAYS),
+      requireOutOfBandApproval: true,
     });
     this.errors.set({});
     this.minDate.set(dateAfter(new Date(), 1));
@@ -253,7 +300,10 @@ export class TokensPage {
     if (this.error() === null) this.status.set(done);
   }
 
-  private async call<T>(action: Observable<T>): Promise<{ value: T } | null> {
+  private async call<T>(
+    action: Observable<T>,
+    options: { readonly describe?: (failure: ApiError) => UserMessage; readonly reloadOnAnyFailure?: boolean } = {},
+  ): Promise<{ value: T } | null> {
     if (this.busy()) return null;
     this.busy.set(true);
     this.status.set(null);
@@ -263,11 +313,11 @@ export class TokensPage {
       return { value: await firstValueFrom(action, { defaultValue: undefined as T }) };
     } catch (error) {
       failure = toApiError(error);
-      this.error.set(describeError(failure));
+      this.error.set((options.describe ?? describeError)(failure));
       return null;
     } finally {
       this.busy.set(false);
-      if (failure?.status === 404 || failure?.status === 409) await this.load();
+      if (failure !== null && (options.reloadOnAnyFailure || failure.status === 404 || failure.status === 409)) await this.load();
     }
   }
 

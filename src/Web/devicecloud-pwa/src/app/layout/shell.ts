@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { ApprovalCounter } from '../core/approvals/approval-counter';
 import { AuthService } from '../core/auth/auth.service';
 import { ConnectivityService } from '../core/connectivity/connectivity.service';
 import { adminMenu } from '../core/navigation/admin-menu';
@@ -57,6 +58,14 @@ import { UploadPanel } from './upload-panel';
             <a i18n class="dc-nav-link" routerLink="/devices" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Dispositivos</a>
           </li>
           <li class="flex-1">
+            <a class="dc-nav-link" routerLink="/approvals" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">
+              <span i18n>Aprobaciones</span>
+              @if (pending(); as count) {
+                {{ ' ' }}<span class="dc-badge ms-1">{{ count }}</span>{{ ' ' }}<span i18n class="sr-only">{count, plural, =1 {pendiente} other {pendientes}}</span>
+              }
+            </a>
+          </li>
+          <li class="flex-1">
             <a i18n class="dc-nav-link" routerLink="/account" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Cuenta</a>
             <ul class="hidden md:block md:ps-4">
               <li><a i18n class="dc-nav-link" routerLink="/tokens" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Tokens</a></li>
@@ -108,6 +117,9 @@ export class Shell {
   private readonly update = inject(AppUpdate);
 
   protected readonly user = this.auth.user;
+  private readonly approvals = inject(ApprovalCounter);
+  /** Pending requests plus the unseen rejections of the superadmin (issue 0306). */
+  protected readonly pending = computed(() => this.approvals.pending() + this.approvals.rejectedBySuperadmin());
   protected readonly isAdmin = this.auth.isAdmin;
   protected readonly updateAvailable = this.update.available;
   protected readonly online = inject(ConnectivityService).online;
@@ -131,9 +143,15 @@ export class Shell {
     // The shell exists whenever there is a Session, however it started (login or restore on reload).
     effect(() => {
       const id = userId();
-      untracked(() => notices.watch(id));
+      untracked(() => {
+        notices.watch(id);
+        this.approvals.watch(id);
+      });
     });
-    inject(DestroyRef).onDestroy(() => notices.watch(null));
+    inject(DestroyRef).onDestroy(() => {
+      notices.watch(null);
+      this.approvals.watch(null);
+    });
   }
 
   protected refuseFiles(event: DragEvent): void {

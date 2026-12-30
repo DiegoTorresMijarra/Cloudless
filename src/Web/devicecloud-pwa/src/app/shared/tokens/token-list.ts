@@ -32,6 +32,9 @@ export function tokenPrefix(token: TokenSummary): string {
             <div class="flex flex-wrap items-center gap-3">
               <h3 class="text-lg font-semibold" [id]="'token-name-' + token.id">{{ token.name }}</h3>
               <span [class]="stateClass(token)" data-testid="token-status">{{ state(token) }}</span>
+              @if (token.kind === 'ai' && token.requireOutOfBandApproval) {
+                <span i18n class="dc-badge border-blue-700 text-blue-900 dark:border-blue-400 dark:text-blue-200" data-testid="token-approval">Aprobación fuera de banda</span>
+              }
             </div>
             <dl class="dc-hint mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt i18n>Tipo</dt>
@@ -54,7 +57,16 @@ export function tokenPrefix(token: TokenSummary): string {
               }
             </dl>
             @if (state(token) === 'Vigente') {
-              <div class="mt-4">
+              <div class="mt-4 flex flex-wrap gap-2">
+                @if (approvalEditable() && token.kind === 'ai' && token.requireOutOfBandApproval !== undefined) {
+                  <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'token-name-' + token.id" (click)="toggleApproval.emit(token)">
+                    @if (token.requireOutOfBandApproval) {
+                      <ng-container i18n>Dejar de exigir aprobación</ng-container>
+                    } @else {
+                      <ng-container i18n>Exigir aprobación fuera de banda</ng-container>
+                    }
+                  </button>
+                }
                 <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'token-name-' + token.id" (click)="revoke.emit(token)">Revocar</button>
               </div>
             }
@@ -70,6 +82,9 @@ export class TokenList {
   readonly busy = input(false);
   readonly emptyText = input($localize`Todavía no has emitido ningún Token.`);
   readonly revoke = output<TokenSummary>();
+  /** Only the owner can change it (`PATCH /api/tokens/{id}`), so the administrator's view leaves it off. */
+  readonly approvalEditable = input(false);
+  readonly toggleApproval = output<TokenSummary>();
 
   protected readonly kindLabels = TOKEN_KIND_LABELS;
   protected readonly state = tokenState;

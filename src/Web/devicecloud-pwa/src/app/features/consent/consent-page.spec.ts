@@ -1,5 +1,6 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -7,33 +8,65 @@ import { routes } from '../../app.routes';
 import { authInterceptor } from '../../core/auth/auth.interceptor';
 import { AuthService } from '../../core/auth/auth.service';
 import { BROWSER_LOCATION } from '../../core/browser';
+import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { settle, text } from '../form-testing';
 import { ConsentPage } from './consent-page';
 
 const REDIRECT = '/connect/authorize?client_id=c-1&dc_consent=ticket';
+const ANA = { id: 'u-ana', userName: 'ana' };
+const PHOTOS = { nodeId: 'n-photos', name: 'Fotos', spaceId: 's-1', path: 'Casa/Fotos' };
 
-function request(displayName = 'Claude Desktop', scopes = ['openid', 'offline_access', 'dc.api']) {
-  return { client: { clientId: 'c-1', displayName, redirectHost: '127.0.0.1' }, scopes };
+function request(displayName = 'Claude Desktop', scopes = ['openid', 'offline_access', 'dc.api'], extra: object = {}) {
+  return {
+    user: ANA,
+    client: {
+      clientId: 'c-1',
+      displayName,
+      redirectHost: '127.0.0.1',
+      registeredBy: { userName: 'root', displayName: 'root' },
+      registeredAt: '2026-11-01T10:00:00Z',
+    },
+    scopes,
+    ...extra,
+  };
+}
+
+function grant(extra: object = {}) {
+  return {
+    existingGrant: {
+      version: 3,
+      scopeNodeIds: ['n-docs'],
+      scopeActions: ['read'],
+      requireOutOfBandApproval: true,
+      nodes: [{ id: 'n-docs', name: 'Docs', path: 'Casa/Docs' }],
+      ...extra,
+    },
+  };
 }
 
 describe('ConsentPage', () => {
   let backend: HttpTestingController;
   let auth: Record<
-    'accessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize',
+    'getValidAccessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize' | 'rememberReturnUrl',
     ReturnType<typeof vi.fn>
-  >;
+  > & { user: ReturnType<typeof signal<{ id: string; userName: string } | null>> };
+  let dialogs: { open: ReturnType<typeof vi.fn> };
   let location: { assign: ReturnType<typeof vi.fn> };
   let harness: RouterTestingHarness;
 
   beforeEach(() => {
     auth = {
-      accessToken: vi.fn().mockReturnValue('token-of-the-pwa'),
+      user: signal<{ id: string; userName: string } | null>(ANA),
+      getValidAccessToken: vi.fn().mockResolvedValue('token-of-the-pwa'),
+      rememberReturnUrl: vi.fn(),
       ensureSession: vi.fn().mockResolvedValue(true),
       refresh: vi.fn().mockResolvedValue(true),
       handleUnauthenticated: vi.fn(),
       beginAuthorize: vi.fn(),
     };
     location = { assign: vi.fn() };
+    dialogs = { open: vi.fn().mockResolvedValue(PHOTOS) };
+    sessionStorage.clear();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'consent', component: ConsentPage }]),
@@ -41,6 +74,7 @@ describe('ConsentPage', () => {
         provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
         { provide: BROWSER_LOCATION, useValue: location },
+        { provide: AppDialogs, useValue: dialogs },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -71,6 +105,42 @@ describe('ConsentPage', () => {
     await settle(harness.fixture);
   }
 
+  const box = (action: string) => element().querySelector<HTMLInputElement>(`input[data-action="${action}"]`);
+  const approvalBox = () => one('scope-require-approval') as HTMLInputElement | null;
+  const approve = () => one('consent-approve') as HTMLButtonElement;
+  const folders = () =>
+    [...element().querySelectorAll('[data-testid="scope-folder"]')].map((li) =>
+      li.textContent!.replace(/\s+/g, ' ').trim(),
+    );
+
+  async function tick(input: HTMLInputElement | null) {
+    expect(input).not.toBeNull();
+    input!.click();
+    await settle(harness.fixture);
+  }
+
+  async function addFolder() {
+    expect(one('scope-add-folder')).not.toBeNull();
+    await click('scope-add-folder');
+  }
+
+  async function fill() {
+    await addFolder();
+    await tick(box('read'));
+  }
+
+  async function permissions(nodeId: string, actions: string[] | 404) {
+    const call = backend.expectOne(`/api/nodes/${nodeId}/permissions/mine`);
+    if (actions === 404) call.flush({ code: 'node_not_found' }, { status: 404, statusText: 'Not Found' });
+    else call.flush({ actions });
+    await settle(harness.fixture);
+  }
+
+  async function post() {
+    await click('consent-approve');
+    return backend.expectOne('/api/auth/consent');
+  }
+
   it('is a route outside the shell, with no guard: it does not open a Session of the PWA', () => {
     const route = routes.find((r) => r.path === 'consent');
     expect(route).toBeDefined();
@@ -83,7 +153,7 @@ describe('ConsentPage', () => {
     expect(get.request.headers.has('Authorization')).toBe(false);
     get.flush(request());
     await settle(harness.fixture);
-    expect(auth.ensureSession).not.toHaveBeenCalled();
+    expect(auth.beginAuthorize).not.toHaveBeenCalled();
   });
 
   it('shows the name, the client_id, the host, the scopes in plain language and what the client cannot do', async () => {
@@ -98,8 +168,8 @@ describe('ConsentPage', () => {
       'Seguir conectada cuando no la estés usando',
       'Usar Device Cloud en tu nombre, con tus permisos sobre Espacios y carpetas',
     ]);
-    expect(element().textContent).toContain(
-      'no podrá compartir, administrar, emitir Tokens ni gestionar usuarios',
+    expect(one('consent-notice')?.textContent?.trim()).toBe(
+      'Este cliente no podrá compartir, administrar, emitir Tokens, gestionar usuarios ni Jobs sin que lo apruebes aparte en la PWA',
     );
   });
 
@@ -121,14 +191,14 @@ describe('ConsentPage', () => {
   it('removes bidirectional characters from the name and truncates a very long one', async () => {
     await open();
     await answer(request('\u202Eevil\u2066 ' + 'n'.repeat(500)));
-    expect(one('consent-client-name')?.textContent?.trim()).toBe('evil ' + 'n'.repeat(75) + '…');
+    expect(one('consent-client-name')?.textContent?.trim()).toBe('evil ' + 'n'.repeat(59) + '…');
   });
 
   it('does not give the initial focus to «Aprobar»', async () => {
     await open();
     await answer(request());
     const buttons = [...element().querySelectorAll('button')].map((b) => b.textContent?.trim());
-    expect(buttons).toEqual(['Denegar', 'Aprobar']);
+    expect(buttons.slice(-2)).toEqual(['Denegar', 'Aprobar']);
     expect(element().querySelector('[autofocus]')).toBeNull();
     expect(document.activeElement).not.toBe(one('consent-approve'));
   });
@@ -141,10 +211,21 @@ describe('ConsentPage', () => {
     async (button, approve) => {
       await open();
       await answer(request());
+      if (approve) await fill();
       await click(button);
       const post = backend.expectOne('/api/auth/consent');
       expect(post.request.method).toBe('POST');
-      expect(post.request.body).toEqual({ requestId: 'ticket/a', approve });
+      expect(post.request.body).toEqual(
+        approve
+          ? {
+              requestId: 'ticket/a',
+              approve,
+              scopeNodeIds: ['n-photos'],
+              scopeActions: ['read'],
+              requireOutOfBandApproval: false,
+            }
+          : { requestId: 'ticket/a', approve, scopeNodeIds: [], scopeActions: [] },
+      );
       expect(post.request.headers.has('X-DC-Antiforgery')).toBe(true);
       expect(post.request.headers.has('Authorization')).toBe(false);
       post.flush({ redirectUri: REDIRECT });
@@ -156,6 +237,7 @@ describe('ConsentPage', () => {
   it('sends one request on a double click', async () => {
     await open();
     await answer(request());
+    await fill();
     one('consent-approve')!.click();
     one('consent-approve')!.click();
     one('consent-deny')!.click();
@@ -172,6 +254,7 @@ describe('ConsentPage', () => {
     async (redirectUri) => {
       await open();
       await answer(request());
+      await fill();
       await click('consent-approve');
       backend.expectOne('/api/auth/consent').flush({ redirectUri });
       await settle(harness.fixture);
@@ -200,6 +283,7 @@ describe('ConsentPage', () => {
   it('explains a 401 of the decision the same way', async () => {
     await open();
     await answer(request());
+    await fill();
     await click('consent-approve');
     backend.expectOne('/api/auth/consent').flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle(harness.fixture);
@@ -216,6 +300,7 @@ describe('ConsentPage', () => {
         await answer({ code: 'consent_request_invalid' }, 404);
       } else {
         await answer(request());
+        await fill();
         await click('consent-approve');
         backend
           .expectOne('/api/auth/consent')
@@ -241,6 +326,7 @@ describe('ConsentPage', () => {
   it('keeps the buttons to retry after a failure that is not of the request', async () => {
     await open();
     await answer(request());
+    await fill();
     await click('consent-approve');
     backend.expectOne('/api/auth/consent').flush({}, { status: 500, statusText: 'Error' });
     await settle(harness.fixture);
@@ -249,5 +335,200 @@ describe('ConsentPage', () => {
     backend.expectOne('/api/auth/consent').flush({ redirectUri: REDIRECT });
     await settle(harness.fixture);
     expect(location.assign).toHaveBeenCalledExactlyOnceWith(REDIRECT);
+  });
+
+  describe('scope (issue 0293)', () => {
+    it('says who registered the client and when, and whose account gets the access', async () => {
+      await open();
+      await answer(request('Asistente oficial de Device Cloud'));
+      expect(one('consent-registered-by')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'Registrado por root el 1 de noviembre de 2026',
+      );
+      expect(one('consent-subject')?.textContent).toContain('Vas a dar acceso a la cuenta de ana');
+    });
+
+    it('treats the name of who registered and of the folders as untrusted text', async () => {
+      await open();
+      const body = request();
+      body.client.registeredBy.displayName = '\u202E<b>x</b>';
+      dialogs.open.mockResolvedValue({ ...PHOTOS, path: 'Casa/\u202Esotof' });
+      await answer(body);
+      expect(one('consent-registered-by')?.textContent).toContain('<b>x</b>');
+      expect(element().innerHTML).not.toContain('\u202E');
+      await addFolder();
+      expect(folders()[0]).toContain('Casa/sotof');
+      expect(element().textContent).not.toContain('\u202E');
+    });
+
+    it('chooses a folder with the picker of token.issue and sends the chosen scope', async () => {
+      await open();
+      await answer(request());
+      expect(approve().disabled).toBe(true);
+      await tick(box('read'));
+      expect(approve().disabled).toBe(true);
+      await addFolder();
+      expect(dialogs.open.mock.calls[0][1].data).toEqual(expect.objectContaining({ action: 'token.issue', withPath: true }));
+      expect(folders()[0]).toContain('Casa/Fotos');
+      expect(approve().disabled).toBe(false);
+      expect(approvalBox()?.checked).toBe(false);
+      await tick(approvalBox());
+      const call = await post();
+      expect(call.request.body).toEqual({
+        requestId: 'ticket/a',
+        approve: true,
+        scopeNodeIds: ['n-photos'],
+        scopeActions: ['read'],
+        requireOutOfBandApproval: true,
+      });
+      call.flush({ redirectUri: REDIRECT });
+    });
+
+    it('keeps «Aprobar» disabled without an action', async () => {
+      await open();
+      await answer(request());
+      await addFolder();
+      expect(approve().disabled).toBe(true);
+    });
+
+    it('starts from the grant in force, sends its version and shows what is widened', async () => {
+      await open();
+      await answer(request('x', ['openid'], grant()));
+      await permissions('n-docs', ['read', 'token.issue']);
+      expect(folders()).toHaveLength(1);
+      expect(folders()[0]).toContain('Casa/Docs');
+      expect(box('read')?.checked).toBe(true);
+      expect(approvalBox()?.checked).toBe(true);
+      expect(one('scope-widened')).toBeNull();
+      await addFolder();
+      await tick(box('delete'));
+      await tick(approvalBox());
+      expect(folders()[1]).toContain('Nueva');
+      expect(one('scope-widened')?.textContent).toContain('Amplías el acceso');
+      const call = await post();
+      expect(call.request.body).toEqual({
+        requestId: 'ticket/a',
+        approve: true,
+        scopeNodeIds: ['n-docs', 'n-photos'],
+        scopeActions: ['read', 'delete'],
+        requireOutOfBandApproval: false,
+        ifMatch: 3,
+      });
+      call.flush({ redirectUri: REDIRECT });
+    });
+
+    it('marks and does not send the folders of the grant that are gone or cannot be granted', async () => {
+      await open();
+      await answer(
+        request('x', ['openid'], grant({
+          scopeNodeIds: ['n-gone', 'n-denied', 'n-hidden', 'n-docs'],
+          nodes: [
+            { id: 'n-denied', name: 'Luis', path: 'Luis' },
+            { id: 'n-hidden', name: 'Oculta', path: 'Oculta' },
+            { id: 'n-docs', name: 'Docs', path: 'Casa/Docs' },
+          ],
+        })),
+      );
+      await permissions('n-denied', ['read']);
+      await permissions('n-hidden', 404);
+      await permissions('n-docs', ['token.issue']);
+      expect(folders()[0]).toContain('Ya no existe');
+      expect(folders()[1]).toContain('no tienes permiso para concederla');
+      expect(folders()[2]).toContain('Ya no existe');
+      const call = await post();
+      expect(call.request.body.scopeNodeIds).toEqual(['n-docs']);
+      call.flush({ redirectUri: REDIRECT });
+    });
+
+    it('reloads on 412, keeps what was chosen and warns', async () => {
+      await open();
+      await answer(request());
+      await fill();
+      (await post()).flush({ code: 'grant_version_mismatch' }, { status: 412, statusText: 'Precondition Failed' });
+      await settle(harness.fixture);
+      await answer(request('x', ['openid'], grant({ version: 4 })));
+      expect(element().querySelector('[role="alert"]')?.textContent).toContain(
+        'Otra persona cambió esta conexión; revisa los datos',
+      );
+      expect(folders().join()).toContain('Casa/Fotos');
+      const call = await post();
+      expect(call.request.body).toEqual(expect.objectContaining({ scopeNodeIds: ['n-photos'], ifMatch: 4 }));
+      call.flush({ redirectUri: REDIRECT });
+    });
+
+    it.each([
+      [400, 'grant_scope_required', 'scope-folders-error', 'Elige al menos una carpeta y una acción'],
+      [400, 'forbidden_scope_action', 'scope-actions-error', 'no puede'],
+      [400, 'invalid_scope', 'scope-folders-error', 'El alcance no es válido'],
+    ])('marks the field of %i %s', async (status, code, field, message) => {
+      await open();
+      await answer(request());
+      await fill();
+      (await post()).flush({ code }, { status, statusText: 'x' });
+      await settle(harness.fixture);
+      expect(one(field)?.textContent).toContain(message);
+      expect(approve()).not.toBeNull();
+    });
+
+    it.each([
+      [403, 'node_action_denied', 'no tienes permiso para concederla'],
+      [404, 'node_not_found', 'Ya no existe'],
+    ])('marks the folder of %i %s', async (status, code, reason) => {
+      await open();
+      await answer(request());
+      await fill();
+      (await post()).flush({ code, nodeId: 'n-photos' }, { status, statusText: 'x' });
+      await settle(harness.fixture);
+      expect(folders()[0]).toContain(reason);
+      expect(approve().disabled).toBe(true);
+    });
+  });
+
+  describe('Session of the PWA (issue 0293)', () => {
+    beforeEach(() => {
+      auth.user.set(null);
+      auth.ensureSession.mockResolvedValue(false);
+    });
+
+    it('starts the OIDC flow and comes back to the same request', async () => {
+      await open();
+      await answer(request());
+      expect(auth.rememberReturnUrl).toHaveBeenCalledExactlyOnceWith('/consent?requestId=ticket%2Fa');
+      expect(auth.beginAuthorize).toHaveBeenCalledOnce();
+    });
+
+    it('does not loop: back without a Session it explains it, and «Denegar» still works', async () => {
+      sessionStorage.setItem('dc.consent.signin', 'ticket/a');
+      await open();
+      await answer(request());
+      expect(auth.beginAuthorize).not.toHaveBeenCalled();
+      expect(one('consent-session')?.textContent).toContain('No se ha podido iniciar tu Sesión');
+      expect(one('scope-add-folder')).toBeNull();
+      await click('consent-deny');
+      backend.expectOne('/api/auth/consent').flush({ redirectUri: REDIRECT });
+    });
+
+    it('lets deny while the Session is being restored', async () => {
+      auth.ensureSession.mockReturnValue(new Promise(() => undefined));
+      await open();
+      await answer(request());
+      expect(approve().disabled).toBe(true);
+      await click('consent-deny');
+      backend.expectOne('/api/auth/consent').flush({ redirectUri: REDIRECT });
+    });
+
+    it('with the Session of somebody else, explains it and only lets deny', async () => {
+      auth.user.set({ id: 'u-luis', userName: 'luis' });
+      auth.ensureSession.mockResolvedValue(true);
+      await open();
+      await answer(request('x', ['openid'], grant()));
+      const message = one('consent-session')?.textContent ?? '';
+      expect(message).toContain('ana');
+      expect(message).toContain('luis');
+      expect(one('scope-add-folder')).toBeNull();
+      expect(approve().disabled).toBe(true);
+      expect(auth.beginAuthorize).not.toHaveBeenCalled();
+      await click('consent-deny');
+      backend.expectOne('/api/auth/consent').flush({ redirectUri: REDIRECT });
+    });
   });
 });

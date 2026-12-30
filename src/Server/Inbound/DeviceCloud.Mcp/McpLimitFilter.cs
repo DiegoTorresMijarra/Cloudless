@@ -76,6 +76,7 @@ internal static class McpLimitFilter
                 context.Services = own.Value.ServiceProvider;
 
                 timer = new CancellationTokenSource(options.ToolTimeout, services.GetRequiredService<TimeProvider>());
+                context.Items[McpAuditFilter.TimeLimitItem] = timer.Token;
                 linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
                 call = next(context, linked.Token).AsTask();
                 return await call.WaitAsync(linked.Token);

@@ -15,6 +15,9 @@ public static partial class AuditDetailsSanitizer
         "password", "passwords", "token", "tokens", "code", "codes", "secret", "secrets", "authorization", "passwd", "pwd",
     };
 
+    // mcp.md §9 names them: an error code of the catalogue and the id of a Token, neither is a secret.
+    private static readonly HashSet<string> ToolCallKeys = new(StringComparer.Ordinal) { "code", "tokenId" };
+
     [GeneratedRegex("[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])")]
     private static partial Regex WordBoundary();
 
@@ -24,6 +27,8 @@ public static partial class AuditDetailsSanitizer
         {
             if (string.IsNullOrWhiteSpace(key))
                 throw new InvalidAuditRecordException("Audit Details keys must not be empty.");
+            if (action == "mcp.tool.called" && ToolCallKeys.Contains(key))
+                continue;
             if (WordBoundary().Split(key).Any(Blacklist.Contains))
                 throw new InvalidAuditRecordException(
                     $"Audit Details key '{key}' looks like a secret (blacklist: password, token, code, secret, authorization). Never audit secrets.");

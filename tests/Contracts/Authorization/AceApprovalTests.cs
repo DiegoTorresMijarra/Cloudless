@@ -302,8 +302,8 @@ public sealed class AceApprovalTests
         async Task<string?> PathFor(string user) => (await Set().DescribeAsync(Pwa(user), Params("admin", node: _world["Lucía/Fotos/2026"]), Ct))
             .Content.GetProperty("targets")[0].GetProperty("path").GetString();
 
-        Assert.Equal("Lucía/Fotos/2026", await PathFor("lucia"));
-        Assert.Equal("…/2026", await PathFor("pablo"));
+        Assert.Equal("/Lucía/Fotos/2026", await PathFor("lucia"));
+        Assert.Equal("/…/2026", await PathFor("pablo"));
     }
 
     [Fact]

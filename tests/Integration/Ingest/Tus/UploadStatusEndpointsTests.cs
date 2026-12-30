@@ -252,7 +252,7 @@ public sealed class UploadStatusEndpointsTests(IdentityDatabaseFixture fixture) 
     [Fact]
     public async Task Another_Device_gets_404_upload_not_found_on_status_and_finalize_and_the_denials_are_audited()
     {
-        await using var w = await TusWorld.StartAsync(fixture);
+        await using var w = await TusWorld.StartAsync(fixture, clock: new MidWindowClock());
         var pcClient = w.Client(w.PcToken);
         var upload = await w.RegisterAsync(w.Pc, 4096, name: "own", fileName: "own.jpg");
         var location = await CreateAsync(pcClient, upload);

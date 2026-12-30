@@ -11,7 +11,7 @@ public sealed class QueryPendingDeletions(JobSupport support, IBackupJobReposito
 
     public async Task<JobOutcome<IReadOnlyList<PendingDeletionSummary>>> ListAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
     {
-        if (principal.Type != PrincipalType.User) return JobOutcome.Fail<IReadOnlyList<PendingDeletionSummary>>(JobErrorCodes.InteractiveSessionRequired);
+        if (principal.Type != PrincipalType.User || principal.SessionKind != SessionKind.Pwa) return JobOutcome.Fail<IReadOnlyList<PendingDeletionSummary>>(JobErrorCodes.InteractiveSessionRequired);
         var (job, code) = await support.FindOwnJobAsync(principal, jobs, jobId, "pending-deletions.list", sourceAddress, ct);
         if (job is null) return JobOutcome.Fail<IReadOnlyList<PendingDeletionSummary>>(code!);
         var list = await pendings.ListByJobAsync(job.Id, ct);

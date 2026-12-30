@@ -50,7 +50,7 @@ public sealed class BackupAuditCoverageTests(IdentityDatabaseFixture fixture) : 
         }
     }
 
-    private async Task<World> StartAsync()
+    private async Task<World> StartAsync(TimeProvider? clock = null)
     {
         var database = $"bac_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -59,7 +59,7 @@ public sealed class BackupAuditCoverageTests(IdentityDatabaseFixture fixture) : 
             await using var create = new NpgsqlCommand($"CREATE DATABASE {database}", admin);
             await create.ExecuteNonQueryAsync();
         }
-        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" },
+        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, clock: clock, settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" },
             configureServices: s => { s.RemoveAll<IBackupLockHook>(); s.AddSingleton<IBackupLockHook>(new ScriptedBackupLockHook()); });
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
         var root = await InScopeAsync(host, async sp => (await sp.GetRequiredService<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>().EnsureAsync(lucia, default))!.RootNodeId.Value);
@@ -263,7 +263,7 @@ public sealed class BackupAuditCoverageTests(IdentityDatabaseFixture fixture) : 
     [Fact]
     public async Task Fifty_requests_for_a_Run_of_another_Device_are_one_aggregated_backup_access_denied_with_count_50()
     {
-        await using var w = await StartAsync();
+        await using var w = await StartAsync(new MidWindowClock());
         await CreateJobAsync(w);
         await OpenRunAsync(w);
         var movil = await w.Host.MintAsync("device", userId: w.Lucia, deviceId: Guid.NewGuid());

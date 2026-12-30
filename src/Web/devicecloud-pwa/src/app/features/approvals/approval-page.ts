@@ -346,11 +346,17 @@ export class ApprovalPage {
         if (!current()) return;
         const apiError = toApiError(error);
         // The request did not change: ask for the password again. The proof used is gone.
-        if ((apiError.code === 'reauthentication_invalid' || apiError.code === 'reauthentication_required') && stillValid()) {
+        const passwordRefused = apiError.code === 'reauthentication_invalid' || apiError.code === 'reauthentication_required';
+        if (passwordRefused && asksPassword(painted) && stillValid()) {
           initialError = describeError(apiError).text;
           continue;
         }
-        this.notice.set(decisionError(error));
+        // Asked for a password the painted request did not require: asking again would loop, so it is read again.
+        this.notice.set(
+          apiError.code === 'reauthentication_required'
+            ? $localize`Ahora el servidor pide tu contraseña para aprobar esto. Revisa la solicitud y vuelve a pulsar «Aprobar».`
+            : decisionError(error),
+        );
       }
       break;
     }

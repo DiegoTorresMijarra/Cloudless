@@ -576,6 +576,7 @@ public sealed class AclService(
         }
 
         var change = result;
+        // Committed: a cancellation from here on would report as failed a change that is made, and lose its audit and event.
         cache.Clear();
         var removed = newAce is null;
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor), removed ? AuthorizationAuditActions.AceRemoved : AuthorizationAuditActions.AceSet,
@@ -587,9 +588,9 @@ public sealed class AclService(
                 ["denyBefore"] = Join(change.Before?.Deny),
                 ["allowAfter"] = Join(change.After?.Allow),
                 ["denyAfter"] = Join(change.After?.Deny),
-            }, null), ct);
-        await AuditSuperadminAsync(actor, change.Facts, operation, nodeId, principal.Id, ct);
-        await events.PublishAsync(new AceChanged(nodeId, change.Facts.Location.SpaceId, TypeName(principal.Type), principal.Id, removed), ct);
+            }, null), CancellationToken.None);
+        await AuditSuperadminAsync(actor, change.Facts, operation, nodeId, principal.Id, CancellationToken.None);
+        await events.PublishAsync(new AceChanged(nodeId, change.Facts.Location.SpaceId, TypeName(principal.Type), principal.Id, removed), CancellationToken.None);
         return AclResult<AceChangeView>.Ok(new AceChangeView(change.Version, change.Created && !removed));
     }
 

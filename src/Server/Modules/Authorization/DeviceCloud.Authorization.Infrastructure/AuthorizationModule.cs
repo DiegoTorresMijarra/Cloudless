@@ -41,6 +41,8 @@ public static class AuthorizationModule
         services.AddScoped<GroupService>();
         services.AddSingleton<DeviceCloud.Authorization.Application.Acl.AclMutationLimiter>();
         services.AddScoped<DeviceCloud.Authorization.Application.Acl.AclService>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Authorization.Application.Approvals.SetAceApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Authorization.Application.Approvals.RemoveAceApproval>();
         services.AddScoped<DeviceCloud.Authorization.Application.Acl.CheckAuthorizationRestSession>();
         services.AddScoped<DeviceCloud.Authorization.Application.Directory.DirectoryService>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, UserCreatedHandler>();

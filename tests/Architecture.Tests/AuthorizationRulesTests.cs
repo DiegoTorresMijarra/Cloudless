@@ -21,6 +21,7 @@ public class AuthorizationRulesTests
         {
             "DeviceCloud.Authorization.Domain", "DeviceCloud.Authorization.Application", "DeviceCloud.Authorization.Contracts",
             "DeviceCloud.Storage.Contracts", "DeviceCloud.Identity.Contracts", "DeviceCloud.Audit.Contracts",
+            "DeviceCloud.Approvals.Contracts", // The approvable operations of approvals.md §3.2 (issue 0287) implement its port.
         };
 
         Assert.All(ModuleReferences(assembly), n => Assert.True(allowed.Contains(n), $"{assembly} references {n}, which is not allowed."));

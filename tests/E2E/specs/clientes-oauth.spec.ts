@@ -366,6 +366,16 @@ test.describe('Clientes OAuth y consentimiento', () => {
     await expectAccessible(page, 'cliente confidencial con loopback');
     await uris.fill(callback);
     await expect(uris).not.toHaveAttribute('aria-invalid');
+
+    // A client for MCP: dc.mcp cannot go with dc.api, and nothing is unchecked on its own.
+    const api = page.getByRole('checkbox', { name: 'Usar la API en su nombre (dc.api)', exact: true });
+    const mcp = page.getByRole('checkbox', { name: 'Usar Device Cloud como herramienta de una IA (dc.mcp)', exact: true });
+    await mcp.check();
+    await expect(api).toBeChecked();
+    await expect(mcp).toHaveAccessibleDescription(/no pueden ir juntos/);
+    await expectAccessible(page, 'cliente con dc.api y dc.mcp');
+    await api.uncheck();
+    await expect(mcp).not.toHaveAttribute('aria-invalid');
     await page.getByRole('button', { name: 'Registrar el cliente' }).click();
 
     const panel = page.getByTestId('shown-once');
@@ -377,6 +387,18 @@ test.describe('Clientes OAuth y consentimiento', () => {
     await expect(page.getByTestId('copy-clientId')).toBeVisible();
     await expect(page.getByTestId('copy-clientSecret')).toBeVisible();
     await expectAccessible(page, 'secreto de un cliente confidencial');
+
+    // The secret on screen is the one the server accepts (identity.md section 15.9).
+    const revoke = (clientSecret: string) =>
+      fetch(`${pwaUrl}/connect/revoke`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, token: 'unknown' }),
+      });
+    const rejected = await revoke(`${secret}x`);
+    expect(rejected.status).toBe(401);
+    expect(await rejected.json()).toEqual(expect.objectContaining({ error: 'invalid_client' }));
+    expect((await revoke(secret)).status).toBe(200);
 
     // Leaving without having copied it asks first.
     await page.getByRole('link', { name: 'Volver a Administración', exact: true }).click();
@@ -397,6 +419,8 @@ test.describe('Clientes OAuth y consentimiento', () => {
     expect(kept).toBe(false);
 
     await row.getByRole('button', { name: 'Editar' }).click();
+    await expect(row.getByRole('checkbox', { name: /\(dc\.mcp\)$/ })).toBeChecked();
+    await expect(row.getByRole('checkbox', { name: /\(dc\.api\)$/ })).not.toBeChecked();
     const editUris = row.getByLabel('Direcciones de retorno');
     await editUris.fill(`${callback}\nhttp://localhost:8080/cb`);
     await row.getByRole('button', { name: 'Guardar los cambios' }).click();

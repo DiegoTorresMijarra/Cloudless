@@ -87,8 +87,6 @@ internal static class JobApprovals
     /// <summary>For the summary, which the AI can read: only over the paths it wrote itself.</summary>
     public static string SummaryWarnings(IEnumerable<SourceInput> written) => string.Concat(Warnings(written.Select(s => s.ClientPath)).Select(w => ". " + w));
 
-    public static string PathText(string path) => TrimmedPath.Of(DisplayText.Clean(path, int.MaxValue).Split('/', StringSplitOptions.RemoveEmptyEntries));
-
     /// <summary>A path or a pattern, whole and between quotes: it cannot pass for a sentence of the server.</summary>
     public static string Quoted(string text) => DisplayText.Quote(text, int.MaxValue);
 
@@ -140,10 +138,10 @@ internal static class JobApprovals
 
     public static object Destination(string name, string path) => new { role = "destination", kind = "folder", name, path };
 
-    public static async Task<object> DestinationAsync(JobSupport support, Guid nodeId, CancellationToken ct)
+    public static async Task<object> DestinationAsync(JobSupport support, CurrentPrincipal approver, Guid nodeId, CancellationToken ct)
     {
-        var path = await support.PathOfAsync(nodeId, ct);
-        return Destination(DisplayText.Clean(path[(path.LastIndexOf('/') + 1)..]), PathText(path));
+        var path = await support.TrimmedPathOfAsync(approver, nodeId, ct);
+        return Destination(path[(path.LastIndexOf('/') + 1)..], path);
     }
 
     /// <summary><paramref name="fingerprint"/> is what Approvals stores and compares again before executing.</summary>
@@ -222,7 +220,7 @@ public sealed class CreateJobApproval(JobSupport support, CreateJob create) : IA
             JobApprovals.Detail("Borrados", JobApprovals.DeleteModeText(p.DeleteMode ?? "keep")),
             JobApprovals.Detail("Activado", p.Enabled == false ? "no" : "sí"),
         ];
-        return JobApprovals.View([await JobApprovals.DestinationAsync(support, target, ct)], details,
+        return JobApprovals.View([await JobApprovals.DestinationAsync(support, approver, target, ct)], details,
             JobApprovals.Warnings(p.Sources!.Select(s => s.ClientPath)));
     }
 
@@ -327,8 +325,13 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
         }
 
         if (p.Name is not null && p.Name != job.Name) details.Add(JobApprovals.Detail("Nombre", "cambia al nombre indicado por la IA"));
-        Change("Destino", JobApprovals.PathText(await support.PathOfAsync(before.TargetFolderId, ct)),
-            JobApprovals.PathText(await support.PathOfAsync(after.TargetFolderId, ct)));
+        // By identifier: two folders the approver cannot read are written the same way.
+        if (before.TargetFolderId != after.TargetFolderId)
+        {
+            var from = await support.TrimmedPathOfAsync(approver, before.TargetFolderId, ct);
+            var to = await support.TrimmedPathOfAsync(approver, after.TargetFolderId, ct);
+            details.Add(JobApprovals.Detail("Destino", $"{from} → {to}"));
+        }
         Change("Pauta", JobApprovals.ScheduleText(before.Schedule), JobApprovals.ScheduleText(after.Schedule));
         Change("Filtros", JobApprovals.FiltersText(before.Filters), JobApprovals.FiltersText(after.Filters));
         Change("Borrados", JobApprovals.DeleteModeText(before.DeleteMode), JobApprovals.DeleteModeText(after.DeleteMode));
@@ -344,7 +347,7 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
                     JobApprovals.FiltersText(source.Filters ?? definition.Filters)));
             }
         }
-        return JobApprovals.View([await JobApprovals.DestinationAsync(support, after.TargetFolderId, ct)], details,
+        return JobApprovals.View([await JobApprovals.DestinationAsync(support, approver, after.TargetFolderId, ct)], details,
             [.. JobApprovals.Warnings(before.Sources.Concat(after.Sources).Select(s => s.ClientPath)), .. JobApprovals.Losses(before, after)]);
     }
 
@@ -416,7 +419,7 @@ public sealed class DeleteJobApproval(JobSupport support, IBackupJobRepository j
             JobApprovals.Detail("Pauta", JobApprovals.ScheduleText(view.Schedule)),
             .. view.Sources.Select(s => JobApprovals.Detail("Origen", JobApprovals.Quoted(s.ClientPath))),
         ];
-        return JobApprovals.View([await JobApprovals.DestinationAsync(support, view.TargetFolderId, ct)], details, []);
+        return JobApprovals.View([await JobApprovals.DestinationAsync(support, approver, view.TargetFolderId, ct)], details, []);
     }
 
     public async Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct)
@@ -493,7 +496,7 @@ public sealed class CancelRunApproval(JobSupport support, IBackupRunRepository r
             JobApprovals.Detail("Pauta", JobApprovals.ScheduleText(view.Schedule)),
             .. view.Sources.Select(s => JobApprovals.Detail("Origen", JobApprovals.Quoted(s.ClientPath))),
         ];
-        return JobApprovals.View([await JobApprovals.DestinationAsync(support, run.DeviceRootNodeId.Value, ct)], details, []);
+        return JobApprovals.View([await JobApprovals.DestinationAsync(support, approver, run.DeviceRootNodeId.Value, ct)], details, []);
     }
 
     public async Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct)

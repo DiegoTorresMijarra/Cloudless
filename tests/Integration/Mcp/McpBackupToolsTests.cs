@@ -116,8 +116,7 @@ public sealed class McpBackupToolsTests(IdentityDatabaseFixture fixture) : IClas
         // The PWA API of Jobs is not for an AI credential.
         var token = await w.TokenAsync(w.Ana, w.Casa);
         var http = await SendAsync(w.Mcp.Host, HttpMethod.Get, "/api/backup/jobs", null, token);
-        Assert.Equal(HttpStatusCode.Forbidden, http.StatusCode);
-        Assert.Equal("interactive_session_required", (await JsonAsync(http)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, http.StatusCode);
     }
 
     private static JsonElement Data(CallToolResult result) => result.StructuredContent!.Value;

@@ -87,7 +87,7 @@ public class BackupApprovalOperationsTests
 
         var destination = Assert.Single(view.Content.GetProperty("targets").EnumerateArray());
         Assert.Equal(("Móvil", "/…/Móvil"), (destination.GetProperty("name").GetString(), destination.GetProperty("path").GetString()));
-        Assert.Equal("Familia/Móvil", (await Create.FingerprintAsync(NewJob(), default)).GetProperty("targetPath").GetString());
+        Assert.Equal("Familia/Móvil", (await Create.FingerprintAsync(NewJob(), default))[0].GetProperty("targetPath").GetString());
     }
 
     [Theory]

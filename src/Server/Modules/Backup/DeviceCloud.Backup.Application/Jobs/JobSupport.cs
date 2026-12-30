@@ -1,3 +1,4 @@
+using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Ports;
@@ -170,6 +171,13 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         var names = await storage.GetNodeNamesAsync(ancestors, ct);
         return string.Join('/', ancestors.Reverse().Select(id => names.TryGetValue(id, out var n) ? n : ""));
     }
+
+    /// <summary>The path of a Node as <paramref name="principal"/> may see it (storage.md 12.2): the folders it cannot read become <c>…</c>. For views only: the path
+    /// that is stored or compared is <see cref="PathOfAsync"/>.</summary>
+    public Task<string> TrimmedPathOfAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
+        TrimmedPath.OfNodeAsync(storage, nodeId,
+            async (id, t) => await authorization.AuthorizeAsync(principal, NodeActions.Read, id, t) is not AuthorizationDecision.Denied,
+            name => DisplayText.Clean(name, int.MaxValue), ct);
 
     private async Task<string?> CheckAsync(CurrentPrincipal audited, CurrentPrincipal asPrincipal, string action, Guid node, string operation, Guid? jobId,
         string? sourceAddress, CancellationToken ct)

@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Ports;
@@ -15,7 +16,7 @@ namespace DeviceCloud.Identity.Application.Invitations;
 /// A failure of the provider does not undo the deactivation: the stamp and the status check already refuse those Sessions.
 /// </summary>
 public sealed class DeactivateUser(IUserRepository users, IUserDeactivationStore store, IIdentityProvider provider, IIdentityEventPublisher events,
-    IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
+    IAuditLog audit, TimeProvider clock, IAdministrationScope scope, IClientGrantRepository grants)
 {
     private const string Operation = "user.deactivate";
 
@@ -101,6 +102,13 @@ public sealed class DeactivateUser(IUserRepository users, IUserDeactivationStore
             await events.PublishAsync(new DeviceRevoked(device.Value, target.Id.Value), ct);
         foreach (var token in outcome.RevokedTokens)
             await events.PublishAsync(new TokenRevoked(token.Value, target.Id.Value), ct);
+        foreach (var grant in outcome.RevokedGrants)
+        {
+            var clientId = (await grants.GetAsync(grant, CancellationToken.None))?.ClientId;
+            if (clientId is null) continue;
+            await ClientGrantAudit.RevokedAsync(audit, clock, principal, grant, "user_deactivated", sourceAddress, CancellationToken.None);
+            await events.PublishAsync(new ClientGrantRevoked(grant.Value, target.Id.Value, clientId), CancellationToken.None);
+        }
         return new UserCommandResult(null);
     }
 }

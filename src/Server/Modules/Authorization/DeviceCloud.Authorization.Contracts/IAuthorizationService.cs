@@ -42,6 +42,9 @@ public enum DenialReason
 
     /// <summary>The deciding ACE exists but does not grant the action.</summary>
     NotGrantedByAce,
+
+    /// <summary>An OAuthClient Session acting outside its grant (authorization.md 16.1).</summary>
+    OutOfClientGrant,
 }
 
 /// <summary>What justified an <see cref="AuthorizationDecision.Allowed"/> (authorization.md 3.2).</summary>

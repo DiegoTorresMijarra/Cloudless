@@ -12,7 +12,7 @@ namespace DeviceCloud.Identity.Application.Login;
 /// a Session of an old family, or any Session of a Device in <c>RelinkRequired</c>, is <c>SessionNotCurrent</c>. This check covers the
 /// refresh grant and every access token; the link and relink grants do not go through here.
 /// </summary>
-public sealed class ValidateSession(IUserRepository users, IDeviceRepository devices)
+public sealed class ValidateSession(IUserRepository users, IDeviceRepository devices, IClientGrantRepository grants, TimeProvider clock)
 {
     public async Task<GrantDecision> ExecuteAsync(SessionSubject subject, CancellationToken ct)
     {
@@ -45,7 +45,20 @@ public sealed class ValidateSession(IUserRepository users, IDeviceRepository dev
                 return new GrantDecision.Denied(GrantDenialReason.SessionNotCurrent);
         }
 
-        return new GrantDecision.Granted(subject with { Role = user.Role });
+        SessionGrant? granted = null;
+        if (subject.Kind == SessionKind.OAuthClient)
+        {
+            // The grant is read on every request: revoking or narrowing it applies to the next one.
+            var grant = subject.GrantId is { } grantId ? await grants.GetAsync(new ClientGrantId(grantId), ct) : null;
+            if (grant is null || grant.IsRevoked || grant.UserId != user.Id || grant.ClientId != subject.ClientId.Value)
+                return new GrantDecision.Denied(GrantDenialReason.ClientGrantMissing);
+            var now = clock.GetUtcNow();
+            if (grant.LastUsedAt is not { } last || now - last >= TimeSpan.FromMinutes(1))
+                await grants.TouchLastUsedAsync(grant.Id, now, ct);
+            granted = new SessionGrant(grant.Id, grant.Scope, grant.RequireOutOfBandApproval);
+        }
+
+        return new GrantDecision.Granted(subject with { Role = user.Role, Grant = granted });
     }
 
     /// <summary>Changes when the user sets a new password; a rehash of the same password keeps it.</summary>

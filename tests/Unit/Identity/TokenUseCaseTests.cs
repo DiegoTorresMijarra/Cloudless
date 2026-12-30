@@ -95,9 +95,53 @@ public sealed class TokenUseCaseTests
 
     private async Task<string> IssuedSecret(string kind = "api_key") => (await Issue(kind)).Token!.Secret;
 
+    // Escenarios: aprobación fuera de banda por defecto y desactivarla (issue 0259)
+    private Task<RevokeTokenResult> Update(Guid token, bool value, Guid? actor = null) =>
+        new UpdateToken(_users, _tokens, _audit, _clock).ExecuteAsync(actor ?? _diego.Id.Value, token, value, "192.0.2.7", CancellationToken.None);
+
+    [Theory]
+    [InlineData("ai", true)]
+    [InlineData("api_key", false)]
+    public async Task Only_an_ai_Token_asks_for_out_of_band_approval_by_default(string kind, bool expected)
+    {
+        await Issue(kind);
+
+        Assert.Equal(expected, _tokens.Stored.Single().RequireOutOfBandApproval);
+    }
+
+    [Fact]
+    public async Task The_owner_switches_out_of_band_approval_off_and_it_is_audited()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+
+        Assert.Null((await Update(token.Id.Value, false)).ErrorCode);
+
+        Assert.False(token.RequireOutOfBandApproval);
+        Assert.Equal(1, _tokens.Updates);
+        var record = Assert.Single(_audit.Records, r => r.Action == "identity.token.updated");
+        Assert.Equal((token.Id.Value, AuditOutcome.Succeeded, "false"),
+            (record.TargetId!.Value, record.Outcome, record.Details["requireOutOfBandApproval"]));
+    }
+
+    [Fact]
+    public async Task The_Token_of_somebody_else_is_token_not_found_and_the_denial_is_audited()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+        var ana = Add("ana", GlobalRole.Superadmin);
+
+        Assert.Equal("token_not_found", (await Update(token.Id.Value, false, ana.Id.Value)).ErrorCode);
+
+        Assert.True(token.RequireOutOfBandApproval);
+        Assert.Equal(0, _tokens.Updates);
+        var record = Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.AccessDenied);
+        Assert.Equal(AuditOutcome.Denied, record.Outcome);
+    }
+
     // Escenario: principal actual de una credencial de IA (issue 0259)
     private Task<CurrentPrincipal?> AiPrincipal(AiCredentialRef credential) =>
-        new DeviceCloud.Identity.Application.Queries.IdentityQueries(_users, null!, null!, null!, _tokens, _clock)
+        new DeviceCloud.Identity.Application.Queries.IdentityQueries(_users, null!, null!, null!, _tokens, _clock, new FakeClientGrants())
             .GetAiCredentialPrincipalAsync(credential, CancellationToken.None);
 
     [Fact]

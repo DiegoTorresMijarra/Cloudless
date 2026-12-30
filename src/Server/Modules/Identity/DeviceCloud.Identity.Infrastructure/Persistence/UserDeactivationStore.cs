@@ -29,12 +29,17 @@ internal sealed class UserDeactivationStore(IdentityDbContext db) : IUserDeactiv
             await db.Tokens.Where(t => tokens.Contains(t.Id))
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, at).SetProperty(t => t.RevokedByUserId, by), ct);
 
+        var clientGrants = await db.ClientGrants.Where(g => g.UserId == deactivated.Id && g.RevokedAt == null).Select(g => g.Id).ToListAsync(ct);
+        if (clientGrants.Count > 0)
+            await db.ClientGrants.Where(g => clientGrants.Contains(g.Id))
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, at).SetProperty(g => g.RevokedByUserId, by), ct);
+
         await db.Invitations.Where(i => i.UserId == deactivated.Id && i.ConsumedAt == null && i.InvalidatedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.InvalidatedAt, at), ct);
         await db.DeviceLinkCodes.Where(c => c.UserId == deactivated.Id && c.RedeemedAt == null && c.InvalidatedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.InvalidatedAt, at), ct);
 
         await tx.CommitAsync(ct);
-        return new UserDeactivationOutcome(devices, tokens);
+        return new UserDeactivationOutcome(devices, tokens) { RevokedGrants = clientGrants };
     }
 }

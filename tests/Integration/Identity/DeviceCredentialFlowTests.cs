@@ -50,6 +50,7 @@ public sealed class DeviceCredentialFlowTests(IdentityDatabaseFixture fixture) :
 
     private sealed class ProbedGrants(IdentityGrantService inner, ConcurrencyProbe probe) : IIdentityGrantService
     {
+        public Task<LiveGrant?> FindLiveGrantAsync(UserId user, ClientId client, CancellationToken ct) => inner.FindLiveGrantAsync(user, client, ct);
         public Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct) => inner.AuthenticatePasswordAsync(login, ct);
         public Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct) => inner.RedeemDeviceLinkCodeAsync(redemption, ct);
         public Task<bool> OnDeviceSessionIssuedAsync(DeviceId device, SessionId session, bool relinked, string? sourceAddress, CancellationToken ct) =>

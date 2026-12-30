@@ -30,7 +30,9 @@ public sealed class AuthorizationServiceLimitsTests
 
     private CurrentPrincipal Pwa(string user) => Session(user, SessionKind.Pwa);
 
-    private CurrentPrincipal OAuth(string user) => Session(user, SessionKind.OAuthClient);
+    /// <summary>An OAuthClient Session whose grant covers every Node of the world and every action.</summary>
+    private CurrentPrincipal OAuth(string user) =>
+        Session(user, SessionKind.OAuthClient) with { Scope = new TokenScope(_world.Nodes.Select(n => n.Id).ToList(), ServiceActions.All.ToList()) };
 
     private CurrentPrincipal Session(string user, SessionKind kind)
     {
@@ -168,6 +170,16 @@ public sealed class AuthorizationServiceLimitsTests
 
         AssertDenied(await Decide(rig, OAuth("pablo"), ServiceActions.Share, _world["Lucía/Fotos"]), DenialReason.SensitiveActionNotAllowed);
         AssertAllowed(await Decide(rig, OAuth("pablo"), ServiceActions.Read, _world["Lucía/Fotos"]));
+    }
+
+    [Fact]
+    public async Task A_superadmin_in_an_OAuth_client_session_is_stopped_by_the_grant_and_not_audited()
+    {
+        var rig = new MemoryRig(_world);
+        var client = Session("root", SessionKind.OAuthClient) with { Scope = new TokenScope([_world["Root/Carpeta"]], [ServiceActions.Read]) };
+
+        AssertDenied(await Decide(rig, client, ServiceActions.Read, _world["Lucía/Fotos"]), DenialReason.OutOfClientGrant);
+        Assert.Empty(rig.Audit.Records);
     }
 
     // ---- admin: the assignment only exists in a Pwa session ----

@@ -29,6 +29,8 @@ public sealed class IdentityOptions
     public LockoutScope LockoutScope { get; set; } = LockoutScope.Account;
     public int AccountLockoutThresholdInternet { get; set; } = new IdentitySettingsSnapshot().AccountLockoutThresholdInternet;
     public TimeSpan ApiTokenMaxLifetime { get; set; } = new IdentitySettingsSnapshot().ApiTokenMaxLifetime;
+
+    public int ClientGrantMaxNodes { get; set; } = new IdentitySettingsSnapshot().ClientGrantMaxNodes;
     public int RateLimitPerMinute { get; set; } = new IdentitySettingsSnapshot().RateLimitPerMinute;
     public string[] PublicUrls { get; set; } = [];
     public ReauthenticationOptions Reauthentication { get; set; } = new();
@@ -50,6 +52,7 @@ public sealed class IdentityOptions
         LockoutScope = LockoutScope,
         AccountLockoutThresholdInternet = AccountLockoutThresholdInternet,
         ApiTokenMaxLifetime = ApiTokenMaxLifetime,
+        ClientGrantMaxNodes = ClientGrantMaxNodes,
         RateLimitPerMinute = RateLimitPerMinute,
         PublicUrls = [.. PublicUrls ?? []],
         ReauthenticationProofLifetime = Reauthentication.ProofLifetime,
@@ -73,6 +76,8 @@ public sealed class IdentityOptionsValidator(IServiceProviderIsService? services
     public ValidateOptionsResult Validate(string? name, IdentityOptions options)
     {
         var errors = new List<string>(IdentitySettingsValidator.Validate(options.ToSnapshot(), includeBusiness: services?.IsService(typeof(ISettingsReader)) != true));
+        if (options.ClientGrantMaxNodes is < 1 or > 500)
+            errors.Add($"Identity:ClientGrantMaxNodes must be between 1 and 500 (got {options.ClientGrantMaxNodes}).");
         Check(errors, "MemoryKiB", options.Argon2.MemoryKiB, MinMemoryKiB, MaxMemoryKiB);
         Check(errors, "Iterations", options.Argon2.Iterations, MinIterations, MaxIterations);
         Check(errors, "Parallelism", options.Argon2.Parallelism, MinParallelism, MaxParallelism);

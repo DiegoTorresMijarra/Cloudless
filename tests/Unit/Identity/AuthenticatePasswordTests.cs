@@ -388,7 +388,9 @@ public sealed class AuthenticatePasswordTests
 
     // ---- IIdentityGrantService.ValidateSessionAsync (Pwa and OAuthClient Sessions) ----
 
-    private IdentityGrantService Grants() => new(Sut(), new ValidateSession(_users, null!), null!, null!, null!, null!, _audit, _clock);
+    private readonly FakeClientGrants _grants = new();
+
+    private IdentityGrantService Grants() => new(Sut(), new ValidateSession(_users, null!, _grants, _clock), null!, null!, null!, null!, _audit, _clock, _grants);
 
     private static SessionSubject Subject(User user, SessionKind kind = SessionKind.Pwa, string? stamp = null) =>
         new(user.Id, GlobalRole.User, kind, null, Pwa, stamp ?? user.SecurityStamp);
@@ -400,7 +402,11 @@ public sealed class AuthenticatePasswordTests
     {
         var user = ActiveUser(GlobalRole.Superadmin);
 
-        var decision = await Grants().ValidateSessionAsync(Subject(user, kind), CancellationToken.None);
+        var subject = Subject(user, kind);
+        if (kind == SessionKind.OAuthClient)
+            subject = subject with { GrantId = _grants.Seed(user.Id, subject.ClientId, _clock.GetUtcNow()).Id.Value };
+
+        var decision = await Grants().ValidateSessionAsync(subject, CancellationToken.None);
 
         Assert.Equal(GlobalRole.Superadmin, Assert.IsType<GrantDecision.Granted>(decision).Subject.Role);
     }

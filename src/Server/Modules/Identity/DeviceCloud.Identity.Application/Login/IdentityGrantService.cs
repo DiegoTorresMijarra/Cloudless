@@ -10,8 +10,12 @@ namespace DeviceCloud.Identity.Application.Login;
 /// <summary>Facade the OpenIddict adapter calls during the flows.</summary>
 public sealed class IdentityGrantService(AuthenticatePassword authenticate, ValidateSession validate, RedeemDeviceLinkCode redeem,
     CompleteDeviceLink completeLink, IDeviceRepository devices, IIdentityProvider provider,
-    IAuditLog audit, TimeProvider clock) : IIdentityGrantService
+    IAuditLog audit, TimeProvider clock, IClientGrantRepository grants) : IIdentityGrantService
 {
+    public async Task<LiveGrant?> FindLiveGrantAsync(UserId user, ClientId client, CancellationToken ct) =>
+        await grants.GetActiveAsync(user, client.Value, ct) is { } grant ? new LiveGrant(grant.Id, grant.GrantedScopes) : null;
+
+
     public Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct) => authenticate.ExecuteAsync(login, ct);
 
     public Task<GrantDecision> ValidateSessionAsync(SessionSubject subject, CancellationToken ct) => validate.ExecuteAsync(subject, ct);
@@ -70,6 +74,7 @@ public sealed class IdentityGrantService(AuthenticatePassword authenticate, Vali
         GrantDenialReason.SessionNotCurrent => "session_not_current",
         GrantDenialReason.UserLocked => "user_locked",
         GrantDenialReason.InvalidCredentials => "invalid_credentials",
+        GrantDenialReason.ClientGrantMissing => "client_grant_missing",
         _ => "invalid_grant",
     };
 }

@@ -76,6 +76,10 @@ internal static class OidcEndpoints
         if (thirdParty && await RequireConsentAsync(http, request, subject, applicationId!, authorizations, tokens, clock, tickets) is { } pending)
             return pending;
 
+        // The Session of a third party carries the grant it lives under; without a live one it is never accepted (identity.md 15).
+        if (thirdParty && await grants.FindLiveGrantAsync(subject.UserId, new ClientId(request.ClientId!), http.RequestAborted) is { } grant)
+            subject = subject with { GrantId = grant.Id.Value };
+
         var descriptor = new OpenIddictAuthorizationDescriptor
         {
             ApplicationId = applicationId,
@@ -86,6 +90,8 @@ internal static class OidcEndpoints
         };
         descriptor.Scopes.UnionWith(scopes);
         descriptor.Properties[SessionClaims.KindProperty] = JsonSerializer.SerializeToElement(SessionClaims.KindName(subject.Kind));
+        if (subject.GrantId is { } grantId)
+            descriptor.Properties[SessionClaims.GrantProperty] = JsonSerializer.SerializeToElement(grantId.ToString());
         var authorization = await authorizations.CreateAsync(descriptor);
         var sessionId = await authorizations.GetIdAsync(authorization);
 
@@ -300,14 +306,15 @@ internal static class OidcEndpoints
         if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var read))
             return null;
         // Only the user, the stamp and the credential version come from the cookie; the kind comes from the client (decided by Authorize).
+        // The cookie is the login of the user, not a Session of the client: it is validated as such (no grant yet).
         var subject = read with
         {
-            Kind = kind,
+            Kind = SessionKind.Pwa,
             DeviceId = null,
             Session = null,
             CredentialVersion = cookie.Principal.FindFirst(IdentityClaims.CredentialVersion)?.Value ?? "",
         };
-        return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
+        return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject with { Kind = kind } : null;
     }
 
     /// <summary>

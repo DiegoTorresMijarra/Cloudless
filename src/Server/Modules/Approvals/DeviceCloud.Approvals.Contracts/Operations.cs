@@ -30,6 +30,12 @@ public interface IApprovalOperation
 
     Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct);
 
+    /// <summary>
+    /// Runs the approved operation. <paramref name="ct"/> is cancelled after <c>ExecutionTimeout</c>, and it only serves until
+    /// the commit: from it on, everything uses <see cref="CancellationToken.None"/>. A cancellation may only be propagated when
+    /// nothing has been saved, because the request then ends as <c>Failed(timeout)</c>, which says that nothing was done.
+    /// The services of the operation live in a scope of the execution, not of the HTTP request.
+    /// </summary>
     Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
 }
 

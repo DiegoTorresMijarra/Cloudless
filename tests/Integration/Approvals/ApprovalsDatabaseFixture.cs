@@ -93,7 +93,7 @@ public sealed class ApprovalsTestDatabase : IAsyncDisposable
         NpgsqlConnection.ClearPool(connection);
     }
 
-    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    internal sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
     }

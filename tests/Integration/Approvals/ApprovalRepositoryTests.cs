@@ -1,3 +1,8 @@
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using DeviceCloud.Approvals.Infrastructure.Persistence;
+using DeviceCloud.Approvals.Infrastructure;
+using System.Data.Common;
 using DeviceCloud.Approvals.Application.Ports;
 using DeviceCloud.Approvals.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -114,7 +119,7 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
     }
 
     private static Task<bool> InterruptAsync(IApprovalRepository repository) =>
-        repository.MarkInterruptedAsync(Now.AddMinutes(20), 10, Ct).ContinueWith(t => t.Result == 1, Ct,
+        repository.MarkStaleInterruptedAsync(Instance, Now.AddMinutes(20), 10, Ct).ContinueWith(t => t.Result.Count == 1, Ct,
             TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
     [Fact]
@@ -176,7 +181,7 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         await db.AddAsync(request);
 
         var (expired, approved) = await OverlapAsync(db,
-            async r => await r.ExpireDueAsync(request.ExpiresAt, 10, Ct) == 1,
+            async r => (await r.ExpireDueAsync(request.ExpiresAt, 10, Ct)).Count == 1,
             r => r.TryTransitionAsync(request.Id, 1, Approval(), Ct));
 
         Assert.True(expired);
@@ -198,8 +203,8 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
             var result = await scope.ServiceProvider.GetRequiredService<IApprovalRepository>()
                 .TryTransitionAsync(request.Id, 1, Approval(), Ct);
             // Not committed yet: the job runs on its own connection and must neither wait nor take the row.
-            expiredMeanwhile = await db.WithRepository(r => r.ExpireDueAsync(request.ExpiresAt, 10, Ct))
-                .WaitAsync(TimeSpan.FromSeconds(30));
+            expiredMeanwhile = (await db.WithRepository(r => r.ExpireDueAsync(request.ExpiresAt, 10, Ct))
+                .WaitAsync(TimeSpan.FromSeconds(30))).Count;
             return result;
         }, Ct);
 
@@ -415,6 +420,106 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         Assert.Equal(6, everybody.Items.Count);
     }
 
+    private static async Task<(List<Guid> Ids, string? Next)> PageAsync(ApprovalsTestDatabase db, ApprovalStatus? status, string? cursor,
+        DateTimeOffset asOf)
+    {
+        ApprovalCursor? after = null;
+        Assert.True(cursor is null || ApprovalCursor.TryDecode(cursor, out after));
+        var page = await db.WithRepository(r => r.ListAsync(new ApprovalQuery(Owner, status, after, 2) { AsOf = asOf }, Ct));
+        return (page.Items.Select(i => i.Id).ToList(), page.NextCursor);
+    }
+
+    private static async Task<List<Guid>> AllAsync(ApprovalsTestDatabase db, ApprovalStatus? status, DateTimeOffset asOf, string? cursor = null)
+    {
+        var seen = new List<Guid>();
+        var pages = 0;
+        do
+        {
+            var (ids, next) = await PageAsync(db, status, cursor, asOf);
+            seen.AddRange(ids);
+            cursor = next;
+        }
+        while (cursor is not null && ++pages < 10);
+        return seen;
+    }
+
+    [Fact]
+    public async Task Pending_requests_come_first_by_expiry_and_the_rest_from_newest_to_oldest()
+    {
+        await using var db = await fixture.CreateAsync();
+        var pending = Enumerable.Range(0, 3).Select(i => Request($"p{i}", createdAt: Now.AddMinutes(i))).ToList();
+        var due = Request("due", createdAt: Now.AddHours(-2));
+        var rejected = Request("rejected", createdAt: Now.AddMinutes(5));
+        foreach (var request in pending.AsEnumerable().Reverse().Append(due).Append(rejected))
+            await db.AddAsync(request);
+        await db.TransitionAsync(rejected.Id, 1, Rejection());
+        var asOf = Now.AddMinutes(10);
+
+        Assert.Equal([pending[0].Id, pending[1].Id, pending[2].Id, rejected.Id, due.Id], await AllAsync(db, null, asOf));
+        Assert.Equal(pending.Select(r => r.Id), await AllAsync(db, ApprovalStatus.Pending, asOf));
+        Assert.Equal([due.Id], await AllAsync(db, ApprovalStatus.Expired, asOf));
+    }
+
+    [Fact]
+    public async Task A_request_that_leaves_the_pending_group_between_pages_is_not_repeated()
+    {
+        await using var db = await fixture.CreateAsync();
+        var pending = Enumerable.Range(0, 4).Select(i => Request($"p{i}", createdAt: Now.AddMinutes(i))).ToList();
+        var old = new[] { Request("r1", createdAt: Now.AddMinutes(-10)), Request("r2", createdAt: Now.AddMinutes(-20)) };
+        foreach (var request in pending.Concat(old))
+            await db.AddAsync(request);
+        foreach (var request in old)
+            await db.TransitionAsync(request.Id, 1, Rejection());
+
+        var (first, cursor) = await PageAsync(db, null, null, Now.AddMinutes(10));
+        Assert.Equal([pending[0].Id, pending[1].Id], first);
+
+        // One already shown and one not shown yet change group after the first page.
+        foreach (var request in new[] { pending[0], pending[2] })
+            Assert.True(await db.TransitionAsync(request.Id, 1, Request().Reject(Owner, Session, Now.AddMinutes(11))));
+
+        Assert.Equal([pending[3].Id, old[0].Id, old[1].Id], await AllAsync(db, null, Now.AddMinutes(12), cursor));
+    }
+
+    [Fact]
+    public async Task A_request_decided_between_the_two_queries_of_the_first_page_does_not_end_the_list()
+    {
+        await using var db = await fixture.CreateAsync();
+        var pending = new[] { Request("p0"), Request("p1", createdAt: Now.AddMinutes(1)) };
+        var old = Request("r1", createdAt: Now.AddMinutes(-10));
+        foreach (var request in pending.Append(old))
+            await db.AddAsync(request);
+        await db.TransitionAsync(old.Id, 1, Rejection());
+
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(new ApprovalsTestDatabase.FixedTime(Now));
+        services.AddApprovalsPersistence(o => o.ConnectionString = db.ConnectionString);
+        services.ConfigureDbContext<ApprovalsDbContext>(o => o.AddInterceptors(new AfterFirstQuery(() =>
+            db.TransitionAsync(pending[1].Id, 1, Request().Reject(Owner, Session, Now.AddMinutes(10))))));
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        var page = await scope.ServiceProvider.GetRequiredService<IApprovalRepository>()
+            .ListAsync(new ApprovalQuery(Owner, null, null, 2) { AsOf = Now.AddMinutes(10) }, Ct);
+
+        Assert.Equal(2, page.Items.Count);
+        Assert.NotNull(page.NextCursor);
+        Assert.Equal([old.Id], await AllAsync(db, null, Now.AddMinutes(12), page.NextCursor));
+    }
+
+    private sealed class AfterFirstQuery(Func<Task> meanwhile) : DbCommandInterceptor
+    {
+        private Func<Task>? _meanwhile = meanwhile;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _meanwhile, null) is { } once)
+                await once();
+            return result;
+        }
+    }
+
     [Fact]
     public async Task Due_requests_are_expired_in_batches_skipping_the_locked_ones()
     {
@@ -432,12 +537,12 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
             await command.ExecuteScalarAsync();
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            Assert.Equal(3, await db.WithRepository(r => r.ExpireDueAsync(Now, 3, timeout.Token)));
-            Assert.Equal(1, await db.WithRepository(r => r.ExpireDueAsync(Now, 3, timeout.Token)));
+            Assert.Equal(3, (await db.WithRepository(r => r.ExpireDueAsync(Now, 3, timeout.Token))).Count);
+            Assert.Single(await db.WithRepository(r => r.ExpireDueAsync(Now, 3, timeout.Token)));
         }
 
-        Assert.Equal(1, await db.WithRepository(r => r.ExpireDueAsync(Now, 3, Ct)));
-        Assert.Equal(0, await db.WithRepository(r => r.ExpireDueAsync(Now, 3, Ct)));
+        Assert.Single(await db.WithRepository(r => r.ExpireDueAsync(Now, 3, Ct)));
+        Assert.Empty(await db.WithRepository(r => r.ExpireDueAsync(Now, 3, Ct)));
         var expired = await db.GetAsync(due[0].Id);
         Assert.Equal((ApprovalStatus.Expired, 2), (expired!.Status, expired.Version));
         Assert.Equal(Now, expired.FinishedAt);
@@ -458,9 +563,9 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         await db.TransitionAsync(recent.Id, 1, Approval(Now.AddMinutes(-1)));
         var limit = Now.AddMinutes(-10);
 
-        Assert.Equal(1, await db.WithRepository(r => r.MarkInterruptedAsync(limit, 1, Ct)));
-        Assert.Equal(1, await db.WithRepository(r => r.MarkInterruptedAsync(limit, 10, Ct)));
-        Assert.Equal(0, await db.WithRepository(r => r.MarkInterruptedAsync(limit, 10, Ct)));
+        Assert.Single(await db.WithRepository(r => r.MarkStaleInterruptedAsync(Instance, limit, 1, Ct)));
+        Assert.Single(await db.WithRepository(r => r.MarkStaleInterruptedAsync(Instance, limit, 10, Ct)));
+        Assert.Empty(await db.WithRepository(r => r.MarkStaleInterruptedAsync(Instance, limit, 10, Ct)));
 
         var interrupted = await db.GetAsync(old[0].Id);
         Assert.Equal((ApprovalStatus.Interrupted, 3), (interrupted!.Status, interrupted.Version));
@@ -564,5 +669,49 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
 
         Assert.Equal(2, attempts);
         Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM approvals.approval_requests"));
+    }
+
+    [Fact]
+    public async Task Only_the_executions_of_other_instances_are_interrupted_at_startup()
+    {
+        await using var db = await fixture.CreateAsync();
+        var own = await ExecutingAsync(db);
+        var foreign = Request("foreign");
+        await db.AddAsync(foreign);
+        Assert.True(await db.TransitionAsync(foreign.Id, 1, foreign.Approve(Owner, Session, Guid.NewGuid(), false, Now)));
+
+        var interrupted = await db.WithRepository(r => r.MarkInterruptedOfOtherInstancesAsync(Instance, 10, Ct));
+
+        Assert.Equal([new ApprovalRef(foreign.Id, Owner)], interrupted);
+        Assert.Equal(ApprovalStatus.Executing, (await db.GetAsync(own.Id))!.Status);
+        Assert.Equal(ApprovalStatus.Interrupted, (await db.GetAsync(foreign.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task Pending_requests_are_listed_by_credential_and_cancelled_by_selector_unless_due()
+    {
+        await using var db = await fixture.CreateAsync();
+        var requests = new[] { Request("a"), Request("b") };
+        var due = Request("due", createdAt: Now.AddHours(-2));
+        foreach (var request in requests.Append(due))
+            await db.AddAsync(request);
+        var kind = requests[0].RequesterKind;
+        var credential = requests[0].RequesterCredentialId;
+
+        var listed = await db.WithRepository(r => r.ListPendingRequestersAsync(Guid.Empty, 10, Ct));
+        Assert.Equal([new PendingRequester(kind, credential)], listed);
+        Assert.Empty(await db.WithRepository(r => r.ListPendingRequestersAsync(credential, 10, Ct)));
+
+        foreach (var other in new PendingSelector[] { new(CredentialId: Guid.NewGuid()), new(OwnerUserId: Guid.NewGuid()), new(ClientId: "x") })
+            Assert.Empty(await db.WithRepository(r => r.CancelPendingAsync(other, "requester_revoked", Now, 10, Ct)));
+        var selector = new PendingSelector(credential, Owner, requests[0].ClientId);
+        Assert.Single(await db.WithRepository(r => r.CancelPendingAsync(selector, "requester_revoked", Now, 1, Ct)));
+        Assert.Single(await db.WithRepository(r => r.CancelPendingAsync(selector, "requester_revoked", Now, 10, Ct)));
+        Assert.Empty(await db.WithRepository(r => r.CancelPendingAsync(selector, "requester_revoked", Now, 10, Ct)));
+
+        var cancelled = (await db.GetAsync(requests[0].Id))!;
+        Assert.Equal((ApprovalStatus.Cancelled, "requester_revoked", 2), (cancelled.Status, cancelled.FailureCode, cancelled.Version));
+        Assert.Equal(Now, cancelled.FinishedAt);
+        Assert.Equal(ApprovalStatus.Pending, (await db.GetAsync(due.Id))!.Status);
     }
 }

@@ -95,8 +95,8 @@ public sealed class RequestApproval(
         IReadOnlyList<Guid> expired = [];
         var result = await unitOfWork.ExecuteAsync(async token =>
         {
-            var now = time.GetUtcNow();
             await repository.LockOwnerAsync(key.Owner, token);
+            var now = time.GetUtcNow();
             expired = await repository.ExpirePendingOfOwnerAsync(key.Owner, now, token);
 
             if (await repository.FindPendingDuplicateAsync(key.Credential, key.Operation, key.ParamsHash, token) is { } duplicate)
@@ -126,7 +126,7 @@ public sealed class RequestApproval(
     private async Task<ApprovalSummary> SummaryAsync(ApprovalRequest request, CancellationToken ct) =>
         new(request.Id, request.Operation, request.Status.ToString(), request.Summary, request.CreatedAt, request.ExpiresAt,
             await repository.FindRecentInterruptedAsync(request.RequesterCredentialId, request.Operation, request.ParamsHash,
-                time.GetUtcNow() - InterruptedWindow, ct));
+                time.GetUtcNow() - InterruptedWindow, time.GetUtcNow() - settings.Current.ExecutionTimeout, ct));
 
     // The request is committed: the caller going away must not lose its audit entry nor its event.
     private async Task AnnounceAsync(CurrentPrincipal requester, ApprovalRequest request)

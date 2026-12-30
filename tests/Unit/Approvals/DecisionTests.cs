@@ -22,6 +22,7 @@ public sealed class DecisionTests
     private readonly FakeTime _time = new(Now);
     private readonly NoopOperation _operation = new();
     private readonly FakeExecutor _executor = new();
+    private readonly FakeVerifier _verifier = new();
 
     private static CurrentPrincipal Pwa(Guid user, GlobalRole role = GlobalRole.User) =>
         new(PrincipalType.User, user, user, role, null, Guid.NewGuid(), SessionKind.Pwa);
@@ -36,10 +37,11 @@ public sealed class DecisionTests
     }
 
     private Task<ApproveResult> Approve(CurrentPrincipal approver, ApprovalRequest request, int? version = 1, string? paramsHash = null,
-        string? viewHash = "view-1", bool executor = true) =>
-        new ApproveRequest(new ApprovalOperations([_operation]), _repository, executor ? [_executor] : [], _events, _audit,
+        string? viewHash = "view-1", string? proof = null) =>
+        new ApproveRequest(new ApprovalOperations([_operation]), _repository, _executor, _verifier, _events, _audit,
                 new ApprovalsInstance(Instance), _time)
-            .ExecuteAsync(approver, request.Id, version, paramsHash ?? request.ParamsHash, viewHash, "10.0.0.1", CancellationToken.None);
+            .ExecuteAsync(approver, request.Id, version, paramsHash ?? request.ParamsHash, viewHash, proof, "10.0.0.1",
+                CancellationToken.None);
 
     private Task<string?> Reject(CurrentPrincipal approver, ApprovalRequest request, int? version = 1) =>
         new RejectRequest(_repository, _events, _audit, _time).ExecuteAsync(approver, request.Id, version, "10.0.0.1", CancellationToken.None);
@@ -179,18 +181,6 @@ public sealed class DecisionTests
     }
 
     [Fact]
-    public async Task Without_an_executor_nothing_is_approved()
-    {
-        var request = Add();
-
-        var result = await Approve(Pwa(Ana), request, executor: false);
-
-        Assert.True(result.Unavailable);
-        AssertUntouched(request);
-        Assert.Empty(_audit.Records);
-    }
-
-    [Fact]
     public async Task The_owner_rejects_and_nothing_runs()
     {
         var request = Add();
@@ -229,4 +219,122 @@ public sealed class DecisionTests
             return Task.FromResult(new ApprovalOutcome(ApprovalStatus.Succeeded));
         }
     }
+
+    // Issue 0304: the password again (approvals.md section 6.2, step 4 bis).
+
+    private ApprovalRequest AddSensitive(string operation = "test.noop", bool declared = true)
+    {
+        _operation.Operation = operation;
+        _operation.RequiresReauthentication = declared;
+        var request = ApprovalRequest.Create(new NewApprovalRequest(Ana, RequesterKind.Token, Guid.NewGuid(), "Asistente", operation,
+            ApprovalFixtures.Json("""{"a":1}"""), ApprovalFixtures.Json($$"""[{"id":"{{NoopOperation.Node}}","version":1}]"""),
+            [NoopOperation.Node], "Operación de prueba"), TimeSpan.FromHours(1), Now);
+        _repository.Items.Add(request);
+        return request;
+    }
+
+    [Fact]
+    public async Task A_sensitive_operation_consumes_the_proof_and_records_it()
+    {
+        var request = AddSensitive();
+
+        var result = await Approve(Pwa(Ana), request, proof: "proof-1");
+
+        Assert.Null(result.Code);
+        Assert.Equal((Ana, "approval", request.Id, "proof-1"), Assert.Single(_verifier.Consumed));
+        Assert.True(request.Reauthenticated);
+        Assert.Equal("true", Assert.Single(_audit.Records).Details!["reauthenticated"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task Without_a_proof_it_stays_pending(string? proof)
+    {
+        var request = AddSensitive();
+
+        var result = await Approve(Pwa(Ana), request, proof: proof);
+
+        Assert.Equal("reauthentication_required", result.Code);
+        Assert.Empty(_verifier.Consumed);
+        AssertUntouched(request);
+    }
+
+    [Theory]
+    [InlineData(ReauthenticationFailure.Unknown, "unknown")]
+    [InlineData(ReauthenticationFailure.Expired, "expired")]
+    [InlineData(ReauthenticationFailure.Consumed, "consumed")]
+    [InlineData(ReauthenticationFailure.OtherSession, "other_session")]
+    [InlineData(ReauthenticationFailure.OtherTarget, "other_target")]
+    public async Task A_proof_that_is_not_accepted_says_why(ReauthenticationFailure failure, string reason)
+    {
+        var request = AddSensitive();
+        _verifier.Answer = ReauthenticationCheck.Invalid(failure);
+
+        var result = await Approve(Pwa(Ana), request, proof: "proof-1");
+
+        Assert.Equal(("reauthentication_invalid", reason), (result.Code, result.Reason));
+        AssertUntouched(request);
+    }
+
+    [Theory]
+    [InlineData("authorization.set_ace")]
+    [InlineData("authorization.remove_ace")]
+    [InlineData("identity.issue_token")]
+    [InlineData("identity.manage_user")]
+    [InlineData("replication.configure")]
+    [InlineData("backup.create_job")]
+    [InlineData("backup.update_job")]
+    public async Task A_name_of_the_closed_list_asks_for_it_even_if_the_operation_forgets(string operation)
+    {
+        var request = AddSensitive(operation, declared: false);
+
+        var result = await Approve(Pwa(Ana), request);
+
+        Assert.Equal("reauthentication_required", result.Code);
+        AssertUntouched(request);
+    }
+
+    [Theory]
+    [InlineData("storage.trash_node")]
+    [InlineData("backup.delete_job")]
+    [InlineData("backup.cancel_run")]
+    public async Task The_others_ignore_the_proof(string operation)
+    {
+        var request = AddSensitive(operation, declared: false);
+
+        var result = await Approve(Pwa(Ana), request, proof: "proof-1");
+
+        Assert.Null(result.Code);
+        Assert.Empty(_verifier.Consumed);
+        Assert.False(request.Reauthenticated);
+    }
+
+    [Fact]
+    public async Task The_proof_is_not_spent_when_an_earlier_check_fails_and_rejecting_never_asks_for_it()
+    {
+        var request = AddSensitive();
+        var ana = Pwa(Ana);
+
+        Assert.Equal(ApprovalErrorCodes.ParamsMismatch, (await Approve(ana, request, paramsHash: "x", proof: "p")).Code);
+        Assert.Equal(ApprovalErrorCodes.Stale, (await Approve(ana, request, viewHash: "old", proof: "p")).Code);
+        Assert.Equal(ApprovalErrorCodes.VersionMismatch, (await Approve(ana, request, version: 7, proof: "p")).Code);
+        Assert.Null(await Reject(ana, request));
+        Assert.Empty(_verifier.Consumed);
+    }
+
+    [Fact]
+    public async Task The_proof_is_spent_even_if_the_approval_fails_afterwards()
+    {
+        var request = AddSensitive();
+        // It expires between the first checks and the transition.
+        _operation.Describing = () => _time.Now = Now.AddHours(2);
+
+        var result = await Approve(Pwa(Ana), request, proof: "proof-1");
+
+        Assert.Equal(ApprovalErrorCodes.Expired, result.Code);
+        Assert.Single(_verifier.Consumed);
+        Assert.Empty(_executor.Calls);
+    }
+
 }

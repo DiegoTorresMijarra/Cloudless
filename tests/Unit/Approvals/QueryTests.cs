@@ -43,7 +43,7 @@ public sealed class QueryTests
             .ExecuteAsync(who, status, scope, cursor, "10.0.0.1", CancellationToken.None);
 
     private Task<ApprovalQueryResult<ApprovalDetail>> Get(CurrentPrincipal who, Guid id) =>
-        new GetApproval(new ApprovalOperations([_operation]), _repository, _identity, _audit, _time)
+        new GetApproval(new ApprovalOperations([_operation]), _repository, _identity, _audit, new FakeApprovalsSettings(), _time)
             .ExecuteAsync(who, id, "10.0.0.1", CancellationToken.None);
 
     [Fact]

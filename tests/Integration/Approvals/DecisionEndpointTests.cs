@@ -12,10 +12,10 @@ namespace DeviceCloud.Integration.Tests.Approvals;
 /// <summary>Issue 0272: POST approve and reject over HTTP with PostgreSQL.</summary>
 public sealed class DecisionEndpointTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    private sealed record Users(Guid Ana, string AnaBearer, string LuisBearer, string RootBearer);
+    internal sealed record Users(Guid Ana, string AnaBearer, string LuisBearer, string RootBearer);
 
     // "luis" is the admin who manages "ana".
-    private static async Task<Users> SeedAsync(ApprovalApiHost api)
+    internal static async Task<Users> SeedAsync(ApprovalApiHost api)
     {
         await SeedUserAsync(api.Host, "root", GlobalRole.Superadmin);
         var luis = await SeedUserAsync(api.Host, "luis", GlobalRole.Admin);
@@ -188,18 +188,5 @@ public sealed class DecisionEndpointTests(IdentityDatabaseFixture fixture) : ICl
         var stored = await api.GetAsync(id);
         Assert.Equal(2, stored.Version);
         Assert.Equal(stored.Status == ApprovalStatus.Executing ? 1 : 0, api.Probe.Executions.Count);
-    }
-
-    [Fact]
-    public async Task Without_an_executor_the_approval_answers_503_and_stays_pending()
-    {
-        await using var api = await ApprovalApiHost.StartAsync(fixture, executor: false);
-        var users = await SeedAsync(api);
-        var id = (await api.RequestAsync(users.Ana)).Id;
-
-        var response = await api.ApproveAsync(id, users.AnaBearer);
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        await AssertPendingAsync(api, id);
     }
 }

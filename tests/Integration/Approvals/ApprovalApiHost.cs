@@ -20,6 +20,8 @@ internal sealed class ApprovalProbe
 
     /// <summary>When set, the description waits for that many callers: they all pass the checks before any decides.</summary>
     public Barrier? Describing { get; set; }
+
+    public bool Sensitive { get; set; }
 }
 
 internal sealed class FolderOperation(ApprovalProbe probe) : IApprovalOperation
@@ -28,6 +30,7 @@ internal sealed class FolderOperation(ApprovalProbe probe) : IApprovalOperation
 
     public string Operation => "test.noop";
     public ApprovalOperationKind Kind => ApprovalOperationKind.ApprovalOnly;
+    public bool RequiresReauthentication => probe.Sensitive;
 
     public Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) =>
         Task.FromResult<ApprovalPreparation>(new ApprovalPreparation.Ok([Node], Json($$"""[{"id":"{{Node}}","version":1}]"""),
@@ -78,13 +81,16 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
 
     public OidcTestHost Host { get; }
     public ApprovalProbe Probe { get; }
+    public string ConnectionString => _connectionString;
+    public string Database => new NpgsqlConnectionStringBuilder(_connectionString).Database!;
 
     public static async Task<ApprovalApiHost> StartAsync(IdentityDatabaseFixture fixture, bool executor = true,
-        TimeProvider? time = null)
+        TimeProvider? time = null, Action<IServiceCollection>? configure = null, string? restartOver = null)
     {
-        var database = $"approvals_api_{Guid.NewGuid():N}";
-        await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        var database = restartOver ?? $"approvals_api_{Guid.NewGuid():N}";
+        if (restartOver is null)
         {
+            await using var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres"));
             await admin.OpenAsync();
             await using var create = new NpgsqlCommand($"CREATE DATABASE {database}", admin);
             await create.ExecuteNonQueryAsync();
@@ -99,6 +105,7 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
                 services.AddSingleton(probe);
                 services.AddScoped<IApprovalOperation, FolderOperation>();
                 if (executor) services.AddScoped<IApprovalExecutor, ProbeExecutor>();
+                configure?.Invoke(services);
             }, clock: time);
         return new ApprovalApiHost(host, connectionString, probe);
     }
@@ -130,9 +137,9 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
     }
 
     public async Task<HttpResponseMessage> ApproveAsync(Guid id, string? bearer, string? ifMatch = "\"1\"", string viewHash = "files-10",
-        string? paramsHash = null) =>
+        string? paramsHash = null, string? reauthProof = null) =>
         await SendAsync(HttpMethod.Post, $"/api/approvals/{id}/approve", bearer, ifMatch,
-            new { paramsHash = paramsHash ?? (await GetAsync(id)).ParamsHash, viewHash });
+            new { paramsHash = paramsHash ?? (await GetAsync(id)).ParamsHash, viewHash, reauthProof });
 
     public Task<HttpResponseMessage> RejectAsync(Guid id, string? bearer, string? ifMatch = "\"1\"") =>
         SendAsync(HttpMethod.Post, $"/api/approvals/{id}/reject", bearer, ifMatch);

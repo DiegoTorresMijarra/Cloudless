@@ -130,7 +130,16 @@ public interface IConfirmationProtector              // Data Protection, propós
 public interface IApprovalsSettings { ApprovalsSettingsSnapshot Current { get; } }
 public interface IApprovalsEventPublisher { Task PublishAsync(IApprovalsEvent @event, CancellationToken ct); }
 public interface IApprovalsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
+
+// Ejecuta una solicitud ya guardada en Executing, con el principal del aprobador (§6.2, pasos 6 a 8).
+public interface IApprovalExecutor
+{
+    Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct);
+}
+public sealed record ApprovalOutcome(ApprovalStatus Status, JsonElement? Result = null, string? FailureCode = null, JsonElement? ShownOnce = null);
 ```
+
+Mientras no haya un `IApprovalExecutor` registrado (lo aporta 0300), aprobar responde `503` y la solicitud sigue `Pending`: ninguna queda en `Executing` sin quien la ejecute **(decisión local)**.
 
 `ApprovalQuery(OwnerUserId?, Status?, After?, Limit)` pide la lista de la más reciente a la más antigua; sin `OwnerUserId` cubre las de todos (quién puede pedirlo lo decide el caso de uso). `ApprovalPage(Items, NextCursor?)` devuelve un cursor opaco (`ApprovalCursor`).
 
@@ -354,6 +363,8 @@ Prefijo `/api`, Problem Details con `code`. Todas exigen **Sesión `Pwa`** (`403
 | `POST /api/approvals/{id}/approve` | `If-Match`, `{paramsHash, viewHash, reauthProof?}` | `200 {status, result?, failureCode?, shownOnce?}` + `Cache-Control: no-store` | `403 approval_owner_only`, `403 reauthentication_required`, `403 reauthentication_invalid` (con `reason`), `404`, `409 approval_params_mismatch`, `409 approval_stale` (con la vista nueva), `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` |
 | `POST /api/approvals/{id}/reject` | `If-Match` | `204` | `404`, `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` (el superadmin puede rechazar las ajenas, Q113) |
 | `POST /api/approvals/{id}/acknowledge` | - | `204` (idempotente) | `404 approval_not_found` (solo el dueño) |
+
+`ApprovalListItem`: `{id, operation, status, summary, requester: {kind, label, clientId?}, createdAt, expiresAt, rejectedBySuperadmin, owner?: {userName, displayName}}` **(decisión local)**. `requester.kind` es `token` o `clientGrant`. `owner` solo va en las respuestas al superadmin: en la lista con `scope=all`, en todos los elementos. `ApprovalDetail` lleva el mismo `owner?` cuando la solicitud es ajena, y `decidedBy` siempre que la haya decidido una persona. `status` es `pending`, `executing`, `succeeded`, `failed`, `interrupted`, `rejected`, `expired` o `cancelled`, igual en la lista, el detalle, la respuesta de aprobar y el filtro `?status=`; una `pending` vencida se lee como `expired`. La lista va de la más reciente a la más antigua, en páginas de 50.
 
 `ApprovalDetail`: `{id, operation, status, summary, aiText?: [{label, value}], requester: {kind, label, clientId?}, createdAt, expiresAt, decidedAt?, decidedBy?: {userName, displayName, isSuperadmin}, rejectedBySuperadmin, view: <DescribeAsync>, viewHash, similarInterrupted?: {id, at}, result?, failureCode?, paramsHash, version, canDecide, canReject, requiresReauthentication}`. `canDecide` es `true` solo para el dueño con la solicitud `Pending`; `canReject`, para el dueño y para el superadmin (Q113); `requiresReauthentication` dice a la PWA que pida la contraseña al aprobar (Q117). `summary`, `aiText`, `label` y los nombres de `view` son texto plano que la PWA nunca interpreta como HTML; `aiText` se muestra aparte, rotulado «texto proporcionado por la IA» (N5).
 

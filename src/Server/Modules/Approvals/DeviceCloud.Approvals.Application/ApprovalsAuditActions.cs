@@ -7,4 +7,5 @@ public static class ApprovalsAuditActions
     public const string RequestApproved = "approvals.request.approved";
     public const string RequestRejected = "approvals.request.rejected";
     public const string AccessDenied = "approvals.access.denied";
+    public const string SuperadminAccess = "approvals.superadmin.access";
 }

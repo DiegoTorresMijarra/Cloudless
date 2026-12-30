@@ -1,0 +1,150 @@
+using System.Text.Json;
+using DeviceCloud.Approvals.Application.Ports;
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Approvals.Domain;
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Contracts;
+
+namespace DeviceCloud.Approvals.Application.Requests;
+
+/// <summary>The identity of this server process: it is written on the requests that it puts in Executing.</summary>
+public sealed record ApprovalsInstance(Guid Id);
+
+/// <summary>
+/// The answer to an approval: a <paramref name="Code"/> (with the new <paramref name="View"/> when it is stale), the
+/// <paramref name="Outcome"/> of the executor, or <paramref name="Unavailable"/> when this server cannot run it.
+/// </summary>
+public sealed record ApproveResult(string? Code = null, ApprovalView? View = null, ApprovalOutcome? Outcome = null, bool Unavailable = false);
+
+/// <summary>Approve a pending request and hand it to the executor (approvals.md section 6.2, steps 1 to 5).</summary>
+public sealed class ApproveRequest(
+    ApprovalOperations operations,
+    IApprovalRepository repository,
+    IEnumerable<IApprovalExecutor> executors,
+    IApprovalsEventPublisher events,
+    IAuditLog audit,
+    ApprovalsInstance instance,
+    TimeProvider time)
+{
+    public async Task<ApproveResult> ExecuteAsync(CurrentPrincipal approver, Guid id, int? version, string? paramsHash, string? viewHash,
+        string? sourceAddress, CancellationToken ct)
+    {
+        var decision = new Decision(repository, events, audit, time, approver, sourceAddress);
+        var (request, refused) = await decision.LoadAsync(id, version, ct);
+        if (request is null) return new ApproveResult(refused);
+
+        if (!string.Equals(paramsHash, request.ParamsHash, StringComparison.Ordinal))
+            return new ApproveResult(ApprovalErrorCodes.ParamsMismatch);
+
+        if (operations.Find(request.Operation) is not { } operation) return new ApproveResult(Unavailable: true);
+        using var parameters = JsonDocument.Parse(request.ParamsJson);
+        var view = await operation.DescribeAsync(approver, parameters.RootElement.Clone(), ct);
+        if (!string.Equals(viewHash, view.ViewHash, StringComparison.Ordinal))
+            return new ApproveResult(ApprovalErrorCodes.Stale, view);
+
+        // Nothing goes to Executing unless somebody is going to run it.
+        if (executors.LastOrDefault() is not { } executor) return new ApproveResult(Unavailable: true);
+
+        // Issue 0304: the password of a sensitive operation is checked here, before the transition.
+        var previous = request.Version;
+        var now = time.GetUtcNow();
+        if (request.IsExpired(now)) return new ApproveResult(await decision.ExpireAsync(request));
+        var transition = request.Approve(approver.UserId, approver.SessionId!.Value, instance.Id, reauthenticated: false, now);
+        // From the moment the decision is stored, the client going away cancels nothing.
+        if (!await repository.TryTransitionAsync(request.Id, previous, transition, CancellationToken.None))
+            return new ApproveResult(await decision.LostAsync(request.Id));
+
+        await decision.AuditAsync(ApprovalsAuditActions.RequestApproved, AuditOutcome.Succeeded, request,
+            new Dictionary<string, string>
+            {
+                ["operation"] = request.Operation,
+                ["paramsHash"] = request.ParamsHash,
+                ["reauthenticated"] = "false",
+            });
+        return new ApproveResult(Outcome: await executor.ExecuteAsync(request, approver, CancellationToken.None));
+    }
+}
+
+/// <summary>Reject a pending request: nothing runs. Returns the error code, or null.</summary>
+public sealed class RejectRequest(IApprovalRepository repository, IApprovalsEventPublisher events, IAuditLog audit, TimeProvider time)
+{
+    public async Task<string?> ExecuteAsync(CurrentPrincipal approver, Guid id, int? version, string? sourceAddress, CancellationToken ct)
+    {
+        var decision = new Decision(repository, events, audit, time, approver, sourceAddress);
+        var (request, refused) = await decision.LoadAsync(id, version, ct);
+        if (request is null) return refused;
+
+        var previous = request.Version;
+        var now = time.GetUtcNow();
+        if (request.IsExpired(now)) return await decision.ExpireAsync(request);
+        var transition = request.Reject(approver.UserId, approver.SessionId!.Value, now);
+        if (!await repository.TryTransitionAsync(request.Id, previous, transition, CancellationToken.None))
+            return await decision.LostAsync(request.Id);
+
+        await decision.AuditAsync(ApprovalsAuditActions.RequestRejected, AuditOutcome.Succeeded, request,
+            new Dictionary<string, string> { ["operation"] = request.Operation });
+        await events.PublishAsync(
+            new ApprovalDecided(request.Id, request.OwnerUserId, nameof(ApprovalStatus.Rejected), transition.DecidedBySuperadmin == true),
+            CancellationToken.None);
+        return null;
+    }
+}
+
+/// <summary>The checks that approving and rejecting share.</summary>
+internal sealed class Decision(
+    IApprovalRepository repository,
+    IApprovalsEventPublisher events,
+    IAuditLog audit,
+    TimeProvider time,
+    CurrentPrincipal approver,
+    string? sourceAddress)
+{
+    public async Task<(ApprovalRequest? Request, string? Code)> LoadAsync(Guid id, int? version, CancellationToken ct)
+    {
+        // Only a person in the web application decides; never a Token or the Session of an AI.
+        if (approver is not { Type: PrincipalType.User, SessionKind: SessionKind.Pwa, SessionId: not null })
+            return (null, ApprovalErrorCodes.InteractiveSessionRequired);
+
+        var request = await repository.GetAsync(id, ct);
+        if (request is null) return (null, ApprovalErrorCodes.NotFound);
+        if (request.OwnerUserId != approver.UserId)
+        {
+            // Rejecting a foreign request as the superadmin is issue 0305.
+            var code = approver.Role == GlobalRole.Superadmin ? ApprovalErrorCodes.OwnerOnly : ApprovalErrorCodes.NotFound;
+            await AuditAsync(ApprovalsAuditActions.AccessDenied, AuditOutcome.Denied, request,
+                new Dictionary<string, string> { ["reason"] = code });
+            return (null, code);
+        }
+
+        if (version is null) return (null, ApprovalErrorCodes.VersionRequired);
+        if (request.Status == ApprovalStatus.Expired) return (null, ApprovalErrorCodes.Expired);
+        if (request.Status != ApprovalStatus.Pending) return (null, ApprovalErrorCodes.NotPending);
+        if (request.IsExpired(time.GetUtcNow())) return (null, await ExpireAsync(request));
+        return request.Version == version ? (request, null) : (null, ApprovalErrorCodes.VersionMismatch);
+    }
+
+    /// <summary>Stores the expiry that nobody had stored yet.</summary>
+    public async Task<string> ExpireAsync(ApprovalRequest request)
+    {
+        var previous = request.Version;
+        var transition = request.Expire(time.GetUtcNow());
+        if (!await repository.TryTransitionAsync(request.Id, previous, transition, CancellationToken.None))
+            return await LostAsync(request.Id);
+        await events.PublishAsync(new ApprovalExpired(request.Id, request.OwnerUserId), CancellationToken.None);
+        return ApprovalErrorCodes.Expired;
+    }
+
+    /// <summary>The conditional update changed no row: says why, reading the request again.</summary>
+    public async Task<string> LostAsync(Guid id)
+    {
+        var current = await repository.GetAsync(id, CancellationToken.None);
+        if (current is null) return ApprovalErrorCodes.NotFound;
+        if (current.Status == ApprovalStatus.Expired) return ApprovalErrorCodes.Expired;
+        if (current.Status != ApprovalStatus.Pending) return ApprovalErrorCodes.NotPending;
+        return current.IsExpired(time.GetUtcNow()) ? await ExpireAsync(current) : ApprovalErrorCodes.VersionMismatch;
+    }
+
+    public Task AuditAsync(string action, AuditOutcome outcome, ApprovalRequest request, Dictionary<string, string> details) =>
+        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.User(approver.UserId), action, outcome,
+            request.TargetNodeIds is [var node, ..] ? node : null, request.Id, details, sourceAddress), CancellationToken.None);
+}

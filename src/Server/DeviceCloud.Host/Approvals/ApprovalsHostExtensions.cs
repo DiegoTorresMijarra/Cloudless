@@ -1,5 +1,7 @@
+using DeviceCloud.Api.Approvals;
 using DeviceCloud.Approvals.Infrastructure;
 using DeviceCloud.Approvals.Infrastructure.Settings;
+using DeviceCloud.Identity.Application.Settings;
 
 namespace DeviceCloud.Host.Approvals;
 
@@ -26,6 +28,19 @@ public static class ApprovalsHostExtensions
         if (builder.Configuration.GetValue(ApplyMigrationsKey, true))
             builder.Services.AddHostedService<ApprovalsMigrationHostedService>();
         return builder;
+    }
+}
+
+public static class ApprovalsApiExtensions
+{
+    /// <summary>The REST API of approvals.md section 10; only with the persistence registered and Identity to authenticate.</summary>
+    public static WebApplication MapApprovalsApi(this WebApplication app)
+    {
+        if (app.Services.GetService<IIdentitySettings>() is null
+            || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ApprovalsHostExtensions.ConnectionStringName)))
+            return app;
+        app.MapApprovalEndpoints();
+        return app;
     }
 }
 

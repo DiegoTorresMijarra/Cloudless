@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using DeviceCloud.Approvals.Application.Ports;
 using DeviceCloud.Approvals.Application.Settings;
@@ -12,7 +13,16 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
 {
     public List<ApprovalRequest> Items { get; } = [];
 
-    public Task<ApprovalRequest?> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Items.SingleOrDefault(x => x.Id == id));
+    /// <summary>Runs once, before the next conditional update: what another request does in between.</summary>
+    public Action? BeforeTransition { get; set; }
+
+    public List<ApprovalTransition> Transitions { get; } = [];
+
+    // A copy, as the database gives: the change the domain makes on it is not stored until TryTransitionAsync.
+    public Task<ApprovalRequest?> GetAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Items.SingleOrDefault(x => x.Id == id) is { } found
+            ? (ApprovalRequest)typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(found, null)!
+            : null);
 
     public Task<ApprovalRequest?> FindPendingDuplicateAsync(Guid credentialId, string operation, string paramsHash, CancellationToken ct) =>
         Task.FromResult(Items.SingleOrDefault(x => x.RequesterCredentialId == credentialId && x.Operation == operation
@@ -46,10 +56,43 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
                                          && x.Status == ApprovalStatus.Interrupted && x.FinishedAt >= since)
             .Select(x => (Guid?)x.Id).LastOrDefault());
 
-    public Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct) =>
-        throw new NotSupportedException();
+    public Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct)
+    {
+        var meanwhile = BeforeTransition;
+        BeforeTransition = null;
+        meanwhile?.Invoke();
+        var stored = Items.Single(x => x.Id == id);
+        if (stored.Version != expectedVersion || stored.Status != transition.From) return Task.FromResult(false);
+        Set(stored, nameof(ApprovalRequest.Status), transition.To);
+        Set(stored, nameof(ApprovalRequest.Version), stored.Version + 1);
+        Transitions.Add(transition);
+        return Task.FromResult(true);
+    }
 
-    public Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct) => throw new NotSupportedException();
+    public static void Set(ApprovalRequest request, string property, object value) =>
+        typeof(ApprovalRequest).GetProperty(property)!.SetValue(request, value);
+
+    public List<ApprovalQuery> Queries { get; } = [];
+
+    // Newest first, as the real one; its cursor is the same type.
+    public Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct)
+    {
+        Queries.Add(query);
+        var items = Items.Where(x => query.OwnerUserId is null || x.OwnerUserId == query.OwnerUserId)
+            .Where(x => query.Status is null || (query.AsOf is { } now && x.Status == ApprovalStatus.Pending && x.IsExpired(now)
+                ? ApprovalStatus.Expired : x.Status) == query.Status)
+            .Where(x => query.After is null || x.CreatedAt < query.After.CreatedAt)
+            .OrderByDescending(x => x.CreatedAt).Take(query.Limit + 1).ToList();
+        if (items.Count <= query.Limit) return Task.FromResult(new ApprovalPage(items, null));
+        items.RemoveAt(query.Limit);
+        return Task.FromResult(new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode()));
+    }
+
+    public Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult(new ApprovalCounts(
+            Items.Count(x => x.OwnerUserId == ownerUserId && x.Status == ApprovalStatus.Pending && !x.IsExpired(now)),
+            Items.Count(x => x.OwnerUserId == ownerUserId && x.Status == ApprovalStatus.Rejected && x.DecidedBySuperadmin
+                             && x.OwnerAcknowledgedAt is null)));
     public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => throw new NotSupportedException();
@@ -122,8 +165,14 @@ internal sealed class NoopOperation : IApprovalOperation
                 ApprovalFixtures.Json("""{"reason":"porque sí"}""")));
     }
 
-    public Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>
-        throw new NotSupportedException();
+    public string ViewHash { get; set; } = "view-1";
+    public List<CurrentPrincipal> DescribedBy { get; } = [];
+
+    public Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    {
+        DescribedBy.Add(approver);
+        return Task.FromResult(new ApprovalView(ApprovalFixtures.Json($$"""{"hash":"{{ViewHash}}"}"""), ViewHash));
+    }
 
     public Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct) => throw new NotSupportedException();
 

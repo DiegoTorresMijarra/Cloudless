@@ -29,7 +29,23 @@ public sealed record ApprovalCursor(DateTimeOffset CreatedAt, Guid Id)
 }
 
 /// <summary>Without <see cref="OwnerUserId"/> the list covers the requests of everybody: the use case decides who may ask for it.</summary>
-public sealed record ApprovalQuery(Guid? OwnerUserId, ApprovalStatus? Status, ApprovalCursor? After, int Limit);
+public sealed record ApprovalQuery(Guid? OwnerUserId, ApprovalStatus? Status, ApprovalCursor? After, int Limit)
+{
+    /// <summary>With it, a pending request already due counts as <c>Expired</c> for the status filter.</summary>
+    public DateTimeOffset? AsOf { get; init; }
+}
+
+/// <summary>The numbers of the inbox of one owner.</summary>
+public sealed record ApprovalCounts(int Pending, int RejectedBySuperadmin);
+
+/// <summary>Protects the cursor of a list so the caller cannot read or change it; it only opens for the same user and query.</summary>
+public interface IApprovalCursorProtector
+{
+    string Protect(Guid userId, string query, string position);
+
+    /// <summary>Null when the cursor is not one of these.</summary>
+    string? Unprotect(Guid userId, string query, string cursor);
+}
 
 public sealed record ApprovalPage(IReadOnlyList<ApprovalRequest> Items, string? NextCursor);
 
@@ -52,6 +68,9 @@ public interface IApprovalRepository
     Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct);
 
     Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct);
+
+    /// <summary>Pending requests not yet due, and rejections by the superadmin that the owner has not acknowledged (Q113).</summary>
+    Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct);
 
     Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);
 

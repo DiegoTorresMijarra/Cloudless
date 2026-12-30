@@ -96,7 +96,17 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(query.Limit);
         var requests = Requests;
         if (query.OwnerUserId is { } owner) requests = requests.Where(x => x.OwnerUserId == owner);
-        if (query.Status is { } status) requests = requests.Where(x => x.Status == status);
+        if (query.Status is { } status)
+        {
+            // A due request still stored as Pending belongs to Expired.
+            requests = (status, query.AsOf) switch
+            {
+                (ApprovalStatus.Pending, { } now) => requests.Where(x => x.Status == status && x.ExpiresAt > now),
+                (ApprovalStatus.Expired, { } now) =>
+                    requests.Where(x => x.Status == status || x.Status == ApprovalStatus.Pending && x.ExpiresAt <= now),
+                _ => requests.Where(x => x.Status == status),
+            };
+        }
         if (query.After is { } after)
             requests = requests.Where(x => EF.Functions.LessThan(ValueTuple.Create(x.CreatedAt, x.Id), ValueTuple.Create(after.CreatedAt, after.Id)));
 
@@ -105,6 +115,14 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
             return new ApprovalPage(items, null);
         items.RemoveAt(query.Limit);
         return new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode());
+    }
+
+    public async Task<ApprovalCounts> CountInboxAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct)
+    {
+        var own = Requests.Where(x => x.OwnerUserId == ownerUserId);
+        return new ApprovalCounts(
+            await own.CountAsync(x => x.Status == ApprovalStatus.Pending && x.ExpiresAt > now, ct),
+            await own.CountAsync(x => x.Status == ApprovalStatus.Rejected && x.DecidedBySuperadmin && x.OwnerAcknowledgedAt == null, ct));
     }
 
     public Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct)

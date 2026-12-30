@@ -75,6 +75,7 @@ app.MapBackupApi();
 app.MapUploadsApi();
 app.MapAuthorizationApi();
 app.MapSettingsApi();
+app.MapApprovalsApi();
 app.MapDeviceCloudMcp();
 
 try

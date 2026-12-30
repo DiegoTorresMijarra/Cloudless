@@ -18,6 +18,9 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
 
     public List<ApprovalTransition> Transitions { get; } = [];
 
+    /// <summary>How many of the next closings throw.</summary>
+    public int FailingSaves { get; set; }
+
     // A copy, as the database gives: the change the domain makes on it is not stored until TryTransitionAsync.
     public Task<ApprovalRequest?> GetAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(Items.SingleOrDefault(x => x.Id == id) is { } found
@@ -61,10 +64,24 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         var meanwhile = BeforeTransition;
         BeforeTransition = null;
         meanwhile?.Invoke();
+        if (FailingSaves > 0 && transition.From == ApprovalStatus.Executing)
+        {
+            FailingSaves--;
+            throw new InvalidOperationException("the database is away");
+        }
+
         var stored = Items.Single(x => x.Id == id);
-        if (stored.Version != expectedVersion || stored.Status != transition.From) return Task.FromResult(false);
+        // The closing is not conditioned by the version (issue 0274 may have moved the request meanwhile).
+        var closing = transition.To is ApprovalStatus.Succeeded or ApprovalStatus.Failed;
+        if ((!closing && stored.Version != expectedVersion) || stored.Status != transition.From) return Task.FromResult(false);
         Set(stored, nameof(ApprovalRequest.Status), transition.To);
         Set(stored, nameof(ApprovalRequest.Version), stored.Version + 1);
+        if (closing)
+        {
+            typeof(ApprovalRequest).GetProperty(nameof(ApprovalRequest.ResultJson))!.SetValue(stored, transition.ResultJson);
+            typeof(ApprovalRequest).GetProperty(nameof(ApprovalRequest.FailureCode))!.SetValue(stored, transition.FailureCode);
+        }
+
         Transitions.Add(transition);
         return Task.FromResult(true);
     }

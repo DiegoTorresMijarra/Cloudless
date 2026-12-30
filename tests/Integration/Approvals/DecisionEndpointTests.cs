@@ -12,10 +12,10 @@ namespace DeviceCloud.Integration.Tests.Approvals;
 /// <summary>Issue 0272: POST approve and reject over HTTP with PostgreSQL.</summary>
 public sealed class DecisionEndpointTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    private sealed record Users(Guid Ana, string AnaBearer, string LuisBearer, string RootBearer);
+    internal sealed record Users(Guid Ana, string AnaBearer, string LuisBearer, string RootBearer);
 
     // "luis" is the admin who manages "ana".
-    private static async Task<Users> SeedAsync(ApprovalApiHost api)
+    internal static async Task<Users> SeedAsync(ApprovalApiHost api)
     {
         await SeedUserAsync(api.Host, "root", GlobalRole.Superadmin);
         var luis = await SeedUserAsync(api.Host, "luis", GlobalRole.Admin);

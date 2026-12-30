@@ -78,9 +78,10 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
 
     public OidcTestHost Host { get; }
     public ApprovalProbe Probe { get; }
+    public string ConnectionString => _connectionString;
 
     public static async Task<ApprovalApiHost> StartAsync(IdentityDatabaseFixture fixture, bool executor = true,
-        TimeProvider? time = null)
+        TimeProvider? time = null, Action<IServiceCollection>? configure = null)
     {
         var database = $"approvals_api_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -99,6 +100,7 @@ internal sealed class ApprovalApiHost : IAsyncDisposable
                 services.AddSingleton(probe);
                 services.AddScoped<IApprovalOperation, FolderOperation>();
                 if (executor) services.AddScoped<IApprovalExecutor, ProbeExecutor>();
+                configure?.Invoke(services);
             }, clock: time);
         return new ApprovalApiHost(host, connectionString, probe);
     }

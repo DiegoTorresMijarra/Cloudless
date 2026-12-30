@@ -7,7 +7,9 @@ namespace DeviceCloud.Audit.Application;
 /// Minimal <see cref="IAuditLog"/> core (issue 0020): validates, maps and appends. Storage failures propagate from
 /// this class; the Infrastructure wrapper that the Host registers turns them into a structured log (local decision).
 /// </summary>
-public sealed class AuditLog(IAuditEntryStore store, AuditAggregationSettings? settings = null, IAuditSpaceResolver? spaces = null) : IAuditLog
+#pragma warning disable CS9113 // Skeleton.
+public sealed class AuditLog(IAuditEntryStore store, AuditAggregationSettings? settings = null, IAuditSpaceResolver? spaces = null,
+    AuditContext? context = null) : IAuditLog
 {
     public const int MaxActionLength = 128;
 

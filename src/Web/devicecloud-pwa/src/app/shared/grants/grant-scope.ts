@@ -81,6 +81,9 @@ export function checkGrantable(nodes: NodeApi, folders: readonly GrantFolder[]):
   );
 }
 
+/** The default of `Identity:ClientGrantMaxNodes`; the server may be set to another one, so it is not enforced here. */
+const MAX_GRANT_FOLDERS = 50;
+
 /** Where the server's rejection of a chosen scope is shown: a folder is marked, or a field gets the message. */
 export interface ScopeRejection {
   readonly scope: GrantScope;
@@ -91,6 +94,13 @@ export interface ScopeRejection {
 /** The errors of identity.md section 15.2 step 3 that are about the choice; null for any other one. */
 export function scopeRejection(error: ApiError, scope: GrantScope): ScopeRejection | null {
   const rejection = { scope, foldersError: null, actionsError: null };
+  // The server answers a grant over its limit with `invalid_scope` and no Node.
+  const chosen = sendableFolderIds(scope).length;
+  if (error.code === 'invalid_scope' && !error.nodeId && chosen > MAX_GRANT_FOLDERS)
+    return {
+      ...rejection,
+      foldersError: $localize`Has elegido demasiadas carpetas (${chosen}:count:). Quita algunas: el máximo habitual es ${MAX_GRANT_FOLDERS}:max:.`,
+    };
   switch (error.code) {
     case 'grant_scope_required':
       return { ...rejection, foldersError: describeError(error).text };

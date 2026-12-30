@@ -139,6 +139,55 @@ describe('Aprobaciones (issue 0292)', () => {
       expect(rows().length).toBe(1);
       expect(rows()[0]).toContain('luis');
     });
+
+    const button = (label: string) => [...harness.routeNativeElement!.querySelectorAll('button')].find((b) => b.textContent!.trim() === label);
+    const press = async (label: string) => {
+      expect(button(label), label).toBeDefined();
+      button(label)!.click();
+      await tick();
+    };
+    async function twoPages() {
+      await open('/approvals');
+      await flush(request(), { items: [item('a', 'pending')], nextCursor: 'c1' });
+      await press('Cargar más');
+    }
+
+    it('keeps the list when «Cargar más» fails, and retries the same page', async () => {
+      await twoPages();
+      await flush(request(), ...problem(500, 'internal'));
+      expect(rows().length).toBe(1);
+      expect(button('Cargar más')).toBeUndefined();
+
+      await press('Reintentar');
+      const again = request();
+      expect(again.request.params.get('cursor')).toBe('c1');
+      await flush(again, { items: [item('b', 'succeeded')], nextCursor: null });
+      expect(rows().length).toBe(2);
+      expect(button('Reintentar')).toBeUndefined();
+    });
+
+    it('starts over on invalid_cursor', async () => {
+      await twoPages();
+      await flush(request(), ...problem(400, 'invalid_cursor'));
+      const fresh = request();
+      expect(fresh.request.params.get('cursor')).toBeNull();
+      await flush(fresh, { items: [item('z', 'pending')], nextCursor: null });
+      expect(rows().length).toBe(1);
+      expect(rows()[0]).toContain('resumen z');
+    });
+
+    it('does not cut what was loaded when the tab comes back', async () => {
+      await twoPages();
+      await flush(request(), { items: [item('b', 'succeeded')], nextCursor: 'c2' });
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tick();
+      await flush(request(), { items: [item('n', 'pending'), item('a', 'rejected')], nextCursor: 'c0' });
+
+      expect(rows().map((r) => /resumen (\w)/.exec(r)![1])).toEqual(['n', 'a', 'b']);
+      await press('Cargar más');
+      expect(request().request.params.get('cursor')).toBe('c2');
+    });
   });
 
   describe('detail', () => {
@@ -471,6 +520,158 @@ describe('Aprobaciones (issue 0292)', () => {
       await vi.advanceTimersByTimeAsync(120_000);
       backend.expectNone(`${LIST}/a1`);
       vi.restoreAllMocks();
+    });
+  });
+
+
+  describe('what is approved is never cut (mid-epic review)', () => {
+    const long = (mark: string) => `${mark} ${'x'.repeat(30_000)} fin-${mark}`;
+    const view = {
+      targets: [{ role: 'target', kind: 'folder', name: long('nombre'), path: long('ruta') }],
+      details: [{ label: 'Motivo', value: long('detalle') }],
+      warnings: [long('aviso')],
+      content: { preview: long('fragmento'), previewTruncated: false },
+      extra: long('resto'),
+    };
+    const shown = async () => {
+      await open('/approvals/a1');
+      await show({ view, summary: long('resumen'), aiText: [{ label: 'nota', value: long('ia') }] });
+    };
+
+    it('shows every text whole', async () => {
+      await shown();
+      for (const mark of ['nombre', 'ruta', 'detalle', 'aviso', 'fragmento', 'resto', 'resumen', 'ia']) {
+        expect(text(), mark).toContain(`fin-${mark}`);
+      }
+    });
+
+    it('puts long texts in scrollable blocks that the keyboard reaches, each with a name', async () => {
+      await shown();
+      const blocks = [...document.querySelectorAll<HTMLElement>('[data-testid="long-text"]')];
+      expect(blocks.length).toBeGreaterThanOrEqual(7);
+      for (const block of blocks) {
+        expect(block.getAttribute('tabindex')).toBe('0');
+        expect(block.getAttribute('role')).toBe('group');
+        expect((block.getAttribute('aria-label') ?? '').trim()).not.toBe('');
+        expect(block.className).toContain('overflow-y-auto');
+      }
+    });
+
+    it('leaves short texts out of the tab order', async () => {
+      await open('/approvals/a1');
+      await show({ view: { details: [{ label: 'Motivo', value: 'corto' }] } });
+      expect(text()).toContain('corto');
+      expect(document.querySelector('[data-testid="long-text"]')).toBeNull();
+    });
+  });
+
+  it('quotes foreign names so that they cannot close the quotes (mid-epic review)', async () => {
+    await open('/approvals/a1');
+    await show({
+      status: 'rejected',
+      rejectedBySuperadmin: true,
+      decidedBy: { userName: 'x', displayName: 'Eva» y «Ana', isSuperadmin: true },
+      decidedAt: '2026-11-01T10:00:00Z',
+      view: { targets: [{ name: 'a» «b' }], principal: { type: 'user', name: 'c» «d', exists: true } },
+    });
+    expect(text()).toContain('«a› ‹b»');
+    expect(text()).toContain('«c› ‹d»');
+    expect(text()).toContain('«Eva› y ‹Ana»');
+  });
+
+
+  describe('focus and description of a decision (mid-epic review)', () => {
+    const focused = () => document.activeElement?.getAttribute('data-testid');
+
+    it.each(['approve', 'reject'])('gives the focus back to «%s» when the question is cancelled', async (button) => {
+      await open('/approvals/a1');
+      await show();
+      byId(button)!.focus();
+      await click(button);
+      await click('cancel-decision');
+      expect(focused()).toBe(button);
+    });
+
+    it('moves the focus to the result once decided', async () => {
+      await open('/approvals/a1');
+      await show();
+      await flush(await approve(), { status: 'executed' });
+      await show({ status: 'executed', canDecide: false, canReject: false });
+      expect(focused()).toBe('result');
+    });
+
+    it('moves the focus to the panel of the secret', async () => {
+      await open('/approvals/a1');
+      await show({ operation: 'identity.issue_token' });
+      await flush(await approve(), { status: 'executed', shownOnce: { secret: 's3cr3t' } });
+      await show({ operation: 'identity.issue_token', status: 'executed', canDecide: false, canReject: false });
+      expect(focused()).toBe('shown-once');
+    });
+
+    it('moves the focus to the notice when the decision was not taken', async () => {
+      await open('/approvals/a1');
+      await show();
+      await flush(await approve(), ...problem(409, 'approval_version_mismatch'));
+      await show();
+      expect(focused()).toBe('notice');
+    });
+
+    it('describes the question with what is approved', async () => {
+      await open('/approvals/a1');
+      await show();
+      await click('approve');
+      const dialog = document.querySelector('[role="alertdialog"]')!;
+      const described = document.getElementById(dialog.getAttribute('aria-describedby') ?? '-');
+      expect(described?.textContent).toContain('Enviar a la papelera la carpeta «Fotos»');
+    });
+  });
+
+
+describe('failed executions (issue 0292)', () => {
+  it('sends to check the Tokens when issuing one failed without knowing what was done', async () => {
+    await open('/approvals/a1', 'user');
+    flush(getDetail(), detail({ operation: 'identity.issue_token', status: 'failed', failureCode: 'timeout' }));
+    await tick();
+
+    expect(text()).toContain('No se sabe si llegó a hacerse algo');
+    expect(byId('check-tokens')?.getAttribute('href')).toBe('/tokens');
+  });
+
+  it('says that the request is still pending after a 503, not that the connection was lost', async () => {
+    await open('/approvals/a1', 'user');
+    flush(getDetail(), detail());
+    await tick();
+
+    await click('approve');
+    flush(await approve(), {}, { status: 503, statusText: 'Service Unavailable' });
+    await tick();
+    flush(getDetail(), detail());
+    await tick();
+
+    expect(text()).toContain('La solicitud sigue pendiente. Inténtalo de nuevo en un momento.');
+    expect(text()).not.toContain('Se perdió la conexión');
+  });
+});
+
+
+  describe('unexpected reauthentication_required (issue 0306)', () => {
+    it('rereads the request and explains, without asking again', async () => {
+      await open('/approvals/a1');
+      await show();
+      await flush(await approve(), ...problem(403, 'reauthentication_required'));
+      expect(byId('confirm-approve')).toBeNull();
+      await flush(getDetail(), detail({ requiresReauthentication: true }));
+      expect(byId('notice')!.textContent).toContain('pide tu contraseña');
+    });
+  });
+
+
+  describe('what came of it (issue 0292)', () => {
+    it('links to the interrupted request that was the same and shows the final name', async () => {
+      await open('/approvals/a1');
+      await show({ similarInterrupted: { id: 'a0', at: '2026-11-01T09:00:00Z' }, status: 'succeeded', result: { nodeId: 'n-1', finalName: 'informe (2).txt\u202e' } });
+      expect(byId<HTMLAnchorElement>('similar-link')!.getAttribute('href')).toBe('/approvals/a0');
+      expect(byId('final-name')!.textContent!.trim()).toBe('Nombre final: informe (2).txt');
     });
   });
 

@@ -78,6 +78,23 @@ describe('ConnectionsPage (/account/connections, issue 0294)', () => {
   };
   const fail = (status: number, code: string) => [{ code }, { status, statusText: 'x' }] as const;
 
+  it('shows the clientId only when two clients share name and domain', async () => {
+    const twin = (grantId: string, clientId: string) => connection({ grantId, client: { clientId, displayName: 'gemelo', redirectHost: '127.0.0.1' } });
+    await flushList(twin('g-1', 'c-uno'), twin('g-2', 'c-dos'), connection({ grantId: 'g-3', client: { clientId: 'c-solo', displayName: 'otro', redirectHost: '127.0.0.1' } }));
+    expect(text(rows()[0])).toContain('c-uno');
+    expect(text(rows()[1])).toContain('c-dos');
+    expect(text(rows()[2])).not.toContain('c-solo');
+  });
+
+  it('offers «Reintentar» when the list cannot be loaded', async () => {
+    backend.expectOne(URL).flush(...fail(500, 'internal_error'));
+    await settle(harness.fixture);
+    await click('connections-retry');
+    await flushList(connection());
+    expect(rows()).toHaveLength(1);
+    expect(byId('connections-retry')).toHaveLength(0);
+  });
+
   it('lists each connection with its folders, actions, last use and active Sessions', async () => {
     await flushList(connection({ client: { clientId: 'c-1', displayName: 'cli\u202e-ia', redirectHost: '127.0.0.1' } }));
 

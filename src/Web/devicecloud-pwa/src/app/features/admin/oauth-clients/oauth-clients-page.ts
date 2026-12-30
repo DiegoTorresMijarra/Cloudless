@@ -7,7 +7,7 @@ import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { OAuthClient, OAuthClientApi, OAuthClientData } from '../../../shared/api/oauth-client-api';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { FormError } from '../../../shared/ui/form-error';
-import { untrustedText } from '../../../shared/ui/untrusted-text';
+import { quoted, untrustedText } from '../../../shared/ui/untrusted-text';
 import { ClientFieldErrors, ClientForm } from './client-form';
 
 /** `/admin/oauth-clients` (issue 0038, superadmin): registers, edits and disables third-party OAuth clients. */
@@ -207,7 +207,7 @@ export class OAuthClientsPage {
     if (this.busy()) return;
     const confirmed = await this.dialogs.confirm({
       title: $localize`Desactivar el cliente`,
-      message: $localize`«${this.name(client)}» perderá el acceso de todos los usuarios que la autorizaron. No se puede volver a activar.`,
+      message: $localize`${quoted(this.name(client))}:name: perderá el acceso de todos los usuarios que la autorizaron. No se puede volver a activar.`,
       confirmLabel: $localize`Desactivar`,
     });
     if (!confirmed) return;

@@ -6,7 +6,8 @@
  */
 export function untrustedText(value: string, maxGraphemes: number): string {
   const clean = value
-    .replace(/\p{Cf}/gu, '')
+    // The whole tag block, also the code points with no character assigned.
+    .replace(/[\p{Cf}\u{E0000}-\u{E007F}]/gu, '')
     .replace(/\s+/g, ' ')
     .replace(/\p{Cc}/gu, '')
     .trim();
@@ -20,4 +21,9 @@ export function untrustedText(value: string, maxGraphemes: number): string {
     result += segment;
   }
   return result;
+}
+
+/** Someone else's text between quotes, as `DisplayText.Quote` of the server does. */
+export function quoted(value: string, maxGraphemes = Infinity): string {
+  return `«${untrustedText(value, maxGraphemes).replaceAll('«', '‹').replaceAll('»', '›')}»`;
 }

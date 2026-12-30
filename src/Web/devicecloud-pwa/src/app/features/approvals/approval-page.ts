@@ -9,11 +9,14 @@ import { isNoResponse, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { ApprovalDetail, ApprovalsApi } from '../../shared/api/approvals-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
+import { injectFocus } from '../../shared/ui/focus';
 import { formatDateTime } from '../../shared/ui/format';
 import { FormError } from '../../shared/ui/form-error';
+import { LongText } from '../../shared/ui/long-text';
+import { quoted } from '../../shared/ui/untrusted-text';
 import { onRevisit } from '../../shared/ui/revisit';
 import { ApprovalDialog, DecisionData, DecisionResult } from './approval-dialog';
-import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind } from './approval-labels';
+import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind, UNSURE_CODES } from './approval-labels';
 import { parseView } from './approval-view';
 import { ApprovalViewSection } from './approval-view-section';
 import { ShownOncePanel } from './shown-once-panel';
@@ -33,13 +36,13 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
 @Component({
   selector: 'app-approval-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, FormError, ApprovalViewSection, ShownOncePanel],
+  imports: [RouterLink, FormError, ApprovalViewSection, ShownOncePanel, LongText],
   template: `
     <p><a i18n routerLink="/approvals">Volver a Aprobaciones</a></p>
     <h1 i18n>Solicitud</h1>
     <div role="status">
       @if (notice()) {
-        <p class="dc-warning mt-3">{{ notice() }}</p>
+        <p class="dc-warning mt-3" tabindex="-1" data-testid="notice">{{ notice() }}</p>
       }
     </div>
     <app-shown-once-panel #shownOnce [requestId]="id()" [awaiting]="awaiting()" />
@@ -52,8 +55,11 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
     }
     @if (detail(); as d) {
       <section class="dc-card mt-3">
-        <p class="break-words text-lg" data-testid="summary">{{ text(d.summary, 500) }}</p>
-        <p class="mt-2"><span class="dc-badge">{{ statusLabel() }}</span></p>
+        <app-long-text class="text-lg" data-testid="summary" i18n-label label="Resumen de la solicitud" [value]="text(d.summary)" />
+        <p class="mt-2" tabindex="-1" data-testid="result"><span class="dc-badge">{{ statusLabel() }}</span></p>
+        @if (finalName(); as name) {
+          <p i18n class="break-all" data-testid="final-name">Nombre final: {{ name }}</p>
+        }
         <p i18n class="break-words">Lo pide {{ text(d.requester.label) }} ({{ kind(d.requester.kind) }})</p>
         @if (d.requester.clientId) {
           <p i18n class="break-all">Cliente: {{ text(d.requester.clientId) }}</p>
@@ -64,6 +70,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
         <p i18n class="dc-hint">Pedida el {{ date(d.createdAt) }}. Caduca el {{ date(d.expiresAt) }}.</p>
         @if (d.similarInterrupted; as similar) {
           <p i18n class="dc-warning mt-3">Hay una petición igual que empezó el {{ date(similar.at) }} y no se sabe si llegó a completarse; revisa el resultado antes de aprobar otra vez</p>
+          <p><a i18n class="dc-touch" data-testid="similar-link" [routerLink]="['/approvals', similar.id]">Ver la otra solicitud</a></p>
         }
         <app-approval-view [view]="d.view" />
         @if (aiText(); as ai) {
@@ -72,17 +79,20 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
             @if (ai.entries; as entries) {
               <dl>
                 @for (entry of entries; track $index) {
-                  <dt class="font-semibold">{{ text(entry.label, 100) }}</dt>
-                  <dd class="break-words">{{ text(entry.value, 2000) }}</dd>
+                  <dt class="font-semibold">{{ text(entry.label) }}</dt>
+                  <dd><app-long-text [label]="text(entry.label)" [value]="text(entry.value)" /></dd>
                 }
               </dl>
             } @else {
-              <p class="break-all font-mono text-sm">{{ text(ai.raw, 20000) }}</p>
+              <app-long-text class="font-mono text-sm" i18n-label label="Texto proporcionado por la IA" [value]="text(ai.raw)" />
             }
           </div>
         }
         @if (outcome(); as message) {
           <p class="dc-warning mt-4">{{ message }}</p>
+        }
+        @if (checkTokens()) {
+          <p class="mt-2"><a i18n routerLink="/tokens" data-testid="check-tokens">Revisar Tokens</a></p>
         }
         @if (d.status === 'executing') {
           <p i18n class="dc-warning mt-4">En curso: puede tardar. Esta pantalla se actualiza sola.</p>
@@ -106,7 +116,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
         @if (d.rejectedBySuperadmin) {
           <p class="dc-warning mt-4" data-testid="rejected-by">
             @if (rejecter(); as name) {
-              <ng-container i18n>Rechazada por el superadmin «{{ name }}» el {{ date(d.decidedAt ?? '') }}</ng-container>
+              <ng-container i18n>Rechazada por el superadmin {{ name }} el {{ date(d.decidedAt ?? '') }}</ng-container>
             } @else {
               <ng-container i18n>Rechazada por el superadmin</ng-container>
             }
@@ -134,6 +144,7 @@ export class ApprovalPage {
   private readonly counter = inject(ApprovalCounter);
   private readonly dialogs = inject(AppDialogs);
   private readonly panel = viewChild.required(ShownOncePanel);
+  private readonly focus = injectFocus();
 
   protected readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('id') ?? '')), { requireSync: true });
   protected readonly detail = signal<ApprovalDetail | null>(null);
@@ -171,7 +182,8 @@ export class ApprovalPage {
   });
   protected readonly rejecter = computed(() => {
     const by = this.detail()?.decidedBy;
-    return by ? clean(by.displayName || by.userName, 100) : '';
+    const name = by ? clean(by.displayName || by.userName, Infinity) : '';
+    return name ? quoted(name) : '';
   });
   protected readonly maySecret = computed(() => MAY_RETURN_SECRET.has(this.detail()?.operation ?? ''));
   /** Done (or maybe done) with a secret that is not on screen: whose it was, to say what to do. */
@@ -198,7 +210,18 @@ export class ApprovalPage {
     if (d.status === 'interrupted') return INTERRUPTED_TEXT;
     return d.status === 'failed' ? failureText(d.failureCode) : null;
   });
-  protected readonly text = clean;
+  /** A Token may have been issued, although nobody got its secret. */
+  protected readonly checkTokens = computed(() => {
+    const d = this.detail();
+    return d?.status === 'failed' && d.operation === 'identity.issue_token' && UNSURE_CODES.includes(d.failureCode ?? '');
+  });
+  /** What is approved is shown whole, however long. */
+  /** The only part of a result that is shown: the name the operation ended up giving. */
+  protected readonly finalName = computed(() => {
+    const name = (this.detail()?.result as { finalName?: unknown } | null | undefined)?.finalName;
+    return typeof name === 'string' ? this.text(name) : '';
+  });
+  protected readonly text = (value: string | null | undefined) => clean(value, Infinity);
   protected readonly kind = requesterKind;
   protected readonly date = formatDateTime;
 
@@ -244,7 +267,7 @@ export class ApprovalPage {
       this.undecided,
       (d) => ({
         title: $localize`¿Aprobar esta solicitud?`,
-        message: clean(d.summary, 500),
+        message: clean(d.summary, Infinity),
         confirmLabel: $localize`Aprobar`,
         confirmId: 'confirm-approve',
         cancelLabel: $localize`Cancelar`,
@@ -271,7 +294,7 @@ export class ApprovalPage {
       (d) => ({
         title: $localize`¿Rechazar esta solicitud?`,
         message: d.canDecide
-          ? clean(d.summary, 500)
+          ? clean(d.summary, Infinity)
           : $localize`Rechazar no ejecuta nada. El dueño verá que el superadmin rechazó su solicitud.`,
         confirmLabel: $localize`Rechazar`,
         confirmId: 'confirm-reject',
@@ -308,6 +331,7 @@ export class ApprovalPage {
           ? { ...data, password: { targetId: painted.id, stillValid, initialError, send: (proof) => send(painted, current, proof) } }
           : data,
         labelledBy: 'approval-dialog-title',
+        describedBy: 'approval-dialog-message',
         role: 'alertdialog',
       });
       this.asking = false;
@@ -321,6 +345,8 @@ export class ApprovalPage {
         // Cancelled, locked out, or expired while the question was open: what was asked about is no longer decided.
         if (typeof answer === 'object') this.notice.set(answer.notice);
         this.busy.set(false);
+        // The CDK cannot give it back to the opener: it was disabled when the dialog closed.
+        this.focus(`[data-testid="${data.confirmId === 'confirm-approve' ? 'approve' : 'reject'}"]`);
         return;
       }
       try {
@@ -329,18 +355,28 @@ export class ApprovalPage {
         if (!current()) return;
         const apiError = toApiError(error);
         // The request did not change: ask for the password again. The proof used is gone.
-        if ((apiError.code === 'reauthentication_invalid' || apiError.code === 'reauthentication_required') && stillValid()) {
+        const passwordRefused = apiError.code === 'reauthentication_invalid' || apiError.code === 'reauthentication_required';
+        if (passwordRefused && asksPassword(painted) && stillValid()) {
           initialError = describeError(apiError).text;
           continue;
         }
-        this.notice.set(decisionError(error));
+        // Asked for a password the painted request did not require: asking again would loop, so it is read again.
+        this.notice.set(
+          apiError.code === 'reauthentication_required'
+            ? $localize`Ahora el servidor pide tu contraseña para aprobar esto. Revisa la solicitud y vuelve a pulsar «Aprobar».`
+            : decisionError(error),
+        );
       }
       break;
     }
     if (!current()) return;
     this.counter.refresh();
     await this.load();
-    if (current()) this.busy.set(false);
+    if (!current()) return;
+    this.busy.set(false);
+    // To what came of it; focusing also scrolls it into view.
+    const outcome = this.panel().shown() ? 'shown-once' : this.notice() ? 'notice' : 'result';
+    this.focus(`[data-testid="${outcome}"]`);
   }
 
   /** The owner opening a rejection of the superadmin marks it as seen; if it fails, the next visit tries again. */
@@ -454,6 +490,8 @@ function decisionError(error: unknown): string {
       return $localize`Ya se decidió en otro sitio`;
   }
   const status = apiError.status;
+  // The server answered: nothing was decided.
+  if (status === 503) return $localize`La solicitud sigue pendiente. Inténtalo de nuevo en un momento.`;
   if (status === 0 || status >= 500 || isNoResponse(status, (error as { error?: unknown }).error)) {
     return $localize`Se perdió la conexión al decidir. Este es el estado actual de la solicitud.`;
   }

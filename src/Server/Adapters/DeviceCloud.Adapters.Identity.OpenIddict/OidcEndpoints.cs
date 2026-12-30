@@ -73,12 +73,16 @@ internal static class OidcEndpoints
         }
 
         var applicationId = await applications.GetIdAsync(application, http.RequestAborted);
-        if (thirdParty && await RequireConsentAsync(http, request, subject, applicationId!, authorizations, tokens, clock, tickets) is { } pending)
-            return pending;
-
-        // The Session of a third party carries the grant it lives under; without a live one it is never accepted (identity.md 15).
-        if (thirdParty && await grants.FindLiveGrantAsync(subject.UserId, new ClientId(request.ClientId!), http.RequestAborted) is { } grant)
-            subject = subject with { GrantId = grant.Id.Value };
+        if (thirdParty)
+        {
+            // The Session of a third party carries the grant it lives under: without a live one that covers the request no code is
+            // issued, whatever the answer or the remembered approval says (identity.md 15.2).
+            var grant = await grants.FindLiveGrantAsync(subject.UserId, new ClientId(request.ClientId!), http.RequestAborted);
+            var covered = grant is not null && !request.GetScopes().Except(grant.GrantedScopes).Any();
+            if (await RequireConsentAsync(http, request, subject, covered, applicationId!, authorizations, tokens, clock, tickets) is { } pending)
+                return pending;
+            subject = subject with { GrantId = grant!.Id.Value };
+        }
 
         var descriptor = new OpenIddictAuthorizationDescriptor
         {
@@ -104,10 +108,11 @@ internal static class OidcEndpoints
     /// <c>null</c> when the user consents to exactly this request: either now (the answer of <c>POST /api/auth/consent</c> comes in
     /// <c>dc_consent</c> and is bound to the user and to the rest of the query string: client, redirect_uri, scopes, PKCE and state)
     /// or before, which only counts for an https redirect_uri (any local program can listen on loopback, RFC 8252 8.6) and while a
-    /// Session of the client that covers the scopes has a usable token. Otherwise, what the client or the browser must get.
+    /// Session of the client that covers the scopes has a usable token. Both need <paramref name="covered"/>: a live grant that holds
+    /// the requested scopes. Otherwise, what the client or the browser must get.
     /// </summary>
     private static async Task<IResult?> RequireConsentAsync(HttpContext http, OpenIddictRequest request, SessionSubject subject,
-        string applicationId, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, TimeProvider clock,
+        bool covered, string applicationId, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, TimeProvider clock,
         IConsentTickets tickets)
     {
         if (string.IsNullOrEmpty(request.RedirectUri))
@@ -120,10 +125,15 @@ internal static class OidcEndpoints
 
         var decision = answer is null ? null : tickets.ReadDecision(Uri.UnescapeDataString(answer));
         if (decision is not null && decision.UserId == subject.UserId && decision.QueryHash == ConsentDecision.HashOf(query))
-            return decision.Approved ? null : Error(Errors.AccessDenied, "The user denied the request.");
+        {
+            if (!decision.Approved)
+                return Error(Errors.AccessDenied, "The user denied the request.");
+            if (covered)
+                return null;
+        }
 
         var scopes = request.GetScopes();
-        if (!request.HasPromptValue(PromptValues.Consent) && ThirdPartyClients.IsHttps(request.RedirectUri))
+        if (covered && !request.HasPromptValue(PromptValues.Consent) && ThirdPartyClients.IsHttps(request.RedirectUri))
         {
             // Materialized first: the connection cannot read the tokens while it is still reading the entries.
             var live = new List<string>();

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
+using Npgsql;
 using Xunit;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
@@ -87,5 +89,73 @@ public sealed partial class OAuthClientFlowTests
         Assert.Equal("access_denied", Query(callback, "error"));
         Assert.Single(await AuditAsync(host), a => a.Action == "identity.consent.denied" && a.Outcome == "Denied");
         await AssertInvalidAsync(await ScopedConsentAsync(browser, requestId, new[] { foreign }, ["read"]), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Two_consents_at_once_leave_a_single_grant()
+    {
+        await using var host = await StartAsync();
+        var (admin, diego) = await SuperadminAsync(host);
+        var folder = Guid.NewGuid();
+        await SeedOwnedNodeAsync(host, diego, "diego", folder);
+        var clientId = await RegisterAsync(host, admin, "Asistente", [Https], ["openid", "dc.api"]);
+        var browser = await SignedInAsync(host, "diego");
+        var url = AuthorizeUrl(clientId, Https, "openid dc.api", Pkce().Challenge);
+        var first = await ConsentRequiredAsync(browser, url);
+        var second = await ConsentRequiredAsync(browser, url);
+
+        await using var holder = new NpgsqlConnection(host.ConnectionString);
+        await holder.OpenAsync();
+        var table = await ScalarAsync(holder, "SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE tablename = 'client_grants'");
+        await using var transaction = await holder.BeginTransactionAsync();
+        // Readers go on: both consents find no grant and then wait to insert theirs.
+        await ScalarAsync(holder, $"LOCK TABLE {table} IN EXCLUSIVE MODE");
+        var answers = new[]
+        {
+            ScopedConsentAsync(browser, first, new[] { folder }, ["read"]),
+            ScopedConsentAsync(browser, second, new[] { folder }, ["read", "write"]),
+        };
+        await using var monitor = new NpgsqlConnection(host.ConnectionString);
+        await monitor.OpenAsync();
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while ((long)(await ScalarAsync(monitor,
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"))! < 2)
+            Assert.True(DateTime.UtcNow < deadline, "The two consents never met at the insert.");
+        await transaction.CommitAsync();
+
+        var statuses = (await Task.WhenAll(answers)).Select(r => r.StatusCode).Order().ToArray();
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], statuses);
+        Assert.Equal(1L, await ScalarAsync(monitor, $"SELECT count(*) FROM {table}"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_client_disabled_or_a_user_deactivated_while_consenting_leaves_no_Session(bool disableClient)
+    {
+        await using var host = await StartAsync();
+        var (admin, _) = await SuperadminAsync(host);
+        var ana = await SeedUserAsync(host, "ana", DeviceCloud.Identity.Domain.GlobalRole.User);
+        var folder = Guid.NewGuid();
+        await SeedOwnedNodeAsync(host, ana, "ana", folder);
+        var clientId = await RegisterAsync(host, admin, "Asistente", [Https], ["openid", "dc.api"]);
+        var browser = await SignedInAsync(host, "ana");
+        var requestId = await ConsentRequiredAsync(browser, AuthorizeUrl(clientId, Https, "openid dc.api", Pkce().Challenge));
+        var accepted = await ScopedConsentAsync(browser, requestId, new[] { folder }, ["read"]);
+        var resume = (await JsonAsync(accepted)).GetProperty("redirectUri").GetString()!;
+
+        var cut = await SendAsync(host, HttpMethod.Post,
+            disableClient ? $"/api/admin/oauth-clients/{clientId}/disable" : $"/api/admin/users/{ana.Value}/deactivate", null, admin);
+        Assert.True(cut.IsSuccessStatusCode);
+        var response = await browser.GetAsync(resume);
+
+        Assert.True(response.Headers.Location is not { } location || !location.ToString().Contains("code=", StringComparison.Ordinal));
+        Assert.DoesNotContain(await SessionsAsync(host, clientId), s => s.Status == SessionStatus.Active);
+    }
+
+    private static async Task<object?> ScalarAsync(NpgsqlConnection connection, string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        return await command.ExecuteScalarAsync();
     }
 }

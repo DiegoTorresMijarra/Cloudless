@@ -19,25 +19,43 @@ public sealed class ConsentTests
         public ConsentRequest? ReadRequest(string? requestId) => requestId == "rid" ? Request : null;
         public string IssueDecision(ConsentDecision decision) { Decision = decision; return "tok"; }
         public ConsentDecision? ReadDecision(string? token) => token == "tok" ? Decision : null;
+        public bool Consumed;
+        public bool TryConsume(string requestId) { var first = !Consumed; Consumed = true; return first; }
+        public void Release(string requestId) => Consumed = false;
     }
 
     private readonly FakeIdentityProvider _provider = new();
     private readonly Tickets _tickets = new();
     private readonly UserId _user = new(Guid.NewGuid());
+    private readonly AuthenticatePasswordTests.FakeUsers _users = new();
+    private readonly FakeClientGrants _grants = new();
+    private readonly FakeAuditLog _audit = new();
+    private static readonly Guid Folder = ApproveClientGrantTests.Folder;
+    private static readonly ConsentScope Scope = new([Folder.ToString()], ["read"]);
+
+    private DescribeConsent Describe() => new(_provider, _tickets, _users, _grants, null!, null!);
+
+    private GrantConsent Grant() => new(_provider, _tickets,
+        new ApproveClientGrant(_grants, _users, new ApproveClientGrantTests.Validator(), new ApproveClientGrantTests.Reads(),
+            new ApproveClientGrantTests.Settings(), _audit, TimeProvider.System), _audit, TimeProvider.System);
 
     public ConsentTests()
     {
         _provider.AddThirdParty();
+        var account = User.Create(_user, UserName.Create("ana"), "Ana", GlobalRole.User, null, DateTimeOffset.UtcNow);
+        account.Activate(DateTimeOffset.UtcNow);
+        _users.User = account;
         _tickets.Request = new ConsentRequest(_user, "stamp", new ClientId("third"), "http://127.0.0.1:5000/callback", ["openid", "dc.api"], Query);
     }
 
     [Fact]
     public async Task Describes_the_pending_request()
     {
-        var description = await new DescribeConsent(_provider, _tickets).ExecuteAsync(_user, "stamp", "rid", Ct);
+        var description = await Describe().ExecuteAsync(_user, "stamp", "rid", Ct);
 
         Assert.Null(description.ErrorCode);
-        Assert.Equal(new ConsentClientView("third", "Claude Desktop", "127.0.0.1:5000"), description.Client);
+        Assert.Equal(new ConsentClientView("third", "Claude Desktop", "127.0.0.1:5000", null, description.Client!.RegisteredAt),
+            description.Client);
         Assert.Equal(["openid", "dc.api"], description.Scopes);
     }
 
@@ -46,7 +64,7 @@ public sealed class ConsentTests
     [InlineData(false)]
     public async Task The_answer_resumes_exactly_the_request_that_was_shown(bool approve)
     {
-        var result = await new GrantConsent(_provider, _tickets).ExecuteAsync(_user, "stamp", "rid", approve, Ct);
+        var result = await Grant().ExecuteAsync(_user, "stamp", "rid", approve, Scope, null, Ct);
 
         Assert.Null(result.ErrorCode);
         Assert.Equal($"/connect/authorize?{Query}&dc_consent=tok", result.RedirectUri);
@@ -65,12 +83,35 @@ public sealed class ConsentTests
         var stamp = variant == "other_stamp" ? "new" : "stamp";
         var id = variant == "other_ticket" ? "forged" : "rid";
 
-        var grant = await new GrantConsent(_provider, _tickets).ExecuteAsync(user, stamp, id, approve: true, Ct);
-        var description = await new DescribeConsent(_provider, _tickets).ExecuteAsync(user, stamp, id, Ct);
+        var grant = await Grant().ExecuteAsync(user, stamp, id, approve: true, Scope, null, Ct);
+        var description = await Describe().ExecuteAsync(user, stamp, id, Ct);
 
         Assert.Equal("consent_request_invalid", grant.ErrorCode);
         Assert.Null(grant.RedirectUri);
         Assert.Equal("consent_request_invalid", description.ErrorCode);
         Assert.Null(_tickets.Decision);
+    }
+
+    [Fact]
+    public async Task A_refused_approval_keeps_the_ticket_and_an_accepted_one_consumes_it()
+    {
+        var refused = await Grant().ExecuteAsync(_user, "stamp", "rid", true, new ConsentScope(null, null), null, Ct);
+        var accepted = await Grant().ExecuteAsync(_user, "stamp", "rid", true, Scope, null, Ct);
+        var replay = await Grant().ExecuteAsync(_user, "stamp", "rid", true, Scope, null, Ct);
+
+        Assert.Equal(("grant_scope_required", null, "consent_request_invalid"), (refused.ErrorCode, accepted.ErrorCode, replay.ErrorCode));
+        Assert.Single(_grants.Stored);
+    }
+
+    [Fact]
+    public async Task Denying_leaves_the_grant_in_force_untouched()
+    {
+        var grant = _grants.Seed(_user, new ClientId("third"), DateTimeOffset.UtcNow);
+
+        await Grant().ExecuteAsync(_user, "stamp", "rid", approve: false, Scope, null, Ct);
+
+        Assert.Equal((1, false), (grant.Version, grant.IsRevoked));
+        Assert.Same(grant, Assert.Single(_grants.Stored));
+        Assert.Equal("identity.consent.denied", Assert.Single(_audit.Records).Action);
     }
 }

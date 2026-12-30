@@ -11,7 +11,7 @@ namespace DeviceCloud.Unit.Tests.Identity;
 /// <summary>Issue 0260: validation of the scope of a consent, creation versus update of the grant.</summary>
 public sealed class ApproveClientGrantTests
 {
-    private static readonly Guid Folder = Guid.NewGuid(), Unreadable = Guid.NewGuid(), Readable = Guid.NewGuid(), Trashed = Guid.NewGuid();
+    internal static readonly Guid Folder = Guid.NewGuid(), Unreadable = Guid.NewGuid(), Readable = Guid.NewGuid(), Trashed = Guid.NewGuid();
     private static readonly ClientId Client = new("cli-1");
     private static readonly IReadOnlyList<string> Scopes = ["openid", "dc.api"];
     private readonly FakeClientGrants _grants = new();
@@ -94,7 +94,7 @@ public sealed class ApproveClientGrantTests
         Assert.Equal(live ? [1] : [], _grants.Stored.Select(g => g.Version));
     }
 
-    private sealed class Validator : ITokenScopeValidator
+    internal sealed class Validator : ITokenScopeValidator
     {
         public Task<TokenScopeValidation> ValidateAsync(CurrentPrincipal issuer, IReadOnlyCollection<Guid> scopeNodeIds, CancellationToken ct) =>
             Task.FromResult<TokenScopeValidation>(scopeNodeIds.FirstOrDefault(n => n != Folder) is var bad && bad == Guid.Empty
@@ -102,7 +102,7 @@ public sealed class ApproveClientGrantTests
                 : bad == Trashed ? new TokenScopeValidation.InvalidScope(bad) : new TokenScopeValidation.Denied(bad));
     }
 
-    private sealed class Reads : IAuthorizationService
+    internal sealed class Reads : IAuthorizationService
     {
         public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct) =>
             Task.FromResult<AuthorizationDecision>(nodeId == Unreadable
@@ -110,7 +110,7 @@ public sealed class ApproveClientGrantTests
                 : new AuthorizationDecision.Allowed(false));
     }
 
-    private sealed class Settings : IIdentitySettings
+    internal sealed class Settings : IIdentitySettings
     {
         public IdentitySettingsSnapshot Current { get; } = new();
     }

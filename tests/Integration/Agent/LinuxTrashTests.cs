@@ -27,7 +27,7 @@ public sealed class LinuxTrashTests : IDisposable
     public void Dispose()
     {
         foreach (var mounted in Enumerable.Reverse(_mounted))
-            Shell.Run("umount", mounted);
+            Shell.Unmount(mounted);
         Directory.Delete(_work, recursive: true);
     }
 

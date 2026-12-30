@@ -18,7 +18,7 @@ public sealed class LinuxMountTests : IDisposable
     public void Dispose()
     {
         foreach (var mount in Enumerable.Reverse(_mounted))
-            Shell.Run("umount", mount);
+            Shell.Unmount(mount);
         Directory.Delete(_work, recursive: true);
     }
 
@@ -130,7 +130,7 @@ public sealed class LinuxMountTests : IDisposable
 
     private void Unmount(string mount)
     {
-        Assert.Equal(0, Shell.Run("umount", mount).Code);
+        Shell.Unmount(mount);
         _mounted.Remove(mount);
     }
 }

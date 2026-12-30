@@ -28,6 +28,9 @@ public interface IApprovalOperation
     /// <summary>The code of the request over <see cref="MaxPendingPerCredential"/>.</summary>
     string? TooManyPendingCode => null;
 
+    /// <summary>Its <c>approval_target_changed</c> is hidden from the requester, as <c>HiddenFromRequester</c> says.</summary>
+    bool HidesTargetChange => false;
+
     /// <summary>Validates the request with the AI principal and describes its targets.</summary>
     Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct);
 
@@ -61,5 +64,12 @@ public abstract record ApprovalExecution
     /// <summary><see cref="ShownOnce"/> goes only to the approver: it is never stored, audited or logged.</summary>
     public sealed record Succeeded(JsonElement Public, JsonElement? ShownOnce = null) : ApprovalExecution;
 
-    public sealed record Failed(string Code, JsonElement? Details = null) : ApprovalExecution;
+    public sealed record Failed(string Code, JsonElement? Details = null) : ApprovalExecution
+    {
+        /// <summary>
+        /// The code tells the AI something it may not learn, such as whether a user exists: the public result is
+        /// <c>execution_failed</c> and the code is only for the approver.
+        /// </summary>
+        public bool HiddenFromRequester { get; init; } = Code is "principal_not_found" or "user_not_found";
+    }
 }

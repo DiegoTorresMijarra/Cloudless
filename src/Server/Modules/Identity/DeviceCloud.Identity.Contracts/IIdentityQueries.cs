@@ -39,6 +39,12 @@ public interface IIdentityQueries
     /// </summary>
     Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct);
 
+    /// <summary>
+    /// The name a person knows an AI credential by: the name of the Token or the display name of the authorized client. Also for a
+    /// revoked or expired Token, a revoked grant and a disabled client; null if it does not exist. Never a secret.
+    /// </summary>
+    Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct);
+
     /// <summary>The owner of the Device (also if it is revoked); null if the Device does not exist.</summary>
     Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct);
 

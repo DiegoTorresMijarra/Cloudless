@@ -41,6 +41,8 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
         };
     }
 
+    public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) => Task.FromResult<string?>(null);
+
     private async Task<CurrentPrincipal?> GrantPrincipalAsync(ClientGrantId id, CancellationToken ct)
     {
         if (await grants.GetAsync(id, ct) is not { IsRevoked: false } grant) return null;

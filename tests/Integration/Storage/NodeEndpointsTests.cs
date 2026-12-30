@@ -264,10 +264,10 @@ public sealed class NodeEndpointsTests(IdentityDatabaseFixture fixture) : IClass
         string secret;
         await using (var scope = host.Factory.Services.CreateAsyncScope())
         {
-            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
             var now = DateTimeOffset.UtcNow;
             await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
-                Token.Issue(TokenId.New(), new UserId(lucia), TokenKind.Ai, "lectura", generated.Prefix, generated.Hash,
+                Token.Issue(TokenId.New(), new UserId(lucia), TokenKind.ApiKey, "lectura", generated.Prefix, generated.Hash,
                     TokenScope.Create([root], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
             secret = generated.Secret;
         }

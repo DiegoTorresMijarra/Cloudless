@@ -62,8 +62,9 @@ public sealed class SuperadminRejectionTests(IdentityDatabaseFixture fixture) : 
         var ai = await IssueAsync(api, pwa, "ai", node);
         var oauth = await api.Host.MintAsync("oauth_client", zoe.Value, role: "superadmin");
 
-        foreach (var bearer in new[] { key, ai, oauth })
+        foreach (var bearer in new[] { key, oauth })
             await ProblemAsync(await api.RejectAsync(id, bearer), HttpStatusCode.Forbidden, "interactive_session_required");
+        await ProblemAsync(await api.RejectAsync(id, ai), HttpStatusCode.Unauthorized, "token_kind_not_allowed");
 
         var stored = await api.GetAsync(id);
         Assert.Equal((ApprovalStatus.Pending, 1), (stored.Status, stored.Version));

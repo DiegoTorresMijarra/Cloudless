@@ -107,11 +107,11 @@ public sealed partial class TokenFlowTests(IdentityDatabaseFixture fixture) : IC
     }
 
     // Escenario: usar el token
-    [Theory]
-    [InlineData("api_key", "dc_ak_")]
-    [InlineData("ai", "dc_ai_")]
-    public async Task A_valid_token_calls_me_as_a_Token_principal_of_its_owner_with_its_scope(string kind, string marker)
+    [Fact]
+    public async Task A_valid_token_calls_me_as_a_Token_principal_of_its_owner_with_its_scope()
     {
+        const string kind = "api_key";
+        const string marker = "dc_ak_";
         await using var host = await StartAsync();
         await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var issued = await JsonAsync(await IssueAsync(host, await LoginAsync(host, "diego"), kind));
@@ -262,7 +262,7 @@ public sealed partial class TokenFlowTests(IdentityDatabaseFixture fixture) : IC
     {
         await using var host = await StartAsync();
         var root = await SeedUserAsync(host, "root", GlobalRole.Superadmin);
-        var secret = await SeedTokenAsync(host, root, TokenKind.Ai, DateTimeOffset.UtcNow, TimeSpan.FromDays(30));
+        var secret = await SeedTokenAsync(host, root, TokenKind.ApiKey, DateTimeOffset.UtcNow, TimeSpan.FromDays(30));
 
         var response = await SendAsync(host, HttpMethod.Post, "/api/admin/users", new { userName = "nuevo", displayName = "Nuevo", role = "user" }, secret);
 

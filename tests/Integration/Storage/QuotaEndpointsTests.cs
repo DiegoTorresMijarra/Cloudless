@@ -302,7 +302,7 @@ public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         var folder = (await JsonAsync(await SendAsync(host, HttpMethod.Post, $"/api/nodes/{casaRoot}/folders", new { name = "Fotos" }, session))).GetProperty("id").GetGuid();
         await AddUsageAsync(host, lucia.Value, 700);
         var created = await JsonAsync(await SendAsync(host, HttpMethod.Post, "/api/tokens",
-            new { name = "ai", kind = "ai", scopeNodeIds = new[] { scope == "folder" ? folder : casaRoot }, scopeActions = new[] { action }, expiresAt = DateTimeOffset.UtcNow.AddDays(30) }, session));
+            new { name = "ai", kind = "api_key", scopeNodeIds = new[] { scope == "folder" ? folder : casaRoot }, scopeActions = new[] { action }, expiresAt = DateTimeOffset.UtcNow.AddDays(30) }, session));
 
         var response = await SendAsync(host, HttpMethod.Get, "/api/me/storage", null, created.GetProperty("token").GetString());
 

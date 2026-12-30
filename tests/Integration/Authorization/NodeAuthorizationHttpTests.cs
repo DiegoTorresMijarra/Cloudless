@@ -95,10 +95,10 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
     private static async Task<string> SeedTokenAsync(OidcTestHost host, Guid owner, Guid[] nodeIds, string[] actions)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
-        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
         var now = DateTimeOffset.UtcNow;
         await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
-            Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.Ai, "fixture", generated.Prefix, generated.Hash,
+            Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.ApiKey, "fixture", generated.Prefix, generated.Hash,
                 TokenScope.Create(nodeIds, actions), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
         return generated.Secret;
     }

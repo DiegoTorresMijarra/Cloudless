@@ -263,9 +263,9 @@ public sealed class ReauthenticationFlowTests(IdentityDatabaseFixture fixture) :
         string secret;
         await using (var scope = s.Host.Factory.Services.CreateAsyncScope())
         {
-            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
             await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(Token.Issue(TokenId.New(), new UserId(s.UserId),
-                TokenKind.Ai, "ia", generated.Prefix, generated.Hash, DeviceCloud.Identity.Domain.TokenScope.Create([Guid.NewGuid()], ["read"]),
+                TokenKind.ApiKey, "ia", generated.Prefix, generated.Hash, DeviceCloud.Identity.Domain.TokenScope.Create([Guid.NewGuid()], ["read"]),
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1), TimeSpan.FromDays(365)), CancellationToken.None);
             secret = generated.Secret;
         }

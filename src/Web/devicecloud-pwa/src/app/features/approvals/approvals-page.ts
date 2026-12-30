@@ -9,7 +9,7 @@ import { ApprovalListItem, ApprovalScope, ApprovalStatus, ApprovalsApi } from '.
 import { formatDateTime } from '../../shared/ui/format';
 import { FormError } from '../../shared/ui/form-error';
 import { onRevisit } from '../../shared/ui/revisit';
-import { STATUS_LABELS, clean } from './approval-labels';
+import { STATUS_LABELS, clean, requesterKind } from './approval-labels';
 
 /** `/approvals` (issue 0292): the own requests, pending ones first; the superadmin can also see all of them. */
 @Component({
@@ -46,7 +46,7 @@ import { STATUS_LABELS, clean } from './approval-labels';
             @if (item.rejectedBySuperadmin) {
               <span i18n class="dc-badge ms-2">Rechazada por el superadmin</span>
             }
-            <span i18n class="ms-2 break-words">Lo pide {{ text(item.requester.label) }} ({{ text(item.requester.kind, 40) }})</span>
+            <span i18n class="ms-2 break-words">Lo pide {{ text(item.requester.label) }} ({{ kind(item.requester.kind) }})</span>
           </p>
           @if (scope() === 'all' && item.owner) {
             <p i18n class="break-words">Dueño: {{ text(item.owner.userName) }}</p>
@@ -83,6 +83,7 @@ export class ApprovalsPage {
   protected readonly error = signal<UserMessage | null>(null);
   protected readonly ordered = computed(() => [...this.items()].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending')));
   protected readonly text = clean;
+  protected readonly kind = requesterKind;
   protected readonly date = formatDateTime;
 
   constructor() {

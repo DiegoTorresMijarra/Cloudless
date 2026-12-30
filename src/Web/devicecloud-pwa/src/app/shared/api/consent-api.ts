@@ -12,7 +12,7 @@ export interface ConsentRequest {
     readonly clientId: string;
     readonly displayName: string;
     readonly redirectHost: string;
-    readonly registeredBy: { readonly userName: string; readonly displayName: string };
+    readonly registeredBy?: { readonly userName: string; readonly displayName: string };
     readonly registeredAt: string;
   };
   readonly scopes: readonly string[];

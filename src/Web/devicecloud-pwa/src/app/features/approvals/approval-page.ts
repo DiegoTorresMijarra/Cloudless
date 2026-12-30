@@ -12,7 +12,7 @@ import { formatDateTime } from '../../shared/ui/format';
 import { FormError } from '../../shared/ui/form-error';
 import { onRevisit } from '../../shared/ui/revisit';
 import { ApprovalDialog, DecisionData, DecisionResult } from './approval-dialog';
-import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck } from './approval-labels';
+import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind } from './approval-labels';
 import { parseView } from './approval-view';
 import { ApprovalViewSection } from './approval-view-section';
 import { ShownOncePanel } from './shown-once-panel';
@@ -48,7 +48,7 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
       <section class="dc-card mt-3">
         <p class="break-words text-lg" data-testid="summary">{{ text(d.summary, 500) }}</p>
         <p class="mt-2"><span class="dc-badge">{{ statusLabel() }}</span></p>
-        <p i18n class="break-words">Lo pide {{ text(d.requester.label) }} ({{ text(d.requester.kind, 40) }})</p>
+        <p i18n class="break-words">Lo pide {{ text(d.requester.label) }} ({{ kind(d.requester.kind) }})</p>
         @if (d.requester.clientId) {
           <p i18n class="break-all">Cliente: {{ text(d.requester.clientId) }}</p>
         }
@@ -57,7 +57,7 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
         }
         <p i18n class="dc-hint">Pedida el {{ date(d.createdAt) }}. Caduca el {{ date(d.expiresAt) }}.</p>
         @if (d.similarInterrupted; as similar) {
-          <p i18n class="dc-warning mt-3">Una solicitud igual quedó interrumpida el {{ date(similar.at) }}; comprueba si ya se hizo antes de aprobar</p>
+          <p i18n class="dc-warning mt-3">Hay una petición igual que empezó el {{ date(similar.at) }} y no se sabe si llegó a completarse; revisa el resultado antes de aprobar otra vez</p>
         }
         <app-approval-view [view]="d.view" />
         @if (d.aiText?.length) {
@@ -150,6 +150,7 @@ export class ApprovalPage {
     return d.status === 'failed' ? failureText(d.failureCode) : null;
   });
   protected readonly text = clean;
+  protected readonly kind = requesterKind;
   protected readonly date = formatDateTime;
 
   constructor() {

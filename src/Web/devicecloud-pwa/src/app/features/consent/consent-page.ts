@@ -7,15 +7,7 @@ import { ApiError, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { ConsentApi, ConsentRequest } from '../../shared/api/consent-api';
 import { NodeApi } from '../../shared/api/node-api';
-import {
-  EMPTY_SCOPE,
-  GrantFolder,
-  GrantScope,
-  checkGrantable,
-  scopeOfGrant,
-  scopeRejection,
-  sendableFolderIds,
-} from '../../shared/grants/grant-scope';
+import { EMPTY_SCOPE, GRANT_ACTION_GROUPS, GrantFolder, GrantScope, checkGrantable, scopeOfGrant, scopeRejection, sendableFolderIds } from '../../shared/grants/grant-scope';
 import { ScopeEditor } from '../../shared/grants/scope-editor';
 import { AuthLayout } from '../../shared/ui/auth-layout';
 import { FormError } from '../../shared/ui/form-error';
@@ -35,7 +27,7 @@ const SIGN_IN_KEY = 'dc.consent.signin';
 const NAME_GRAPHEMES = 64;
 const DATE = new Intl.DateTimeFormat('es', { dateStyle: 'long' });
 
-const INVALID_REQUEST = $localize`Esta solicitud de acceso no es válida o ha caducado. Vuelve a la aplicación que pedía acceso y empieza de nuevo.`;
+const INVALID_REQUEST = $localize`Esta solicitud de acceso no es válida, ha caducado o ya se ha respondido. Vuelve a la aplicación que pedía acceso y empieza de nuevo.`;
 const LOGIN_EXPIRED = $localize`Tu inicio de sesión ha caducado: vuelve a la aplicación que pedía acceso y empieza de nuevo.`;
 const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no válida y no se ha abierto.`;
 
@@ -75,7 +67,11 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
           </dd>
         </dl>
         <p class="dc-hint mt-2 break-all" data-testid="consent-registered-by">
-          <ng-container i18n>Registrado por {{ view.registeredBy }} el {{ view.registeredAt }}</ng-container>
+          @if (view.registeredBy) {
+            <ng-container i18n>Registrado por {{ view.registeredBy }} el {{ view.registeredAt }}</ng-container>
+          } @else {
+            <ng-container i18n>Registrado el {{ view.registeredAt }}</ng-container>
+          }
         </p>
 
         <h2 i18n class="mt-5 text-base" id="consent-scopes-title">Si la autorizas, podrá</h2>
@@ -105,6 +101,27 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
           @case ('checking') {
             <p i18n role="status" class="mt-4">Comprobando tu Sesión…</p>
           }
+        }
+
+        @if (currentGrant(); as grant) {
+          <section class="dc-card mt-5" data-testid="consent-current-grant" aria-labelledby="consent-current-grant-title">
+            <h2 i18n class="text-base" id="consent-current-grant-title">Concesión vigente</h2>
+            <ul class="mt-2 list-disc pl-5">
+              @for (folder of grant.folders; track folder.id) {
+                <li class="break-all">
+                  @if (folder.path === null) {
+                    <span i18n>Ya no existe</span>
+                  } @else {
+                    {{ folder.path }}
+                  }
+                </li>
+              }
+            </ul>
+            <p class="mt-2">{{ grant.actions }}</p>
+            @if (grant.requireApproval) {
+              <p i18n class="mt-2">Las acciones destructivas exigen tu aprobación en Device Cloud.</p>
+            }
+          </section>
         }
 
         @if (session() !== 'other') {
@@ -172,7 +189,7 @@ export class ConsentPage {
     const registeredAt = new Date(request.client.registeredAt);
     return {
       userName: untrustedText(request.user.userName, NAME_GRAPHEMES),
-      registeredBy: untrustedText(by.displayName || by.userName, NAME_GRAPHEMES),
+      registeredBy: by ? untrustedText(by.displayName || by.userName, NAME_GRAPHEMES) : '',
       registeredAt: Number.isNaN(registeredAt.getTime()) ? '' : DATE.format(registeredAt),
       name: untrustedText(request.client.displayName, NAME_GRAPHEMES),
       clientId: request.client.clientId,
@@ -189,6 +206,22 @@ export class ConsentPage {
   protected readonly previous = computed(() => {
     const grant = this.request()?.existingGrant;
     return grant ? scopeOfGrant(grant) : null;
+  });
+  /** Set after a `412`: the grant that changed under the person is shown next to what they chose. */
+  private readonly stale = signal(false);
+  protected readonly currentGrant = computed(() => {
+    const grant = this.previous();
+    if (!this.stale() || !grant) return null;
+    return {
+      folders: grant.folders.map((folder) => ({
+        id: folder.id,
+        path: folder.path === null ? null : untrustedText(folder.path, 200),
+      })),
+      actions: GRANT_ACTION_GROUPS.filter((group) => group.actions.every((action) => grant.actions.includes(action)))
+        .map((group) => group.label)
+        .join(', '),
+      requireApproval: grant.requireApproval,
+    };
   });
   protected readonly foldersError = signal<string | null>(null);
   protected readonly actionsError = signal<string | null>(null);
@@ -304,6 +337,7 @@ export class ConsentPage {
   private async rejected(error: ApiError): Promise<void> {
     if (error.code === 'grant_version_mismatch') {
       await this.load();
+      this.stale.set(true);
       this.error.set(describeError(error));
       return;
     }

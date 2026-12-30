@@ -31,6 +31,8 @@ const PATH_GRAPHEMES = 200;
                 <span class="dc-field-error" i18n>Ya no existe: no se incluirá</span>
               } @else if (folder.problem === 'denied') {
                 <span class="dc-field-error" i18n>No se incluirá: no tienes permiso para concederla</span>
+              } @else if (folder.problem === 'trashed') {
+                <span class="dc-field-error" i18n>Está en la papelera: no se incluirá</span>
               }
               <button dcButton variant="secondary" type="button" (click)="remove(folder.id)">
                 <span i18n>Quitar</span> <span class="sr-only">{{ folder.name }}</span>

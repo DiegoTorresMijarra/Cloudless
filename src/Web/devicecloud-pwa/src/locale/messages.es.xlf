@@ -401,6 +401,9 @@
       <trans-unit id="1760169767078359267" datatype="html">
         <source>Limpieza del staging</source>
       </trans-unit>
+      <trans-unit id="1765449456303370050" datatype="html">
+        <source>Hay una petición igual que empezó el <x id="INTERPOLATION" equiv-text="{{ date(similar.at) }}"/> y no se sabe si llegó a completarse; revisa el resultado antes de aprobar otra vez</source>
+      </trans-unit>
       <trans-unit id="1768233347186339667" datatype="html">
         <source>se desactivó el usuario</source>
       </trans-unit>
@@ -1668,9 +1671,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3750242158930860753" datatype="html">
         <source>Las unidades de red no se copian en esta versión: elige una carpeta de un disco del equipo.</source>
       </trans-unit>
-      <trans-unit id="3751033063629829101" datatype="html">
-        <source>Esta solicitud de acceso no es válida o ha caducado. Vuelve a la aplicación que pedía acceso y empieza de nuevo.</source>
-      </trans-unit>
       <trans-unit id="375909229512393114" datatype="html">
         <source>Ya hay una carpeta activa de ese Dispositivo en este Espacio</source>
       </trans-unit>
@@ -2325,6 +2325,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4798961227159743968" datatype="html">
         <source>Cerrar</source>
       </trans-unit>
+      <trans-unit id="4813117719940127995" datatype="html">
+        <source>Concesión vigente</source>
+      </trans-unit>
       <trans-unit id="481440229596373313" datatype="html">
         <source>El agente copia las carpetas de un equipo Windows o Linux en este servidor.</source>
       </trans-unit>
@@ -2464,7 +2467,7 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
         <source>Si quieres comprobar el fichero en un ordenador, compara la huella del certificado (apksigner la muestra en minúsculas y sin los dos puntos):</source>
       </trans-unit>
       <trans-unit id="505724066975792882" datatype="html">
-        <source>Lo pide <x id="INTERPOLATION" equiv-text="{{ text(d.requester.label) }}"/> (<x id="INTERPOLATION_1" equiv-text="{{ text(d.requester.kind, 40) }}"/>)</source>
+        <source>Lo pide <x id="INTERPOLATION" equiv-text="{{ text(d.requester.label) }}"/> (<x id="INTERPOLATION_1" equiv-text="{{ kind(d.requester.kind) }}"/>)</source>
       </trans-unit>
       <trans-unit id="5067423922662185242" datatype="html">
         <source>Revincular</source>
@@ -2937,6 +2940,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5730529622065336337" datatype="html">
         <source>Ver sus Dispositivos</source>
       </trans-unit>
+      <trans-unit id="5735078779433398891" datatype="html">
+        <source>Esta solicitud de acceso no es válida, ha caducado o ya se ha respondido. Vuelve a la aplicación que pedía acceso y empieza de nuevo.</source>
+      </trans-unit>
       <trans-unit id="5759145030644158503" datatype="html">
         <source> Cuenta <x id="START_TAG_STRONG" ctype="x-strong" equiv-text="&lt;strong&gt;"/><x id="INTERPOLATION" equiv-text="{{ info()?.userName }}"/><x id="CLOSE_TAG_STRONG" ctype="x-strong" equiv-text="&lt;/strong&gt;"/> (<x id="INTERPOLATION_1" equiv-text="{{ info()?.displayName }}"/>) </source>
       </trans-unit>
@@ -3014,6 +3020,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="5928242216134908936" datatype="html">
         <source>Se aplica su ACE individual.</source>
+      </trans-unit>
+      <trans-unit id="5937966811446525183" datatype="html">
+        <source>Registrado el <x id="INTERPOLATION" equiv-text="{{ view.registeredAt }}"/></source>
       </trans-unit>
       <trans-unit id="5941726992066330717" datatype="html">
         <source>1 entrada</source>
@@ -3206,9 +3215,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6272809036837203940" datatype="html">
         <source>Solicitud · Device Cloud</source>
-      </trans-unit>
-      <trans-unit id="627907227549997482" datatype="html">
-        <source>Una solicitud igual quedó interrumpida el <x id="INTERPOLATION" equiv-text="{{ date(similar.at) }}"/>; comprueba si ya se hizo antes de aprobar</source>
       </trans-unit>
       <trans-unit id="6284158831875068025" datatype="html">
         <source>El borrado no se aplica: el Job conserva los borrados</source>
@@ -3488,6 +3494,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6706566617939813854" datatype="html">
         <source>Borrado de Espacios</source>
+      </trans-unit>
+      <trans-unit id="6712614518912713595" datatype="html">
+        <source>Credencial de IA</source>
       </trans-unit>
       <trans-unit id="6714860103776204939" datatype="html">
         <source>subiendo</source>
@@ -3821,6 +3830,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7284413204045478097" datatype="html">
         <source>Creado</source>
+      </trans-unit>
+      <trans-unit id="7288310477204354901" datatype="html">
+        <source>Cliente OAuth</source>
       </trans-unit>
       <trans-unit id="7314629222863656701" datatype="html">
         <source>No cabe: no hay cuota suficiente en el destino.</source>
@@ -4685,6 +4697,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8699724066704472373" datatype="html">
         <source>Comprobar otra vez</source>
+      </trans-unit>
+      <trans-unit id="8705596904637591213" datatype="html">
+        <source>Está en la papelera: no se incluirá</source>
       </trans-unit>
       <trans-unit id="8705640554314854446" datatype="html">
         <source>Ajuste guardado: <x id="name" equiv-text="this.name()"/></source>

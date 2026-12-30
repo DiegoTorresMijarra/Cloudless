@@ -1,5 +1,6 @@
 using DeviceCloud.Audit.Contracts;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Settings;
@@ -55,6 +56,23 @@ internal static class McpTwoLayer
             ApprovalExecution.Failed failed => await RefusedAsync(failed.Code),
             _ => throw new InvalidOperationException($"Unknown result of {operation}."),
         };
+    }
+
+    private static readonly JsonSerializerOptions Parameters = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>The request of an approval-only tool, refused as any other tool about its Nodes.</summary>
+    /// <param name="parameters">Exactly the parameters of the operation; a null member is left out.</param>
+    public static Task<CallToolResult> RequestApprovalAsync(RequestContext<CallToolRequestParams> context, string operation,
+        object parameters, Guid[] nodeIds, CancellationToken ct, string notFoundCode = "node_not_found")
+    {
+        var services = context.Services!;
+        var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
+        return RequestApprovalAsync(context, operation, JsonSerializer.SerializeToElement(parameters, Parameters), ct,
+            code => ToolResults.ErrorAsync(code, notFoundCode, services.GetRequiredService<IAuthorizationService>(), principal, ct,
+                nodeIds));
     }
 
     /// <summary>Leaves the operation waiting for its owner: what an approval-only tool does, and nothing else.</summary>

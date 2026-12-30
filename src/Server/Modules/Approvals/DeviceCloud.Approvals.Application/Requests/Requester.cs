@@ -18,7 +18,8 @@ public sealed class GetApprovalForRequester(IApprovalRepository repository, IAud
         var (request, code) = await OwnRequest.FindAsync(repository, audit, time, principal, id, ct);
         if (request is null) return new ApprovalQueryResult<RequesterApproval>(null, code);
 
-        var result = request.ResultJson is { } json ? JsonSerializer.Deserialize<JsonElement>(json) : (JsonElement?)null;
+        // Both from the stored result, never the column: that one may say what is hidden from the requester.
+        var (_, result, failureCode) = Reading.Stored(request.ResultJson);
         return new ApprovalQueryResult<RequesterApproval>(new RequesterApproval(
             request.Id,
             request.Operation,
@@ -27,10 +28,7 @@ public sealed class GetApprovalForRequester(IApprovalRepository repository, IAud
             request.ExpiresAt,
             request.DecidedAt,
             result,
-            // From the stored result, never the column: that one may say what is hidden from the requester.
-            result is { ValueKind: JsonValueKind.Object } stored && stored.TryGetProperty("failureCode", out var failure)
-                ? failure.GetString()
-                : null));
+            failureCode));
     }
 }
 

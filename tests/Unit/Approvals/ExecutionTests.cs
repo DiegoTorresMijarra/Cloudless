@@ -152,7 +152,7 @@ public sealed class ExecutionTests : IExecutionLog
 
     [Theory]
     [InlineData(true, """{"failureCode":"execution_failed"}""")]
-    [InlineData(false, """{"why":"taken"}""")]
+    [InlineData(false, """{"failureCode":"username_taken","why":"taken"}""")]
     public async Task An_operation_says_whether_the_requester_may_learn_its_failure(bool hidden, string result)
     {
         _operation.Body = _ => Task.FromResult<ApprovalExecution>(
@@ -166,8 +166,8 @@ public sealed class ExecutionTests : IExecutionLog
 
     [Theory]
     [InlineData(true, """{"failureCode":"execution_failed"}""")]
-    [InlineData(false, null)]
-    public async Task Changed_targets_are_hidden_from_the_requester_if_the_operation_says_so(bool hides, string? result)
+    [InlineData(false, """{"failureCode":"approval_target_changed"}""")]
+    public async Task Changed_targets_are_hidden_from_the_requester_if_the_operation_says_so(bool hides, string result)
     {
         _operation.TargetVersion = 2;
         _operation.HidesTargetChange = hides;

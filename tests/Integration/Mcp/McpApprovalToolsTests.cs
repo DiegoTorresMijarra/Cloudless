@@ -105,6 +105,26 @@ public sealed class McpApprovalToolsTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal("approval_not_pending", Text(cancel, "code"));
     }
 
+    [Fact]
+    public async Task The_AI_learns_why_its_request_failed_and_the_owners_view_does_not_change()
+    {
+        await using var w = await McpDestructiveToolsTests.WorldAsync(fixture, "2024");
+        var ai = await w.ClientAsync(oob: true, confirm: true);
+        var id = await AskDeleteAsync(ai, w.Folder);
+        var renamed = await SendAsync(w.Mcp.Host, HttpMethod.Patch, $"/api/nodes/{w.Folder}", new { name = "2024-viejo" }, w.Bearer);
+        Assert.True(renamed.IsSuccessStatusCode);
+
+        await w.ApproveAsync(id);
+        var read = await ai.CallToolAsync("get_approval", Approval(id));
+
+        Assert.Equal("failed", Text(read, "status"));
+        Assert.Equal("approval_target_changed", Text(read, "failureCode"));
+        Assert.False(read.StructuredContent!.Value.TryGetProperty("result", out _), Raw(read));
+        var detail = await w.DetailAsync(id);
+        Assert.Equal("approval_target_changed", detail.GetProperty("failureCode").GetString());
+        Assert.False(detail.TryGetProperty("result", out _), detail.GetRawText());
+    }
+
     private static async Task<Guid> AskDeleteAsync(McpClient ai, Guid node)
     {
         var asked = await ai.CallToolAsync("delete_node", new Dictionary<string, object?> { ["nodeId"] = node });

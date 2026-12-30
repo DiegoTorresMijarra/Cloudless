@@ -282,7 +282,7 @@ Reglas transversales:
 
 **Límites de la ejecución (issue 0300).**
 - La desconexión del navegador no cancela nada; solo corta `ExecutionTimeout`, que termina en `Failed(timeout)`. Una excepción de la operación termina en `Failed(execution_failed)`.
-- Si el código de un fallo diría a la IA algo que no puede saber (que un usuario existe o no), la operación lo marca `HiddenFromRequester` (§3.2). La lectura para el solicitante usa el `failureCode` del resultado guardado cuando lo haya, nunca el código interno de la solicitud.
+- El código de todo fallo de ejecución se escribe en `ResultJson.failureCode`, que es lo único que lee el solicitante (nunca el código interno de la solicitud). Si el código diría a la IA algo que no puede saber (que un usuario existe o no), la operación lo marca `HiddenFromRequester` (§3.2) y se guarda `execution_failed`. La vista de la PWA no repite en `result` el código que ya da en `failureCode`.
 - La ejecución corre fuera de la petición, con un ámbito de servicios propio que vive hasta que la operación termina. La respuesta espera el límite más un margen (el menor entre el propio límite y 5 s); pasado eso dice `executing`. La ejecución sigue y, cuando termina, guarda el desenlace, lo audita y publica `ApprovalDecided` (§2.2: también desde `Interrupted`, si §6.5 la marcó entretanto). Lo que solo se enseña una vez se pierde.
 - Desde el commit, la operación usa `CancellationToken.None` y solo propaga una cancelación si no ha guardado nada: `Failed(timeout)` afirma que no se hizo.
 - Al apagarse, el servidor espera a las ejecuciones en marcha dentro del plazo de apagado del Host. La que no termine sigue en `Executing` y el siguiente arranque la marca `Interrupted`, aunque su efecto pueda estar guardado.

@@ -8,8 +8,8 @@ import { TOKEN_ACTIONS, TokenApi, TokenKind, TokenSummary } from '../../shared/a
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { FormError } from '../../shared/ui/form-error';
 import { TokenList } from '../../shared/tokens/token-list';
-import {
 import { quoted } from '../../shared/ui/untrusted-text';
+import {
   TOKEN_ACTION_LABELS,
   TOKEN_DEFAULT_DAYS,
   TOKEN_KIND_LABELS,

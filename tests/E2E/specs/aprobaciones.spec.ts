@@ -17,6 +17,8 @@ const approveButton = (page: Page) => page.getByRole('button', { name: 'Aprobar'
 
 /** Confirms in the dialog, ticking the «he comprobado» box if the operation asks for it. */
 async function confirm(page: Page): Promise<void> {
+  // isVisible() does not wait: before the dialog is painted it would say that there is no box to tick.
+  await expect(page.getByTestId('confirm-approve')).toBeVisible();
   const understood = page.getByTestId('understood');
   if (await understood.isVisible()) await understood.check();
   await page.getByTestId('confirm-approve').click();

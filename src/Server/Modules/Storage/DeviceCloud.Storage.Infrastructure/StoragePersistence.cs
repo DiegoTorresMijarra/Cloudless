@@ -55,6 +55,7 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Quota.StorageQuotas>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeUseCases>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.ListAccessibleRoots>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodePathLookup>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.SearchNodes>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.GetStorageLimits>();

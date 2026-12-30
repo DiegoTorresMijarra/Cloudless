@@ -46,7 +46,7 @@ export type DecisionResult = boolean | { readonly sent: Promise<unknown> } | { r
   template: `
     <div class="dc-dialog">
       <h2 id="approval-dialog-title">{{ data.title }}</h2>
-      <app-long-text class="mt-2" i18n-label label="Lo que se decide" [value]="data.message" />
+      <app-long-text id="approval-dialog-message" class="mt-2" i18n-label label="Lo que se decide" [value]="data.message" />
       @if (data.needsCheck) {
         <label class="dc-touch mt-4 flex items-center gap-2">
           <input type="checkbox" data-testid="understood" [checked]="understood()" (change)="toggle($event)" />

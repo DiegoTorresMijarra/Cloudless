@@ -29,7 +29,7 @@ const LABELS: Readonly<Record<string, string>> = {
   host: { '(window:beforeunload)': 'warn($event)' },
   template: `
     @if (secrets().length) {
-      <section class="dc-card mt-4" aria-labelledby="shown-once-title">
+      <section class="dc-card mt-4" tabindex="-1" data-testid="shown-once" aria-labelledby="shown-once-title">
         <h2 i18n id="shown-once-title">Solo se muestra ahora</h2>
         <p i18n class="mt-2">Cópialo antes de cerrar. No se volverá a mostrar, y la IA no lo ve.</p>
         @for (secret of secrets(); track secret.key; let index = $index) {

@@ -9,6 +9,7 @@ import { isNoResponse, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { ApprovalDetail, ApprovalsApi } from '../../shared/api/approvals-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
+import { injectFocus } from '../../shared/ui/focus';
 import { formatDateTime } from '../../shared/ui/format';
 import { FormError } from '../../shared/ui/form-error';
 import { LongText } from '../../shared/ui/long-text';
@@ -41,7 +42,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
     <h1 i18n>Solicitud</h1>
     <div role="status">
       @if (notice()) {
-        <p class="dc-warning mt-3">{{ notice() }}</p>
+        <p class="dc-warning mt-3" tabindex="-1" data-testid="notice">{{ notice() }}</p>
       }
     </div>
     <app-shown-once-panel #shownOnce [requestId]="id()" [awaiting]="awaiting()" />
@@ -55,7 +56,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
     @if (detail(); as d) {
       <section class="dc-card mt-3">
         <app-long-text class="text-lg" data-testid="summary" i18n-label label="Resumen de la solicitud" [value]="text(d.summary)" />
-        <p class="mt-2"><span class="dc-badge">{{ statusLabel() }}</span></p>
+        <p class="mt-2" tabindex="-1" data-testid="result"><span class="dc-badge">{{ statusLabel() }}</span></p>
         <p i18n class="break-words">Lo pide {{ text(d.requester.label) }} ({{ kind(d.requester.kind) }})</p>
         @if (d.requester.clientId) {
           <p i18n class="break-all">Cliente: {{ text(d.requester.clientId) }}</p>
@@ -136,6 +137,7 @@ export class ApprovalPage {
   private readonly counter = inject(ApprovalCounter);
   private readonly dialogs = inject(AppDialogs);
   private readonly panel = viewChild.required(ShownOncePanel);
+  private readonly focus = injectFocus();
 
   protected readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('id') ?? '')), { requireSync: true });
   protected readonly detail = signal<ApprovalDetail | null>(null);
@@ -312,6 +314,7 @@ export class ApprovalPage {
           ? { ...data, password: { targetId: painted.id, stillValid, initialError, send: (proof) => send(painted, current, proof) } }
           : data,
         labelledBy: 'approval-dialog-title',
+        describedBy: 'approval-dialog-message',
         role: 'alertdialog',
       });
       this.asking = false;
@@ -325,6 +328,8 @@ export class ApprovalPage {
         // Cancelled, locked out, or expired while the question was open: what was asked about is no longer decided.
         if (typeof answer === 'object') this.notice.set(answer.notice);
         this.busy.set(false);
+        // The CDK cannot give it back to the opener: it was disabled when the dialog closed.
+        this.focus(`[data-testid="${data.confirmId === 'confirm-approve' ? 'approve' : 'reject'}"]`);
         return;
       }
       try {
@@ -344,7 +349,11 @@ export class ApprovalPage {
     if (!current()) return;
     this.counter.refresh();
     await this.load();
-    if (current()) this.busy.set(false);
+    if (!current()) return;
+    this.busy.set(false);
+    // To what came of it; focusing also scrolls it into view.
+    const outcome = this.panel().shown() ? 'shown-once' : this.notice() ? 'notice' : 'result';
+    this.focus(`[data-testid="${outcome}"]`);
   }
 
   /** The owner opening a rejection of the superadmin marks it as seen; if it fails, the next visit tries again. */

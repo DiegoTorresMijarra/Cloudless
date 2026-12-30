@@ -31,6 +31,14 @@ public class ToolResultsTests
     }
 
     [Fact]
+    public async Task The_not_found_code_of_the_id_of_the_argument_can_be_given()
+    {
+        var result = await ToolResults.ErrorAsync("node_action_denied", "version_not_found", new ReadOnlyOne(), Ai, default, Hidden);
+
+        Assert.Equal("version_not_found", result.StructuredContent!.Value.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public void An_error_has_code_message_retry_and_details_and_nothing_else()
     {
         var plain = ToolResults.Error("node_not_found").StructuredContent!.Value;

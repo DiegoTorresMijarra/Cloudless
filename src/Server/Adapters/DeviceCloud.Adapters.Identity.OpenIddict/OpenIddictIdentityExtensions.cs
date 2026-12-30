@@ -71,6 +71,7 @@ public static class OpenIddictIdentityExtensions
             .UnprotectKeysWithAnyCertificate([current, .. previous]);
 
         services.AddScoped<IIdentityProvider, OpenIddictIdentityProvider>();
+        services.AddSingleton<IConsentTickets, ConsentTickets>();
         services.AddSingleton<OidcServerKeyStore>();
         services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, ConfigureOpenIddictServer>();
 

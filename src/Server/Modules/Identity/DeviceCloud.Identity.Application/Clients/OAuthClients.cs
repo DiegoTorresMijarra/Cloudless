@@ -1,0 +1,139 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Application.Invitations;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Sessions;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Domain;
+using DeviceCloud.Identity.Domain.Errors;
+using ContractsRole = DeviceCloud.Identity.Contracts.GlobalRole;
+
+namespace DeviceCloud.Identity.Application.Clients;
+
+/// <summary>A client as the administration screens show it. <c>CreatedAt</c> is <c>null</c> for first-party clients.</summary>
+public sealed record OAuthClientView(string ClientId, string DisplayName, string Kind, IReadOnlyList<string> RedirectUris,
+    IReadOnlyList<string> AllowedScopes, DateTimeOffset? CreatedAt, DateTimeOffset? DisabledAt);
+
+public sealed record RegisterOAuthClientResult(string? ErrorCode, string? ClientId);
+
+public sealed record ListOAuthClientsResult(string? ErrorCode, IReadOnlyList<OAuthClientView> Clients);
+
+/// <summary>The rules of a third-party client (identity.md 6.8), the same when registering and when editing.</summary>
+internal static class ThirdPartyClientRules
+{
+    public static (string? ErrorCode, OAuthClient? Client) Validate(string clientId, string? displayName,
+        IReadOnlyList<string>? redirectUris, IReadOnlyList<string>? allowedScopes, DateTimeOffset now, UserId createdBy)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+            return (IdentityErrorCodes.InvalidDisplayName, null);
+        try
+        {
+            return (null, OAuthClient.Register(clientId, displayName, OAuthClientKind.ThirdParty, redirectUris ?? [],
+                allowedScopes ?? [], requireConsent: true, now, createdBy));
+        }
+        catch (IdentityDomainException e)
+        {
+            return (e.Code, null);
+        }
+    }
+
+    /// <summary>The third-party client with that id, or why it cannot be changed.</summary>
+    public static async Task<(string? ErrorCode, OAuthClientDescriptor? Client)> FindAsync(IIdentityProvider provider, string clientId, CancellationToken ct)
+    {
+        var client = (await provider.ListClientsAsync(ct)).FirstOrDefault(c => c.ClientId.Value == clientId);
+        if (client is null)
+            return (IdentityErrorCodes.ClientNotFound, null);
+        return client.Kind == OAuthClientKind.ThirdParty ? (null, client) : (IdentityErrorCodes.ClientIsFirstParty, null);
+    }
+
+    public static Task AuditAsync(IAuditLog audit, TimeProvider clock, CurrentPrincipal actor, string action, ClientId client,
+        string? sourceAddress, CancellationToken ct) =>
+        audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.UserId), action, AuditOutcome.Succeeded,
+            null, Guid.TryParse(client.Value, out var id) ? id : null, new Dictionary<string, string>(), sourceAddress), ct);
+}
+
+public sealed class RegisterOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
+{
+    public async Task<RegisterOAuthClientResult> ExecuteAsync(CurrentPrincipal actor, string? displayName, IReadOnlyList<string>? redirectUris,
+        IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct)
+    {
+        if (await roles.ExecuteAsync(actor, ContractsRole.Superadmin, "oauth_client.register", sourceAddress, ct) is { } denied)
+            return new(denied, null);
+
+        // The id is assigned by the authorization server; this one only satisfies the validation.
+        var (error, client) = ThirdPartyClientRules.Validate("pending", displayName, redirectUris, allowedScopes, clock.GetUtcNow(), new UserId(actor.UserId));
+        if (client is null)
+            return new(error, null);
+
+        var registered = await provider.RegisterClientAsync(new OAuthClientRegistration(client.DisplayName,
+            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes, client.RequireConsent), ct);
+        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientRegistered, registered.ClientId, sourceAddress, ct);
+        return new(null, registered.ClientId.Value);
+    }
+}
+
+public sealed class UpdateOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
+{
+    public async Task<string?> ExecuteAsync(CurrentPrincipal actor, string clientId, string? displayName, IReadOnlyList<string>? redirectUris,
+        IReadOnlyList<string>? allowedScopes, string? sourceAddress, CancellationToken ct)
+    {
+        if (await roles.ExecuteAsync(actor, ContractsRole.Superadmin, "oauth_client.update", sourceAddress, ct) is { } denied)
+            return denied;
+
+        var (notFound, existing) = await ThirdPartyClientRules.FindAsync(provider, clientId, ct);
+        if (existing is null)
+            return notFound;
+
+        var (error, client) = ThirdPartyClientRules.Validate(clientId, displayName ?? existing.DisplayName,
+            redirectUris ?? existing.RedirectUris, allowedScopes ?? existing.AllowedScopes, existing.CreatedAt, new UserId(actor.UserId));
+        if (client is null)
+            return error;
+
+        await provider.UpdateClientAsync(existing.ClientId, new OAuthClientUpdate(client.DisplayName,
+            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes), ct);
+        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientUpdated, existing.ClientId, sourceAddress, ct);
+        return null;
+    }
+}
+
+/// <summary>Disabling is final: it revokes every Session of the client and admits no new authorization.</summary>
+public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock)
+{
+    public async Task<string?> ExecuteAsync(CurrentPrincipal actor, string clientId, string? sourceAddress, CancellationToken ct)
+    {
+        if (await roles.ExecuteAsync(actor, ContractsRole.Superadmin, "oauth_client.disable", sourceAddress, ct) is { } denied)
+            return denied;
+
+        var (notFound, client) = await ThirdPartyClientRules.FindAsync(provider, clientId, ct);
+        if (client is null)
+            return notFound;
+        if (client.DisabledAt is not null)
+            return null;
+
+        var sessions = await provider.ListSessionsAsync(new SessionQuery { ClientId = client.ClientId, Status = SessionStatus.Active }, ct);
+        await provider.DisableClientAsync(client.ClientId, ct);
+        await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientDisabled, client.ClientId, sourceAddress, ct);
+        foreach (var session in sessions)
+            await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.User(actor.UserId), session.Id, session.Kind, "client_disabled", sourceAddress, ct);
+        return null;
+    }
+}
+
+public sealed class ListOAuthClients(IIdentityProvider provider, CheckGlobalRole roles)
+{
+    public async Task<ListOAuthClientsResult> ExecuteAsync(CurrentPrincipal actor, string? sourceAddress, CancellationToken ct)
+    {
+        if (await roles.ExecuteAsync(actor, ContractsRole.Superadmin, "oauth_client.list", sourceAddress, ct) is { } denied)
+            return new(denied, []);
+
+        var clients = await provider.ListClientsAsync(ct);
+        return new(null, [.. clients.Select(c => new OAuthClientView(c.ClientId.Value, c.DisplayName, KindName(c.Kind), c.RedirectUris,
+            c.AllowedScopes, c.Kind == OAuthClientKind.ThirdParty ? c.CreatedAt : null, c.DisabledAt))]);
+    }
+
+    private static string KindName(OAuthClientKind kind) => kind switch
+    {
+        OAuthClientKind.FirstPartyPwa => "first_party_pwa",
+        OAuthClientKind.FirstPartyAgent => "first_party_agent",
+        _ => "third_party",
+    };
+}

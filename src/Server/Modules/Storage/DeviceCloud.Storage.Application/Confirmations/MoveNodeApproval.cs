@@ -23,7 +23,7 @@ public sealed record SharingDeltaSettings(int MaxPrincipals = 200)
 /// Versions. Who would gain it is only in the view of the approver; the request, its result and its errors carry at most the number.
 /// </summary>
 public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves moves, INodeRepository nodes,
-    IAuthorizationQueries queries, SharingDeltaSettings sharing) : IApprovalOperation
+    IAuthorizationQueries queries, SharingDeltaSettings sharing) : IConfirmableOperation
 {
     private const int MaxShownReaders = 20;
     private const string MaybeIncomplete = "La lista de personas puede estar incompleta.";
@@ -38,13 +38,78 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
     /// <summary>What the approved view said would happen: it may happen less, never more.</summary>
     private sealed record Shown(int Versions, IReadOnlyList<Guid> Readers, bool Incomplete);
 
+    /// <summary>What <see cref="MoveWithoutAskingAsync"/> did.</summary>
+    public sealed record Moved(Guid NodeId, Guid ParentId, string Name);
+
+    /// <summary>
+    /// Moves or renames when there is nothing to ask a person: nobody new would read the Node and no Version would be purged.
+    /// <c>null</c> otherwise, with nothing changed. A rename does not look at who reads.
+    /// </summary>
+    public async Task<Moved?> MoveWithoutAskingAsync(CurrentPrincipal requester, Guid nodeId, Guid? parentId, string? name, CancellationToken ct)
+    {
+        var preview = await LookAsync(requester, new Parameters(nodeId, parentId, name), ct);
+        if (preview.AffectedVersions > 0)
+            return null;
+        if (Moves(preview))
+        {
+            var readers = await ReadersAsync(preview, ct);
+            if (readers.Incomplete || readers.Users.Count > 0)
+                return null;
+        }
+
+        try
+        {
+            // Without a parent when it only renames: a Node somebody else has just moved is not taken back.
+            await moves.MoveWithinSpaceAsync(requester, nodeId, new UpdateNodeCommand(name, Moves(preview) ? parentId : null), null, ct);
+        }
+        catch (NodeException e) when (e.Code == NodeErrorCodes.ConfirmationRequired)
+        {
+            return null;
+        }
+
+        return new Moved(nodeId, preview.ParentId.Value, preview.Name);
+    }
+
+    public async Task<ConfirmationPreview> PreviewAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } wanted)
+            return new ConfirmationPreview.Rejected(ApprovalTexts.InvalidRequest);
+        try
+        {
+            var preview = await LookAsync(requester, wanted, ct);
+            var name = DisplayText.Quote((await ShownAsync(requester, wanted.NodeId, ct)).Name);
+            var readers = Moves(preview) ? await ReadersAsync(preview, ct) : new Readers([], false);
+            var more = readers.Incomplete ? $"Puede que más personas puedan ver {name}"
+                : readers.Users.Count == 1 ? $"1 persona más podrá ver {name}"
+                : readers.Users.Count > 1 ? $"{readers.Users.Count.ToString(CultureInfo.InvariantCulture)} personas más podrán ver {name}"
+                : null;
+            var question = preview.AffectedVersions == 0 ? more ?? $"Mover {name}"
+                : more is null ? $"Mover {name}: {ApprovalTexts.Losing(preview.AffectedVersions)}"
+                : $"{more} y {ApprovalTexts.Losing(preview.AffectedVersions)}";
+            return new ConfirmationPreview.Ok(question, JsonSerializer.SerializeToElement(new
+            {
+                question,
+                readers = readers.Users.Select(r => r.UserId).Order().ToArray(),
+                fingerprint = await FingerprintAsync(parameters, ct),
+            }));
+        }
+        catch (NodeException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ConfirmationPreview.Rejected(e.Code);
+        }
+    }
+
     public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
     {
         if (Parse(parameters) is not { } wanted)
             return new ApprovalPreparation.Rejected(ApprovalTexts.InvalidRequest);
         try
         {
-            var preview = await PreviewAsync(requester, wanted, ct);
+            var preview = await LookAsync(requester, wanted, ct);
             var node = await ShownAsync(requester, wanted.NodeId, ct);
             var renamed = wanted.Name is not null && preview.Name != preview.Node.Name.Value;
             string summary;
@@ -87,7 +152,7 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             return ApprovalTexts.Gone();
         try
         {
-            var preview = await PreviewAsync(approver, wanted, ct);
+            var preview = await LookAsync(approver, wanted, ct);
             var node = await ShownAsync(approver, wanted.NodeId, ct);
             var targets = new List<object> { Target("source", node) };
             var readers = new Readers([], false);
@@ -155,7 +220,7 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             return new ApprovalExecution.Failed(ApprovalTexts.InvalidRequest);
         try
         {
-            var preview = await PreviewAsync(approver, wanted, ct);
+            var preview = await LookAsync(approver, wanted, ct);
             var seen = shown?.Deserialize<Shown>();
             if (seen is not null && Moves(preview))
             {
@@ -211,7 +276,7 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
         return nodeId is { } n && (parentId is not null || name is not null) ? new Parameters(n, parentId, name) : null;
     }
 
-    private Task<MovePreview> PreviewAsync(CurrentPrincipal principal, Parameters wanted, CancellationToken ct) =>
+    private Task<MovePreview> LookAsync(CurrentPrincipal principal, Parameters wanted, CancellationToken ct) =>
         moves.PreviewMoveAsync(principal, wanted.NodeId, wanted.ParentId, wanted.Name, null, ct);
 
     private static bool Moves(MovePreview preview) => preview.Node.ParentId != preview.ParentId;

@@ -62,7 +62,7 @@ public sealed class McpMoveNodeToolTests(IdentityDatabaseFixture fixture) : ICla
 
         var result = await ai.CallToolAsync("move_node", Move(w.File, w.Other));
 
-        Assert.Equal("approval_required", Text(result, "code"));
+        Assert.Equal("approval_required", Text(result, "status"));
         Assert.All(People, p => Assert.DoesNotContain(p, Raw(result)));
         var id = result.StructuredContent!.Value.GetProperty("approvalId").GetGuid();
         var readers = (await w.DetailAsync(id)).GetProperty("view").GetProperty("newReaders").EnumerateArray()
@@ -91,6 +91,8 @@ public sealed class McpMoveNodeToolTests(IdentityDatabaseFixture fixture) : ICla
     public async Task A_destination_that_purges_Versions_asks_first()
     {
         await using var w = await WorldAsync();
+        // One old Version stays under maxVersions 1: a third content makes the move purge one.
+        await w.WriteAsync("a.txt", "tres", NamePolicy.AddVersion);
         var policy = await SendAsync(w.Mcp.Host, HttpMethod.Put, $"/api/nodes/{w.Other}/versioning",
             new { enabled = true, maxVersions = 1, confirm = true }, w.Bearer);
         Assert.True(policy.IsSuccessStatusCode, await policy.Content.ReadAsStringAsync());
@@ -170,13 +172,13 @@ public sealed class McpMoveNodeToolTests(IdentityDatabaseFixture fixture) : ICla
     private static async Task ShareAsync(World w, Guid node)
     {
         var admin = await LoginAsync(w.Mcp.Host, "root");
-        var created = await SendAsync(w.Mcp.Host, HttpMethod.Post, "/api/groups", new { name = "Familia" }, admin);
+        var created = await SendAsync(w.Mcp.Host, HttpMethod.Post, "/api/admin/groups", new { name = "Familia" }, admin);
         Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
         var group = (await JsonAsync(created)).GetProperty("id").GetGuid();
         foreach (var name in People)
         {
             var user = await SeedUserAsync(w.Mcp.Host, name, IdentityRole.User);
-            var added = await SendAsync(w.Mcp.Host, HttpMethod.Put, $"/api/groups/{group}/members/{user.Value}", null, admin);
+            var added = await SendAsync(w.Mcp.Host, HttpMethod.Put, $"/api/admin/groups/{group}/members/{user.Value}", null, admin);
             Assert.True(added.IsSuccessStatusCode, await added.Content.ReadAsStringAsync());
         }
 

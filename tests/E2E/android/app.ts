@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { adb, appId, serial, shell, until } from './adb';
 import { appFailures, newAppFailures } from './crashes';
 import { inFront, mainPid } from './retry';
+import { clearData, installSettled } from './settle';
 import { confirmDialog, dump, dumpXml, fill, press } from './ui';
 
 /** The app in the emulator: its web through the WebView, everything else with ui.ts. */
@@ -31,24 +32,11 @@ export async function launch(): Promise<void> {
   );
 }
 
-/**
- * `pm clear` answers before the kill that goes with it has happened: an app started right after it can be killed seconds
- * later. That kill is queued ahead of the broadcast that says the data is cleared, so idle broadcasts mean it is done.
- */
-export async function clearApp(): Promise<void> {
-  await shell(`pm clear ${appId}`);
-  await shell('am wait-for-broadcast-idle');
-}
+/** Cleared, and the kill that goes with it done (`clearData`). */
+export const clearApp = () => clearData(shell, appId);
 
-/**
- * The new version is in place before the package manager is done with the old one: it still stops the package, and an
- * app started in between is removed with it, leaving a process without an activity.
- */
-export async function settleInstall(): Promise<void> {
-  await shell('pm wait-for-handler --timeout 60000');
-  await shell('pm wait-for-background-handler --timeout 60000');
-  await shell('am wait-for-broadcast-idle');
-}
+/** Done with the old version after an update (`installSettled`). */
+export const settleInstall = () => installSettled(shell, appId);
 
 /** A page that does not answer is not on screen either. */
 async function visible(page: Page): Promise<boolean> {
@@ -211,7 +199,6 @@ export class App {
   }
 }
 
-/** Screenshot and window tree of the emulator, when a step fails. Never hides the failure with one of its own. */
 /** Now on the clock of the device, as `logcat -T` takes it. */
 export async function deviceTime(): Promise<string> {
   return `${await shell('date +%s')}.000`;
@@ -241,19 +228,24 @@ export async function watchAppFailures(): Promise<() => Promise<string[]>> {
   };
 }
 
+/** Without tokens or passwords, as `run.sh` leaves what it collects. */
+function redacted(text: Buffer): Buffer {
+  return execFileSync('bash', ['-c', 'source "$1"; redact', 'bash', join(__dirname, 'redact.sh')], { input: text, maxBuffer: 64 * 1024 * 1024 });
+}
+
 /** The log of this moment: by the end of the run that of a failed case may be gone. Redacted as `run.sh` does with its own. */
 async function keepLogcat(title: string): Promise<void> {
   const folder = join(__dirname, '..', '.android', 'artifacts');
   try {
     await mkdir(folder, { recursive: true });
     const log = await adb('logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash', '-t', '150000');
-    const redacted = execFileSync('bash', ['-c', 'source "$1"; redact', 'bash', join(__dirname, 'redact.sh')], { input: log, maxBuffer: 64 * 1024 * 1024 });
-    await writeFile(join(folder, `${title}.logcat.txt`), redacted);
+    await writeFile(join(folder, `${title}.logcat.txt`), redacted(log));
   } catch (error) {
     console.warn(`no logcat of ${title}: ${String(error)}`);
   }
 }
 
+/** Screenshot and window tree of the emulator, when a step fails. Never hides the failure with one of its own. */
 export async function keepEvidence(title: string): Promise<void> {
   const folder = join(__dirname, '..', '.android', 'artifacts');
   const name = title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80);
@@ -268,5 +260,7 @@ export async function keepEvidence(title: string): Promise<void> {
   await keep(`${name}.png`, () => adb('exec-out', 'screencap', '-p'));
   await keep(`${name}.xml`, dumpXml);
   await keep(`${name}.windows.txt`, () => shell('dumpsys window windows'));
+  // Which broadcast was on its way, and for whom.
+  await keep(`${name}.broadcasts.txt`, async () => redacted(await adb('shell', 'dumpsys activity broadcasts')));
   await keepLogcat(name);
 }

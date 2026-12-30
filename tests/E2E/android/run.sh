@@ -40,6 +40,7 @@ collect() {
     adb shell 'rm -f /data/local/tmp/dc-ui.xml; uiautomator dump /data/local/tmp/dc-ui.xml' > /dev/null 2>&1 || true
     adb exec-out cat /data/local/tmp/dc-ui.xml 2>/dev/null | redact > "$artifacts/end.xml" || true
     adb shell dumpsys window windows 2>/dev/null | redact > "$artifacts/end.windows.txt" || true
+    adb shell dumpsys activity broadcasts 2>/dev/null | redact > "$artifacts/end.broadcasts.txt" || true
   fi
   adb logcat -d -t 200000 2>/dev/null | redact > "$artifacts/logcat.txt" || true
   docker logs "$E2E_SERVER_CONTAINER" 2>&1 | redact > "$artifacts/server.log" || true

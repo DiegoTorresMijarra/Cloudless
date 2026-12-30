@@ -16,7 +16,7 @@ import { LongText } from '../../shared/ui/long-text';
 import { quoted } from '../../shared/ui/untrusted-text';
 import { onRevisit } from '../../shared/ui/revisit';
 import { ApprovalDialog, DecisionData, DecisionResult } from './approval-dialog';
-import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind } from './approval-labels';
+import { EXPIRED_TEXT, INTERRUPTED_TEXT, STATUS_LABELS, clean, failureText, needsCheck, requesterKind, UNSURE_CODES } from './approval-labels';
 import { parseView } from './approval-view';
 import { ApprovalViewSection } from './approval-view-section';
 import { ShownOncePanel } from './shown-once-panel';
@@ -86,6 +86,9 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
         }
         @if (outcome(); as message) {
           <p class="dc-warning mt-4">{{ message }}</p>
+        }
+        @if (checkTokens()) {
+          <p class="mt-2"><a i18n routerLink="/tokens" data-testid="check-tokens">Revisar Tokens</a></p>
         }
         @if (d.status === 'executing') {
           <p i18n class="dc-warning mt-4">En curso: puede tardar. Esta pantalla se actualiza sola.</p>
@@ -202,6 +205,11 @@ export class ApprovalPage {
     if (d.status === 'expired' || (d.status === 'pending' && this.expired())) return EXPIRED_TEXT;
     if (d.status === 'interrupted') return INTERRUPTED_TEXT;
     return d.status === 'failed' ? failureText(d.failureCode) : null;
+  });
+  /** A Token may have been issued, although nobody got its secret. */
+  protected readonly checkTokens = computed(() => {
+    const d = this.detail();
+    return d?.status === 'failed' && d.operation === 'identity.issue_token' && UNSURE_CODES.includes(d.failureCode ?? '');
   });
   /** What is approved is shown whole, however long. */
   protected readonly text = (value: string | null | undefined) => clean(value, Infinity);
@@ -467,6 +475,8 @@ function decisionError(error: unknown): string {
       return $localize`Ya se decidió en otro sitio`;
   }
   const status = apiError.status;
+  // The server answered: nothing was decided.
+  if (status === 503) return $localize`La solicitud sigue pendiente. Inténtalo de nuevo en un momento.`;
   if (status === 0 || status >= 500 || isNoResponse(status, (error as { error?: unknown }).error)) {
     return $localize`Se perdió la conexión al decidir. Este es el estado actual de la solicitud.`;
   }

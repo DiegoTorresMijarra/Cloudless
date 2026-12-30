@@ -84,6 +84,10 @@ public static class McpAdapter
                 "invalid_configuration: Mcp:MaxConcurrentExpensiveCalls must be between 1 and 64.")
             .Validate(o => o.WriteFile.MaxBytesPerHourPerCredential is >= 10 * MiB and <= 10 * 1024 * MiB,
                 "invalid_configuration: Mcp:WriteFile:MaxBytesPerHourPerCredential must be between 10 MiB and 10 GiB.")
+            .Validate(o => o.ReadText.MaxBytes >= 64 * 1024 && o.ReadText.MaxBytes <= 8 * MiB,
+                "invalid_configuration: Mcp:ReadText:MaxBytes must be between 64 KiB and 8 MiB.")
+            .Validate(o => o.ReadText.MaxBytesPerHourPerCredential is >= MiB and <= 1024 * MiB,
+                "invalid_configuration: Mcp:ReadText:MaxBytesPerHourPerCredential must be between 1 MiB and 1 GiB.")
             .Validate(o => o.ToolTimeout >= TimeSpan.FromSeconds(5) && o.ToolTimeout <= TimeSpan.FromSeconds(300),
                 "invalid_configuration: Mcp:ToolTimeout must be between 5 and 300 seconds.")
             .ValidateOnStart();

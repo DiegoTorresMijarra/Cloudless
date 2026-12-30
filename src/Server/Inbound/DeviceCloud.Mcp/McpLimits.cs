@@ -20,6 +20,7 @@ internal static class McpLimitNames
     public const string ConcurrentCalls = "concurrent_calls_per_credential";
     public const string ConcurrentExpensiveCalls = "concurrent_expensive_calls";
     public const string WriteBytesPerHour = "write_bytes_per_hour";
+    public const string ReadBytesPerHour = "read_bytes_per_hour";
 }
 
 /// <summary>
@@ -41,6 +42,9 @@ internal sealed class McpLimits : IDisposable
     private readonly Lock _lock = new();
     private readonly Dictionary<string, int> _calls = new(StringComparer.Ordinal);
     private int _expensiveRunning;
+    private readonly long _maxReadBytes;
+    // Not a RateLimiter: what a reading does not use has to go back.
+    private readonly Dictionary<string, ReadWindow> _read = new(StringComparer.Ordinal);
 
     public McpLimits(IOptions<McpOptions> options, TimeProvider time, IMeterFactory meters)
     {
@@ -49,6 +53,7 @@ internal sealed class McpLimits : IDisposable
         _rejected = meters.Create(McpAdapter.MeterName).CreateCounter<long>("devicecloud.mcp.rate_limited");
         _maxCalls = o.MaxConcurrentCallsPerCredential;
         _maxExpensive = o.MaxConcurrentExpensiveCalls;
+        _maxReadBytes = o.ReadText.MaxBytesPerHourPerCredential;
 
         var minute = TimeSpan.FromMinutes(1);
         // The idle timers of the limiters must not capture the ExecutionContext of whoever builds this.
@@ -81,6 +86,49 @@ internal sealed class McpLimits : IDisposable
 
     public TimeSpan? TakeBytes(McpCaller caller, long bytes) =>
         bytes == 0 ? null : Take(_bytes, caller.Credential, (int)Math.Min(bytes, int.MaxValue));
+
+    /// <summary>
+    /// Takes <paramref name="bytes"/> of the hourly read budget of the credential before anything is read; null if they do not fit.
+    /// </summary>
+    public ReadReservation? ReserveReadBytes(McpCaller caller, long bytes, out TimeSpan retryAfter)
+    {
+        lock (_lock)
+        {
+            var now = _time.GetUtcNow();
+            if (!_read.TryGetValue(caller.Credential, out var window) || now >= window.End)
+            {
+                foreach (var (key, old) in _read)
+                {
+                    if (now >= old.End)
+                        _read.Remove(key);
+                }
+
+                _read[caller.Credential] = window = new ReadWindow { End = now + TimeSpan.FromHours(1) };
+            }
+
+            retryAfter = window.End - now;
+            if (window.Used + bytes > _maxReadBytes)
+                return null;
+            window.Used += bytes;
+            return new ReadReservation(_lock, window, bytes);
+        }
+    }
+
+    /// <summary>A reservation given back to a window that is already over changes nothing.</summary>
+    public sealed class ReadReservation(Lock gate, ReadWindow window, long bytes)
+    {
+        public void Settle(long used)
+        {
+            lock (gate)
+                window.Used -= bytes - used;
+        }
+    }
+
+    public sealed class ReadWindow
+    {
+        public DateTimeOffset End { get; init; }
+        public long Used { get; set; }
+    }
 
     public bool TryEnter(McpCaller caller)
     {

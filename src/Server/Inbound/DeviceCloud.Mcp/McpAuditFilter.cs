@@ -22,6 +22,13 @@ internal static class McpAuditFilter
     /// <summary>Key of <c>context.Items</c>: the token of the time limit, set by <see cref="McpLimitFilter"/>.</summary>
     internal const string TimeLimitItem = "devicecloud.mcp.timeLimit";
 
+    /// <summary>Keys of <c>context.Items</c> that <c>read_text</c> fills: the byte it started at and how many it returned.</summary>
+    internal const string OffsetItem = "devicecloud.mcp.offset";
+    internal const string BytesReadItem = "devicecloud.mcp.bytesRead";
+
+    /// <summary>Key of <c>context.Items</c>: a limit rejected the call inside the tool, so only <c>mcp.rate_limited</c> is left (mcp.md §9).</summary>
+    internal const string RejectedByLimitItem = "devicecloud.mcp.rejectedByLimit";
+
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Apply(
         McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         async (context, ct) =>
@@ -81,15 +88,20 @@ internal static class McpAuditFilter
                 details["outcome"] = outcome;
                 details["durationMs"] = ((long)time.GetElapsedTime(started).TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
                 Put(details, "code", code);
+                Put(details, "offset", Number(context, OffsetItem));
+                Put(details, "bytesRead", Number(context, BytesReadItem));
 
                 auditContext.Remove(AuditContextKeys.McpCallId);
                 auditContext.Remove(AuditContextKeys.Client);
-                await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), caller.Principal, Action, outcome switch
+                if (!context.Items.ContainsKey(RejectedByLimitItem))
                 {
-                    "failed" => AuditOutcome.Failed,
-                    "denied" => AuditOutcome.Denied,
-                    _ => AuditOutcome.Succeeded,
-                }, node, null, details, address), CancellationToken.None);
+                    await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), caller.Principal, Action, outcome switch
+                    {
+                        "failed" => AuditOutcome.Failed,
+                        "denied" => AuditOutcome.Denied,
+                        _ => AuditOutcome.Succeeded,
+                    }, node, null, details, address), CancellationToken.None);
+                }
             }
         };
 
@@ -119,6 +131,9 @@ internal static class McpAuditFilter
                 return ("succeeded", null);
         }
     }
+
+    private static string? Number(RequestContext<CallToolRequestParams> context, string key) =>
+        context.Items.TryGetValue(key, out var value) && value is long number ? number.ToString(CultureInfo.InvariantCulture) : null;
 
     private static Guid? Id(IDictionary<string, JsonElement>? arguments, string name) =>
         arguments?.TryGetValue(name, out var value) == true && value.ValueKind == JsonValueKind.String

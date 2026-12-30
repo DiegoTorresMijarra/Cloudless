@@ -370,7 +370,7 @@ Además, `403` sin cuerpo para un `Origin` ajeno (§3.1), y la métrica `devicec
 - En una tool, por este orden: huecos de la credencial (`MaxConcurrentCallsPerCredential` vale para **todas** las tools; `rate_limited`), huecos globales de tools caras (`busy`), llamadas caras por minuto, bytes de `write_file` y tiempo límite. `retryAfterSeconds` es 5 en `busy`, `timeout` y concurrencia, y lo que falte de ventana en el resto. La clase de coste de cada tool está en `McpToolCosts`; una tool sin clase hace fallar un test.
 - Los bytes de `write_file` se cuentan sobre el argumento sin decodificarlo y se cargan aunque el caso de uso rechace después; una llamada rechazada por límite no carga nada.
 - Al vencer `ToolTimeout` se responde `timeout` y se cancela el token del caso de uso; una tool que ignore la cancelación conserva sus huecos hasta que termina. No afecta a la ejecución de una operación ya aprobada, que va por Approvals.
-- El detalle `limit` de `mcp.rate_limited` es `requests_per_minute`, `requests_per_minute_per_user`, `unauthorized_per_address` (principal anónimo), `expensive_calls_per_minute`, `concurrent_calls_per_credential`, `concurrent_expensive_calls` o `write_bytes_per_hour`. Métrica: `devicecloud.mcp.rate_limited` (etiqueta `limit`).
+- El detalle `limit` de `mcp.rate_limited` es `requests_per_minute`, `requests_per_minute_per_user`, `unauthorized_per_address` (principal anónimo), `expensive_calls_per_minute`, `concurrent_calls_per_credential`, `concurrent_expensive_calls`, `write_bytes_per_hour` o `read_bytes_per_hour` (presupuesto de `read_text`). Métrica: `devicecloud.mcp.rate_limited` (etiqueta `limit`).
 
 ## 9. Auditoría
 

@@ -245,7 +245,7 @@ internal sealed class JobWorld
     public FakeAdministrationScope Scope { get; } = new();
     public long ReleasedBytes { get; set; }
     public GetRun Get() => new(Support(), Runs, Scope);
-    public QueryJobs QueryJobs() => new(Support(), Jobs, Runs, Scope);
+    public QueryJobs QueryJobs() => new(Support(), Jobs, Runs, Scope, AuthorizationQueries());
     public QueryRuns Query() => new(Support(), Jobs, Runs, Plan, States, Scope, Releases);
     public MemoryPlan Plan { get; } = new();
     public MemoryStates States { get; } = new();

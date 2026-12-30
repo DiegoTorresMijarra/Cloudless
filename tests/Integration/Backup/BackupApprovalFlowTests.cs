@@ -53,17 +53,17 @@ public sealed class BackupApprovalFlowTests(IdentityDatabaseFixture fixture) : I
         };
         var createId = await RequestAsync(host, ai.Principal, "backup.create_job", definition);
         var approved = await ApproveAsync(host, bearer, createId, password: true);
-        Assert.Equal("executed", approved.GetProperty("status").GetString());
+        Assert.True(approved.GetProperty("status").GetString() == "succeeded", approved.GetRawText());
 
         var jobs = await GetAsync(host, bearer, $"/api/backup/jobs?deviceId={device}");
-        var job = Assert.Single(jobs.GetProperty("items").EnumerateArray());
+        var job = Assert.Single(jobs.EnumerateArray());
         var jobId = job.GetProperty("id").GetGuid();
         Assert.Equal(createId.ToString(), await ScalarAsync(host,
-            "SELECT \"Details\"::jsonb ->> 'approvalId' FROM audit.audit_entries WHERE \"Action\" = 'backup.job.created'"));
+            "SELECT \"Details\"::jsonb -> 'data' ->> 'approvalId' FROM audit.audit_entries WHERE \"Action\" = 'backup.job.created'"));
 
         var updateId = await RequestAsync(host, ai.Principal, "backup.update_job", new { jobId, revision = 1, enabled = false });
         var deleteProbe = await RequestAsync(host, ai.Principal, "backup.update_job", new { jobId, revision = 1, deleteMode = "propagate" });
-        Assert.Equal("executed", (await ApproveAsync(host, bearer, updateId, password: true)).GetProperty("status").GetString());
+        Assert.Equal("succeeded", (await ApproveAsync(host, bearer, updateId, password: true)).GetProperty("status").GetString());
         var stale = await ApproveAsync(host, bearer, deleteProbe, password: true);
 
         Assert.Equal("failed", stale.GetProperty("status").GetString());

@@ -65,7 +65,7 @@ public static class TypeDependencyRules
             $@"^{prefix}Ingest\.", $@"^{prefix}Backup\.(Domain|Application|Infrastructure|Contracts)(\.|$)");
         Add("Backup.Application references only Contracts of Identity, Authorization, Storage, Ingest and Audit",
             $@"^{prefix}Backup\.(Domain|Application)(\.|$)",
-            $@"^{prefix}(Replication|Migration|Approvals|Notifications|Settings)\.(Domain|Application|Infrastructure|Contracts)(\.|$)");
+            $@"^{prefix}((Replication|Migration|Notifications|Settings)\.(Domain|Application|Infrastructure|Contracts)|Approvals\.(Domain|Application|Infrastructure))(\.|$)");
 
         // Inbound adapters only call use cases.
         Add("Inbound adapters do not depend on Domain or Infrastructure of any module",

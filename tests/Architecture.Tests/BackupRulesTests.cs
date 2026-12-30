@@ -11,7 +11,8 @@ public class BackupRulesTests
     private static readonly string[] Frameworks = ["Microsoft.EntityFrameworkCore", "Npgsql", "Microsoft.AspNetCore"];
     private static readonly string[] AllowedOtherContracts =
         ["DeviceCloud.Identity.Contracts", "DeviceCloud.Authorization.Contracts", "DeviceCloud.Storage.Contracts",
-         "DeviceCloud.Ingest.Contracts", "DeviceCloud.Audit.Contracts"];
+         "DeviceCloud.Ingest.Contracts", "DeviceCloud.Audit.Contracts",
+         "DeviceCloud.Approvals.Contracts"]; // The approvable operations of backup.md §17.2 implement its port.
 
     // Only Infrastructure reaches Settings (settings.md 4.3).
     private const string SettingsContracts = "DeviceCloud.Settings.Contracts";

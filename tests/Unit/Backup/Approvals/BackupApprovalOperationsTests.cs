@@ -22,7 +22,7 @@ public class BackupApprovalOperationsTests
     private CreateJobApproval Create => new(_w.Support(), _w.Create());
     private UpdateJobApproval Update => new(_w.Support(), _w.Jobs, new(_w.Support(), _w.Jobs, _w.UnitOfWork, new RecordingDeviceLock()));
     private DeleteJobApproval Delete => new(_w.Support(), _w.Jobs, _w.Manage());
-    private CancelRunApproval Cancel => new(_w.Support(), _w.Runs, _w.Cancel());
+    private CancelRunApproval Cancel => new(_w.Support(), _w.Runs, _w.Jobs, _w.Cancel());
 
     private static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
 
@@ -61,7 +61,8 @@ public class BackupApprovalOperationsTests
         Assert.DoesNotContain("Camara IA", p.Summary + p.Targets.GetRawText());
         Assert.Contains("Copia de la IA", p.AiText!.Value.GetRawText());
         Assert.Contains("/storage/emulated/0/Camera", p.Summary);
-        Assert.Equal("destination", p.Targets[0].GetProperty("role").GetString());
+        // Ok.Targets is the fingerprint Approvals compares before executing; the destination is shown by the view.
+        Assert.Equal((await Create.FingerprintAsync(NewJob(), default)).GetRawText(), p.Targets.GetRawText());
 
         var view = await Create.DescribeAsync(_w.Pwa, NewJob(), default);
         Assert.Contains("/storage/emulated/0/Camera", view.Content.GetRawText());

@@ -128,6 +128,17 @@ export const routes: Routes = [
         loadComponent: () => import('./features/tokens/tokens-page').then((m) => m.TokensPage),
       },
       {
+        path: 'approvals',
+        title: $localize`Aprobaciones · Device Cloud`,
+        loadComponent: () => import('./features/approvals/approvals-page').then((m) => m.ApprovalsPage),
+      },
+      {
+        path: 'approvals/:id',
+        title: $localize`Solicitud · Device Cloud`,
+        loadComponent: () => import('./features/approvals/approval-page').then((m) => m.ApprovalPage),
+        canDeactivate: [(page: { canLeave(): boolean | Promise<boolean> }) => page.canLeave()],
+      },
+      {
         path: 'account',
         title: $localize`Tu cuenta · Device Cloud`,
         loadComponent: () => import('./features/account/account-page').then((m) => m.AccountPage),

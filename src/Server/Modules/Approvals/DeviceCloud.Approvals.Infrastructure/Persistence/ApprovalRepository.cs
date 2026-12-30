@@ -107,6 +107,35 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
         return new ApprovalPage(items, new ApprovalCursor(items[^1].CreatedAt, items[^1].Id).Encode());
     }
 
+    public Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct)
+    {
+        var key = $"approvals:owner:{ownerUserId:N}";
+        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ExpirePendingOfOwnerAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct) =>
+        await db.Database.SqlQuery<Guid>($"""
+            UPDATE approvals.approval_requests SET "Status" = 'Expired', "FinishedAt" = {now}, "Version" = "Version" + 1
+            WHERE "OwnerUserId" = {ownerUserId} AND "Status" = 'Pending' AND "ExpiresAt" <= {now}
+            RETURNING "Id" AS "Value"
+            """).ToListAsync(ct);
+
+    public Task<DateTimeOffset?> FindNextExpiryAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct)
+    {
+        var pending = Requests.Where(x => x.Status == ApprovalStatus.Pending);
+        if (credentialId is { } credential) pending = pending.Where(x => x.RequesterCredentialId == credential);
+        if (ownerUserId is { } owner) pending = pending.Where(x => x.OwnerUserId == owner);
+        return pending.MinAsync(x => (DateTimeOffset?)x.ExpiresAt, ct);
+    }
+
+    public Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since,
+        CancellationToken ct) => Requests
+        .Where(x => x.RequesterCredentialId == credentialId && x.Operation == operation && x.ParamsHash == paramsHash
+                    && x.Status == ApprovalStatus.Interrupted && x.FinishedAt >= since)
+        .OrderByDescending(x => x.FinishedAt)
+        .Select(x => (Guid?)x.Id)
+        .FirstOrDefaultAsync(ct);
+
     // The maintenance statements skip the rows that somebody else is changing: the next pass takes them.
     public Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
         UPDATE approvals.approval_requests SET "Status" = 'Expired', "FinishedAt" = {now}, "Version" = "Version" + 1

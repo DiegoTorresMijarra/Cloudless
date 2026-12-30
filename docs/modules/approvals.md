@@ -105,7 +105,15 @@ public interface IApprovalRepository
     Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);
     Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct);
     Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
+    Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct);              // pg_advisory_xact_lock por dueño: límites y deduplicación
+    Task<IReadOnlyList<Guid>> ExpirePendingOfOwnerAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct);
+    Task<DateTimeOffset?> FindNextExpiryAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
+    Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since, CancellationToken ct);
 }
+
+public interface IRequesterLabelSource               // nombre del Token o displayName del cliente; null → etiqueta genérica
+{
+    Task<string?> GetAsync(AiCredentialRef credential, CancellationToken ct);
 
 public interface IConfirmationNonceStore
 {

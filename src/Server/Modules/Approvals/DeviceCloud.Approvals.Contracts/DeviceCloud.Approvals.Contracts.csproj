@@ -3,4 +3,7 @@
     <RootNamespace>DeviceCloud.Approvals.Contracts</RootNamespace>
     <AssemblyName>DeviceCloud.Approvals.Contracts</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+  </ItemGroup>
 </Project>

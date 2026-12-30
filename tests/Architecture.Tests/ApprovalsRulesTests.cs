@@ -54,7 +54,9 @@ public class ApprovalsRulesTests
             var refs = XDocument.Load(csproj).Descendants("ProjectReference")
                 .Select(r => Path.GetFileNameWithoutExtension(((string)r.Attribute("Include")!).Replace('\\', '/'))).ToArray();
             Assert.All(refs, r => Assert.True(Allowed(r), $"{name}.csproj references {r}."));
-            if (layer is "Domain" or "Contracts") Assert.Empty(refs);
+            if (layer is "Domain") Assert.Empty(refs);
+            // IApprovalOperation and the facade take a CurrentPrincipal (approvals.md section 3.2): nothing else.
+            if (layer is "Contracts") Assert.All(refs, r => Assert.Equal("DeviceCloud.Identity.Contracts", r));
         }
     }
 

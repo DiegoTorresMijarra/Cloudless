@@ -28,6 +28,8 @@ public sealed class AuthenticatePassword(
         User? user = null;
         if (UserName.TryCreate(login.UserName, out var userName))
             user = await users.FindByUserNameAsync(userName.Normalized, ct);
+        // Read before verifying: a reset or role change from here on regenerates it and leaves the cookie worthless.
+        var stamp = user?.SecurityStamp;
 
         // Pending users have no credential: they verify against the dummy hash like an unknown name.
         var credential = user is null ? null : await users.GetPasswordCredentialAsync(user.Id, ct);
@@ -53,14 +55,18 @@ public sealed class AuthenticatePassword(
         }
 
         // Conditional on the user being Active and not locked now: a lockout that got there first wins over the right password.
-        if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
+        var attempt = await PasswordAttempts.RegisterSuccessAsync(users, lockout, hasher, credential!, verification, login.Password!, now, ct);
+        if (attempt.Outcome == VerifiedOutcome.Refused)
             return await FailAsync(login, user, "locked", now, ct);
+        // Answered like a wrong password, but it was right when it was sent: no failure is counted.
+        if (attempt.Outcome == VerifiedOutcome.PasswordReplaced)
+            return await FailAsync(login, user, "bad_password", now, ct);
 
-        await PasswordAttempts.RegisterUseAsync(users, hasher, credential!, verification, login.Password!, now, ct);
+        await PasswordAttempts.RegisterUseAsync(users, hasher, attempt.Credential, attempt.Verification, login.Password!, now, ct);
 
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Anonymous, IdentityAuditActions.LoginSucceeded, AuditOutcome.Succeeded,
             null, user.Id.Value, new Dictionary<string, string>(), login.SourceAddress), ct);
-        return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Pwa, null, login.ClientId, user.SecurityStamp));
+        return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Pwa, null, login.ClientId, stamp!));
     }
 
     private async Task<GrantDecision> FailAsync(PasswordLogin login, User? user, string reason, DateTimeOffset now, CancellationToken ct)

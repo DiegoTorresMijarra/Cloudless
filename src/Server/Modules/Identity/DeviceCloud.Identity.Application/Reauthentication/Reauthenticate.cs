@@ -58,9 +58,15 @@ public sealed class Reauthenticate(IUserRepository users, IUserLockoutStore lock
         }
 
         // Conditional on the account being active and not locked now: a concurrent lockout or deactivation wins over the right password.
-        if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
+        var verified = await PasswordAttempts.RegisterSuccessAsync(users, lockout, hasher, credential, verification, password!, now, ct);
+        if (verified.Outcome == VerifiedOutcome.Refused)
             return await RefusedAsync(attempt, ct);
-        await PasswordAttempts.RegisterUseAsync(users, hasher, credential, verification, password!, now, ct);
+        if (verified.Outcome == VerifiedOutcome.PasswordReplaced)
+        {
+            await RecordAsync(attempt, IdentityAuditActions.ReauthenticationFailed, AuditOutcome.Failed, "bad_password", ct);
+            return new ReauthenticationResult(IdentityErrorCodes.InvalidCurrentPassword);
+        }
+        await PasswordAttempts.RegisterUseAsync(users, hasher, verified.Credential, verified.Verification, password!, now, ct);
 
         var proof = secrets.NewReauthenticationProof();
         var stored = ReauthenticationProof.Issue(user.Id, new SessionId(sessionId), purpose, target, secrets.HashToken(proof), now,

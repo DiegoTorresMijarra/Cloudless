@@ -55,6 +55,7 @@ const FAILURES: Readonly<Record<string, string>> = {
   job_not_authorized: $localize`El Job ya no tiene permiso para escribir en su destino; no se ha hecho nada`,
   job_target_unavailable: $localize`La carpeta de destino del Job no está disponible; no se ha hecho nada`,
   approval_target_changed: $localize`Lo que se iba a cambiar ha cambiado desde la petición; no se ha hecho nada`,
+  acl_version_mismatch: $localize`Lo que se iba a cambiar ha cambiado desde la petición; no se ha hecho nada`,
   requester_revoked: $localize`La credencial que lo pidió se ha revocado; no se ha hecho nada`,
   out_of_requester_scope: $localize`Queda fuera de lo que puede hacer quien lo pidió; no se ha hecho nada`,
 };

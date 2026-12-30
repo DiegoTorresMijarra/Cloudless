@@ -125,6 +125,16 @@ public class MoveNodeApprovalTests
     }
 
     [Fact]
+    public async Task One_new_reader_is_written_in_the_singular()
+    {
+        _readers.Add(1);
+
+        var prepared = Assert.IsType<ApprovalPreparation.Ok>(await Sut().PrepareAsync(_lucia, Move(), default));
+
+        Assert.EndsWith("; lo podrá ver 1 persona más", prepared.Summary);
+    }
+
+    [Fact]
     public async Task The_view_lists_at_most_20_new_readers_and_says_how_many_more_and_that_the_list_may_be_incomplete()
     {
         _readers.Add(23);

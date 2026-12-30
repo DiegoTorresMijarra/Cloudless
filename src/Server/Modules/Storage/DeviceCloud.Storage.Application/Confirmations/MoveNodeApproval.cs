@@ -55,7 +55,7 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
                     summary += "; puede que lo vea más gente";
                 else if (readers.Users.Count > 0)
                     summary += readers.Users.Count == 1
-                        ? "; lo podrán ver 1 persona más"
+                        ? "; lo podrá ver 1 persona más"
                         : $"; lo podrán ver {readers.Users.Count.ToString(CultureInfo.InvariantCulture)} personas más";
             }
             else

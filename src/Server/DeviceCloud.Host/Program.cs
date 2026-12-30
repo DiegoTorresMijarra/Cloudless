@@ -12,6 +12,7 @@ using DeviceCloud.Host.Pwa;
 using DeviceCloud.Host.Settings;
 using DeviceCloud.Settings.Application;
 using DeviceCloud.Host.Approvals;
+using DeviceCloud.Host.Composition;
 using DeviceCloud.Host.Backup;
 using DeviceCloud.Host.Ingest;
 using DeviceCloud.Host.Storage;
@@ -27,7 +28,7 @@ builder.AddDeviceCloudObservability();
 builder.Services.AddCors();
 try
 {
-    builder.AddIdentityModule();
+    builder.AddDeviceCloudModules();
 }
 catch (DataProtectionCertificateException e)
 {
@@ -36,17 +37,6 @@ catch (DataProtectionCertificateException e)
     Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
     return 1;
 }
-
-builder.AddAuditModule();
-builder.AddClientGrantMigration();
-builder.AddSettingsModule();
-builder.AddStorageModule();
-builder.AddBackupModule();
-builder.AddApprovalsModule();
-builder.AddIngestModule();
-builder.AddBlobStore();
-builder.AddAuthorizationModule();
-builder.AddDeviceCloudMcp();
 
 try
 {

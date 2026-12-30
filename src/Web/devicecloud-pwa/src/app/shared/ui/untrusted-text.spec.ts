@@ -2,7 +2,9 @@ import { untrustedText } from './untrusted-text';
 
 describe('untrustedText', () => {
   it('removes control and format characters, bidirectional ones included', () => {
-    expect(untrustedText('Claude\u202Epotksed\u2066\u200F\u0000 Desktop', 60)).toBe('Claudepotksed Desktop');
+    expect(untrustedText('Claude\u202Epotksed\u2066\u200F\u0000 Desktop', 60)).toBe(
+      'Claudepotksed Desktop',
+    );
   });
 
   it('turns line breaks and runs of spaces into one space', () => {

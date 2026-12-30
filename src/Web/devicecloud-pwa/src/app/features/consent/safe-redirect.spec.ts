@@ -2,7 +2,11 @@ import { isSameOriginPath } from './safe-redirect';
 
 describe('isSameOriginPath', () => {
   it('accepts a relative path of the same origin', () => {
-    expect(isSameOriginPath('/connect/authorize?client_id=x&redirect_uri=http%3A%2F%2F127.0.0.1&dc_consent=y')).toBe(true);
+    expect(
+      isSameOriginPath(
+        '/connect/authorize?client_id=x&redirect_uri=http%3A%2F%2F127.0.0.1&dc_consent=y',
+      ),
+    ).toBe(true);
   });
 
   it.each([

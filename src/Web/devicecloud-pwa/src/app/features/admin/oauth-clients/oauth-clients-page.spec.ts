@@ -8,7 +8,12 @@ import { settle, submit, text, type } from '../../form-testing';
 import { OAuthClientsPage } from './oauth-clients-page';
 
 const URL_ = '/api/admin/oauth-clients';
-const PWA = client({ clientId: 'devicecloud-pwa', displayName: 'Device Cloud', kind: 'first_party_pwa', createdAt: null });
+const PWA = client({
+  clientId: 'devicecloud-pwa',
+  displayName: 'Device Cloud',
+  kind: 'first_party_pwa',
+  createdAt: null,
+});
 const CLAUDE = client({ clientId: 'c-1', displayName: 'Claude Desktop' });
 
 function client(values: Record<string, unknown>) {
@@ -80,7 +85,10 @@ describe('OAuthClientsPage', () => {
     expect(rows()[1].textContent).toContain('Claude Desktop');
     expect(rows()[1].textContent).toContain('c-1');
     expect(rows()[1].textContent).toContain('http://127.0.0.1/callback');
-    expect([...rows()[1].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual(['Editar', 'Desactivar']);
+    expect([...rows()[1].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+      'Editar',
+      'Desactivar',
+    ]);
   });
 
   it('shows the name of a client as sanitized text', async () => {
@@ -117,7 +125,9 @@ describe('OAuthClientsPage', () => {
     await fill('a', 'http://127.0.0.1/callback');
     submit(harness.fixture);
     await settle(harness.fixture);
-    backend.expectOne(URL_).flush({ code: 'invalid_display_name' }, { status: 400, statusText: 'Bad Request' });
+    backend
+      .expectOne(URL_)
+      .flush({ code: 'invalid_display_name' }, { status: 400, statusText: 'Bad Request' });
     await settle(harness.fixture);
   });
 
@@ -133,19 +143,30 @@ describe('OAuthClientsPage', () => {
     const control = element().querySelector(selector)!;
     expect(control.getAttribute('aria-invalid')).toBe('true');
     const described = control.getAttribute('aria-describedby')!.split(' ');
-    expect(described.map((id) => element().querySelector(`[id="${id}"]`)?.textContent).join(' ')).toContain(reason);
+    expect(
+      described.map((id) => element().querySelector(`[id="${id}"]`)?.textContent).join(' '),
+    ).toContain(reason);
   });
 
   it('edits the name, the redirect URIs and the scopes', async () => {
     await open();
     await click(rows()[1].querySelector('button')!);
-    expect(element().querySelector<HTMLInputElement>('#edit-client-name')?.value).toBe('Claude Desktop');
+    expect(element().querySelector<HTMLInputElement>('#edit-client-name')?.value).toBe(
+      'Claude Desktop',
+    );
     type(harness.fixture, '#edit-client-name', 'Claude');
-    element().querySelector('#edit-client-name')!.closest('form')!.dispatchEvent(new Event('submit'));
+    element()
+      .querySelector('#edit-client-name')!
+      .closest('form')!
+      .dispatchEvent(new Event('submit'));
     await settle(harness.fixture);
     const patch = backend.expectOne(`${URL_}/c-1`);
     expect(patch.request.method).toBe('PATCH');
-    expect(patch.request.body).toEqual({ displayName: 'Claude', redirectUris: CLAUDE.redirectUris, allowedScopes: CLAUDE.allowedScopes });
+    expect(patch.request.body).toEqual({
+      displayName: 'Claude',
+      redirectUris: CLAUDE.redirectUris,
+      allowedScopes: CLAUDE.allowedScopes,
+    });
     patch.flush(null, { status: 204, statusText: 'No Content' });
     await settle(harness.fixture);
     await list([{ ...CLAUDE, displayName: 'Claude' }]);
@@ -155,14 +176,21 @@ describe('OAuthClientsPage', () => {
   it.each(['concurrent_update', 'client_not_found'])('reloads the list on %s', async (code) => {
     await open();
     await click(rows()[1].querySelector('button')!);
-    element().querySelector('#edit-client-name')!.closest('form')!.dispatchEvent(new Event('submit'));
+    element()
+      .querySelector('#edit-client-name')!
+      .closest('form')!
+      .dispatchEvent(new Event('submit'));
     await settle(harness.fixture);
-    backend.expectOne(`${URL_}/c-1`).flush({ code }, { status: code === 'client_not_found' ? 404 : 409, statusText: 'x' });
+    backend
+      .expectOne(`${URL_}/c-1`)
+      .flush({ code }, { status: code === 'client_not_found' ? 404 : 409, statusText: 'x' });
     await settle(harness.fixture);
     await list([PWA]);
     expect(rows()).toHaveLength(1);
     expect(element().querySelector('[role="alert"]')?.textContent).toContain(
-      code === 'client_not_found' ? 'No existe o no tienes acceso' : 'Otra persona ha cambiado estos datos',
+      code === 'client_not_found'
+        ? 'No existe o no tienes acceso'
+        : 'Otra persona ha cambiado estos datos',
     );
   });
 

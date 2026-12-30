@@ -18,7 +18,10 @@ function request(displayName = 'Claude Desktop', scopes = ['openid', 'offline_ac
 
 describe('ConsentPage', () => {
   let backend: HttpTestingController;
-  let auth: Record<'accessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize', ReturnType<typeof vi.fn>>;
+  let auth: Record<
+    'accessToken' | 'ensureSession' | 'refresh' | 'handleUnauthenticated' | 'beginAuthorize',
+    ReturnType<typeof vi.fn>
+  >;
   let location: { assign: ReturnType<typeof vi.fn> };
   let harness: RouterTestingHarness;
 
@@ -47,14 +50,19 @@ describe('ConsentPage', () => {
 
   const element = () => harness.fixture.nativeElement as HTMLElement;
   const one = (id: string) => element().querySelector<HTMLElement>(`[data-testid="${id}"]`);
-  const scopes = () => [...element().querySelectorAll('[data-testid="consent-scope"]')].map((e) => e.textContent?.trim());
+  const scopes = () =>
+    [...element().querySelectorAll('[data-testid="consent-scope"]')].map((e) =>
+      e.textContent?.trim(),
+    );
 
   async function open(url = '/consent?requestId=ticket%2Fa') {
     harness = await RouterTestingHarness.create(url);
   }
 
   async function answer(body: unknown, status = 200) {
-    backend.expectOne('/api/auth/consent/ticket%2Fa').flush(body as object, { status, statusText: String(status) });
+    backend
+      .expectOne('/api/auth/consent/ticket%2Fa')
+      .flush(body as object, { status, statusText: String(status) });
     await settle(harness.fixture);
   }
 
@@ -90,7 +98,9 @@ describe('ConsentPage', () => {
       'Seguir conectada cuando no la estés usando',
       'Usar Device Cloud en tu nombre, con tus permisos sobre Espacios y carpetas',
     ]);
-    expect(element().textContent).toContain('no podrá compartir, administrar, emitir Tokens ni gestionar usuarios');
+    expect(element().textContent).toContain(
+      'no podrá compartir, administrar, emitir Tokens ni gestionar usuarios',
+    );
   });
 
   it('never hides an unknown scope: it shows it as it is, without control characters', async () => {
@@ -126,19 +136,22 @@ describe('ConsentPage', () => {
   it.each([
     ['consent-approve', true],
     ['consent-deny', false],
-  ])('%s sends the decision with X-DC-Antiforgery and navigates to redirectUri', async (button, approve) => {
-    await open();
-    await answer(request());
-    await click(button);
-    const post = backend.expectOne('/api/auth/consent');
-    expect(post.request.method).toBe('POST');
-    expect(post.request.body).toEqual({ requestId: 'ticket/a', approve });
-    expect(post.request.headers.has('X-DC-Antiforgery')).toBe(true);
-    expect(post.request.headers.has('Authorization')).toBe(false);
-    post.flush({ redirectUri: REDIRECT });
-    await settle(harness.fixture);
-    expect(location.assign).toHaveBeenCalledExactlyOnceWith(REDIRECT);
-  });
+  ])(
+    '%s sends the decision with X-DC-Antiforgery and navigates to redirectUri',
+    async (button, approve) => {
+      await open();
+      await answer(request());
+      await click(button);
+      const post = backend.expectOne('/api/auth/consent');
+      expect(post.request.method).toBe('POST');
+      expect(post.request.body).toEqual({ requestId: 'ticket/a', approve });
+      expect(post.request.headers.has('X-DC-Antiforgery')).toBe(true);
+      expect(post.request.headers.has('Authorization')).toBe(false);
+      post.flush({ redirectUri: REDIRECT });
+      await settle(harness.fixture);
+      expect(location.assign).toHaveBeenCalledExactlyOnceWith(REDIRECT);
+    },
+  );
 
   it('sends one request on a double click', async () => {
     await open();
@@ -154,21 +167,28 @@ describe('ConsentPage', () => {
     expect(location.assign).toHaveBeenCalledOnce();
   });
 
-  it.each(['https://evil.example/cb', '//evil.example', '/\\evil.example'])('does not navigate to %s', async (redirectUri) => {
-    await open();
-    await answer(request());
-    await click('consent-approve');
-    backend.expectOne('/api/auth/consent').flush({ redirectUri });
-    await settle(harness.fixture);
-    expect(location.assign).not.toHaveBeenCalled();
-    expect(one('consent-error')?.textContent).toContain('El servidor ha respondido con una dirección no válida');
-    expect(one('consent-approve')).toBeNull();
-  });
+  it.each(['https://evil.example/cb', '//evil.example', '/\\evil.example'])(
+    'does not navigate to %s',
+    async (redirectUri) => {
+      await open();
+      await answer(request());
+      await click('consent-approve');
+      backend.expectOne('/api/auth/consent').flush({ redirectUri });
+      await settle(harness.fixture);
+      expect(location.assign).not.toHaveBeenCalled();
+      expect(one('consent-error')?.textContent).toContain(
+        'El servidor ha respondido con una dirección no válida',
+      );
+      expect(one('consent-approve')).toBeNull();
+    },
+  );
 
   it('explains a 401 of the read: start again from the application, without buttons nor a new Session', async () => {
     await open();
     await answer(null, 401);
-    expect(one('consent-error')?.textContent).toContain('vuelve a la aplicación que pedía acceso y empieza de nuevo');
+    expect(one('consent-error')?.textContent).toContain(
+      'vuelve a la aplicación que pedía acceso y empieza de nuevo',
+    );
     expect(one('consent-approve')).toBeNull();
     expect(one('consent-deny')).toBeNull();
     expect(auth.refresh).not.toHaveBeenCalled();
@@ -188,25 +208,34 @@ describe('ConsentPage', () => {
     expect(auth.handleUnauthenticated).not.toHaveBeenCalled();
   });
 
-  it.each([404, 400])('shows a clear message without buttons on consent_request_invalid (%i)', async (status) => {
-    await open();
-    if (status === 404) {
-      await answer({ code: 'consent_request_invalid' }, 404);
-    } else {
-      await answer(request());
-      await click('consent-approve');
-      backend.expectOne('/api/auth/consent').flush({ code: 'consent_request_invalid' }, { status, statusText: 'Bad Request' });
-      await settle(harness.fixture);
-    }
-    expect(one('consent-error')?.textContent).toContain('Esta solicitud de acceso no es válida o ha caducado');
-    expect(one('consent-approve')).toBeNull();
-    expect(one('consent-deny')).toBeNull();
-  });
+  it.each([404, 400])(
+    'shows a clear message without buttons on consent_request_invalid (%i)',
+    async (status) => {
+      await open();
+      if (status === 404) {
+        await answer({ code: 'consent_request_invalid' }, 404);
+      } else {
+        await answer(request());
+        await click('consent-approve');
+        backend
+          .expectOne('/api/auth/consent')
+          .flush({ code: 'consent_request_invalid' }, { status, statusText: 'Bad Request' });
+        await settle(harness.fixture);
+      }
+      expect(one('consent-error')?.textContent).toContain(
+        'Esta solicitud de acceso no es válida o ha caducado',
+      );
+      expect(one('consent-approve')).toBeNull();
+      expect(one('consent-deny')).toBeNull();
+    },
+  );
 
   it('shows the same message without a requestId, and asks for nothing', async () => {
     await open('/consent');
     await settle(harness.fixture);
-    expect(one('consent-error')?.textContent).toContain('Esta solicitud de acceso no es válida o ha caducado');
+    expect(one('consent-error')?.textContent).toContain(
+      'Esta solicitud de acceso no es válida o ha caducado',
+    );
   });
 
   it('keeps the buttons to retry after a failure that is not of the request', async () => {

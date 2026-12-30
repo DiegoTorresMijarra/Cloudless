@@ -183,6 +183,22 @@ public class BackupApprovalOperationsTests
     }
 
     [Fact]
+    public async Task A_run_that_goes_from_planning_to_uploading_keeps_its_cancel_fingerprint()
+    {
+        var run = ActiveRun(await _w.StoredJobAsync());
+        var byRun = Json(new { runId = run.Id.Value });
+        var planning = (await Cancel.FingerprintAsync(byRun, default)).GetRawText();
+
+        run.BeginClosing(JobWorld.Now);
+        run.BeginLinking(Guid.NewGuid(), 100, JobWorld.Now);
+        run.ActivateUploads(JobWorld.Now);
+
+        Assert.Equal(planning, (await Cancel.FingerprintAsync(byRun, default)).GetRawText());
+        run.Cancel("cancelled", JobWorld.Now);
+        Assert.NotEqual(planning, (await Cancel.FingerprintAsync(byRun, default)).GetRawText());
+    }
+
+    [Fact]
     public async Task A_destination_or_job_the_credential_cannot_read_is_not_found()
     {
         var job = await _w.StoredJobAsync();

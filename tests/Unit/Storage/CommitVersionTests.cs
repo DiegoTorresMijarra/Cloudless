@@ -190,7 +190,7 @@ internal sealed class FakeBlobStore : IBlobStore
         Objects[hash] = buffer.ToArray();
     }
 
-    public Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct) => Task.FromResult<Stream>(new MemoryStream(Objects[hash]));
     public Task DeleteAsync(BlobHash hash, CancellationToken ct) => throw new NotSupportedException();
     public IAsyncEnumerable<BlobHash> ListAsync(CancellationToken ct) => throw new NotSupportedException();
 }

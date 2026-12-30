@@ -1374,6 +1374,19 @@ Reglas **(decisiones locales)**:
 - `DescribeTrashTargetAsync` devuelve `TrashTarget(NodeId, IsFile, Name, SpaceName, Path, FileCount, NodeCount, SizeBytes)` (los antecesores ocultos salen como «…») y `DescribeVersionTargetAsync`, `VersionTarget(VersionId, File, UploadedAt, SizeBytes, IsCurrent)`.
 - **Huella**: `nodeId`, `parentId`, `normalizedName`, `state`, Versión actual, ficheros activos y Nodos del subárbol y, en una Versión, `versionId` y si es la actual. Un cambio entre la petición y la aprobación falla con `approval_target_changed`.
 
+**Implementado en 0285, parte de Storage** (`storage.write_inline_file` y `storage.restore_version`, de dos capas; `storage.move_node` sigue pendiente).
+
+| Operación | Parámetros (exactos) | Acciones que pide | Resultado de la ejecución |
+|---|---|---|---|
+| `storage.write_inline_file` | `{parentId, name, onConflict: fail\|keep_both\|new_version, sha256, size}` | `write` en la carpeta y, con `new_version` sobre un fichero existente, en él | `{nodeId, versionId, finalName, isCurrent}` |
+| `storage.restore_version` | `{nodeId, versionId}` | `restore` | `{nodeId, versionId}` |
+
+- `WriteInlineFile.WriteAsync(principal, request, content, confirm, sourceAddress, ct, maxBytes)`: sin `confirm`, una escritura que perdería Versiones devuelve `ConfirmationRequired` sin guardar nada. `StoreAsync` guarda el contenido con `StoreBlob` y devuelve `{sha256, size}` para la solicitud; el hash sale siempre del contenido recibido, nunca de lo que escriba la IA.
+- Códigos de la escritura: `content_too_large`, `device_root_read_only_for_ai` (IA, al pedir, al aprobar y bajo el bloqueo), `blob_unavailable` (el contenido ya no está), `node_not_found`, `node_action_denied`, `parent_not_folder`, `node_in_trash`, `invalid_name`, `name_conflict`, `quota_exceeded` (al ejecutar, sin reserva).
+- `PreviewRestoreAsync` devuelve cuántas Versiones se perderían al restaurar. Si al ejecutar se perderían Versiones distintas de las previstas, `approval_target_changed`; la comprobación se repite bajo el bloqueo del `File`.
+- La vista de la escritura lleva `content {size, sha256, preview, previewTruncated}`; `preview` son hasta 500 caracteres saneados y solo existe si el inicio del contenido es texto UTF-8. El nombre de un fichero nuevo va en `aiText`.
+- El límite de 2 escrituras pendientes por credencial (`write_too_many_pending`) **no está aplicado todavía**: necesita un cambio en Approvals.
+
 ### 14.2 EXIF (Q108)
 
 **Resuelta** [Q108](../research/05-preguntas-resueltas.md#q108) (decisión del usuario, 2026-11-11): se aprueba **`MetadataExtractor`** (Apache-2.0, sin dependencias nativas) **solo en `DeviceCloud.Storage.Infrastructure`**, detrás de `IImageMetadataReader`.

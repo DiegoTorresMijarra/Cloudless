@@ -1,0 +1,345 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Nodes;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
+
+namespace DeviceCloud.Storage.Application.Confirmations;
+
+/// <summary>
+/// <c>storage.write_inline_file</c>: <see cref="WriteInlineFile"/> with the content already stored (storage.md 14.1, N9). The parameters are built by
+/// the server from <see cref="WriteInlineFile.StoreAsync"/>, never from a hash that the AI sends.
+/// </summary>
+public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IApprovalOperation
+{
+    /// <summary>The limit of mcp.md 6.3 (N9). Approvals does not enforce it yet.</summary>
+    public const int MaxPendingPerCredential = 2;
+    public const string TooManyPendingCode = "write_too_many_pending";
+
+    private const int PreviewCharacters = 500;
+    private const int PreviewBytes = 4 * 1024;
+
+    private sealed record Write(InlineWriteRequest Request, BlobHash Hash, long Size);
+
+    public string Operation => "storage.write_inline_file";
+    public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
+
+    public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } write)
+            return new ApprovalPreparation.Rejected(ApprovalTexts.InvalidRequest);
+        try
+        {
+            var plan = await ingestion.CheckInlineAsync(requester, write.Request, write.Hash, write.Size, fromAi: true, null, ct);
+            if (!await ingestion.HasBlobAsync(write.Hash, write.Size, ct))
+                return new ApprovalPreparation.Rejected(NodeErrorCodes.BlobUnavailable);
+            var folder = await describe.DescribeTrashTargetAsync(requester, write.Request.ParentId, null, ct);
+            string summary;
+            JsonElement? aiText = null;
+            if (plan.File is { } file)
+            {
+                var quoted = DisplayText.Quote(file.Name.Value);
+                summary = plan.Replaces
+                    ? $"Sustituir el contenido de {quoted}: la carpeta no guarda Versiones y el contenido actual se perderá"
+                    : $"Guardar una Versión nueva de {quoted}" + (plan.Lost.Count > 0 ? $": {ApprovalTexts.Losing(plan.Lost.Count)}" : "");
+            }
+            else
+            {
+                summary = $"Crear un fichero en la carpeta {DisplayText.Quote(folder.Name)} de {DisplayText.Quote(folder.SpaceName)} con el nombre indicado por la IA";
+                aiText = JsonSerializer.SerializeToElement(new { name = DisplayText.Clean(plan.Name.Value) });
+            }
+            Guid[] targets = plan.File is { } existing ? [write.Request.ParentId, existing.Id.Value] : [write.Request.ParentId];
+            return new ApprovalPreparation.Ok(targets, await FingerprintAsync(parameters, ct), summary, aiText);
+        }
+        catch (NodeException e)
+        {
+            return new ApprovalPreparation.Rejected(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ApprovalPreparation.Rejected(e.Code);
+        }
+    }
+
+    public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } write
+            || await ingestion.PlanStateAsync(write.Request.ParentId, write.Request.Name, write.Request.NamePolicy, write.Hash, write.Size, ct) is not { } plan)
+            return ApprovalTexts.Gone();
+        TrashTarget target;
+        try
+        {
+            target = await describe.DescribeTrashTargetAsync(approver, plan.File?.Id.Value ?? write.Request.ParentId, null, ct);
+        }
+        catch (NodeException)
+        {
+            return ApprovalTexts.Gone();
+        }
+
+        var seen = new
+        {
+            role = "target",
+            kind = target.IsFile ? "file" : "folder",
+            name = DisplayText.Clean(target.Name),
+            path = "/" + string.Join('/', target.Path.Select(p => DisplayText.Clean(p))),
+        };
+        var (preview, truncated) = await ingestion.HasBlobAsync(write.Hash, write.Size, ct) ? await PreviewAsync(write, ct) : (null, false);
+        return ApprovalTexts.View(new
+        {
+            targets = new[] { seen },
+            content = new { size = write.Size, sha256 = write.Hash.Value, preview, previewTruncated = truncated },
+            details = new[] { new { label = "Espacio", value = DisplayText.Clean(target.SpaceName) } },
+            warnings = plan.Lost.Count > 0 ? new[] { ApprovalTexts.Warning(plan.Lost.Count, target.Name) } : [],
+        });
+    }
+
+    public async Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } write
+            || await ingestion.PlanStateAsync(write.Request.ParentId, write.Request.Name, write.Request.NamePolicy, write.Hash, write.Size, ct) is not { } plan)
+            return JsonSerializer.SerializeToElement(Array.Empty<object>());
+        return JsonSerializer.SerializeToElement(new[]
+        {
+            new
+            {
+                parentId = plan.Parent.Id.Value,
+                grandParentId = plan.Parent.ParentId?.Value,
+                parentName = plan.Parent.Name.Value,
+                parentState = plan.Parent.State.ToString(),
+                underDeviceRoot = plan.UnderDeviceRoot,
+                fileId = plan.File?.Id.Value,
+                currentVersionId = plan.CurrentVersionId,
+                lost = plan.Lost,
+            },
+        });
+    }
+
+    public async Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not { } write)
+            return new ApprovalExecution.Failed(ApprovalTexts.InvalidRequest);
+        try
+        {
+            if (!await ingestion.HasBlobAsync(write.Hash, write.Size, ct))
+                return new ApprovalExecution.Failed(NodeErrorCodes.BlobUnavailable);
+            var expected = await ingestion.CheckInlineAsync(approver, write.Request, write.Hash, write.Size, fromAi: true, null, ct);
+            var done = await ingestion.CommitInlineAsync(approver, write.Request, write.Hash, write.Size, fromAi: true, locked =>
+            {
+                var current = locked.Existing.FirstOrDefault(v => v.IsCurrent)?.Id.Value;
+                var sameFile = locked.FileCreated
+                    ? expected.File is null
+                    : expected.File?.Id == locked.File.Id && expected.CurrentVersionId == current;
+                if (!sameFile || locked.Lost.Any(v => !expected.Lost.Contains(v.Id.Value)))
+                    throw new NodeException(ApprovalTexts.TargetChanged);
+            }, ct);
+            return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(new
+            {
+                nodeId = done.NodeId,
+                versionId = done.VersionId,
+                finalName = done.FinalName,
+                isCurrent = done.IsCurrent,
+            }));
+        }
+        catch (NodeException e)
+        {
+            return new ApprovalExecution.Failed(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ApprovalExecution.Failed(e.Code);
+        }
+    }
+
+    /// <summary>The start of the content, only when it is UTF-8 text; a bounded prefix is read.</summary>
+    private async Task<(string? Preview, bool Truncated)> PreviewAsync(Write write, CancellationToken ct)
+    {
+        var buffer = new byte[(int)Math.Min(write.Size, PreviewBytes)];
+        await using (var stream = await blobStore.OpenReadAsync(write.Hash, null, ct))
+            await stream.ReadExactlyAsync(buffer, ct);
+        var cut = write.Size > buffer.Length;
+        var chars = new char[buffer.Length];
+        int count;
+        try
+        {
+            // Without flush a character cut at the end of the prefix is left out instead of being invalid.
+            count = new UTF8Encoding(false, true).GetDecoder().GetChars(buffer, chars, flush: !cut);
+        }
+        catch (DecoderFallbackException)
+        {
+            return (null, false);
+        }
+        var text = new string(chars, 0, count);
+        if (text.Any(c => char.IsControl(c) && c is not ('\t' or '\n' or '\r')))
+            return (null, false);
+        var clean = DisplayText.Clean(text, int.MaxValue);
+        var preview = DisplayText.Clean(text, PreviewCharacters, "");
+        return (preview, cut || preview.Length < clean.Length);
+    }
+
+    private static Write? Parse(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object || parameters.EnumerateObject().Count() != 5)
+            return null;
+        NamePolicy? policy = Text("onConflict") switch
+        {
+            "fail" => NamePolicy.FailIfExists,
+            "keep_both" => NamePolicy.CreateWithSuffix,
+            "new_version" => NamePolicy.AddVersion,
+            _ => null,
+        };
+        if (policy is null || Text("name") is not { } name || !BlobHash.TryParse(Text("sha256"), out var hash)
+            || !Guid.TryParse(Text("parentId"), out var parent)
+            || !parameters.TryGetProperty("size", out var size) || size.ValueKind != JsonValueKind.Number || !size.TryGetInt64(out var bytes) || bytes < 0)
+            return null;
+        return new Write(new InlineWriteRequest(parent, name, policy.Value), hash, bytes);
+
+        string? Text(string property) =>
+            parameters.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    }
+}
+
+/// <summary><c>storage.restore_version</c>: <see cref="VersionManagement.RestoreAsync"/> after its preview.</summary>
+public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, VersionManagement versions) : IApprovalOperation
+{
+    public string Operation => "storage.restore_version";
+    public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
+
+    public async Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not var (node, version))
+            return new ApprovalPreparation.Rejected(ApprovalTexts.InvalidRequest);
+        try
+        {
+            var lost = await versions.PreviewRestoreAsync(requester, node, version, null, ct);
+            var target = await describe.DescribeVersionTargetAsync(requester, node, version, null, ct);
+            var summary = $"Restaurar una Versión anterior de {DisplayText.Quote(target.File.Name)} de {DisplayText.Quote(target.File.SpaceName)}"
+                + (lost > 0 ? $": {ApprovalTexts.Losing(lost)}" : "");
+            return new ApprovalPreparation.Ok([node], await FingerprintAsync(parameters, ct), summary);
+        }
+        catch (NodeException e)
+        {
+            return new ApprovalPreparation.Rejected(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ApprovalPreparation.Rejected(e.Code);
+        }
+    }
+
+    public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not var (node, version))
+            return ApprovalTexts.Gone();
+        try
+        {
+            var lost = await versions.PreviewRestoreAsync(approver, node, version, null, ct);
+            var target = await describe.DescribeVersionTargetAsync(approver, node, version, null, ct);
+            var seen = new
+            {
+                role = "target",
+                kind = "file",
+                name = DisplayText.Clean(target.File.Name),
+                path = "/" + string.Join('/', target.File.Path.Select(p => DisplayText.Clean(p))),
+                sizeBytes = target.SizeBytes,
+            };
+            return ApprovalTexts.View(new
+            {
+                targets = new[] { seen },
+                details = new[]
+                {
+                    new { label = "Espacio", value = DisplayText.Clean(target.File.SpaceName) },
+                    new { label = "Versión subida (UTC)", value = target.UploadedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) },
+                },
+                warnings = lost > 0 ? new[] { ApprovalTexts.Warning(lost, target.File.Name) } : [],
+            });
+        }
+        catch (NodeException)
+        {
+            return ApprovalTexts.Gone();
+        }
+    }
+
+    public async Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not var (node, version))
+            return JsonSerializer.SerializeToElement(Array.Empty<object>());
+        IReadOnlyList<Guid> lost;
+        try
+        {
+            lost = await versions.LostByRestoreAsync(node, version, ct);
+        }
+        catch (StorageDomainException)
+        {
+            lost = [];
+        }
+        return JsonSerializer.SerializeToElement(new object[] { await describe.FingerprintAsync(node, version, ct), lost });
+    }
+
+    public async Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
+    {
+        if (Parse(parameters) is not var (node, version))
+            return new ApprovalExecution.Failed(ApprovalTexts.InvalidRequest);
+        try
+        {
+            var expected = await versions.LostByRestoreAsync(node, version, ct);
+            var restored = await versions.RestoreCheckedAsync(approver, node, version, lost =>
+            {
+                if (lost.Any(v => !expected.Contains(v)))
+                    throw new NodeException(ApprovalTexts.TargetChanged);
+            }, null, ct);
+            return new ApprovalExecution.Succeeded(JsonSerializer.SerializeToElement(new { nodeId = restored.NodeId, versionId = restored.VersionId }));
+        }
+        catch (NodeException e)
+        {
+            return new ApprovalExecution.Failed(e.Code);
+        }
+        catch (StorageDomainException e)
+        {
+            return new ApprovalExecution.Failed(e.Code);
+        }
+    }
+
+    private static (Guid Node, Guid Version)? Parse(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object || parameters.EnumerateObject().Count() != 2)
+            return null;
+        if (Id("nodeId") is not { } node || Id("versionId") is not { } version)
+            return null;
+        return (node, version);
+
+        Guid? Id(string name) =>
+            parameters.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id) ? id : null;
+    }
+}
+
+/// <summary>What the two operations of this file show and answer.</summary>
+internal static class ApprovalTexts
+{
+    public const string InvalidRequest = "invalid_request";
+    public const string TargetChanged = "approval_target_changed";
+
+    public static string Losing(int lost) => lost == 1
+        ? "se perderá 1 Versión anterior"
+        : $"se perderán {lost.ToString(CultureInfo.InvariantCulture)} Versiones anteriores";
+
+    public static string Warning(int lost, string fileName) => $"S{Losing(lost)[1..]} de {DisplayText.Quote(fileName)}";
+
+    public static ApprovalView Gone() => View(new
+    {
+        targets = Array.Empty<object>(),
+        details = Array.Empty<object>(),
+        warnings = new[] { "El elemento ya no existe o no tienes acceso a él." },
+    });
+
+    public static ApprovalView View<T>(T value)
+    {
+        var content = JsonSerializer.SerializeToElement(value);
+        return new ApprovalView(content, Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(content))));
+    }
+}

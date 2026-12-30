@@ -20,6 +20,9 @@ public static class NodeErrorCodes
     public const string SearchQueryTooShort = "search_query_too_short";
     public const string SearchQueryTooLong = "search_query_too_long";
     public const string ConfirmationRequired = "confirmation_required";
+    public const string ContentTooLarge = "content_too_large";
+    public const string DeviceRootReadOnlyForAi = "device_root_read_only_for_ai";
+    public const string BlobUnavailable = "blob_unavailable";
     public const string ConcurrentUpdate = "concurrent_update";
     public const string NotAFile = "not_a_file";
     public const string VersionNotFound = "version_not_found";

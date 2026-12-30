@@ -210,7 +210,7 @@ public class StorageApprovalOperationsTests
         Assert.Equal(1, failed.Details!.Value.GetProperty("nodesPurged").GetInt32());
     }
 
-    private sealed class FileCounter(FakeNodeRepository nodes) : IIngestionReads
+    internal sealed class FileCounter(FakeNodeRepository nodes) : IIngestionReads
     {
         public async Task<long> CountActiveFilesUnderAsync(NodeId node, CancellationToken ct)
         {

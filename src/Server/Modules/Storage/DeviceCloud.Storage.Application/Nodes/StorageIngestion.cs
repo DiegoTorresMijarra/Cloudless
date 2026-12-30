@@ -16,7 +16,7 @@ namespace DeviceCloud.Storage.Application.Nodes;
 /// transaction that holds a single node lock (<c>FOR SHARE</c> on the parent), so it can never cross with a subtree operation that locks by
 /// <c>Id</c> (storage.md 6.14, N2). A folder created before a later segment fails stays: the call is idempotent and the retry continues.
 /// </summary>
-public sealed class StorageIngestion(
+public sealed partial class StorageIngestion(
     INodeRepository nodes,
     NodeUseCases useCases,
     NodeTrash trash,

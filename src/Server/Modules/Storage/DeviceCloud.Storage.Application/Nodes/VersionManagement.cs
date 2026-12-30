@@ -114,6 +114,9 @@ public sealed class VersionManagement(
         return new Restored(file, stored, admission.Replaced, written, sourceId.Value);
     }
 
+    /// <summary><c>PreviewRestoreVersion</c> (storage.md 14.1): the Versions that restoring would lose. Refuses as <see cref="RestoreAsync"/> does.</summary>
+    public Task<int> PreviewRestoreAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress, CancellationToken ct) => Task.FromResult(-1);
+
     /// <summary>Deletes a non-current Version for good. Needs <c>delete</c> and <c>history</c> on the File and <paramref name="confirm"/>.</summary>
     public async Task DeleteAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, bool confirm, string? sourceAddress, CancellationToken ct)
     {

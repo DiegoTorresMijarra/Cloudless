@@ -120,7 +120,7 @@ public sealed class ConsentTests
     {
         var grant = _grants.Seed(_user, new ClientId("third"), DateTimeOffset.UtcNow);
 
-        await Grant().ExecuteAsync(_user, "stamp", "rid", approve: false, Scope, null, Ct);
+        await Grant().ExecuteAsync(_user, "stamp", "rid", approve: false, Scope with { IfMatch = 1 }, null, Ct);
 
         Assert.Equal((1, false), (grant.Version, grant.IsRevoked));
         Assert.Same(grant, Assert.Single(_grants.Stored));

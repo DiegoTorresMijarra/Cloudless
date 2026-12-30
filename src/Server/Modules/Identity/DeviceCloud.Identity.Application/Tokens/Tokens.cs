@@ -77,6 +77,7 @@ public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecre
         }
 
         await tokens.AddAsync(token, ct);
+        // The Token exists from here on: a cancelled caller must neither leave it unaudited nor lose its secret.
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.TokenIssued, AuditOutcome.Succeeded,
             null, token.Id.Value, new Dictionary<string, string>
             {
@@ -84,7 +85,7 @@ public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecre
                 ["prefix"] = token.Prefix.Value,
                 ["actions"] = string.Join(',', token.Scope.ScopeActions.Select(a => a.Value)),
                 ["expiresAt"] = token.ExpiresAt.ToString("O"),
-            }, command.SourceAddress), ct);
+            }, command.SourceAddress), CancellationToken.None);
 
         return new IssueTokenResult(new IssuedToken(token.Id.Value, token.Name, KindName(kind), token.Prefix.Value, generated.Secret,
             token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)], token.CreatedAt, token.ExpiresAt), null);

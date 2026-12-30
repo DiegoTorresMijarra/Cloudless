@@ -148,6 +148,7 @@ public static class IdentityModule
         services.AddScoped<GrantConsent>();
         services.AddScoped<ApproveClientGrant>();
         services.AddScoped<IssueToken>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Identity.Application.Approvals.IssueTokenApproval>();
         services.AddScoped<ValidateToken>();
         services.AddScoped<ListTokens>();
         services.AddScoped<RevokeToken>();

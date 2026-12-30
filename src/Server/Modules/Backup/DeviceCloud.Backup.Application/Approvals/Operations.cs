@@ -81,20 +81,57 @@ internal static class JobApprovals
     /// The approver's description has no requester principal, so the current scope of the AI cannot be computed: it always warns.
     /// </summary>
     public static List<string> Warnings(IEnumerable<string> clientPaths) =>
-        [AiReads, .. clientPaths.Where(IsSensitive).Distinct().Select(p => $"{Sensitive}: {PathText(p)}")];
+        [AiReads, .. clientPaths.Where(IsSensitive).Distinct().Select(p => $"{Sensitive}: {Quoted(p)}")];
 
     /// <summary>For the summary, which the AI can read: only over the paths it wrote itself.</summary>
     public static string SummaryWarnings(IEnumerable<SourceInput> written) => string.Concat(Warnings(written.Select(s => s.ClientPath)).Select(w => ". " + w));
 
     public static string PathText(string path) => DisplayText.Clean(path, int.MaxValue);
 
+    /// <summary>A path or a pattern, whole and between quotes: it cannot pass for a sentence of the server.</summary>
+    public static string Quoted(string text) => DisplayText.Quote(text, int.MaxValue);
+
     public static string ScheduleText(ScheduleInput s) => DisplayText.Clean(
         (s.Kind == "cron" ? $"cron {s.Cron}" : $"cada {s.IntervalMinutes} minutos") + $" ({s.TimeZone})"
         + (s.WifiOnly ? ", solo con wifi" : "") + (s.ChargingOnly ? ", solo cargando" : ""), int.MaxValue);
 
-    public static string FiltersText(FiltersInput? f) => f is null ? "sin filtros" : DisplayText.Clean(
-        $"incluir [{string.Join(", ", f.Include ?? [])}], excluir [{string.Join(", ", f.Exclude ?? [])}], tamaño máximo {f.MaxFileSizeBytes?.ToString() ?? "sin límite"}"
-        + (f.ExcludeHidden ? ", sin ocultos" : ""), int.MaxValue);
+    public static string FiltersText(FiltersInput? f) => IsEmpty(f)
+        ? "sin filtros"
+        : $"incluir [{string.Join(", ", (f!.Include ?? []).Select(Quoted))}], excluir [{string.Join(", ", (f.Exclude ?? []).Select(Quoted))}], "
+            + $"tamaño máximo {f.MaxFileSizeBytes?.ToString() ?? "sin límite"}" + (f.ExcludeHidden ? ", sin ocultos" : "");
+
+    private static bool IsEmpty(FiltersInput? f) =>
+        f is null || (f.Include is null or { Count: 0 } && f.Exclude is null or { Count: 0 } && f.MaxFileSizeBytes is null && !f.ExcludeHidden);
+
+    /// <summary>Whether a file the filters leave out today could be copied with the new ones.</summary>
+    private static bool Widens(FiltersInput? before, FiltersInput? after)
+    {
+        var (include, newInclude) = (before?.Include ?? [], after?.Include ?? []);
+        return (before?.Exclude ?? []).Except(after?.Exclude ?? []).Any()
+            || (include.Count > 0 && (newInclude.Count == 0 || newInclude.Except(include).Any()))
+            || (before?.MaxFileSizeBytes is { } max && !(after?.MaxFileSizeBytes <= max))
+            || (before?.ExcludeHidden == true && after?.ExcludeHidden != true);
+    }
+
+    /// <summary>What a change of sources or filters takes away; a source is told apart by its path.</summary>
+    public static IEnumerable<string> Losses(JobDefinition before, JobDefinition after)
+    {
+        foreach (var source in before.Sources)
+        {
+            var path = Quoted(source.ClientPath);
+            var kept = after.Sources.Where(s => s.ClientPath == source.ClientPath).ToList();
+            if (kept.Count == 0)
+            {
+                yield return $"El origen {DisplayText.Quote(source.Name)} ({path}) deja de copiarse";
+                continue;
+            }
+            if (kept.All(s => s.Name != source.Name))
+                yield return $"El origen {DisplayText.Quote(source.Name)} ({path}) cambia de nombre al indicado por la IA";
+            // The filters of a source replace those of the Job (backup.md 7.1).
+            if (kept.Any(s => Widens(source.Filters ?? before.Filters, s.Filters ?? after.Filters)))
+                yield return $"En {path} se empezará a copiar lo que hoy se excluye";
+        }
+    }
 
     public static string DeleteModeText(string mode) => mode == "propagate" ? "se propagan (propagate)" : "se conservan (keep)";
 
@@ -161,7 +198,7 @@ public sealed class CreateJobApproval(JobSupport support, CreateJob create) : IA
         if (!await JobApprovals.CanReadAsync(support, principal, target, ct)) return JobApprovals.Rejected(JobErrorCodes.NodeNotFound);
         // The paths were written by the AI, so it may read them back; the names only travel as its own text.
         var summary = $"Crear un Job de backup en el Dispositivo {DisplayText.Quote(device.Name)} que copie "
-            + string.Join(", ", p.Sources!.Select(s => JobApprovals.PathText(s.ClientPath))) + $"; pauta: {JobApprovals.ScheduleText(p.Schedule!)}"
+            + string.Join(", ", p.Sources!.Select(s => JobApprovals.Quoted(s.ClientPath))) + $"; pauta: {JobApprovals.ScheduleText(p.Schedule!)}"
             + JobApprovals.SummaryWarnings(p.Sources!);
         return JobApprovals.Ok([target], await FingerprintAsync(parameters, ct), summary,
             JobApprovals.Names(p.Name, p.Sources));
@@ -177,10 +214,10 @@ public sealed class CreateJobApproval(JobSupport support, CreateJob create) : IA
         [
             JobApprovals.Detail("Dispositivo", DisplayText.Clean(device.Name)),
             JobApprovals.Detail("Pauta", JobApprovals.ScheduleText(p.Schedule!)),
-            .. p.Sources!.Select(s => JobApprovals.Detail("Origen", JobApprovals.PathText(s.ClientPath))),
+            .. p.Sources!.Select(s => JobApprovals.Detail("Origen", JobApprovals.Quoted(s.ClientPath))),
             JobApprovals.Detail("Filtros", JobApprovals.FiltersText(p.Filters)),
             .. p.Sources!.Where(s => s.Filters is not null)
-                .Select(s => JobApprovals.Detail($"Filtros de {JobApprovals.PathText(s.ClientPath)}", JobApprovals.FiltersText(s.Filters))),
+                .Select(s => JobApprovals.Detail($"Filtros de {JobApprovals.Quoted(s.ClientPath)}", JobApprovals.FiltersText(s.Filters))),
             JobApprovals.Detail("Borrados", JobApprovals.DeleteModeText(p.DeleteMode ?? "keep")),
             JobApprovals.Detail("Activado", p.Enabled == false ? "no" : "sí"),
         ];
@@ -248,11 +285,12 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
     {
         if (Parse(parameters) is not { } p) return JobApprovals.Rejected(JobErrorCodes.InvalidRequest);
         if (p.Revision is null) return JobApprovals.Rejected(JobErrorCodes.RevisionRequired);
-        // The revision is compared on execution: a Job that changes meanwhile is told apart by the fingerprint.
         var (job, code) = await FindAsync(principal, p.JobId!.Value, ct);
         if (job is null) return JobApprovals.Rejected(code!);
         var (device, deviceCode) = await support.LoadOwnDeviceAsync(principal, job.DeviceId.Value, requireActive: true, Name, null, ct);
         if (device is null) return JobApprovals.Rejected(deviceCode!);
+        // A Job that changes after this is told apart by the fingerprint.
+        if (p.Revision != job.Revision) return JobApprovals.Rejected(JobErrorCodes.RevisionMismatch);
         var merged = Merge(job, p);
         var (_, failure) = support.Build(merged, device.Platform);
         if (failure is not null) return JobApprovals.Rejected(failure.Code!);
@@ -263,7 +301,7 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
             nodes.Add(target);
         }
         var summary = $"Cambiar el Job {DisplayText.Quote(job.Name)} del Dispositivo {DisplayText.Quote(device.Name)}"
-            + (p.Sources is null ? "" : "; orígenes nuevos: " + string.Join(", ", p.Sources.Select(s => JobApprovals.PathText(s.ClientPath))))
+            + (p.Sources is null ? "" : "; orígenes nuevos: " + string.Join(", ", p.Sources.Select(s => JobApprovals.Quoted(s.ClientPath))))
             + (p.Schedule is null ? "" : $"; pauta nueva: {JobApprovals.ScheduleText(p.Schedule)}")
             + (p.Enabled is null ? "" : p.Enabled.Value ? "; activarlo" : "; desactivarlo")
             + JobApprovals.SummaryWarnings(p.Sources ?? []);
@@ -278,7 +316,7 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
         if (job is null) return JobApprovals.Gone();
         var (device, _) = await support.LoadOwnDeviceAsync(approver, job.DeviceId.Value, requireActive: false, Name, null, ct);
         if (device is null || (p.TargetFolderId is { } target && !await JobApprovals.CanReadAsync(support, approver, target, ct))) return JobApprovals.Gone();
-        var before = JobView.Of(job, "", false, null);
+        var before = Merge(job, new UpdateJobParams(p.JobId));
         var after = Merge(job, p);
         List<object> details = [JobApprovals.Detail("Job", DisplayText.Clean(job.Name)), JobApprovals.Detail("Dispositivo", DisplayText.Clean(device.Name))];
 
@@ -293,21 +331,20 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
         Change("Pauta", JobApprovals.ScheduleText(before.Schedule), JobApprovals.ScheduleText(after.Schedule));
         Change("Filtros", JobApprovals.FiltersText(before.Filters), JobApprovals.FiltersText(after.Filters));
         Change("Borrados", JobApprovals.DeleteModeText(before.DeleteMode), JobApprovals.DeleteModeText(after.DeleteMode));
-        Change("Activado", before.Enabled ? "sí" : "no", after.Enabled == true ? "sí" : "no");
+        Change("Activado", before.Enabled == true ? "sí" : "no", after.Enabled == true ? "sí" : "no");
 
-        if (p.Sources is null)
+        foreach (var (when, definition) in new (string, JobDefinition)[] { ("antes", before), ("después", after) })
         {
-            details.AddRange(before.Sources.Select(s => JobApprovals.Detail("Origen", JobApprovals.PathText(s.ClientPath))));
-        }
-        else
-        {
-            details.AddRange(before.Sources.Select(s => JobApprovals.Detail("Origen (antes)", JobApprovals.PathText(s.ClientPath))));
-            details.AddRange(p.Sources.Select(s => JobApprovals.Detail("Origen (después)", JobApprovals.PathText(s.ClientPath))));
-            details.AddRange(p.Sources.Where(s => s.Filters is not null)
-                .Select(s => JobApprovals.Detail($"Filtros de {JobApprovals.PathText(s.ClientPath)}", JobApprovals.FiltersText(s.Filters))));
+            foreach (var source in definition.Sources)
+            {
+                var path = JobApprovals.Quoted(source.ClientPath);
+                details.Add(JobApprovals.Detail($"Origen ({when})", path));
+                details.Add(JobApprovals.Detail($"Filtros {when} de {path}",
+                    JobApprovals.FiltersText(source.Filters ?? definition.Filters)));
+            }
         }
         return JobApprovals.View([await JobApprovals.DestinationAsync(support, after.TargetFolderId, ct)], details,
-            JobApprovals.Warnings(before.Sources.Concat(after.Sources).Select(s => s.ClientPath)));
+            [.. JobApprovals.Warnings(before.Sources.Concat(after.Sources).Select(s => s.ClientPath)), .. JobApprovals.Losses(before, after)]);
     }
 
     public async Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct)
@@ -376,7 +413,7 @@ public sealed class DeleteJobApproval(JobSupport support, IBackupJobRepository j
             JobApprovals.Detail("Job", DisplayText.Clean(job.Name)),
             JobApprovals.Detail("Dispositivo", DisplayText.Clean(device.Name)),
             JobApprovals.Detail("Pauta", JobApprovals.ScheduleText(view.Schedule)),
-            .. view.Sources.Select(s => JobApprovals.Detail("Origen", JobApprovals.PathText(s.ClientPath))),
+            .. view.Sources.Select(s => JobApprovals.Detail("Origen", JobApprovals.Quoted(s.ClientPath))),
         ];
         return JobApprovals.View([await JobApprovals.DestinationAsync(support, view.TargetFolderId, ct)], details, []);
     }
@@ -453,7 +490,7 @@ public sealed class CancelRunApproval(JobSupport support, IBackupRunRepository r
             JobApprovals.Detail("Job", DisplayText.Clean(job.Name)),
             JobApprovals.Detail("Dispositivo", DisplayText.Clean(device.Name)),
             JobApprovals.Detail("Pauta", JobApprovals.ScheduleText(view.Schedule)),
-            .. view.Sources.Select(s => JobApprovals.Detail("Origen", JobApprovals.PathText(s.ClientPath))),
+            .. view.Sources.Select(s => JobApprovals.Detail("Origen", JobApprovals.Quoted(s.ClientPath))),
         ];
         return JobApprovals.View([await JobApprovals.DestinationAsync(support, run.DeviceRootNodeId.Value, ct)], details, []);
     }

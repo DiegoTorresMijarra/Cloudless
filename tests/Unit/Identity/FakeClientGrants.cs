@@ -46,6 +46,12 @@ internal sealed class FakeClientGrants : IClientGrantRepository
         return Task.FromResult(true);
     }
 
+    public Task MarkRevocationAuditedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct)
+    {
+        typeof(ClientGrant).GetProperty(nameof(ClientGrant.RevocationAuditedAt))!.SetValue(Stored.Single(g => g.Id == id), now);
+        return Task.CompletedTask;
+    }
+
     public Task TouchLastUsedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct)
     {
         Touches++;

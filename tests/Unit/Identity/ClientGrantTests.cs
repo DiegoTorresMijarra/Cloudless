@@ -169,9 +169,12 @@ public sealed class ClientGrantTests
         Assert.Null(await Principal(Guid.NewGuid()));
     }
 
-    private SessionInfo Session(UserId user, ClientId client, SessionKind kind = SessionKind.OAuthClient)
+    private SessionInfo Session(UserId user, ClientId client, SessionKind kind = SessionKind.OAuthClient, ClientGrant? grant = null)
     {
-        var session = new SessionInfo(SessionId.New(), kind, user, null, client, _clock.GetUtcNow(), _clock.GetUtcNow(), SessionStatus.Active, null);
+        var session = new SessionInfo(SessionId.New(), kind, user, null, client, _clock.GetUtcNow(), _clock.GetUtcNow(), SessionStatus.Active, null)
+        {
+            GrantId = grant?.Id.Value,
+        };
         _provider.Sessions.Add(session);
         return session;
     }
@@ -184,7 +187,7 @@ public sealed class ClientGrantTests
     public async Task Revoking_a_grant_closes_the_sessions_of_the_pair_audits_and_publishes()
     {
         var grant = _grants.Seed(_ana.Id, Client, _clock.GetUtcNow());
-        var session = Session(_ana.Id, Client);
+        var session = Session(_ana.Id, Client, grant: grant);
 
         Assert.True(await Revoke().ExecuteAsync(grant.Id.Value, _ana.Id, "user_revoked", null, Ct));
 
@@ -196,18 +199,47 @@ public sealed class ClientGrantTests
     }
 
     [Fact]
-    public async Task A_retry_completes_an_interrupted_revocation_without_a_second_audit()
+    public async Task A_retry_completes_an_interrupted_revocation_and_replays_its_audit_and_event_once()
     {
         var grant = _grants.Seed(_ana.Id, Client, _clock.GetUtcNow());
-        var session = Session(_ana.Id, Client);
-        // The process dies right after the grant is marked: the Session is left open.
+        var session = Session(_ana.Id, Client, grant: grant);
+        // The process dies right after the grant is marked: nothing audited or published, the Session is left open.
         await _grants.RevokeAsync(grant.Id, _ana.Id, _clock.GetUtcNow(), Ct);
 
         Assert.True(await Revoke().ExecuteAsync(grant.Id.Value, _ana.Id, "user_revoked", null, Ct));
+        Assert.True(await Revoke().ExecuteAsync(grant.Id.Value, _ana.Id, "user_revoked", null, Ct));
 
         Assert.Equal(SessionStatus.Revoked, Status(session));
-        Assert.DoesNotContain(_audit.Records, r => r.Action == "identity.client_grant.revoked");
-        Assert.Empty(_events.Published);
+        Assert.Single(_audit.Records, r => r.Action == "identity.client_grant.revoked");
+        Assert.Single(_events.Published);
+    }
+
+    [Fact]
+    public async Task Revoking_a_grant_closes_its_own_sessions_even_after_the_client_was_granted_again()
+    {
+        var first = _grants.Seed(_ana.Id, Client, _clock.GetUtcNow());
+        var old = Session(_ana.Id, Client, grant: first);
+        await _grants.RevokeAsync(first.Id, _ana.Id, _clock.GetUtcNow(), Ct);
+        var second = _grants.Seed(_ana.Id, Client, _clock.GetUtcNow());
+        var fresh = Session(_ana.Id, Client, grant: second);
+
+        Assert.True(await Revoke().ExecuteAsync(first.Id.Value, _ana.Id, "user_revoked", null, Ct));
+
+        Assert.Equal(SessionStatus.Revoked, Status(old));
+        Assert.Equal(SessionStatus.Active, Status(fresh));
+    }
+
+    [Fact]
+    public async Task A_migration_that_fails_midway_still_audits_what_it_revoked()
+    {
+        Session(_ana.Id, new ClientId("old-client"));
+        Session(UserId.New(), new ClientId("old-client"));
+        var migration = new RevokeSessionsWithoutGrant(new KindFiltering(_provider) { RevocationsBeforeFailing = 1 }, _grants, _audit, _clock);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => migration.ExecuteAsync(Ct));
+
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal(("grant_migration", "1"), (record.Details["reason"], record.Details["count"]));
     }
 
     [Fact]
@@ -236,7 +268,9 @@ public sealed class ClientGrantTests
         public async Task<IReadOnlyList<SessionInfo>> ListSessionsAsync(SessionQuery query, CancellationToken ct) =>
             [.. (await inner.ListSessionsAsync(query, ct)).Where(s => query.Kinds is null || query.Kinds.Contains(s.Kind))];
 
-        public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct) => inner.RevokeSessionAsync(id, ct);
+        public int? RevocationsBeforeFailing { get; set; }
+        public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct) =>
+            RevocationsBeforeFailing-- == 0 ? throw new InvalidOperationException("unavailable") : inner.RevokeSessionAsync(id, ct);
         public Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct) => inner.RevokeSessionsAsync(query, ct);
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration r, CancellationToken ct) => inner.RegisterClientAsync(r, ct);
         public Task UpdateClientAsync(ClientId id, OAuthClientUpdate u, CancellationToken ct) => inner.UpdateClientAsync(id, u, ct);

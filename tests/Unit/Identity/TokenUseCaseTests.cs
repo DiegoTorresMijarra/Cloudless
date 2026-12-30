@@ -42,7 +42,8 @@ public sealed class TokenUseCaseTests
         public Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Id == id));
         public Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Prefix == prefix));
         public Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct) => throw new NotSupportedException();
-        public Task UpdateAsync(Token token, CancellationToken ct) { Updates++; return Task.CompletedTask; }
+        public Action? Updated { get; set; }
+        public Task UpdateAsync(Token token, CancellationToken ct) { Updates++; Updated?.Invoke(); return Task.CompletedTask; }
         public Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -508,5 +509,25 @@ public sealed class TokenUseCaseTests
 
         Assert.Equal(2, counted);
         Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
+    public async Task A_request_cancelled_after_the_token_was_saved_still_audits_the_change()
+    {
+        var token = Assert.Single((await IssueAndList("ai")));
+        using var request = new CancellationTokenSource();
+        _tokens.Updated = request.Cancel;
+
+        var result = await new UpdateToken(_users, _tokens, _audit, _clock)
+            .ExecuteAsync(_diego.Id.Value, token.Id.Value, false, "192.0.2.7", request.Token);
+
+        Assert.Null(result.ErrorCode);
+        Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.TokenUpdated);
+    }
+
+    private async Task<IReadOnlyList<Token>> IssueAndList(string kind)
+    {
+        await Issue(kind);
+        return _tokens.Stored;
     }
 }

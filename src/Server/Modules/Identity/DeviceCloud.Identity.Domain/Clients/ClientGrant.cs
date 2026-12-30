@@ -21,6 +21,8 @@ public sealed class ClientGrant
     public DateTimeOffset? LastUsedAt { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
     public UserId? RevokedByUserId { get; private set; }
+    /// <summary>Set once the revocation was audited and published; a retry only replays them while it is null.</summary>
+    public DateTimeOffset? RevocationAuditedAt { get; private set; }
     public int Version { get; private set; }
 
     public bool IsRevoked => RevokedAt is not null;

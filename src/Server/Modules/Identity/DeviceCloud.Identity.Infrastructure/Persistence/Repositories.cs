@@ -427,6 +427,7 @@ internal sealed class ClientGrantRepository(IdentityDbContext db) : IClientGrant
         // Revocation does not move the version: these columns must never be written back from a stale read.
         entry.Property(g => g.RevokedAt).IsModified = false;
         entry.Property(g => g.RevokedByUserId).IsModified = false;
+        entry.Property(g => g.RevocationAuditedAt).IsModified = false;
         entry.Property(g => g.LastUsedAt).IsModified = false;
         try
         {
@@ -451,6 +452,8 @@ internal sealed class ClientGrantRepository(IdentityDbContext db) : IClientGrant
     public async Task<bool> RevokeAsync(ClientGrantId id, UserId by, DateTimeOffset now, CancellationToken ct) =>
         await db.ClientGrants.Where(g => g.Id == id && g.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, now).SetProperty(g => g.RevokedByUserId, by), ct) == 1;
+
+    public Task MarkRevocationAuditedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
 
     public async Task TouchLastUsedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct)
     {

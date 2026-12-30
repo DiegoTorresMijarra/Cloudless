@@ -47,6 +47,9 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                     b.Property<bool>("RequireOutOfBandApproval")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("RevocationAuditedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone");
 

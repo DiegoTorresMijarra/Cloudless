@@ -9,6 +9,7 @@ internal sealed class FakeAuditLog : IAuditLog
 
     public Task RecordAsync(AuditRecord record, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         Records.Add(record);
         return Task.CompletedTask;
     }

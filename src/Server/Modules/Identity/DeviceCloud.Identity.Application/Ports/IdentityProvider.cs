@@ -10,6 +10,9 @@ public enum SessionStatus { Active = 0, Revoked = 1 }
 public sealed record SessionInfo(SessionId Id, SessionKind Kind, UserId UserId, DeviceId? DeviceId, ClientId ClientId,
     DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, SessionStatus Status, string? UserAgent)
 {
+    /// <summary>The client grant the Session was opened under; null for first-party Sessions.</summary>
+    public Guid? GrantId { get; init; }
+
     /// <summary>Scopes granted to the Session.</summary>
     public IReadOnlyList<string> Scopes { get; init; } = [];
 }

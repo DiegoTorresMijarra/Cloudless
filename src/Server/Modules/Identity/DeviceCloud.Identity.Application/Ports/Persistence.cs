@@ -252,6 +252,8 @@ public interface IClientGrantRepository
     /// <summary>False when it was already revoked.</summary>
     Task<bool> RevokeAsync(ClientGrantId id, UserId by, DateTimeOffset now, CancellationToken ct);
 
+    Task MarkRevocationAuditedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct);
+
     /// <summary>Writes LastUsedAt at most once per minute.</summary>
     Task TouchLastUsedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct);
 }

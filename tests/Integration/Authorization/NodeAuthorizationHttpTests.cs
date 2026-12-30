@@ -1,3 +1,4 @@
+using ICurrentPrincipalAccessor = DeviceCloud.Identity.Contracts.ICurrentPrincipalAccessor;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;

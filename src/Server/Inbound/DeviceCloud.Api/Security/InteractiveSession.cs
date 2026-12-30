@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Application.Login;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;

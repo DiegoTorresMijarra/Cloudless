@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using System.Text.Json;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Audit.Application.Queries;

@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Backup.Application.Health;
 using DeviceCloud.Contracts.Backup.V1;

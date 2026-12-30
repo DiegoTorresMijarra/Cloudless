@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using System.Globalization;
 using System.Text;
 using DeviceCloud.Api.Security;

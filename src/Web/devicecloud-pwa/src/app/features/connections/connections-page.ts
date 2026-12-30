@@ -138,15 +138,15 @@ export class ConnectionsPage implements OnInit {
 
   protected async edit(connection: Connection, name: string): Promise<void> {
     this.status.set('');
+    let conflicted = false;
     const result = await this.dialogs.open<EditConnectionResult, EditConnectionData>(EditConnectionDialog, {
-      data: { connection, name },
+      data: { connection, name, conflicted: () => (conflicted = true) },
       labelledBy: 'edit-connection-title',
     });
     if (result === 'gone') this.remove(connection.grantId, GONE);
-    else if (result === 'saved') {
-      this.status.set($localize`Cambios guardados`);
-      await this.load();
-    }
+    else if (result === 'saved') this.status.set($localize`Cambios guardados`);
+    else if (!conflicted) return;
+    await this.load();
   }
 
   protected async revoke(connection: Connection, name: string): Promise<void> {

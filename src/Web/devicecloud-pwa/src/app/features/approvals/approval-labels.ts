@@ -15,6 +15,14 @@ export const STATUS_LABELS: Readonly<Record<ApprovalStatus, string>> = {
   interrupted: $localize`Interrumpida`,
 };
 
+const REQUESTERS: Readonly<Record<string, string>> = {
+  token: $localize`Token de IA`,
+  clientGrant: $localize`Cliente OAuth`,
+};
+
+export const requesterKind = (kind: string | null | undefined) =>
+  kind && Object.hasOwn(REQUESTERS, kind) ? REQUESTERS[kind] : $localize`Credencial de IA`;
+
 export const EXPIRED_TEXT = $localize`Ha caducado; la IA tendrá que pedirla otra vez`;
 export const INTERRUPTED_TEXT = $localize`No sabemos si se completó: comprueba el resultado`;
 

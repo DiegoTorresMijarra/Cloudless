@@ -20,8 +20,8 @@ export const GRANT_ACTION_GROUPS: readonly GrantActionGroup[] = [
   { label: $localize`Gestionar copias de seguridad`, actions: ['backup.manage'] },
 ];
 
-/** `gone`: it does not exist (or cannot be read); `denied`: no `token.issue` on it. Neither is sent. */
-export type FolderProblem = 'gone' | 'denied';
+/** `gone`: it does not exist (or cannot be read); `denied`: no `token.issue` on it; `trashed`: in the trash. None is sent. */
+export type FolderProblem = 'gone' | 'denied' | 'trashed';
 
 export interface GrantFolder {
   readonly id: string;
@@ -93,16 +93,18 @@ export function scopeRejection(error: ApiError, scope: GrantScope): ScopeRejecti
   const rejection = { scope, foldersError: null, actionsError: null };
   switch (error.code) {
     case 'grant_scope_required':
-    case 'invalid_scope':
       return { ...rejection, foldersError: describeError(error).text };
     case 'forbidden_scope_action':
       return {
         ...rejection,
         actionsError: $localize`Una aplicación no puede tener las acciones de compartir, administrar ni emitir Tokens`,
       };
+    // `invalid_scope` names a Node only when it is in the trash.
+    case 'invalid_scope':
     case 'node_action_denied':
     case 'node_not_found': {
-      const problem: FolderProblem = error.code === 'node_not_found' ? 'gone' : 'denied';
+      const problem: FolderProblem =
+        error.code === 'node_not_found' ? 'gone' : error.code === 'invalid_scope' ? 'trashed' : 'denied';
       if (!scope.folders.some((folder) => folder.id === error.nodeId))
         return { ...rejection, foldersError: describeError(error).text };
       const folders = scope.folders.map((folder) => (folder.id === error.nodeId ? { ...folder, problem } : folder));

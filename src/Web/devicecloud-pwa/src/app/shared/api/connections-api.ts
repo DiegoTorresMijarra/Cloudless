@@ -10,7 +10,8 @@ export interface Connection extends GrantData {
   readonly nodes: readonly GrantNode[];
   readonly createdAt: string;
   readonly updatedAt: string;
-  readonly lastUsedAt: string | null;
+  /** Omitted by the server when the client was never used. */
+  readonly lastUsedAt?: string | null;
   readonly activeSessions: number;
   readonly version: number;
 }

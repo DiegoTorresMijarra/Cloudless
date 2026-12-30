@@ -92,6 +92,23 @@ async function registerClient(page: Page, displayName: string): Promise<string> 
 }
 
 // Issues 0038 and 0293: OAuth client administration, the consent screen and the choice of scope.
+/** An item of `GET /api/me/connections` for the client just authorized (identity.md 15.5). */
+function connectionStub(clientId: string, displayName: string, redirectHost: string) {
+  const id = '00000000-0000-4000-8000-000000000001';
+  return {
+    grantId: '00000000-0000-4000-8000-000000000002',
+    client: { clientId, displayName, redirectHost },
+    scopeNodeIds: [id],
+    scopeActions: ['read'],
+    requireOutOfBandApproval: false,
+    nodes: [{ id, name: 'Documentos', path: 'Casa/Documentos' }],
+    createdAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:00Z',
+    activeSessions: 1,
+    version: 1,
+  };
+}
+
 test.describe('Clientes OAuth y consentimiento', () => {
   let client: LoopbackClient;
 
@@ -110,7 +127,8 @@ test.describe('Clientes OAuth y consentimiento', () => {
     await expectAccessible(page, 'clientes OAuth');
     const user = await createActiveUser('user', 'consent');
 
-    const context = await browser.newContext();
+    // Playwright only routes requests the service worker does not make (the connections stub below).
+    const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
       const guest = await context.newPage();
       const consentRequests: Record<string, string>[] = [];
@@ -149,9 +167,53 @@ test.describe('Clientes OAuth y consentimiento', () => {
       expect(token.status).toBe(200);
       expect(await token.json()).toEqual(expect.objectContaining({ access_token: expect.any(String) }));
 
+      // Screens of E8 that the grant just given fills: connections, its editor and the approval inbox (issues 0294, 0292).
+      // `GET /api/me/connections` (identity.md 15.5) is not on the server yet (it answers 404), so its answer is supplied
+      // here to let axe see the list and the editor. This does NOT test the connections against the server.
+      test.info().annotations.push({ type: 'stub', description: 'GET /api/me/connections: endpoint missing on the server' });
+      await guest.route('**/api/me/connections', (route) => route.fulfill({ json: [connectionStub(clientId, name, new URL(client.redirectUri).host)] }));
+      await guest.goto(`${pwaUrl}/account/connections`);
+      await expect(guest.getByTestId('connection')).toHaveCount(1);
+      await expectAccessible(guest, 'conexiones de IA');
+      await guest.getByTestId('connection-edit').click();
+      await expect(guest.getByRole('dialog').getByTestId('scope-folder')).toHaveCount(1);
+      await expectAccessible(guest, 'editar una conexión');
+      await guest.getByRole('dialog').getByRole('button', { name: 'Cancelar', exact: true }).click();
+      await guest.goto(`${pwaUrl}/approvals`);
+      await expect(guest.getByText('No hay solicitudes')).toBeVisible();
+      await expectAccessible(guest, 'bandeja de aprobaciones');
+
       // The request is read and answered with the cookie of the login alone.
       expect(consentRequests.length).toBeGreaterThanOrEqual(2);
       for (const headers of consentRequests) expect(headers['authorization']).toBeUndefined();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('un cliente sin `registeredBy` enseña la fecha de registro y se puede denegar', async ({ page, browser }) => {
+    const clientId = await registerClient(page, `Asistente ${uniqueUserName('claude')}`);
+    const user = await createActiveUser('user', 'noregistrar');
+
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const guest = await context.newPage();
+      // The server omits it for clients registered before E8 or whose registrar is gone, which cannot be arranged
+      // through the API: the real answer is taken and the field removed.
+      await guest.route('**/api/auth/consent/*', async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        delete body.client.registeredBy;
+        await route.fulfill({ response, json: body });
+      });
+      await guest.goto(client.authorizeUrl(clientId));
+      await submitLogin(guest, user.userName, userPassword);
+      await expect(guest.getByTestId('consent-client-id')).toHaveText(clientId);
+      await expect(guest.getByTestId('consent-registered-by')).toHaveText(/^\s*Registrado el \S/);
+      await expectAccessible(guest, 'consentimiento sin quien registró');
+
+      await guest.getByRole('button', { name: 'Denegar' }).click();
+      expect((await client.answer(guest)).get('error')).toBe('access_denied');
     } finally {
       await context.close();
     }

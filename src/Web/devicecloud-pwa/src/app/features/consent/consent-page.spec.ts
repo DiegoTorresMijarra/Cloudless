@@ -308,7 +308,7 @@ describe('ConsentPage', () => {
         await settle(harness.fixture);
       }
       expect(one('consent-error')?.textContent).toContain(
-        'Esta solicitud de acceso no es válida o ha caducado',
+        'Esta solicitud de acceso no es válida, ha caducado o ya se ha respondido',
       );
       expect(one('consent-approve')).toBeNull();
       expect(one('consent-deny')).toBeNull();
@@ -319,7 +319,7 @@ describe('ConsentPage', () => {
     await open('/consent');
     await settle(harness.fixture);
     expect(one('consent-error')?.textContent).toContain(
-      'Esta solicitud de acceso no es válida o ha caducado',
+      'Esta solicitud de acceso no es válida, ha caducado o ya se ha respondido',
     );
   });
 
@@ -345,6 +345,18 @@ describe('ConsentPage', () => {
         'Registrado por root el 1 de noviembre de 2026',
       );
       expect(one('consent-subject')?.textContent).toContain('Vas a dar acceso a la cuenta de ana');
+    });
+
+    it('can be answered when the server does not say who registered the client', async () => {
+      await open();
+      const body = request();
+      delete (body.client as { registeredBy?: object }).registeredBy;
+      await answer(body);
+      expect(one('consent-registered-by')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'Registrado el 1 de noviembre de 2026',
+      );
+      await fill();
+      (await post()).flush({ redirectUri: REDIRECT });
     });
 
     it('treats the name of who registered and of the folders as untrusted text', async () => {
@@ -453,6 +465,35 @@ describe('ConsentPage', () => {
       const call = await post();
       expect(call.request.body).toEqual(expect.objectContaining({ scopeNodeIds: ['n-photos'], ifMatch: 4 }));
       call.flush({ redirectUri: REDIRECT });
+    });
+
+    it('shows the grant created meanwhile after a 412 of a screen opened without one', async () => {
+      await open();
+      await answer(request());
+      await fill();
+      (await post()).flush({ code: 'grant_version_mismatch' }, { status: 412, statusText: 'Precondition Failed' });
+      await settle(harness.fixture);
+      await answer(request('x', ['openid'], grant({ version: 1, requireOutOfBandApproval: false })));
+      expect(one('consent-current-grant')?.textContent).toContain('Casa/Docs');
+      expect(one('consent-current-grant')?.textContent).toContain('Ver y descargar');
+      expect(folders()).toHaveLength(1);
+      expect(folders()[0]).toContain('Casa/Fotos');
+      expect(folders()[0]).toContain('Nueva');
+      expect(one('scope-widened')).not.toBeNull();
+      expect(location.assign).not.toHaveBeenCalled();
+      const call = await post();
+      expect(call.request.body).toEqual(expect.objectContaining({ scopeNodeIds: ['n-photos'], ifMatch: 1 }));
+      call.flush({ redirectUri: REDIRECT });
+    });
+
+    it('marks the folder in the trash of a 400 invalid_scope with nodeId', async () => {
+      await open();
+      await answer(request());
+      await fill();
+      (await post()).flush({ code: 'invalid_scope', nodeId: 'n-photos' }, { status: 400, statusText: 'x' });
+      await settle(harness.fixture);
+      expect(folders()[0]).toContain('Está en la papelera');
+      expect(approve().disabled).toBe(true);
     });
 
     it.each([

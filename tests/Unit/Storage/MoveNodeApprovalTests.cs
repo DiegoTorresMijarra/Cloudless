@@ -118,7 +118,7 @@ public class MoveNodeApprovalTests
 
         Assert.DoesNotContain("Texto de la IA", prepared.Summary);
         Assert.Contains("con el nombre indicado por la IA", prepared.Summary);
-        Assert.Equal("""[{"label":"Nombre nuevo","value":"Texto de la IA"}]""", prepared.AiText!.Value.GetRawText());
+        Assert.Equal("""[{"label":"Nombre nuevo","value":"Texto de la IA"}]""", prepared.AiText!.ToJson().GetRawText());
         Assert.Equal(_shared.Id, _nodes.Nodes[_source.Id].ParentId);
         Assert.Equal("Texto de la IA", _nodes.Nodes[_source.Id].Name.Value);
         Assert.DoesNotContain("zz-reader", done.Public.ToString());

@@ -109,8 +109,12 @@ internal static class JobApprovals
     }
 
     /// <summary><paramref name="fingerprint"/> is what Approvals stores and compares again before executing.</summary>
-    public static ApprovalPreparation Ok(IReadOnlyList<Guid> nodes, JsonElement fingerprint, string summary, object? aiText = null) =>
-        new ApprovalPreparation.Ok(nodes, fingerprint, summary, aiText is null ? null : JsonSerializer.SerializeToElement(aiText));
+    public static ApprovalPreparation Ok(IReadOnlyList<Guid> nodes, JsonElement fingerprint, string summary, AiText? aiText = null) =>
+        new ApprovalPreparation.Ok(nodes, fingerprint, summary, aiText);
+
+    /// <summary>The names the AI wrote: of the Job and of each source.</summary>
+    public static AiText? Names(string? jobName, IReadOnlyList<SourceInput>? sources) =>
+        AiText.Of([("Nombre del Job", jobName), .. (sources ?? []).Select(s => ("Nombre del origen", (string?)s.Name))]);
 
     public static ApprovalPreparation Rejected(string code) => new ApprovalPreparation.Rejected(code);
 
@@ -160,7 +164,7 @@ public sealed class CreateJobApproval(JobSupport support, CreateJob create) : IA
             + string.Join(", ", p.Sources!.Select(s => JobApprovals.PathText(s.ClientPath))) + $"; pauta: {JobApprovals.ScheduleText(p.Schedule!)}"
             + JobApprovals.SummaryWarnings(p.Sources!);
         return JobApprovals.Ok([target], await FingerprintAsync(parameters, ct), summary,
-            new { jobName = DisplayText.Clean(p.Name!), sourceNames = p.Sources!.Select(s => DisplayText.Clean(s.Name)).ToList() });
+            JobApprovals.Names(p.Name, p.Sources));
     }
 
     public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
@@ -264,9 +268,7 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
             + (p.Enabled is null ? "" : p.Enabled.Value ? "; activarlo" : "; desactivarlo")
             + JobApprovals.SummaryWarnings(p.Sources ?? []);
         return JobApprovals.Ok(nodes, await FingerprintAsync(parameters, ct), summary,
-            p.Name is null && p.Sources is null
-                ? null
-                : new { jobName = p.Name is null ? null : DisplayText.Clean(p.Name), sourceNames = p.Sources?.Select(s => DisplayText.Clean(s.Name)).ToList() });
+            JobApprovals.Names(p.Name, p.Sources));
     }
 
     public async Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)

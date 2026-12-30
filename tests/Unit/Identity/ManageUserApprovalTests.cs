@@ -112,7 +112,7 @@ public sealed class ManageUserApprovalTests
         Assert.Equal(Shape(existing.Targets), Shape(missing.Targets));
         Assert.Equal(existing.Targets.GetRawText(), (await _operation.FingerprintAsync(Parameters(operation, "pepe", displayName), default)).GetRawText());
         Assert.DoesNotContain(_pepe.Id.Value.ToString(), existing.Targets.GetRawText());
-        Assert.Equal(displayName is null ? null : """[{"label":"Nombre visible","value":"Un nombre"}]""", existing.AiText?.GetRawText());
+        Assert.Equal(displayName is null ? null : """[{"label":"Nombre visible","value":"Un nombre"}]""", existing.AiText?.ToJson().GetRawText());
 
         static string Shape(JsonElement targets) => string.Join(',', targets.EnumerateArray()
             .SelectMany(t => t.EnumerateObject()).Select(p => $"{p.Name}:{p.Value.GetString()!.Length}"));

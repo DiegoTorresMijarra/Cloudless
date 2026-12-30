@@ -34,7 +34,7 @@ internal sealed class FolderOperation(ApprovalProbe probe) : IApprovalOperation
 
     public Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) =>
         Task.FromResult<ApprovalPreparation>(new ApprovalPreparation.Ok([Node], Json($$"""[{"id":"{{Node}}","version":1}]"""),
-            "Operación de prueba", Json("""{"reason":"porque sí"}""")));
+            "Operación de prueba", AiText.Of(("Motivo", "porque sí"))));
 
     public Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct)
     {

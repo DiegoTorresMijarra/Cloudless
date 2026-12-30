@@ -65,7 +65,7 @@ public sealed class RequestApproval(
             {
                 RequesterSessionId = requester.SessionId,
                 ClientId = requester.ClientId,
-                AiText = ok.AiText,
+                AiText = ok.AiText?.ToJson(),
                 McpCallId = mcpCallId,
                 DeliveredAsTask = deliverAsTask,
             }, settings.Current.Lifetime, time.GetUtcNow());

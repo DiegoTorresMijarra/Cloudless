@@ -82,6 +82,7 @@ public static class ToolResults
         McpErrorCodes.Busy => "El servicio está ocupado. Vuelve a intentarlo en unos segundos.",
         McpErrorCodes.Timeout => "La operación ha tardado demasiado. Vuelve a intentarlo.",
         McpErrorCodes.ConfirmationInvalid => "La confirmación no es válida. Vuelve a pedir la acción.",
+        "search_query_too_short" => "La búsqueda necesita más caracteres.",
         "too_many_pending_approvals" => "Hay demasiadas peticiones de aprobación pendientes. Espera a que se resuelvan.",
         DeniedCode => "No tienes permiso para esta acción sobre este elemento.",
         _ when code.EndsWith("_not_found", StringComparison.Ordinal) => "No existe el elemento indicado.",

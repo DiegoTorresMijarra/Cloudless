@@ -18,6 +18,12 @@ public sealed record NodeResult(
 
 public sealed record VersioningItem(bool Enabled, int? MaxVersions, int? MaxAgeDays);
 
+public sealed record SearchFilesResult(IReadOnlyList<SearchItem> Items, string? NextCursor);
+
+/// <summary><c>Path</c> goes from the searched Node to the folder of the result.</summary>
+public sealed record SearchItem(
+    Guid Id, string Kind, [property: UntrustedText] string Name, Guid? ParentId, [property: UntrustedText] string Path, long? Size, DateTimeOffset? UploadedAt);
+
 public sealed record VersionsResult(IReadOnlyList<VersionItem> Items);
 
 public sealed record VersionItem(

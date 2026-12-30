@@ -140,6 +140,8 @@ Todos los identificadores de Nodo de los argumentos siguen la regla del `404` (�
 | `get_backup_run` | sí/no/sí | `runId` | `GetRun` + `GetRunIssues` | Igual | `run_not_found` |
 | `get_approval` | sí/no/sí | `approvalId` | `GetApprovalForRequester` (Approvals) | La misma credencial que la pidió | `approval_not_found` |
 
+En `list_children` y `search_files`, un `limit` por encima del máximo devuelve como mucho el máximo (con `nextCursor` si hay más); menor que 1 es `invalid_arguments`. Si la búsqueda corta por `SearchMaxScan`, la página puede venir corta o vacía con `nextCursor` y hay que seguir con él.
+
 ### 4.2 Operación directa
 
 | Tool | L/D/I | Argumentos | Caso de uso | Permiso | Confirmación | Errores |

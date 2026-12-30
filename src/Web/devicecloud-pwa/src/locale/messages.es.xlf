@@ -1398,6 +1398,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3528220921628039546" datatype="html">
         <source>Usuario o contraseña incorrectos</source>
       </trans-unit>
+      <trans-unit id="3529481806210634111" datatype="html">
+        <source>Exigir aprobación fuera de banda</source>
+      </trans-unit>
       <trans-unit id="3530537588349176319" datatype="html">
         <source>Frecuencia</source>
       </trans-unit>
@@ -2061,6 +2064,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4656423881809829680" datatype="html">
         <source>Cuota completa</source>
       </trans-unit>
+      <trans-unit id="4665462590954466147" datatype="html">
+        <source>Aprobación fuera de banda</source>
+      </trans-unit>
       <trans-unit id="4666537290705924537" datatype="html">
         <source>Reanudar</source>
       </trans-unit>
@@ -2087,6 +2093,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4697775976373470138" datatype="html">
         <source>Cambia el nombre en el equipo para que se pueda copiar.</source>
+      </trans-unit>
+      <trans-unit id="4703515144165088387" datatype="html">
+        <source>Un Token de IA solo sirve para conectar un cliente MCP; una API key solo sirve para la API REST</source>
       </trans-unit>
       <trans-unit id="4706860186203101192" datatype="html">
         <source>Con acceso a todos los archivos, lo que elijas se guarda como ruta.</source>
@@ -2727,6 +2736,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5720977173873132773" datatype="html">
         <source>Con la firma correcta, instálalo (pide permisos de administrador):</source>
       </trans-unit>
+      <trans-unit id="5721136374576809232" datatype="html">
+        <source>Las acciones destructivas podrán confirmarse dentro del cliente de IA, sin pasar por Device Cloud</source>
+      </trans-unit>
       <trans-unit id="5730529622065336337" datatype="html">
         <source>Ver sus Dispositivos</source>
       </trans-unit>
@@ -3141,6 +3153,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6562192820502962334" datatype="html">
         <source>Sin conexiones todavía</source>
       </trans-unit>
+      <trans-unit id="6564398575047153680" datatype="html">
+        <source>Exigir aprobación fuera de banda (recomendado para agentes que funcionan solos)</source>
+      </trans-unit>
       <trans-unit id="656760376224562544" datatype="html">
         <source>La dirección no es válida: escribe una dirección que empiece por https://</source>
       </trans-unit>
@@ -3486,6 +3501,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7104226053071266462" datatype="html">
         <source>Caducó el permiso de subida</source>
       </trans-unit>
+      <trans-unit id="7120775036180696258" datatype="html">
+        <source>Aprobación fuera de banda activada</source>
+      </trans-unit>
       <trans-unit id="7127214565211342874" datatype="html">
         <source>El cliente OAuth no existe</source>
       </trans-unit>
@@ -3560,6 +3578,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7321991329220023298" datatype="html">
         <source>Restaurar</source>
+      </trans-unit>
+      <trans-unit id="7323702067796239147" datatype="html">
+        <source>Este Token ya no existe</source>
       </trans-unit>
       <trans-unit id="7329584700537079690" datatype="html">
         <source>Volver</source>
@@ -4149,6 +4170,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="8330940027774750164" datatype="html">
         <source>Fichero más grande que se admite en una subida nueva.</source>
       </trans-unit>
+      <trans-unit id="8339734141113638374" datatype="html">
+        <source>Aprobación fuera de banda desactivada</source>
+      </trans-unit>
       <trans-unit id="8340358498768484629" datatype="html">
         <source>Cambiar de servidor</source>
       </trans-unit>
@@ -4593,6 +4617,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="9139432450287722029" datatype="html">
         <source>La persona o el grupo no está activo</source>
       </trans-unit>
+      <trans-unit id="9139745795400276652" datatype="html">
+        <source>¿Dejar de exigir aprobación fuera de banda en «<x id="PH" equiv-text="token.name"/>»?</source>
+      </trans-unit>
       <trans-unit id="9143195441297610056" datatype="html">
         <source>Huella SHA-256 del certificado de firma</source>
       </trans-unit>
@@ -4667,6 +4694,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="964501853279636971" datatype="html">
         <source>Usuario reactivado</source>
+      </trans-unit>
+      <trans-unit id="981044923792906764" datatype="html">
+        <source>Dejar de exigir aprobación</source>
       </trans-unit>
       <trans-unit id="983109327430289316" datatype="html">
         <source>Este ajuste necesita un valor</source>

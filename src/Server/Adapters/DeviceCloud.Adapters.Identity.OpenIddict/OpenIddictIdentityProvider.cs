@@ -110,6 +110,8 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
         ThirdPartyClients.Apply(descriptor, registration.RedirectUris, registration.AllowedScopes);
         descriptor.Properties[FirstPartyClients.KindProperty] = ThirdPartyClients.Value(ThirdPartyClients.KindThirdParty);
         descriptor.Properties[ThirdPartyClients.CreatedAtProperty] = ThirdPartyClients.Value(clock.GetUtcNow());
+        if (registration.CreatedByUserId is { } createdBy)
+            descriptor.Properties[ThirdPartyClients.CreatedByProperty] = JsonSerializer.SerializeToElement(createdBy);
         var application = await applications.CreateAsync(descriptor, ct);
         return (await DescribeAsync(application, ct))!;
     }
@@ -203,6 +205,7 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
             Date(descriptor, ThirdPartyClients.DisabledAtProperty))
         {
             DisableAudited = descriptor.Properties.ContainsKey(ThirdPartyClients.DisableAuditedProperty),
+            CreatedByUserId = descriptor.Properties.TryGetValue(ThirdPartyClients.CreatedByProperty, out var by) ? by.GetGuid() : null,
         };
     }
 

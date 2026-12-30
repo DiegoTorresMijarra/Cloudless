@@ -65,7 +65,7 @@ public sealed class RegisterOAuthClient(IIdentityProvider provider, CheckGlobalR
             return new(error, null);
 
         var registered = await provider.RegisterClientAsync(new OAuthClientRegistration(client.DisplayName,
-            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes, client.RequireConsent), ct);
+            [.. client.RedirectUris.Select(u => u.OriginalString)], client.AllowedScopes, client.RequireConsent, actor.UserId), ct);
         await ThirdPartyClientRules.AuditAsync(audit, clock, actor, IdentityAuditActions.OAuthClientRegistered, registered.ClientId, sourceAddress, ct);
         return new(null, registered.ClientId.Value);
     }

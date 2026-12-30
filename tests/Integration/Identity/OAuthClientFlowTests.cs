@@ -619,18 +619,24 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
         var response = await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients", new { displayName = name, redirectUris, allowedScopes = scopes }, admin);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var clientId = (await JsonAsync(response)).GetProperty("clientId").GetString()!;
-        await SeedGrantsAsync(host, clientId);
+        await SeedConsentFoldersAsync(host);
         return clientId;
     }
 
-    /// <summary>Until the consent creates the grant (issue 0260), every seeded user has one for the new client.</summary>
-    private static async Task SeedGrantsAsync(OidcTestHost host, string clientId)
+    /// <summary>A folder of their own for every seeded user: what <see cref="ConsentAsync"/> marks.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, Guid> ConsentFolders = new();
+
+    private static async Task SeedConsentFoldersAsync(OidcTestHost host)
     {
         List<Guid> users;
         await using (var scope = host.Factory.Services.CreateAsyncScope())
             users = [.. (await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Users.AsNoTracking().ToListAsync()).Select(u => u.Id.Value)];
         foreach (var user in users)
-            await host.SeedGrantAsync(user, clientId);
+        {
+            var folder = Guid.NewGuid();
+            if (ConsentFolders.TryAdd(user, folder))
+                await SeedOwnedNodeAsync(host, new UserId(user), $"consent {folder:N}", folder);
+        }
     }
 
     private static async Task<List<JsonElement>> ListAsync(OidcTestHost host, string admin)
@@ -665,11 +671,16 @@ public sealed partial class OAuthClientFlowTests(IdentityDatabaseFixture fixture
         return Query(response.Headers.Location!, "requestId")!;
     }
 
-    private static Task<HttpResponseMessage> ConsentAsync(HttpClient browser, string requestId, bool approve)
+    private static async Task<HttpResponseMessage> ConsentAsync(HttpClient browser, string requestId, bool approve)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/consent") { Content = JsonContent.Create(new { requestId, approve }) };
+        object body = new { requestId, approve };
+        var shown = await browser.GetAsync($"/api/auth/consent/{requestId}");
+        if (approve && shown.IsSuccessStatusCode
+            && ConsentFolders.TryGetValue((await JsonAsync(shown)).GetProperty("user").GetProperty("id").GetGuid(), out var folder))
+            body = new { requestId, approve, scopeNodeIds = new[] { folder }, scopeActions = new[] { "read" } };
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/consent") { Content = JsonContent.Create(body) };
         request.Headers.Add(AntiforgeryHeader, "1");
-        return browser.SendAsync(request);
+        return await browser.SendAsync(request);
     }
 
     /// <summary>Answers the consent and follows the returned URL: the redirection to the client.</summary>

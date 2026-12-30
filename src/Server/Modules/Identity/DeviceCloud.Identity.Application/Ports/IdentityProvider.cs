@@ -110,10 +110,13 @@ public sealed record OAuthClientDescriptor(ClientId ClientId, string DisplayName
 {
     /// <summary>The disabling of the client is already in the audit log; until then a retry has to record it.</summary>
     public bool DisableAudited { get; init; }
+
+    /// <summary>Who registered a third-party client; null for first-party clients and for those registered before it was stored.</summary>
+    public Guid? CreatedByUserId { get; init; }
 }
 
 public sealed record OAuthClientRegistration(string DisplayName, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes,
-    bool RequireConsent);
+    bool RequireConsent, Guid? CreatedByUserId = null);
 
 public sealed record OAuthClientUpdate(string? DisplayName, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes);
 

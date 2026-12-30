@@ -146,6 +146,7 @@ public static class IdentityModule
         services.AddScoped<ListOAuthClients>();
         services.AddScoped<DescribeConsent>();
         services.AddScoped<GrantConsent>();
+        services.AddScoped<ApproveClientGrant>();
         services.AddScoped<IssueToken>();
         services.AddScoped<ValidateToken>();
         services.AddScoped<ListTokens>();

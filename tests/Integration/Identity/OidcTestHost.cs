@@ -37,6 +37,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
 
     private readonly string _connectionString;
 
+    public string ConnectionString => _connectionString;
+
     private OidcTestHost(WebApplicationFactory<Program> factory, string connectionString)
     {
         Factory = factory;

@@ -11,6 +11,7 @@ internal static class ThirdPartyClients
     public const string CreatedAtProperty = "dc_created_at";
     public const string DisabledAtProperty = "dc_disabled_at";
     public const string DisableAuditedProperty = "dc_disable_audited";
+    public const string CreatedByProperty = "dc_created_by";
 
     public static async Task<(bool ThirdParty, bool Disabled)> StateOfAsync(IOpenIddictApplicationManager applications, object application, CancellationToken ct)
     {

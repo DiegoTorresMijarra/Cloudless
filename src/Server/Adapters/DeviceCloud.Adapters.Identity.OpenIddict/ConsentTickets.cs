@@ -19,6 +19,20 @@ internal sealed class ConsentTickets(IDataProtectionProvider protection, TimePro
     private readonly IDataProtector _decisions = protection.CreateProtector("DeviceCloud.Identity.ConsentDecision.v1");
 
     // ClientId cannot be rebuilt by System.Text.Json (struct with a validating constructor): the request travels as primitives.
+    // One Host: the answered requests live in memory for as long as a ticket can, so a restart forgets them.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _answered = new(StringComparer.Ordinal);
+
+    public bool TryConsume(string requestId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (key, expires) in _answered)
+            if (expires <= now)
+                _answered.TryRemove(key, out _);
+        return _answered.TryAdd(requestId, now.AddMinutes(10));
+    }
+
+    public void Release(string requestId) => _answered.TryRemove(requestId, out _);
+
     public string IssueRequest(ConsentRequest request) => Issue(_requests, new RequestData(request.UserId.Value, request.SecurityStamp,
         request.ClientId.Value, request.RedirectUri, request.Scopes, request.Query), RequestLifetime);
 

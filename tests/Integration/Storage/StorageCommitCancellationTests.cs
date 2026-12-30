@@ -15,9 +15,12 @@ public sealed class StorageCommitCancellationTests(StorageDatabaseFixture fixtur
     {
         public CancellationTokenSource Source { get; } = new();
 
+        /// <summary>Set right before the act, so that a commit of the setup does not cancel.</summary>
+        public bool Armed { get; set; }
+
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            await Source.CancelAsync();
+            if (Armed) await Source.CancelAsync();
             return result;
         }
     }
@@ -32,8 +35,10 @@ public sealed class StorageCommitCancellationTests(StorageDatabaseFixture fixtur
         await db.Database.ExecuteSqlRawAsync("CREATE TABLE commit_probe (id int)");
         var uow = scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>();
 
+        interceptor.Armed = true;
         var written = await uow.ExecuteAsync(token => db.Database.ExecuteSqlRawAsync("INSERT INTO commit_probe VALUES (1)", token), interceptor.Source.Token);
 
+        Assert.True(interceptor.Source.IsCancellationRequested);
         Assert.Equal(1, written);
         Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM commit_probe").SingleAsync());
     }

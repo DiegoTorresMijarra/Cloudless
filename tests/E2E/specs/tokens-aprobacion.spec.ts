@@ -8,6 +8,24 @@ import { personalRootNodeId } from '../support/storage';
 const BOX = 'Exigir aprobación fuera de banda (recomendado para agentes que funcionan solos)';
 const WARNING = 'Las acciones destructivas podrán confirmarse dentro del cliente de IA, sin pasar por Device Cloud';
 
+/** An approval request as approvals.md section 10 answers it. */
+const approvalStub = {
+  id: '00000000-0000-4000-8000-000000000003',
+  operation: 'storage.trash_node',
+  status: 'pending',
+  summary: 'Enviar a la papelera la carpeta «Fotos»',
+  requester: { kind: 'token', label: 'agente' },
+  createdAt: '2026-01-01T10:00:00Z',
+  expiresAt: '2099-01-01T10:00:00Z',
+  view: { targets: [{ role: 'target', kind: 'folder', name: 'Fotos', path: 'Casa/Fotos', fileCount: 12 }] },
+  viewHash: 'view-1',
+  paramsHash: 'params-1',
+  version: 1,
+  canDecide: true,
+  canReject: true,
+  requiresReauthentication: false,
+};
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`Aprobación fuera de banda, tema ${colorScheme}`, () => {
     test.use({ colorScheme });
@@ -51,6 +69,29 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await row.getByRole('button', { name: 'Exigir aprobación fuera de banda', exact: true }).click();
       await expect(badge).toHaveText('Aprobación fuera de banda');
       await expect(dialog).toHaveCount(0);
+    });
+
+    // No tool of the server creates an approval request yet (the MCP tools answer "not implemented"), so the answers of
+    // /api/approvals are supplied here to let axe see the list and the detail. This does NOT test them against the server.
+    test.describe('pantallas de aprobaciones con respuestas simuladas', () => {
+      test.use({ serviceWorkers: 'block' });
+
+      test('lista y detalle sin infracciones de accesibilidad', async ({ page }) => {
+        test.info().annotations.push({ type: 'stub', description: 'GET /api/approvals and /api/approvals/{id}' });
+        const user = await createActiveUser('user', `e2e-bandeja-${colorScheme}`);
+        await login(page, user.userName, userPassword);
+        await page.route(/\/api\/approvals(\?[^/]*)?$/, (route) => route.fulfill({ json: { items: [approvalStub], nextCursor: null } }));
+        await page.route(`**/api/approvals/${approvalStub.id}`, (route) => route.fulfill({ json: approvalStub }));
+
+        await page.goto('/approvals');
+        await expect(page.getByTestId('approval-row')).toHaveCount(1);
+        await expectNoA11yViolations(page, 'lista de aprobaciones');
+
+        await page.getByTestId('approval-row').getByRole('link').first().click();
+        await expect(page).toHaveURL(new RegExp(`/approvals/${approvalStub.id}$`));
+        await expect(page.getByRole('button', { name: 'Aprobar', exact: true })).toBeVisible();
+        await expectNoA11yViolations(page, 'detalle de una aprobación');
+      });
     });
   });
 }

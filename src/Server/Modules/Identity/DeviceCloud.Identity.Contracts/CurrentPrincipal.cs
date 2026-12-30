@@ -69,3 +69,12 @@ public static class IdentityClaims
     public const string KindOAuthClient = "oauth_client";
     public const string KindToken = "token";
 }
+
+/// <summary>
+/// For work that may outlive its request, in a service scope of its own (a tool of /mcp): fixes who the
+/// <see cref="ICurrentPrincipalAccessor"/> of that scope answers, because later there is no request to read it from.
+/// </summary>
+public interface ICurrentPrincipalPin
+{
+    void Pin(CurrentPrincipal principal);
+}

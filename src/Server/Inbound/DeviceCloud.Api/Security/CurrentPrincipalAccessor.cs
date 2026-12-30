@@ -98,9 +98,13 @@ public static class CurrentPrincipalMapper
     };
 }
 
-internal sealed class HttpCurrentPrincipalAccessor(IHttpContextAccessor http) : ICurrentPrincipalAccessor
+internal sealed class HttpCurrentPrincipalAccessor(IHttpContextAccessor http) : ICurrentPrincipalAccessor, ICurrentPrincipalPin
 {
-    public CurrentPrincipal? Current => CurrentPrincipalMapper.TryMap(http.HttpContext?.User);
+    private CurrentPrincipal? _pinned;
+
+    public CurrentPrincipal? Current => _pinned ?? CurrentPrincipalMapper.TryMap(http.HttpContext?.User);
+
+    public void Pin(CurrentPrincipal principal) => _pinned = principal;
 }
 
 public static class CurrentPrincipalExtensions
@@ -108,7 +112,9 @@ public static class CurrentPrincipalExtensions
     public static IServiceCollection AddCurrentPrincipalAccessor(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
-        services.AddScoped<ICurrentPrincipalAccessor, HttpCurrentPrincipalAccessor>();
+        services.AddScoped<HttpCurrentPrincipalAccessor>();
+        services.AddScoped<ICurrentPrincipalAccessor>(sp => sp.GetRequiredService<HttpCurrentPrincipalAccessor>());
+        services.AddScoped<ICurrentPrincipalPin>(sp => sp.GetRequiredService<HttpCurrentPrincipalAccessor>());
         return services;
     }
 

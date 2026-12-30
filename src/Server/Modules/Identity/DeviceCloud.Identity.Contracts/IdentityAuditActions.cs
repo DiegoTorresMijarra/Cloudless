@@ -34,6 +34,7 @@ public static class IdentityAuditActions
     public const string OAuthClientRegistered = "identity.oauth_client.registered";
     public const string OAuthClientUpdated = "identity.oauth_client.updated";
     public const string OAuthClientDisabled = "identity.oauth_client.disabled";
+    public const string OAuthClientAuthenticationFailed = "identity.oauth_client.authentication_failed";
     public const string AccessDenied = "identity.access.denied";
     public const string RecoveryUsed = "identity.recovery.used";
     public const string SecurityNoticeAcknowledged = "identity.security_notice.acknowledged";

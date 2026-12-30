@@ -4,13 +4,14 @@ using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
+using DeviceCloud.Identity.Infrastructure;
 using Xunit;
 using ContractsRole = DeviceCloud.Identity.Contracts.GlobalRole;
 
 namespace DeviceCloud.Unit.Tests.Identity;
 
 /// <summary>Issue 0032: registration rules, permissions and audit of third-party OAuth clients.</summary>
-public sealed class OAuthClientManagementTests
+public sealed partial class OAuthClientManagementTests
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
     private const string NewClient = FakeIdentityProvider.NewClientId;
@@ -21,7 +22,7 @@ public sealed class OAuthClientManagementTests
     private readonly FakeGrantEvents _events = new();
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UnixEpoch);
 
-    private RegisterOAuthClient Register() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock);
+    private RegisterOAuthClient Register() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock, new SecretGenerator());
     private UpdateOAuthClient Update() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock);
     private DisableOAuthClient Disable() => new(_provider, new CheckGlobalRole(_audit, _clock), _audit, _clock, _grants, _events);
     private ListOAuthClients List() => new(_provider, new CheckGlobalRole(_audit, _clock));

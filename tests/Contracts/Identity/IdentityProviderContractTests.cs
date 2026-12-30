@@ -284,6 +284,26 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
     // ---------------------------------------------------------------- output face: clients (issue 0032)
 
     [Fact]
+    public async Task A_client_registered_with_a_secret_is_confidential_and_stays_so_after_an_edit()
+    {
+        var secret = "dc_cs_" + new string('a', 43);
+        await Harness.UseProviderAsync(p => p.RegisterClientAsync(new OAuthClientRegistration("Confidencial", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true) { ClientSecret = secret }, Ct));
+        var created = Assert.Single(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.DisplayName == "Confidencial");
+        Assert.True(created.Confidential);
+        Assert.Equal(created.CreatedAt, created.SecretRotatedAt);
+
+        await Harness.UseProviderAsync(async p =>
+        {
+            await p.UpdateClientAsync(created.ClientId, new OAuthClientUpdate("Editado", ["https://cliente.example.org/otra"], ["openid"]), Ct);
+            return true;
+        });
+
+        var edited = Assert.Single(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == created.ClientId);
+        Assert.True(edited.Confidential);
+        Assert.Equal(created.SecretRotatedAt, edited.SecretRotatedAt);
+    }
+
+    [Fact]
     public async Task Registers_a_third_party_client_that_can_start_the_Authorization_Code_flow()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(

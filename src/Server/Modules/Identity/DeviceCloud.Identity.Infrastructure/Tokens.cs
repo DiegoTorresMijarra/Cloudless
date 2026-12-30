@@ -7,6 +7,9 @@ namespace DeviceCloud.Identity.Infrastructure;
 
 public sealed class SecretGenerator : ISecretGenerator
 {
+    public string NewClientSecret() => 
+        "dc_cs_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(SecretBytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     private const string PrefixAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private const int SecretBytes = 32;
 

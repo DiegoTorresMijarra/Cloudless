@@ -59,11 +59,18 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
 
     public Action? AfterRegister { get; set; }
 
+    public OAuthClientRegistration? LastRegistration { get; private set; }
+
     public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct)
     {
         Writes.Add("register");
         var client = new OAuthClientDescriptor(new ClientId(NewClientId), registration.DisplayName, OAuthClientKind.ThirdParty,
-            registration.RedirectUris, registration.AllowedScopes, registration.RequireConsent, DateTimeOffset.UnixEpoch, null);
+            registration.RedirectUris, registration.AllowedScopes, registration.RequireConsent, DateTimeOffset.UnixEpoch, null)
+        {
+            Confidential = registration.ClientSecret is not null,
+            SecretRotatedAt = registration.ClientSecret is null ? null : DateTimeOffset.UnixEpoch,
+        };
+        LastRegistration = registration;
         Clients.Add(client);
         AfterRegister?.Invoke();
         return Task.FromResult(client);

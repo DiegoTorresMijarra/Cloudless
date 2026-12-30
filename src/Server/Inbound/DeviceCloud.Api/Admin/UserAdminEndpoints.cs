@@ -35,7 +35,8 @@ public sealed record CreateUserResponse(UserSummaryResponse User, string Invitat
 /// <summary>Maps an error code of the use cases to its HTTP status; shared by the endpoints of Identity.</summary>
 internal static class ProblemResults
 {
-    public static IResult From(string? code, string? title = null, IReadOnlyList<string>? reasons = null, Guid? nodeId = null)
+    public static IResult From(string? code, string? title = null, IReadOnlyList<string>? reasons = null, Guid? nodeId = null,
+        string? reason = null)
     {
         var status = code switch
         {
@@ -53,6 +54,7 @@ internal static class ProblemResults
         var extensions = new Dictionary<string, object?> { ["code"] = code };
         if (reasons is { Count: > 0 }) extensions["reasons"] = reasons;
         if (nodeId is not null) extensions["nodeId"] = nodeId;
+        if (reason is not null) extensions["reason"] = reason;
         return Results.Problem(statusCode: status, title: title ?? code, extensions: extensions);
     }
 }

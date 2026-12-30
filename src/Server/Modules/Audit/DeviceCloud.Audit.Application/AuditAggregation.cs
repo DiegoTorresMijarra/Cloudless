@@ -22,6 +22,8 @@ public static class AuditAggregation
 
     private static readonly HashSet<string> Denials = new(StringComparer.Ordinal)
     {
+        // Anyone can fail to authenticate as a client, with any client id.
+        "identity.oauth_client.authentication_failed",
         "identity.access.denied", "storage.access.denied", "authorization.access.denied",
         // E4 (backup.md 8.2, ingest.md 7.4): literals, because Audit does not reference Backup.Contracts or Ingest.Contracts.
         "backup.access.denied", "ingest.access.denied", "ingest.upload.hash_mismatch", "ingest.upload.metadata_mismatch",

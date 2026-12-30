@@ -141,6 +141,7 @@ public static class IdentityModule
         services.AddScoped<IUserDeactivationStore, UserDeactivationStore>();
         services.AddSingleton<ISecretGenerator, SecretGenerator>();
         services.AddScoped<RegisterOAuthClient>();
+        services.AddScoped<RecordClientAuthenticationFailure>();
         services.AddScoped<UpdateOAuthClient>();
         services.AddScoped<DisableOAuthClient>();
         services.AddScoped<ListOAuthClients>();

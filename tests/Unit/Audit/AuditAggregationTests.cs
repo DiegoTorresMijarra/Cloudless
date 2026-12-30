@@ -87,6 +87,7 @@ public class AuditAggregationTests
 
     // Escenario: tres denegaciones en la misma ventana
     [Theory]
+    [InlineData("identity.oauth_client.authentication_failed")]
     [InlineData("identity.access.denied")]
     [InlineData("identity.reauthentication.proof_rejected")]
     [InlineData("storage.access.denied")]

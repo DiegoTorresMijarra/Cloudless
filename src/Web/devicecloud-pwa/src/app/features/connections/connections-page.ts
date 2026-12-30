@@ -30,7 +30,9 @@ const GONE = $localize`Esta conexión ya no existe`;
         @for (item of views(); track item.connection.grantId) {
           <li class="dc-card" data-testid="connection">
             <h2 class="break-all">{{ item.name }}</h2>
-            <p class="dc-hint break-all">{{ item.redirectHost }}</p>
+            @if (item.redirectHost) {
+              <p class="dc-hint break-all">{{ item.redirectHost }}</p>
+            }
             <h3 i18n class="mt-3 font-medium">Carpetas</h3>
             <ul>
               @for (folder of item.folders; track folder.id) {

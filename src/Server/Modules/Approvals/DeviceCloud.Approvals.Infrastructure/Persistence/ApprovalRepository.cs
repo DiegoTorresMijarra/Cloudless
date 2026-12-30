@@ -209,13 +209,13 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
             RETURNING "Id", "OwnerUserId"
             """).ToListAsync(ct);
 
-    public async Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+    public async Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(DateTimeOffset executingBefore, int batch,
         CancellationToken ct) =>
         await db.Database.SqlQuery<ApprovalRef>($"""
             UPDATE approvals.approval_requests SET "Status" = 'Interrupted', "FinishedAt" = {time.GetUtcNow()}, "Version" = "Version" + 1
             WHERE "Id" IN (
                 SELECT "Id" FROM approvals.approval_requests
-                WHERE "Status" = 'Executing' AND "ExecutingInstanceId" = {instanceId} AND "ExecutingSince" < {executingBefore}
+                WHERE "Status" = 'Executing' AND "ExecutingSince" < {executingBefore}
                 ORDER BY "ExecutingSince" LIMIT {batch} FOR UPDATE SKIP LOCKED)
             RETURNING "Id", "OwnerUserId"
             """).ToListAsync(ct);

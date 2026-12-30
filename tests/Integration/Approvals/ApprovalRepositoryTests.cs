@@ -119,7 +119,7 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
     }
 
     private static Task<bool> InterruptAsync(IApprovalRepository repository) =>
-        repository.MarkStaleInterruptedAsync(Instance, Now.AddMinutes(20), 10, Ct).ContinueWith(t => t.Result.Count == 1, Ct,
+        repository.MarkStaleInterruptedAsync(Now.AddMinutes(20), 10, Ct).ContinueWith(t => t.Result.Count == 1, Ct,
             TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
     [Fact]
@@ -563,9 +563,9 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         await db.TransitionAsync(recent.Id, 1, Approval(Now.AddMinutes(-1)));
         var limit = Now.AddMinutes(-10);
 
-        Assert.Single(await db.WithRepository(r => r.MarkStaleInterruptedAsync(Instance, limit, 1, Ct)));
-        Assert.Single(await db.WithRepository(r => r.MarkStaleInterruptedAsync(Instance, limit, 10, Ct)));
-        Assert.Empty(await db.WithRepository(r => r.MarkStaleInterruptedAsync(Instance, limit, 10, Ct)));
+        Assert.Single(await db.WithRepository(r => r.MarkStaleInterruptedAsync(limit, 1, Ct)));
+        Assert.Single(await db.WithRepository(r => r.MarkStaleInterruptedAsync(limit, 10, Ct)));
+        Assert.Empty(await db.WithRepository(r => r.MarkStaleInterruptedAsync(limit, 10, Ct)));
 
         var interrupted = await db.GetAsync(old[0].Id);
         Assert.Equal((ApprovalStatus.Interrupted, 3), (interrupted!.Status, interrupted.Version));

@@ -128,9 +128,9 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
         Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingInstanceId != instanceId, batch,
             x => x.Interrupt(x.ExecutingSince!.Value));
 
-    public Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+    public Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(DateTimeOffset executingBefore, int batch,
         CancellationToken ct) =>
-        Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingInstanceId == instanceId && x.ExecutingSince < executingBefore,
+        Change(x => x.Status == ApprovalStatus.Executing && x.ExecutingSince < executingBefore,
             batch, x => x.Interrupt(executingBefore));
 
     public Task<IReadOnlyList<PendingRequester>> ListPendingRequestersAsync(Guid after, int batch, CancellationToken ct) =>

@@ -111,7 +111,7 @@ public interface IApprovalRepository
     Task<IReadOnlyList<ApprovalRef>> MarkInterruptedOfOtherInstancesAsync(Guid instanceId, int batch, CancellationToken ct);
 
     /// <summary>Interrupts the executions of <paramref name="instanceId"/> started before <paramref name="executingBefore"/>.</summary>
-    Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(Guid instanceId, DateTimeOffset executingBefore, int batch,
+    Task<IReadOnlyList<ApprovalRef>> MarkStaleInterruptedAsync(DateTimeOffset executingBefore, int batch,
         CancellationToken ct);
 
     /// <summary>The credentials with pending requests, by id, after <paramref name="after"/>.</summary>

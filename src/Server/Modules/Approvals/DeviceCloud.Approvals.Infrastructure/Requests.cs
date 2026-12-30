@@ -33,6 +33,9 @@ public static class ApprovalsUseCases
     {
         services.TryAddScoped<IRequesterLabelSource, NoRequesterLabels>();
         services.AddScoped<IApprovalsFacade, RequestApproval>();
+        services.AddScoped<ApproveRequest>();
+        services.AddScoped<RejectRequest>();
+        services.AddSingleton(new ApprovalsInstance(Guid.CreateVersion7()));
         return services;
     }
 }

@@ -415,6 +415,67 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         Assert.Equal(6, everybody.Items.Count);
     }
 
+    private static async Task<(List<Guid> Ids, string? Next)> PageAsync(ApprovalsTestDatabase db, ApprovalStatus? status, string? cursor,
+        DateTimeOffset asOf)
+    {
+        ApprovalCursor? after = null;
+        Assert.True(cursor is null || ApprovalCursor.TryDecode(cursor, out after));
+        var page = await db.WithRepository(r => r.ListAsync(new ApprovalQuery(Owner, status, after, 2) { AsOf = asOf }, Ct));
+        return (page.Items.Select(i => i.Id).ToList(), page.NextCursor);
+    }
+
+    private static async Task<List<Guid>> AllAsync(ApprovalsTestDatabase db, ApprovalStatus? status, DateTimeOffset asOf, string? cursor = null)
+    {
+        var seen = new List<Guid>();
+        var pages = 0;
+        do
+        {
+            var (ids, next) = await PageAsync(db, status, cursor, asOf);
+            seen.AddRange(ids);
+            cursor = next;
+        }
+        while (cursor is not null && ++pages < 10);
+        return seen;
+    }
+
+    [Fact]
+    public async Task Pending_requests_come_first_by_expiry_and_the_rest_from_newest_to_oldest()
+    {
+        await using var db = await fixture.CreateAsync();
+        var pending = Enumerable.Range(0, 3).Select(i => Request($"p{i}", createdAt: Now.AddMinutes(i))).ToList();
+        var due = Request("due", createdAt: Now.AddHours(-2));
+        var rejected = Request("rejected", createdAt: Now.AddMinutes(5));
+        foreach (var request in pending.AsEnumerable().Reverse().Append(due).Append(rejected))
+            await db.AddAsync(request);
+        await db.TransitionAsync(rejected.Id, 1, Rejection());
+        var asOf = Now.AddMinutes(10);
+
+        Assert.Equal([pending[0].Id, pending[1].Id, pending[2].Id, rejected.Id, due.Id], await AllAsync(db, null, asOf));
+        Assert.Equal(pending.Select(r => r.Id), await AllAsync(db, ApprovalStatus.Pending, asOf));
+        Assert.Equal([due.Id], await AllAsync(db, ApprovalStatus.Expired, asOf));
+    }
+
+    [Fact]
+    public async Task A_request_that_leaves_the_pending_group_between_pages_is_not_repeated()
+    {
+        await using var db = await fixture.CreateAsync();
+        var pending = Enumerable.Range(0, 4).Select(i => Request($"p{i}", createdAt: Now.AddMinutes(i))).ToList();
+        var old = new[] { Request("r1", createdAt: Now.AddMinutes(-10)), Request("r2", createdAt: Now.AddMinutes(-20)) };
+        foreach (var request in pending.Concat(old))
+            await db.AddAsync(request);
+        foreach (var request in old)
+            await db.TransitionAsync(request.Id, 1, Rejection());
+
+        var (first, cursor) = await PageAsync(db, null, null, Now.AddMinutes(10));
+        Assert.Equal([pending[0].Id, pending[1].Id], first);
+
+        // One already shown and one not shown yet change group after the first page.
+        foreach (var request in new[] { pending[0], pending[2] })
+            Assert.True(await db.TransitionAsync(request.Id, 1, Request().Reject(Owner, Session, Now.AddMinutes(11))));
+
+        Assert.Equal([pending[3].Id, old[0].Id, old[1].Id], await AllAsync(db, null, Now.AddMinutes(12), cursor));
+    }
+
     [Fact]
     public async Task Due_requests_are_expired_in_batches_skipping_the_locked_ones()
     {

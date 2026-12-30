@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -86,7 +87,7 @@ internal static class JobApprovals
     /// <summary>For the summary, which the AI can read: only over the paths it wrote itself.</summary>
     public static string SummaryWarnings(IEnumerable<SourceInput> written) => string.Concat(Warnings(written.Select(s => s.ClientPath)).Select(w => ". " + w));
 
-    public static string PathText(string path) => DisplayText.Clean(path, int.MaxValue);
+    public static string PathText(string path) => TrimmedPath.Of(DisplayText.Clean(path, int.MaxValue).Split('/', StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>A path or a pattern, whole and between quotes: it cannot pass for a sentence of the server.</summary>
     public static string Quoted(string text) => DisplayText.Quote(text, int.MaxValue);

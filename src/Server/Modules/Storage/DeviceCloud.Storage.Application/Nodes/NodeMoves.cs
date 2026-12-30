@@ -53,15 +53,22 @@ public sealed class NodeMoves(
     public Task UpdateAsync(CurrentPrincipal principal, Guid nodeId, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: false, sourceAddress, ct);
+            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: false, null, sourceAddress, ct);
             return 0;
         });
 
     /// <summary><see cref="UpdateAsync"/> for who may not leave the Space (<c>storage.move_node</c>): decided again under the locks.</summary>
     public Task MoveWithinSpaceAsync(CurrentPrincipal principal, Guid nodeId, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct) =>
+        MoveWithinSpaceAsync(principal, nodeId, command, null, sourceAddress, ct);
+
+    /// <param name="checkPurged">
+    /// Gets, under the locks, how many Versions the move would purge, and throws to leave the Node where it is.
+    /// </param>
+    internal Task MoveWithinSpaceAsync(CurrentPrincipal principal, Guid nodeId, UpdateNodeCommand command, Action<int>? checkPurged,
+        string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: true, sourceAddress, ct);
+            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: true, checkPurged, sourceAddress, ct);
             return 0;
         });
 
@@ -124,8 +131,8 @@ public sealed class NodeMoves(
         return PolicyChange.IsStricter(previous, next) ? await versions.CountRetentionCandidatesAsync(node.Id, next, time.GetUtcNow(), ct) : 0;
     }
 
-    private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, bool sameSpaceOnly, string? sourceAddress,
-        CancellationToken ct)
+    private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, bool sameSpaceOnly, Action<int>? checkPurged,
+        string? sourceAddress, CancellationToken ct)
     {
         await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var name = command.Name is null ? (NodeName?)null : NodeName.Create(command.Name);
@@ -162,7 +169,7 @@ public sealed class NodeMoves(
                 if (target is not null && target.SpaceId != node.SpaceId)
                     await RejectBeforeLockingAsync(node, target, authorized, ct);
                 result = await unitOfWork.ExecuteAsync(
-                    token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, sameSpaceOnly, authorized, token), ct);
+                    token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, sameSpaceOnly, checkPurged, authorized, token), ct);
             }
             catch (StorageDomainException e) when (e.Code == StorageErrorCodes.MoveRequiresSuperadmin)
             {
@@ -265,7 +272,7 @@ public sealed class NodeMoves(
     /// Nothing to change is a null outcome.
     /// </summary>
     private Task<Applied> ApplyAsync(NodeId id, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, bool sameSpaceOnly,
-        Authorized authorized, CancellationToken ct)
+        Action<int>? checkPurged, Authorized authorized, CancellationToken ct)
     {
         Node? locked = null;
         return TreeLockRevalidation.ExecuteAsync(nodes, unitOfWork, settings.Current.TreeLockRevalidationAttempts,
@@ -277,11 +284,11 @@ public sealed class NodeMoves(
                 else
                     await nodes.LockSubtreeForUpdateAsync(id, token);
             },
-            token => ApplyLockedAsync(id, locked, newName, targetId, wanted, confirm, sameSpaceOnly, authorized, token), ct);
+            token => ApplyLockedAsync(id, locked, newName, targetId, wanted, confirm, sameSpaceOnly, checkPurged, authorized, token), ct);
     }
 
     private async Task<Applied> ApplyLockedAsync(NodeId id, Node? locked, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm,
-        bool sameSpaceOnly, Authorized authorized, CancellationToken ct)
+        bool sameSpaceOnly, Action<int>? checkPurged, Authorized authorized, CancellationToken ct)
     {
         var node = (targetId is null ? locked : await nodes.GetAsync(id, ct)) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         if (targetId is null && wanted is { } w && node.ParentId != w)
@@ -303,6 +310,11 @@ public sealed class NodeMoves(
                 throw new NodeException(NodeErrorCodes.CrossSpaceMoveNotAllowed);
             if (crosses && !authorized.Delete)
                 return new Applied(null, Restart: true);
+            if (checkPurged is not null && !crosses)
+            {
+                var space = await RequiredSpaceAsync(sourceSpace, ct);
+                checkPurged(await CountPurgedByMoveAsync(node, space, oldParent, target.Id, space, ct));
+            }
             var ancestors = (await nodes.GetAncestorsAsync(target.Id, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
             var sourceAncestors = crosses ? (await nodes.GetAncestorsAsync(id, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList() : null;
             var stats = await nodes.GetSubtreeStatsAsync(id, ct);

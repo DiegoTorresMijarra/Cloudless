@@ -250,7 +250,7 @@
     {
       "name": "issue_token",
       "operation": "identity.issue_token",
-      "summary": "Emitir un Token de IA para 1 carpeta(s).",
+      "summary": "Emitir un Token de IA para 1 carpeta.",
       "aiText": [
         {
           "label": "Nombre",
@@ -263,7 +263,7 @@
             "role": "target",
             "kind": "folder",
             "name": "Fotos",
-            "path": "Lucía/Fotos"
+            "path": "/Lucía/Fotos"
           }
         ],
         "details": [
@@ -290,7 +290,7 @@
     {
       "name": "issue_token_hostile",
       "operation": "identity.issue_token",
-      "summary": "Emitir un Token de IA para 1 carpeta(s).",
+      "summary": "Emitir un Token de IA para 1 carpeta.",
       "aiText": [
         {
           "label": "Nombre",
@@ -303,7 +303,7 @@
             "role": "target",
             "kind": "folder",
             "name": "Fotos",
-            "path": "Lucía/Fotos"
+            "path": "/Lucía/Fotos"
           }
         ],
         "details": [
@@ -411,7 +411,7 @@
             "role": "destination",
             "kind": "folder",
             "name": "Lucía",
-            "path": "Lucía"
+            "path": "/Lucía"
           }
         ],
         "details": [
@@ -465,7 +465,7 @@
             "role": "destination",
             "kind": "folder",
             "name": "Lucía",
-            "path": "Lucía"
+            "path": "/Lucía"
           }
         ],
         "details": [
@@ -515,7 +515,7 @@
             "role": "destination",
             "kind": "folder",
             "name": "Lucía",
-            "path": "Lucía"
+            "path": "/Lucía"
           }
         ],
         "details": [
@@ -564,7 +564,7 @@
             "role": "destination",
             "kind": "folder",
             "name": "Lucía",
-            "path": "Lucía"
+            "path": "/Lucía"
           }
         ],
         "details": [
@@ -599,7 +599,7 @@
             "role": "destination",
             "kind": "folder",
             "name": "Minted",
-            "path": "Lucía/Minted"
+            "path": "/Lucía/Minted"
           }
         ],
         "details": [
@@ -639,7 +639,7 @@
             "role": "target",
             "kind": "folder",
             "name": "Fotos",
-            "path": "Lucía/Fotos"
+            "path": "/Lucía/Fotos"
           }
         ],
         "principal": {
@@ -679,7 +679,7 @@
             "role": "target",
             "kind": "folder",
             "name": "Fotos",
-            "path": "Lucía/Fotos"
+            "path": "/Lucía/Fotos"
           }
         ],
         "principal": {
@@ -719,7 +719,7 @@
             "role": "target",
             "kind": "folder",
             "name": "Fotos",
-            "path": "Lucía/Fotos"
+            "path": "/Lucía/Fotos"
           }
         ],
         "principal": {

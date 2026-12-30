@@ -49,7 +49,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
             {
                 var quoted = DisplayText.Quote(file.Name.Value);
                 summary = plan.Replaces
-                    ? $"Sustituir el contenido de {quoted}: la carpeta no guarda Versiones y el contenido actual se perderá"
+                    ? $"Sustituir el contenido de {quoted}: {ApprovalTexts.CurrentContentLostWhenAsked(plan.Lost.Count)}"
                     : $"Guardar una Versión nueva de {quoted}" + (plan.Lost.Count > 0 ? $": {ApprovalTexts.LosingWhenAsked(plan.Lost.Count)}" : "");
             }
             else
@@ -90,7 +90,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
             role = "target",
             kind = target.IsFile ? "file" : "folder",
             name = DisplayText.Clean(target.Name),
-            path = "/" + string.Join('/', target.Path.Select(p => DisplayText.Clean(p))),
+            path = TrimmedPath.Of(target.Path.Select(p => DisplayText.Clean(p))),
         };
         var (preview, truncated) = await ingestion.HasBlobAsync(write.Hash, write.Size, ct) ? await PreviewAsync(write, ct) : (null, false);
         return ApprovalTexts.View(new
@@ -98,7 +98,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
             targets = new[] { seen },
             content = new { size = write.Size, sha256 = write.Hash.Value, preview, previewTruncated = truncated },
             details = new[] { new { label = "Espacio", value = DisplayText.Clean(target.SpaceName) } },
-            warnings = plan.Lost.Count > 0 ? new[] { ApprovalTexts.Warning(plan.Lost.Count, target.Name) } : [],
+            warnings = ApprovalTexts.LossWarnings(plan.Lost.Count, plan.Replaces, target.Name),
         });
     }
 
@@ -225,7 +225,8 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
                 return new ApprovalPreparation.Rejected(NodeErrorCodes.DeviceRootReadOnlyForAi);
             var target = await describe.DescribeVersionTargetAsync(requester, node, version, null, ct);
             var summary = $"Restaurar una Versión anterior de {DisplayText.Quote(target.File.Name)} de {DisplayText.Quote(target.File.SpaceName)}"
-                + (lost > 0 ? $": {ApprovalTexts.LosingWhenAsked(lost)}" : "");
+                + (await versions.ReplacesOnRestoreAsync(node, ct) ? $": {ApprovalTexts.CurrentContentLostWhenAsked(lost)}"
+                    : lost > 0 ? $": {ApprovalTexts.LosingWhenAsked(lost)}" : "");
             return new ApprovalPreparation.Ok([node], await FingerprintAsync(parameters, ct), summary);
         }
         catch (NodeException e)
@@ -251,7 +252,7 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
                 role = "target",
                 kind = "file",
                 name = DisplayText.Clean(target.File.Name),
-                path = "/" + string.Join('/', target.File.Path.Select(p => DisplayText.Clean(p))),
+                path = TrimmedPath.Of(target.File.Path.Select(p => DisplayText.Clean(p))),
                 sizeBytes = target.SizeBytes,
             };
             return ApprovalTexts.View(new
@@ -262,7 +263,7 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
                     new { label = "Espacio", value = DisplayText.Clean(target.File.SpaceName) },
                     new { label = "Versión subida (UTC)", value = target.UploadedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) },
                 },
-                warnings = lost > 0 ? new[] { ApprovalTexts.Warning(lost, target.File.Name) } : [],
+                warnings = ApprovalTexts.LossWarnings(lost, await versions.ReplacesOnRestoreAsync(node, ct), target.File.Name),
             });
         }
         catch (NodeException)
@@ -340,6 +341,18 @@ internal static class ApprovalTexts
         : $"al pedirlo se iban a perder {lost.ToString(CultureInfo.InvariantCulture)} Versiones anteriores";
 
     public static string Warning(int lost, string fileName) => $"S{Losing(lost)[1..]} de {DisplayText.Quote(fileName)}";
+
+    /// <summary>A folder without versioning loses the current content; <paramref name="lost"/> counts it among the Versions.</summary>
+    public static string CurrentContentLostWhenAsked(int lost) =>
+        "la carpeta no guarda Versiones y el contenido actual se perderá" + (lost > 1 ? $"; además, {LosingWhenAsked(lost - 1)}" : "");
+
+    public static string[] LossWarnings(int lost, bool replaces, string fileName)
+    {
+        if (!replaces)
+            return lost > 0 ? [Warning(lost, fileName)] : [];
+        var current = $"La carpeta no guarda Versiones: se perderá el contenido actual de {DisplayText.Quote(fileName)}";
+        return lost > 1 ? [current, Warning(lost - 1, fileName)] : [current];
+    }
 
     public static ApprovalView Gone() => View(new
     {

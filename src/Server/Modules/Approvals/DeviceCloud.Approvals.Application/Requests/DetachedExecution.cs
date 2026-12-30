@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using DeviceCloud.Approvals.Application.Ports;
 using DeviceCloud.Approvals.Application.Settings;
 using DeviceCloud.Approvals.Domain;
@@ -53,10 +54,10 @@ public sealed class DetachedApprovalExecutor(
     /// <summary>What a cancelled operation has to finish before the caller stops waiting.</summary>
     private static readonly TimeSpan MaxGrace = TimeSpan.FromSeconds(5);
 
-    public async Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct)
+    public async Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, JsonElement? shown, CancellationToken ct)
     {
         var limit = settings.Current.ExecutionTimeout;
-        var work = Task.Run(() => RunAsync(request, approver), CancellationToken.None);
+        var work = Task.Run(() => RunAsync(request, approver, shown), CancellationToken.None);
         running.Track(work);
 
         using var answered = new CancellationTokenSource();
@@ -72,12 +73,12 @@ public sealed class DetachedApprovalExecutor(
         return await work;
     }
 
-    private async Task<ApprovalOutcome> RunAsync(ApprovalRequest request, CurrentPrincipal approver)
+    private async Task<ApprovalOutcome> RunAsync(ApprovalRequest request, CurrentPrincipal approver, JsonElement? shown)
     {
         try
         {
             await using var scope = scopes.Create();
-            return await scope.Executor.ExecuteAsync(request, approver, CancellationToken.None);
+            return await scope.Executor.ExecuteAsync(request, approver, shown, CancellationToken.None);
         }
         catch (Exception e)
         {

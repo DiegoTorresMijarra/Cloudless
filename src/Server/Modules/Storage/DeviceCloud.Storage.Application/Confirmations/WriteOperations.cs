@@ -18,9 +18,12 @@ namespace DeviceCloud.Storage.Application.Confirmations;
 /// </summary>
 public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IApprovalOperation
 {
-    /// <summary>The limit of mcp.md 6.3 (N9). Approvals does not enforce it yet.</summary>
+    /// <summary>The limit of mcp.md 6.3 (N9).</summary>
     public const int MaxPendingPerCredential = 2;
     public const string TooManyPendingCode = "write_too_many_pending";
+
+    int? IApprovalOperation.MaxPendingPerCredential => MaxPendingPerCredential;
+    string? IApprovalOperation.TooManyPendingCode => TooManyPendingCode;
 
     private const int PreviewCharacters = 500;
     private const int PreviewBytes = 4 * 1024;

@@ -1385,7 +1385,7 @@ Reglas **(decisiones locales)**:
 - Códigos de la escritura: `content_too_large`, `device_root_read_only_for_ai` (IA, al pedir, al aprobar y bajo el bloqueo), `blob_unavailable` (el contenido ya no está), `node_not_found`, `node_action_denied`, `parent_not_folder`, `node_in_trash`, `invalid_name`, `name_conflict`, `quota_exceeded` (al ejecutar, sin reserva).
 - `PreviewRestoreAsync` devuelve cuántas Versiones se perderían al restaurar. Si al ejecutar se perderían Versiones distintas de las previstas, `approval_target_changed`; la comprobación se repite bajo el bloqueo del `File`.
 - La vista de la escritura lleva `content {size, sha256, preview, previewTruncated}`; `preview` son hasta 500 caracteres saneados y solo existe si el inicio del contenido es texto UTF-8. El nombre de un fichero nuevo va en `aiText`.
-- El límite de 2 escrituras pendientes por credencial (`write_too_many_pending`) **no está aplicado todavía**: necesita un cambio en Approvals.
+- El límite de 2 escrituras pendientes por credencial (`write_too_many_pending`) lo declara `WriteInlineFileApproval` y lo aplica Approvals ([approvals.md §3.2](approvals.md#32-operaciones-aprobables)).
 
 ### 14.2 EXIF (Q108)
 

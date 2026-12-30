@@ -1098,6 +1098,12 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
 - **Segundo factor**: evolución futura, fuera del MVP. Cuando exista, `Reauthenticate` podrá pedirlo antes de emitir la prueba sin cambiar `IReauthenticationVerifier` ni la API de Approvals.
 - **Riesgo aceptado**: quien tenga una Sesión `Pwa` robada puede bloquear la cuenta probando contraseñas aquí, igual que con el cambio de contraseña de E1; la recuperación es la de E1 (0027, 0040).
 
+### 15.11 Operación aprobable `identity.issue_token`
+
+`IssueTokenApproval` (`Identity.Application`, `ApprovalOnly`, pide la contraseña; Identity depende para ello de `Approvals.Contracts`). Parámetros: `name`, `kind?` (`ai` por defecto), `scopeNodeIds[]`, `scopeActions[]`, `expiresAt`, `requireOutOfBandApproval?`.
+
+Al pedir: acciones sensibles `forbidden_scope_action`; acciones fuera de las de la IA `scope_exceeds_requester`; `expiresAt` posterior a `CredentialExpiresAt` (o, para una concesión, a ahora + `ApiTokenMaxLifetime`) `expiration_exceeds_requester`; carpeta que la IA no puede leer `node_not_found`. Al ejecutar emite `IssueToken` con quien aprueba (`Public` = `{tokenId, prefix, kind, expiresAt}`, `ShownOnce` = `{secret}`). La vista enseña carpetas, acciones, caducidad y, para una API key, el aviso de que vale en la API REST; el nombre que escribe la IA va en `aiText`.
+
 ## 16. Ampliaciones de E9
 
 > **Ampliado por E9** (2026-11-11; issue [0319](../../issues/09-notificaciones/0319-publicar-en-identity-la-revinculacion-necesaria-y-el-restablecimiento-de-contrasena.md)). Notifications ([notifications.md](notifications.md)) avisa de la revinculación necesaria y del restablecimiento de contraseña por un admin, que hasta ahora no tenían evento. Cambios aditivos en `DeviceCloud.Identity.Contracts`; ningún caso de uso cambia su respuesta.

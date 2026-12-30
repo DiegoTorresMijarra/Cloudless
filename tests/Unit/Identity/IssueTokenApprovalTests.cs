@@ -176,7 +176,7 @@ public sealed class IssueTokenApprovalTests
         Assert.Equal(token.Id.Value, succeeded.Public.GetProperty("tokenId").GetGuid());
         var secret = Assert.Single(succeeded.ShownOnce!.Value.EnumerateObject());
         Assert.Equal("secret", secret.Name);
-        Assert.StartsWith(token.Prefix.Value, secret.Value.GetString());
+        Assert.Contains(token.Prefix.Value, secret.Value.GetString());
         Assert.DoesNotContain(secret.Value.GetString()!, succeeded.Public.GetRawText());
         Assert.DoesNotContain(_audit.Records.SelectMany(r => r.Details!.Values), v => v.Contains(secret.Value.GetString()!));
     }

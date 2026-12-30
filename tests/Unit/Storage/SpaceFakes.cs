@@ -300,6 +300,7 @@ internal sealed class CapturingStorageEvents : IStorageEventPublisher
 
     public Task PublishAsync(IStorageEvent @event, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         Published.Add(@event);
         return Task.CompletedTask;
     }

@@ -498,4 +498,38 @@ public class PurgeTrashTests
         Assert.Equal("node_not_found", error.Code);
         Assert.Equal(77, SpaceUsed);
     }
+
+    private PurgeTrash SutOn(IStorageUnitOfWork uow, int batchSize = 500) =>
+        new(_nodes, _spaces, _versions, _versions, _blobs, _counters, _userQuotas, uow, new FixedStorageSettings(), new NodeAccessGuard(_authorization, _audit, _time), _audit, _events, _time)
+        { BatchSize = batchSize };
+
+    [Fact]
+    public async Task A_cancellation_after_the_commit_of_the_only_batch_of_a_purge_still_succeeds_audits_and_publishes()
+    {
+        var (fotos, _, _, _) = FotosWithTwoFiles();
+        Trash(fotos);
+        var uow = new CancellingUnitOfWork(new FakeUnitOfWork());
+
+        await SutOn(uow).PurgeNodeAsync(_principal, fotos.Id.Value, true, null, uow.Token);
+
+        var record = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.NodePurged);
+        Assert.Equal(AuditOutcome.Succeeded, record.Outcome);
+        Assert.Contains(_events.Published, e => e is FileVersionPurged);
+    }
+
+    [Fact]
+    public async Task A_purge_cut_between_batches_audits_what_was_purged_and_publishes_its_events()
+    {
+        var (fotos, _, _, _) = FotosWithTwoFiles();
+        Trash(fotos);
+        var uow = new CancellingUnitOfWork(new FakeUnitOfWork());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SutOn(uow, batchSize: 1).PurgeNodeAsync(_principal, fotos.Id.Value, true, null, uow.Token));
+
+        var record = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.NodePurged);
+        Assert.Equal(AuditOutcome.Failed, record.Outcome);
+        Assert.Equal("cancelled", record.Details["interruption"]);
+        Assert.NotEqual("0", record.Details["versionsPurged"]);
+        Assert.Equal(record.Details["versionsPurged"], _events.Published.OfType<FileVersionPurged>().Count().ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
 }

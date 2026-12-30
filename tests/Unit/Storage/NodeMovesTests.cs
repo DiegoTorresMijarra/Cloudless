@@ -436,4 +436,39 @@ public class NodeMovesTests
         Assert.Empty(_authorization.Checked);
         Assert.Empty(_audit.Records);
     }
+
+    private NodeMoves SutOn(IStorageUnitOfWork uow)
+    {
+        var time = new FakeTimeProvider(Now);
+        return new(_nodes, _spaces, _versions, _versions, new FakeUsageCounters(), uow, new FixedStorageSettings(),
+            new NodeAccessGuard(_authorization, _audit, time), _audit, _events, time);
+    }
+
+    [Fact]
+    public async Task A_cancellation_after_the_commit_of_a_move_still_succeeds_audits_and_publishes()
+    {
+        var fotos = Add(_root, "Fotos");
+        var archivo = Add(_root, "Archivo");
+        var uow = new CancellingUnitOfWork(new FakeUnitOfWork());
+
+        await SutOn(uow).UpdateAsync(_lucia, fotos.Id.Value, new UpdateNodeCommand("Old", archivo.Id.Value, false), null, uow.Token);
+
+        Assert.Equal(archivo.Id, Current(fotos).ParentId);
+        Assert.Equal([StorageAuditActions.NodeMoved, StorageAuditActions.NodeRenamed], _audit.Records.Select(r => r.Action));
+        Assert.Equal([typeof(NodeMoved), typeof(NodeRenamed)], _events.Published.Select(e => e.GetType()));
+    }
+
+    [Fact]
+    public async Task A_cancellation_before_the_commit_of_a_move_leaves_nothing()
+    {
+        var fotos = Add(_root, "Fotos");
+        var archivo = Add(_root, "Archivo");
+        var uow = new CancellingUnitOfWork(new FakeUnitOfWork(), beforeCommit: true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SutOn(uow).UpdateAsync(_lucia, fotos.Id.Value, new UpdateNodeCommand(null, archivo.Id.Value, false), null, uow.Token));
+
+        Assert.Equal(_root.Id, Current(fotos).ParentId);
+        Assert.Empty(_audit.Records);
+        Assert.Empty(_events.Published);
+    }
 }

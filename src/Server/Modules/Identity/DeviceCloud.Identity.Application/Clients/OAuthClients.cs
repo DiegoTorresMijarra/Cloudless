@@ -207,6 +207,21 @@ public sealed class DisableOAuthClient(IIdentityProvider provider, CheckGlobalRo
     }
 }
 
+public sealed record RotateOAuthClientSecretResult(string? ErrorCode, string? ClientSecret = null, DateTimeOffset? RotatedAt = null)
+{
+    public override string ToString() => $"RotateOAuthClientSecretResult {{ ErrorCode = {ErrorCode}, RotatedAt = {RotatedAt:O} }}";
+}
+
+/// <summary>A new secret for a confidential client (identity.md 15.9); the old one stops working at once.</summary>
+#pragma warning disable CS9113 // skeleton
+public sealed class RotateOAuthClientSecret(IIdentityProvider provider, CheckGlobalRole roles, IAuditLog audit, TimeProvider clock,
+    ISecretGenerator secrets)
+{
+    public Task<RotateOAuthClientSecretResult> ExecuteAsync(CurrentPrincipal actor, string clientId, string? sourceAddress,
+        CancellationToken ct) => Task.FromResult(new RotateOAuthClientSecretResult(IdentityErrorCodes.InvalidRequest));
+}
+#pragma warning restore CS9113
+
 public sealed class ListOAuthClients(IIdentityProvider provider, CheckGlobalRole roles)
 {
     public async Task<ListOAuthClientsResult> ExecuteAsync(CurrentPrincipal actor, string? sourceAddress, CancellationToken ct)

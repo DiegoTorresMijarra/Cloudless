@@ -134,6 +134,9 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db, IOpenIddictAp
         }
     }
 
+    public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct) =>
+        Task.FromResult(new ClientSecretRotation(default, []));
+
     public async Task DisableClientAsync(ClientId clientId, CancellationToken ct)
     {
         // The mark goes first: nothing new is issued from here on, and then what already exists is revoked, whoever is waiting.

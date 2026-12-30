@@ -149,6 +149,12 @@ public interface IIdentityProvider
     /// <summary>Disables the client and revokes its Sessions.</summary>
     Task DisableClientAsync(ClientId clientId, CancellationToken ct);
 
+    /// <summary>
+    /// Replaces the secret of a confidential client and revokes its active Sessions, all or nothing; its grants stay.
+    /// Throws <see cref="IdentityConcurrencyException"/> if the client was changed or disabled meanwhile.
+    /// </summary>
+    Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct);
+
     /// <summary>Remembers that the disabling of the client has been audited (<see cref="OAuthClientDescriptor.DisableAudited"/>).</summary>
     Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct);
 
@@ -194,3 +200,6 @@ public interface IIdentityGrantService
     /// </summary>
     Task OnTokenRevokedAsync(SessionId session, UserId user, CancellationToken ct);
 }
+
+/// <summary>When the new secret was stored and the Sessions revoked with it.</summary>
+public sealed record ClientSecretRotation(DateTimeOffset RotatedAt, IReadOnlyList<SessionInfo> RevokedSessions);

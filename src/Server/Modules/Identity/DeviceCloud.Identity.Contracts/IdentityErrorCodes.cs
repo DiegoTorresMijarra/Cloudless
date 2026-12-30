@@ -51,6 +51,8 @@ public static class IdentityErrorCodes
     public const string ClientNotFound = "client_not_found";
     public const string ClientIsFirstParty = "client_is_first_party";
     public const string ClientTypeImmutable = "client_type_immutable";
+    public const string ClientNotConfidential = "client_not_confidential";
+    public const string ClientDisabled = "client_disabled";
 
     /// <summary><c>reason</c> of <see cref="InvalidRedirectUri"/>: a confidential client only takes https redirect URIs.</summary>
     public const string LoopbackNotAllowedForConfidential = "loopback_not_allowed_for_confidential";

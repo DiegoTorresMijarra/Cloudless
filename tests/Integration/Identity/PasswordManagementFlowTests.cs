@@ -37,6 +37,7 @@ public sealed class PasswordManagementFlowTests(IdentityDatabaseFixture fixture)
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct) => inner.RegisterClientAsync(registration, ct);
         public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct) => inner.UpdateClientAsync(clientId, update, ct);
         public Task DisableClientAsync(ClientId clientId, CancellationToken ct) => inner.DisableClientAsync(clientId, ct);
+        public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct) => inner.RotateClientSecretAsync(clientId, secret, ct);
         public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) => inner.MarkDisableAuditedAsync(clientId, ct);
         public Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct) => inner.ListClientsAsync(ct);
     }

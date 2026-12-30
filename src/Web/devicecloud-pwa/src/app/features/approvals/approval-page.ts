@@ -57,6 +57,9 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
       <section class="dc-card mt-3">
         <app-long-text class="text-lg" data-testid="summary" i18n-label label="Resumen de la solicitud" [value]="text(d.summary)" />
         <p class="mt-2" tabindex="-1" data-testid="result"><span class="dc-badge">{{ statusLabel() }}</span></p>
+        @if (finalName(); as name) {
+          <p i18n class="break-all" data-testid="final-name">Nombre final: {{ name }}</p>
+        }
         <p i18n class="break-words">Lo pide {{ text(d.requester.label) }} ({{ kind(d.requester.kind) }})</p>
         @if (d.requester.clientId) {
           <p i18n class="break-all">Cliente: {{ text(d.requester.clientId) }}</p>
@@ -67,6 +70,7 @@ const MAY_RETURN_SECRET = new Set(['identity.issue_token', 'identity.manage_user
         <p i18n class="dc-hint">Pedida el {{ date(d.createdAt) }}. Caduca el {{ date(d.expiresAt) }}.</p>
         @if (d.similarInterrupted; as similar) {
           <p i18n class="dc-warning mt-3">Hay una petición igual que empezó el {{ date(similar.at) }} y no se sabe si llegó a completarse; revisa el resultado antes de aprobar otra vez</p>
+          <p><a i18n class="dc-touch" data-testid="similar-link" [routerLink]="['/approvals', similar.id]">Ver la otra solicitud</a></p>
         }
         <app-approval-view [view]="d.view" />
         @if (aiText(); as ai) {
@@ -212,6 +216,11 @@ export class ApprovalPage {
     return d?.status === 'failed' && d.operation === 'identity.issue_token' && UNSURE_CODES.includes(d.failureCode ?? '');
   });
   /** What is approved is shown whole, however long. */
+  /** The only part of a result that is shown: the name the operation ended up giving. */
+  protected readonly finalName = computed(() => {
+    const name = (this.detail()?.result as { finalName?: unknown } | null | undefined)?.finalName;
+    return typeof name === 'string' ? this.text(name) : '';
+  });
   protected readonly text = (value: string | null | undefined) => clean(value, Infinity);
   protected readonly kind = requesterKind;
   protected readonly date = formatDateTime;

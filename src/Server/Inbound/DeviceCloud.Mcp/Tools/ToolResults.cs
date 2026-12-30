@@ -51,20 +51,15 @@ public static class ToolResults
     }
 
     /// <summary>mcp.md 7.1: a denial about a Node the principal cannot read is the same answer as a Node that does not exist.</summary>
-    public static Task<CallToolResult> ErrorAsync(string code, IAuthorizationService authorization, CurrentPrincipal principal,
-        CancellationToken ct, params Guid[] nodeIds) =>
-        ErrorAsync(code, "node_not_found", authorization, principal, ct, nodeIds);
-
-    /// <param name="notFoundCode">For the ids that are not of a Node (<c>version_not_found</c>…).</param>
-    public static async Task<CallToolResult> ErrorAsync(string code, string notFoundCode, IAuthorizationService authorization,
-        CurrentPrincipal principal, CancellationToken ct, params Guid[] nodeIds)
+    public static async Task<CallToolResult> ErrorAsync(string code, IAuthorizationService authorization, CurrentPrincipal principal,
+        CancellationToken ct, params Guid[] nodeIds)
     {
         if (code == DeniedCode)
         {
             foreach (var nodeId in nodeIds)
             {
                 if (await authorization.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is AuthorizationDecision.Denied)
-                    return Error(notFoundCode);
+                    return Error("node_not_found");
             }
         }
 
@@ -72,10 +67,10 @@ public static class ToolResults
     }
 
     /// <summary>A refusal of a use case with its data, which keeps its JSON types and is not said about a Node that cannot be read.</summary>
-    public static async Task<CallToolResult> RefusalAsync(string code, object? details, string notFoundCode, IAuthorizationService authorization,
+    public static async Task<CallToolResult> RefusalAsync(string code, object? details, IAuthorizationService authorization,
         CurrentPrincipal principal, CancellationToken ct, params Guid[] nodeIds)
     {
-        var error = await ErrorAsync(code, notFoundCode, authorization, principal, ct, nodeIds);
+        var error = await ErrorAsync(code, authorization, principal, ct, nodeIds);
         if (details is null || error.StructuredContent!.Value.GetProperty("code").GetString() != code)
             return error;
 

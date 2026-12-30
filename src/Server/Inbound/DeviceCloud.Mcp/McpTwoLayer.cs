@@ -23,17 +23,16 @@ internal static class McpTwoLayer
 
     /// <param name="parameters">Exactly the parameters of the operation.</param>
     /// <param name="nodeIds">The Nodes of the call, to answer as not found the ones the credential cannot read.</param>
-    /// <param name="notFoundCode">The code of an id that is not of a Node, such as <c>version_not_found</c>.</param>
     /// <param name="store">Puts in place what the parameters only name, once the operation is going to run or to be requested.</param>
     public static async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string operation,
-        object parameters, Guid[] nodeIds, CancellationToken ct, string notFoundCode = "node_not_found", Func<Task>? store = null)
+        object parameters, Guid[] nodeIds, CancellationToken ct, Func<Task>? store = null)
     {
         var services = context.Services!;
         var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
         var handler = services.GetServices<IApprovalOperation>().OfType<IConfirmableOperation>().Single(o => o.Operation == operation);
         var json = JsonSerializer.SerializeToElement(parameters);
 
-        Task<CallToolResult> RefusedAsync(string code) => ToolResults.ErrorAsync(code, notFoundCode,
+        Task<CallToolResult> RefusedAsync(string code) => ToolResults.ErrorAsync(code,
             services.GetRequiredService<IAuthorizationService>(), principal, ct, nodeIds);
 
         // Every time, also on the retry: permission and state first, so nobody is asked about what could not happen.
@@ -56,7 +55,7 @@ internal static class McpTwoLayer
         return await handler.ExecuteAsync(principal, json, ct) switch
         {
             ApprovalExecution.Succeeded done => ToolResults.Ok(done.Public),
-            ApprovalExecution.Failed { Details: { } details } failed => await ToolResults.RefusalAsync(failed.Code, details, notFoundCode,
+            ApprovalExecution.Failed { Details: { } details } failed => await ToolResults.RefusalAsync(failed.Code, details,
                 services.GetRequiredService<IAuthorizationService>(), principal, ct, nodeIds),
             ApprovalExecution.Failed failed => await RefusedAsync(failed.Code),
             _ => throw new InvalidOperationException($"Unknown result of {operation}."),
@@ -71,12 +70,12 @@ internal static class McpTwoLayer
     /// <summary>The request of an approval-only tool, refused as any other tool about its Nodes.</summary>
     /// <param name="parameters">Exactly the parameters of the operation; a null member is left out.</param>
     public static Task<CallToolResult> RequestApprovalAsync(RequestContext<CallToolRequestParams> context, string operation,
-        object parameters, Guid[] nodeIds, CancellationToken ct, string notFoundCode = "node_not_found")
+        object parameters, Guid[] nodeIds, CancellationToken ct)
     {
         var services = context.Services!;
         var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
         return RequestApprovalAsync(context, operation, JsonSerializer.SerializeToElement(parameters, Parameters), ct,
-            code => ToolResults.ErrorAsync(code, notFoundCode, services.GetRequiredService<IAuthorizationService>(), principal, ct,
+            code => ToolResults.ErrorAsync(code, services.GetRequiredService<IAuthorizationService>(), principal, ct,
                 nodeIds));
     }
 

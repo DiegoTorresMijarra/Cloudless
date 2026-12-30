@@ -181,7 +181,7 @@ public sealed class McpResponseTests(IdentityDatabaseFixture fixture) : IClassFi
 
         [McpServerTool(Name = "probe_refusal"), Description("Prueba.")]
         public Task<CallToolResult> Refusal(Guid nodeId, CancellationToken ct = default) =>
-            ToolResults.RefusalAsync("node_action_denied", new Dictionary<string, object?> { ["size"] = 4L }, "node_not_found",
+            ToolResults.RefusalAsync("node_action_denied", new Dictionary<string, object?> { ["size"] = 4L },
                 authorization, principal.Current!, ct, nodeId);
 
         [McpServerTool(Name = "probe_throw"), Description("Prueba.")]

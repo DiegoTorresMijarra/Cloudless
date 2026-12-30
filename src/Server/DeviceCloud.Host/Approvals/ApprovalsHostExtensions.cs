@@ -22,6 +22,7 @@ public static class ApprovalsHostExtensions
         if (string.IsNullOrWhiteSpace(connectionString))
             return builder;
         builder.Services.AddApprovalsPersistence(o => o.ConnectionString = connectionString);
+        builder.Services.AddApprovalsUseCases();
         if (builder.Configuration.GetValue(ApplyMigrationsKey, true))
             builder.Services.AddHostedService<ApprovalsMigrationHostedService>();
         return builder;

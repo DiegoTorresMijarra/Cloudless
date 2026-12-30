@@ -1,0 +1,38 @@
+using DeviceCloud.Approvals.Application.Ports;
+using DeviceCloud.Approvals.Application.Requests;
+using DeviceCloud.Approvals.Contracts;
+using DeviceCloud.Identity.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+
+namespace DeviceCloud.Approvals.Infrastructure;
+
+/// <summary>Identity does not expose the names of Tokens and clients yet: the use case then builds a generic label.</summary>
+internal sealed class NoRequesterLabels : IRequesterLabelSource
+{
+    public Task<string?> GetAsync(AiCredentialRef credential, CancellationToken ct) => Task.FromResult<string?>(null);
+}
+
+/// <summary>Stops the start when two operations share a name.</summary>
+internal sealed class ApprovalOperationsStartupCheck(IServiceScopeFactory scopes) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ApprovalOperations>();
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+public static class ApprovalsUseCases
+{
+    /// <summary>The use cases; they need the persistence of the module and the audit log.</summary>
+    public static IServiceCollection AddApprovalsUseCases(this IServiceCollection services)
+    {
+        services.TryAddScoped<IRequesterLabelSource, NoRequesterLabels>();
+        services.AddScoped<IApprovalsFacade, RequestApproval>();
+        return services;
+    }
+}

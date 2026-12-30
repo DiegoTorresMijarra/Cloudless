@@ -10,7 +10,10 @@ public sealed class ApprovalOperations
     public ApprovalOperations(IEnumerable<IApprovalOperation> operations)
     {
         foreach (var operation in operations)
-            _byName[operation.Operation] = operation;
+        {
+            if (!_byName.TryAdd(operation.Operation, operation))
+                throw new InvalidOperationException($"The approval operation '{operation.Operation}' is registered twice.");
+        }
     }
 
     public IApprovalOperation? Find(string operation) => _byName.GetValueOrDefault(operation);

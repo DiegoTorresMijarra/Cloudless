@@ -1,4 +1,5 @@
 using DeviceCloud.Approvals.Application.Ports;
+using DeviceCloud.Approvals.Application.Requests;
 using DeviceCloud.Approvals.Application.Settings;
 using DeviceCloud.Approvals.Infrastructure.Events;
 using DeviceCloud.Approvals.Infrastructure.Settings;
@@ -19,6 +20,8 @@ public static class ApprovalsModule
         services.AddOptions<ApprovalsOptions>().ValidateOnStart();
         services.AddSingleton<IApprovalsSettings, ApprovalsSettingsProvider>();
         services.AddScoped<IApprovalsEventPublisher, InProcessApprovalsEventPublisher>();
+        services.AddScoped<ApprovalOperations>();
+        services.AddHostedService<ApprovalOperationsStartupCheck>();
         return services;
     }
 }

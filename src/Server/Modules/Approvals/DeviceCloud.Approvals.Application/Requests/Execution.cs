@@ -71,10 +71,11 @@ public sealed class ApprovalExecutor(
         var operation = operations.Find(request.Operation)
                         ?? throw new InvalidOperationException("The operation is not registered.");
         var parameters = Json(request.ParamsJson);
-        if (await operation.PrepareAsync(requester, parameters, ct) is ApprovalPreparation.Rejected rejected)
+        var rejected = await operation.PrepareAsync(requester, parameters, ct) as ApprovalPreparation.Rejected;
+        if (rejected is { TargetChanged: false })
             return new ApprovalExecution.Failed(rejected.Code);
-        var current = await operation.FingerprintAsync(parameters, ct);
-        if (TargetFingerprint.From(current).Json != request.Targets.Json) return new ApprovalExecution.Failed(TargetChanged) { HiddenFromRequester = operation.HidesTargetChange };
+        if (rejected is not null || TargetFingerprint.From(await operation.FingerprintAsync(parameters, ct)).Json != request.Targets.Json)
+            return new ApprovalExecution.Failed(TargetChanged) { HiddenFromRequester = operation.HidesTargetChange };
 
         ct.ThrowIfCancellationRequested();
         return await operation.ExecuteAsync(approver, parameters, ct);

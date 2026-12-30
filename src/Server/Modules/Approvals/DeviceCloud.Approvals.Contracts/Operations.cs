@@ -53,7 +53,14 @@ public abstract record ApprovalPreparation
     public sealed record Ok(IReadOnlyList<Guid> TargetNodeIds, JsonElement Targets, string Summary, AiText? AiText = null)
         : ApprovalPreparation;
 
-    public sealed record Rejected(string Code) : ApprovalPreparation;
+    public sealed record Rejected(string Code) : ApprovalPreparation
+    {
+        /// <summary>
+        /// The rejection says that the target is no longer the one of the request. Asking answers <see cref="Code"/>; approving ends in
+        /// <c>approval_target_changed</c>, hidden or not from the requester as <see cref="IApprovalOperation.HidesTargetChange"/> says.
+        /// </summary>
+        public bool TargetChanged { get; init; }
+    }
 }
 
 /// <summary><see cref="ViewHash"/> is the SHA-256 (lowercase hex) of what is shown to the approver.</summary>

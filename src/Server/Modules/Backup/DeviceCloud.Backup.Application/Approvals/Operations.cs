@@ -290,7 +290,7 @@ public sealed class UpdateJobApproval(JobSupport support, IBackupJobRepository j
         var (device, deviceCode) = await support.LoadOwnDeviceAsync(principal, job.DeviceId.Value, requireActive: true, Name, null, ct);
         if (device is null) return JobApprovals.Rejected(deviceCode!);
         // A Job that changes after this is told apart by the fingerprint.
-        if (p.Revision != job.Revision) return JobApprovals.Rejected(JobErrorCodes.RevisionMismatch);
+        if (p.Revision != job.Revision) return new ApprovalPreparation.Rejected(JobErrorCodes.RevisionMismatch) { TargetChanged = true };
         var merged = Merge(job, p);
         var (_, failure) = support.Build(merged, device.Platform);
         if (failure is not null) return JobApprovals.Rejected(failure.Code!);

@@ -979,7 +979,7 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 | Operación | `PrepareAsync` (principal de la IA) | `ExecuteAsync` (aprobador en Sesión `Pwa`) |
 |---|---|---|
 | `backup.create_job` | Valida el cuerpo como `POST /api/backup/jobs` (nombres, pauta, filtros, rutas con Q100); Dispositivo del dueño; `targetFolderId` en el alcance con `read` | `CreateJob` (Q72, Q73) |
-| `backup.update_job` | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read`; destino nuevo, igual; `revision` obligatoria | `UpdateJob` con esa `revision` (si cambió, `Failed(revision_mismatch)`) y con `enabled` en **el mismo caso de uso**: `UpdateJob` gana `enabled?` (aditivo), para que todo sea una transacción (N7) |
+| `backup.update_job` | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read`; destino nuevo, igual; `revision` obligatoria | `UpdateJob` con esa `revision` (si cambió antes de aprobar, `Failed(approval_target_changed)`; si cambia durante la ejecución, `Failed(revision_mismatch)`) y con `enabled` en **el mismo caso de uso**: `UpdateJob` gana `enabled?` (aditivo), para que todo sea una transacción (N7) |
 | `backup.delete_job` | Igual que `update_job` | `DeleteJob` |
 | `backup.cancel_run` | Ejecución activa de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read` | `CancelRun` como propietario |
 

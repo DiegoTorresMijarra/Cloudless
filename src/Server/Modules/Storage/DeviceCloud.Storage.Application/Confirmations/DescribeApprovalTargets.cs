@@ -60,7 +60,10 @@ public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceReposit
         return new VersionTarget(versionId, file, version.UploadedAt, version.Size, version.IsCurrent);
     }
 
-    /// <summary>What of the Node, and of the Version if there is one, must still be the same when the approval runs.</summary>
+    /// <summary>
+    /// Which Node, and which Version if there is one, and where it is: what must still be the same when the approval runs. Counts and sizes are
+    /// not here but in the hash of the view (Q154), so a change makes the approver look again without voiding the request.
+    /// </summary>
     public async Task<object> FingerprintAsync(Guid nodeId, Guid? versionId, CancellationToken ct)
     {
         var id = new NodeId(nodeId);
@@ -74,8 +77,6 @@ public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceReposit
             normalizedName = node?.Name.NormalizedName,
             state = node?.State.ToString(),
             currentVersionId = current?.Id.Value,
-            activeFiles = node is null ? 0 : await reads.CountActiveFilesUnderAsync(id, ct),
-            nodeCount = node is null ? 0 : await nodes.CountSubtreeAsync(id, int.MaxValue, ct),
             versionId,
             versionIsCurrent = version is { NodeId.Value: var owner } && owner == nodeId ? version.IsCurrent : (bool?)null,
         };

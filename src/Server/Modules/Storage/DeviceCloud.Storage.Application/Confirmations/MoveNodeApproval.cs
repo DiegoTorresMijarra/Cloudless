@@ -21,7 +21,7 @@ public sealed record SharingDeltaSettings(int MaxPrincipals = 200)
 /// <c>storage.move_node</c> (issue 0302, mcp.md 4.2 and 5.6): a move inside the Space that somebody else would gain access by, or that purges
 /// Versions. Who would gain it is only in the view of the approver; the request, its result and its errors carry at most the number.
 /// </summary>
-public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves moves, INodeRepository nodes, IIngestionReads reads,
+public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves moves, INodeRepository nodes,
     IAuthorizationQueries queries, SharingDeltaSettings sharing) : IApprovalOperation
 {
     private const int MaxShownReaders = 20;
@@ -137,8 +137,6 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             foreach (var item in new[] { node, destination })
                 if (item is not null)
                     seen.Add(new { nodeId = item.Id.Value, parentId = item.ParentId?.Value, name = item.Name.NormalizedName, state = item.State.ToString() });
-            if (node is not null and not { Kind: NodeKind.File })
-                seen.Add(new { files = await reads.CountActiveFilesUnderAsync(node.Id, ct) });
         }
         return JsonSerializer.SerializeToElement(seen);
     }

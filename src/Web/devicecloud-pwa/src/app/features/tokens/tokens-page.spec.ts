@@ -209,7 +209,7 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     await settle(harness.fixture);
     await flushList([token()]);
     expect(rows()).toHaveLength(1);
-    expect(text(harness.fixture, '[role="alert"]')).toContain('Puede que se haya emitido');
+    expect(text(harness.fixture, '[role="alert"]')).toContain('El servidor no ha confirmado la operación. Puede que se haya emitido');
     expect(text(harness.fixture, '[role="alert"]')).toContain('su secreto se ha perdido; revócalo y emite otro');
     expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
   });

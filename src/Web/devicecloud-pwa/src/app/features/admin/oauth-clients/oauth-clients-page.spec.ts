@@ -549,6 +549,7 @@ describe('OAuthClientsPage', () => {
       await list([PWA, WEB]);
       expect(rows()).toHaveLength(2);
       expect(element().textContent).toContain(MAYBE);
+      expect(element().textContent).toContain('El servidor no ha confirmado la operación.');
       expect(element().textContent).toContain('su secreto se ha perdido; rota su secreto');
     });
 
@@ -686,7 +687,7 @@ describe('OAuthClientsPage', () => {
       await settle(harness.fixture);
       await list([PWA, rotated]);
       expect(element().querySelector('[role="alert"]')?.textContent).toContain(
-        'Puede que el secreto anterior ya no valga: vuelve a rotarlo',
+        'El servidor no ha confirmado la operación. Puede que el secreto anterior ya no valga: vuelve a rotarlo',
       );
       expect(byId('shown-once')).toBeNull();
       expect(rotateButtons()[0].hasAttribute('disabled')).toBe(false);

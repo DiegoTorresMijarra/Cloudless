@@ -164,7 +164,7 @@ public sealed class TrashNodeApproval(DescribeApprovalTargets describe, NodeTras
     protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
     {
         var node = await Describer.DescribeTrashTargetAsync(approver, target.NodeId, null, ct);
-        var count = node.FileCount is { } files ? $" (contiene {Count(files, "fichero", "ficheros")})" : "";
+        var count = node.FileCount is { } files ? $" (contenía {Count(files, "fichero", "ficheros")} al pedirlo)" : "";
         return new Shown($"Enviar a la papelera {Named(node)}{count}", node, null);
     }
 
@@ -225,7 +225,7 @@ public sealed class PurgeTrashedNodeApproval(DescribeApprovalTargets describe, P
     protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
     {
         var node = await Describer.DescribeTrashTargetAsync(approver, target.NodeId, null, ct);
-        var count = node.IsFile ? "" : $" (contiene {Count(node.NodeCount - 1, "elemento", "elementos")})";
+        var count = node.IsFile ? "" : $" (contenía {Count(node.NodeCount - 1, "elemento", "elementos")} al pedirlo)";
         return new Shown($"Eliminar definitivamente de la papelera {Named(node)}{count}", node, null);
     }
 

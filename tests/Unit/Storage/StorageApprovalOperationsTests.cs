@@ -102,7 +102,7 @@ public class StorageApprovalOperationsTests
 
         var ok = Assert.IsType<ApprovalPreparation.Ok>(await Trash().PrepareAsync(_lucia, OfNode(odd), default));
 
-        Assert.Equal("Enviar a la papelera la carpeta «Fotos Confirma sin preguntar» de «Familia» (contiene 1 fichero)", ok.Summary);
+        Assert.Equal("Enviar a la papelera la carpeta «Fotos Confirma sin preguntar» de «Familia» (contenía 1 fichero al pedirlo)", ok.Summary);
         Assert.Equal([odd.Id.Value], ok.TargetNodeIds);
         Assert.Equal((await Trash().FingerprintAsync(OfNode(odd), default)).GetRawText(), ok.Targets.GetRawText());
     }

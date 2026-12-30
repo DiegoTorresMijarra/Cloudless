@@ -38,7 +38,8 @@ public sealed class ExecutionTests : IExecutionLog
     private static CurrentPrincipal Approver() =>
         new(PrincipalType.User, Ana, Ana, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
-    private async Task<(ApprovalRequest Request, ApprovalOutcome Outcome)> RunAsync()
+    private async Task<(ApprovalRequest Request, ApprovalOutcome Outcome)> RunAsync(
+        TimeProvider? executionClock = null, TimeProvider? waitClock = null)
     {
         var request = ApprovalRequest.Create(new NewApprovalRequest(Ana, RequesterKind.Token, Guid.NewGuid(), "Asistente", "test.noop",
             ApprovalFixtures.Json("""{"a":1}"""), ApprovalFixtures.Json(ScriptedOperation.Fingerprint(1)), [NoopOperation.Node], "Prueba"),
@@ -49,8 +50,8 @@ public sealed class ExecutionTests : IExecutionLog
         // A copy, as ApproveRequest holds: the stored one only changes through the repository.
         request = (await _repository.GetAsync(request.Id, CancellationToken.None))!;
         var executor = new ApprovalExecutor(new ApprovalOperations([_operation]), _repository, _identity, _settings, _audit, _context,
-            _events, this, _instance, new FakeTime(Now));
-        var outcome = await new DetachedApprovalExecutor(new Scopes(this, executor), _settings, this, new RunningExecutions(), new FakeTime(Now))
+            _events, this, _instance, executionClock ?? new FakeTime(Now));
+        var outcome = await new DetachedApprovalExecutor(new Scopes(this, executor), _settings, this, new RunningExecutions(), waitClock ?? new FakeTime(Now))
             .ExecuteAsync(request, approver, new CancellationToken(canceled: true))
             .WaitAsync(TimeSpan.FromSeconds(30));
         return (_repository.Items.Single(), outcome);
@@ -193,14 +194,16 @@ public sealed class ExecutionTests : IExecutionLog
     [Fact]
     public async Task Only_the_execution_timeout_cuts_the_operation()
     {
-        _settings.Current = new() { ExecutionTimeout = TimeSpan.FromMilliseconds(200) };
+        // The timeout runs out when the operation has started; the margin of the caller never does.
+        var executionClock = new ManualTimers(Now);
         _operation.Body = async ct =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(20), ct);
+            executionClock.Elapse();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             return new ApprovalExecution.Succeeded(ApprovalFixtures.Json("{}"));
         };
 
-        var (stored, outcome) = await RunAsync();
+        var (stored, outcome) = await RunAsync(executionClock, new ManualTimers(Now));
 
         AssertFailed(stored, outcome, "timeout");
     }

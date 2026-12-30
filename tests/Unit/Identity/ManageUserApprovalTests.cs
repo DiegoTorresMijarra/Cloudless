@@ -108,11 +108,14 @@ public sealed class ManageUserApprovalTests
         var missing = Assert.IsType<ApprovalPreparation.Ok>(await _operation.PrepareAsync(Admin, Parameters(operation, "nadi", displayName), default));
 
         Assert.Empty(existing.TargetNodeIds);
-        Assert.Equal(existing.Summary.Replace("pepe", "nadi"), missing.Summary);
+        Assert.Equal(existing.Summary, missing.Summary);
+        Assert.DoesNotContain("pepe", existing.Summary);
         Assert.Equal(Shape(existing.Targets), Shape(missing.Targets));
         Assert.Equal(existing.Targets.GetRawText(), (await _operation.FingerprintAsync(Parameters(operation, "pepe", displayName), default)).GetRawText());
         Assert.DoesNotContain(_pepe.Id.Value.ToString(), existing.Targets.GetRawText());
-        Assert.Equal(displayName is null ? null : """[{"label":"Nombre visible","value":"Un nombre"}]""", existing.AiText?.ToJson().GetRawText());
+        Assert.Equal(
+            """[{"label":"Nombre de usuario","value":"pepe"}""" + (displayName is null ? "]" : """,{"label":"Nombre visible","value":"Un nombre"}]"""),
+            existing.AiText?.ToJson().GetRawText());
 
         static string Shape(JsonElement targets) => string.Join(',', targets.EnumerateArray()
             .SelectMany(t => t.EnumerateObject()).Select(p => $"{p.Name}:{p.Value.GetString()!.Length}"));

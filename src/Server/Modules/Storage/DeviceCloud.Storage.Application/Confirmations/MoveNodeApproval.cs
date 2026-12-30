@@ -55,15 +55,15 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
                     summary += "; puede que lo vea más gente";
                 else if (readers.Users.Count > 0)
                     summary += readers.Users.Count == 1
-                        ? "; lo podrá ver 1 persona más"
-                        : $"; lo podrán ver {readers.Users.Count.ToString(CultureInfo.InvariantCulture)} personas más";
+                        ? "; al pedirlo, lo iba a ver 1 persona más"
+                        : $"; al pedirlo, lo iban a ver {readers.Users.Count.ToString(CultureInfo.InvariantCulture)} personas más";
             }
             else
             {
                 summary = $"Cambiar el nombre de {DisplayText.Quote(node.Name)} por el indicado por la IA";
             }
             if (preview.AffectedVersions > 0)
-                summary += $"; {ApprovalTexts.Losing(preview.AffectedVersions)}";
+                summary += $"; {ApprovalTexts.LosingWhenAsked(preview.AffectedVersions)}";
             return new ApprovalPreparation.Ok([wanted.NodeId], await FingerprintAsync(parameters, ct), summary,
                 renamed ? AiText.Of(("Nombre nuevo", preview.Name)) : null);
         }

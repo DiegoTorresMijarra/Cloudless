@@ -62,7 +62,8 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
         if ((await storage.GetNodeLocationAsync(request.NodeId, ct))?.Kind == StorageNodeKind.File)
             return new ApprovalPreparation.Rejected(AclErrors.NotAFolder);
 
-        var who = $"{DisplayText.Quote(request.Name)} ({Noun(request.Type)})";
+        // The name is what the AI asked for: it is shown apart, never in the summary (N5).
+        var who = request.Type == GroupType ? "un grupo" : "un usuario";
         return new ApprovalPreparation.Ok([request.NodeId], Fingerprint(request.NodeId, await VersionAsync(request.NodeId, ct)),
             Summary(request, who, DisplayText.Quote(node)), AiText.Of((request.Type == GroupType ? "Grupo" : "Usuario", request.Name)));
     }
@@ -106,12 +107,12 @@ public abstract class AceApproval(IStorageQueries storage, IIdentityQueries iden
 
         var content = new
         {
-            targets = new[] { new { role = "target", kind = "folder", name = node, path = await PathOfAsync(approver, request.NodeId, ct) } },
+            targets = new[] { new { role = "target", kind = "folder", name = DisplayText.Clean(node), path = await PathOfAsync(approver, request.NodeId, ct) } },
             principal = new
             {
                 type = request.Type,
-                name = principal?.Name ?? DisplayText.Clean(request.Name, MaxName),
-                displayName = principal?.DisplayName,
+                name = DisplayText.Clean(principal?.Name ?? request.Name, MaxName),
+                displayName = principal?.DisplayName is { } shown ? DisplayText.Clean(shown) : null,
                 exists = principal is not null,
             },
             permissions = new { allow = Actions(allow), deny = Actions(deny) },

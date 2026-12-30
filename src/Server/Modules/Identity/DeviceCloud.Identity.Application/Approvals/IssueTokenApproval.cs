@@ -81,9 +81,9 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
         }
 
         var summary = request.Kind == TokenKind.Ai
-            ? $"Emitir un Token de IA para {request.Scope.ScopeNodeIds.Count} carpeta(s)."
+            ? $"Emitir un Token de IA para {Folders(request.Scope.ScopeNodeIds.Count)}."
               + (request.SkipsTheApproval ? $" {NoOutOfBandWarning}" : "")
-            : $"Emitir una API key para {request.Scope.ScopeNodeIds.Count} carpeta(s). {ApiKeyWarning}";
+            : $"Emitir una API key para {Folders(request.Scope.ScopeNodeIds.Count)}. {ApiKeyWarning}";
         return new ApprovalPreparation.Ok(request.Scope.ScopeNodeIds, await FingerprintAsync(parameters, ct), summary,
             AiText.Of(("Nombre", request.Name)));
     }
@@ -182,18 +182,10 @@ public sealed class IssueTokenApproval(IssueToken issue, ISecretGenerator secret
     }
 
     /// <summary>Root first; each run of folders the approver cannot read is one <c>…</c> (storage.md 12.2).</summary>
-    private async Task<string> PathOfAsync(CurrentPrincipal approver, Guid nodeId, CancellationToken ct)
-    {
-        var chain = (await storage.GetAncestorIdsAsync(nodeId, ct)).Reverse().ToList();
-        if (chain.Count == 0) chain.Add(nodeId);
-        var names = await storage.GetNodeNamesAsync(chain, ct);
-        var parts = new List<string>();
-        foreach (var id in chain)
-        {
-            var readable = await authorization.AuthorizeAsync(approver, NodeActions.Read, id, ct) is AuthorizationDecision.Allowed;
-            var part = readable && names.TryGetValue(id, out var name) ? DisplayText.Clean(name) : "…";
-            if (part != "…" || parts is [] || parts[^1] != "…") parts.Add(part);
-        }
-        return string.Join('/', parts);
-    }
+    private static string Folders(int count) => count == 1 ? "1 carpeta" : $"{count} carpetas";
+
+    private Task<string> PathOfAsync(CurrentPrincipal approver, Guid nodeId, CancellationToken ct) =>
+        TrimmedPath.OfNodeAsync(storage, nodeId,
+            async (id, token) => await authorization.AuthorizeAsync(approver, NodeActions.Read, id, token) is AuthorizationDecision.Allowed,
+            name => DisplayText.Clean(name), ct);
 }

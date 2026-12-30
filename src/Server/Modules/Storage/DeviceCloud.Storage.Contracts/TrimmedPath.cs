@@ -9,7 +9,18 @@ public static class TrimmedPath
     public const string Hidden = "…";
 
     /// <param name="names">Root first, ready to show; <c>null</c> or <see cref="Hidden"/> for a folder the reader cannot see.</param>
-    public static string Of(IEnumerable<string?> names) => string.Join('/', names);
+    public static string Of(IEnumerable<string?> names)
+    {
+        var parts = new List<string>();
+        foreach (var name in names)
+        {
+            var part = name ?? Hidden;
+            if (part != Hidden || parts is [] || parts[^1] != Hidden)
+                parts.Add(part);
+        }
+
+        return "/" + string.Join('/', parts);
+    }
 
     /// <summary>The path of <paramref name="nodeId"/>, asking <paramref name="canRead"/> for each folder down to it.</summary>
     public static async Task<string> OfNodeAsync(IStorageQueries storage, Guid nodeId, Func<Guid, CancellationToken, Task<bool>> canRead,

@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Contracts;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -240,7 +241,7 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             ["role"] = role,
             ["kind"] = node.IsFile ? "file" : "folder",
             ["name"] = DisplayText.Clean(node.Name),
-            ["path"] = "/" + string.Join('/', node.Path.Select(p => DisplayText.Clean(p))),
+            ["path"] = TrimmedPath.Of(node.Path.Select(p => DisplayText.Clean(p))),
         };
         if (role == "source")
         {

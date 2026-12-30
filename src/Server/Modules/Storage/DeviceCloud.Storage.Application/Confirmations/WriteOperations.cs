@@ -90,7 +90,7 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
             role = "target",
             kind = target.IsFile ? "file" : "folder",
             name = DisplayText.Clean(target.Name),
-            path = "/" + string.Join('/', target.Path.Select(p => DisplayText.Clean(p))),
+            path = TrimmedPath.Of(target.Path.Select(p => DisplayText.Clean(p))),
         };
         var (preview, truncated) = await ingestion.HasBlobAsync(write.Hash, write.Size, ct) ? await PreviewAsync(write, ct) : (null, false);
         return ApprovalTexts.View(new
@@ -252,7 +252,7 @@ public sealed class RestoreVersionApproval(DescribeApprovalTargets describe, Ver
                 role = "target",
                 kind = "file",
                 name = DisplayText.Clean(target.File.Name),
-                path = "/" + string.Join('/', target.File.Path.Select(p => DisplayText.Clean(p))),
+                path = TrimmedPath.Of(target.File.Path.Select(p => DisplayText.Clean(p))),
                 sizeBytes = target.SizeBytes,
             };
             return ApprovalTexts.View(new

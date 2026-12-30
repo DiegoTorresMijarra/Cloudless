@@ -27,4 +27,12 @@ public static class DisplayText
 
     /// <summary><see cref="Clean"/> between angle quotes; the ones inside the name cannot close them.</summary>
     public static string Quote(string text) => "«" + Clean(text).Replace('«', '‹').Replace('»', '›') + "»";
+
+    /// <summary>The first names, quoted, and «y N más» for the rest (mcp.md 5.5).</summary>
+    public static string List(IReadOnlyList<string> names)
+    {
+        const int listed = 20;
+        var list = string.Join(", ", names.Take(listed).Select(Quote));
+        return names.Count > listed ? $"{list} y {names.Count - listed} más" : list;
+    }
 }

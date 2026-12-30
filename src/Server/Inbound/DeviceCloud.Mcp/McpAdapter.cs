@@ -29,7 +29,11 @@ public static class McpAdapter
             .WithTools<ContentTools>()
             .WithTools<BackupTools>()
             .WithTools<ApprovalTools>()
-            .WithTools<AdminTools>();
+            .WithTools<AdminTools>()
+            // Call tool filters run in the order they are added, the first one outermost. Before them, the credential
+            // (issue 0265) is checked by the HTTP pipeline. Then: limits (issue 0266), audit (issue 0267) and, innermost,
+            // the errors (issue 0268), so that limits and audit see the final result.
+            .WithRequestFilters(f => f.AddCallToolFilter(ToolErrorFilter.Apply));
 
         // Closed until the MCP credentials exist (issue 0265): no principal satisfies the policy.
         services.AddAuthorization(o => o.AddPolicy(PolicyName,

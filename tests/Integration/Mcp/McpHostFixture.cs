@@ -14,7 +14,8 @@ internal sealed class McpHost : IAsyncDisposable
     public OidcTestHost Host { get; }
 
     public static async Task<McpHost> StartAsync(IdentityDatabaseFixture fixture, bool harness = true,
-        Dictionary<string, string>? settings = null, bool kestrel = false)
+        Dictionary<string, string>? settings = null, bool kestrel = false,
+        Action<IServiceCollection>? configure = null)
     {
         var database = $"mcp_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -28,7 +29,11 @@ internal sealed class McpHost : IAsyncDisposable
         values["Identity:RateLimitPerMinute"] = "1000";
         var connectionString = fixture.ConnectionStringFor(database);
         var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: values,
-            configureServices: harness ? McpTestHarness.Add : null, kestrel: kestrel);
+            configureServices: services =>
+            {
+                if (harness) McpTestHarness.Add(services);
+                configure?.Invoke(services);
+            }, kestrel: kestrel);
         return new McpHost(host, connectionString);
     }
 

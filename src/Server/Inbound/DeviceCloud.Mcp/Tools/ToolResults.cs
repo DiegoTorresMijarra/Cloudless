@@ -1,18 +1,117 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Identity.Contracts;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
 namespace DeviceCloud.Mcp.Tools;
 
-/// <summary>The error results of mcp.md 7.1: <c>isError</c> with <c>{code, message}</c> and a message in Spanish.</summary>
-internal static class ToolResults
+/// <summary>
+/// The results of mcp.md 7: what every tool answers with. <see cref="Ok{T}"/> for data, <see cref="Error"/> for a code and
+/// <see cref="ErrorAsync(string, IAuthorizationService, CurrentPrincipal, CancellationToken, Guid[])"/> for the code a use case
+/// returned about Nodes.
+/// </summary>
+public static class ToolResults
 {
-    public static CallToolResult NotImplemented() =>
-        Error(McpErrorCodes.NotImplemented, "Esta herramienta todavía no está disponible.");
+    private const string UntrustedMetaKey = "devicecloud/untrusted";
+    private const string DeniedCode = "node_action_denied";
 
-    private static CallToolResult Error(string code, string message) => new()
+    private static readonly JsonSerializerOptions Json = McpJsonUtilities.DefaultOptions;
+    private static readonly JsonSerializerOptions ErrorJson = new(JsonSerializerDefaults.Web)
     {
-        IsError = true,
-        StructuredContent = JsonSerializer.SerializeToElement(new { code, message }),
-        Content = [new TextContentBlock { Text = message }],
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
+
+    public static CallToolResult Ok<T>(T value)
+    {
+        var content = JsonSerializer.SerializeToElement(value, Json);
+        var untrusted = new JsonArray();
+        AddUntrustedPaths(typeof(T), "$", false, [], untrusted);
+        return new()
+        {
+            StructuredContent = content,
+            Content = [new TextContentBlock { Text = content.GetRawText() }],
+            Meta = untrusted.Count == 0 ? null : new JsonObject { [UntrustedMetaKey] = untrusted },
+        };
+    }
+
+    /// <param name="details">By field; never the values received.</param>
+    public static CallToolResult Error(string code, int? retryAfterSeconds = null, IReadOnlyDictionary<string, string>? details = null)
+    {
+        var message = MessageOf(code);
+        return new()
+        {
+            IsError = true,
+            StructuredContent = JsonSerializer.SerializeToElement(new { code, message, retryAfterSeconds, details }, ErrorJson),
+            Content = [new TextContentBlock { Text = message }],
+        };
+    }
+
+    /// <summary>mcp.md 7.1: a denial about a Node the principal cannot read is the same answer as a Node that does not exist.</summary>
+    public static Task<CallToolResult> ErrorAsync(string code, IAuthorizationService authorization, CurrentPrincipal principal,
+        CancellationToken ct, params Guid[] nodeIds) =>
+        ErrorAsync(code, "node_not_found", authorization, principal, ct, nodeIds);
+
+    /// <param name="notFoundCode">For the ids that are not of a Node (<c>version_not_found</c>…).</param>
+    public static async Task<CallToolResult> ErrorAsync(string code, string notFoundCode, IAuthorizationService authorization,
+        CurrentPrincipal principal, CancellationToken ct, params Guid[] nodeIds)
+    {
+        if (code == DeniedCode)
+        {
+            foreach (var nodeId in nodeIds)
+            {
+                if (await authorization.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is AuthorizationDecision.Denied)
+                    return Error(notFoundCode);
+            }
+        }
+
+        return Error(code);
+    }
+
+    public static CallToolResult NotImplemented() => Error(McpErrorCodes.NotImplemented);
+
+    private static string MessageOf(string code) => code switch
+    {
+        McpErrorCodes.NotImplemented => "Esta herramienta todavía no está disponible.",
+        McpErrorCodes.InvalidArguments => "Hay argumentos que faltan o no son válidos.",
+        McpErrorCodes.InternalError => "Se ha producido un error interno.",
+        DeniedCode => "No tienes permiso para esta acción sobre este elemento.",
+        _ when code.EndsWith("_not_found", StringComparison.Ordinal) => "No existe el elemento indicado.",
+        _ when code.EndsWith("_busy", StringComparison.Ordinal) => "El servicio está ocupado. Vuelve a intentarlo en unos segundos.",
+        _ => "No se ha podido completar la operación.",
+    };
+
+    // By the declared types, with the names they are serialized with.
+    private static void AddUntrustedPaths(Type type, string path, bool marked, HashSet<Type> ancestors, JsonArray paths)
+    {
+        if (type == typeof(string))
+        {
+            if (marked)
+                paths.Add((JsonNode)path);
+            return;
+        }
+
+        var info = Json.GetTypeInfo(Nullable.GetUnderlyingType(type) ?? type);
+        if (info.Kind == JsonTypeInfoKind.None || !ancestors.Add(info.Type))
+            return;
+
+        if (info.Kind == JsonTypeInfoKind.Object)
+        {
+            foreach (var property in info.Properties)
+            {
+                var untrusted = property.AttributeProvider?.IsDefined(typeof(UntrustedTextAttribute), inherit: true) == true;
+                AddUntrustedPaths(property.PropertyType, $"{path}.{property.Name}", untrusted, ancestors, paths);
+            }
+        }
+        else
+        {
+            var element = info.Kind == JsonTypeInfoKind.Dictionary ? $"{path}.*" : $"{path}[*]";
+            AddUntrustedPaths(info.ElementType!, element, marked, ancestors, paths);
+        }
+
+        ancestors.Remove(info.Type);
+    }
 }

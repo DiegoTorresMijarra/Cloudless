@@ -38,13 +38,15 @@ public static class McpAdapter
             // Call tool filters run in the order they are added, the first one outermost. Before them, the credential
             // (issue 0265) is checked by the HTTP pipeline. Then: limits (issue 0266), audit (issue 0267) and, innermost,
             // the errors (issue 0268), so that limits and audit see the final result.
-            .WithRequestFilters(f => f.AddCallToolFilter(ToolErrorFilter.Apply));
+            .WithRequestFilters(f => f.AddCallToolFilter(McpLimitFilter.Apply).AddCallToolFilter(ToolErrorFilter.Apply));
 
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, McpCredentialHandler>(PolicyName, configureOptions: null);
         services.AddAuthorization(o => o.AddPolicy(PolicyName,
             p => p.AddAuthenticationSchemes(PolicyName).RequireAuthenticatedUser()));
 
         services.AddMetrics();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<McpLimits>();
         services.AddSingleton<McpGate>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, McpSettingCatalog>());
 
@@ -56,6 +58,22 @@ public static class McpAdapter
             // The largest write travels in base64 inside the JSON-RPC message.
             .Validate(o => o.MaxRequestBodyBytes >= ((4 * o.WriteFile.MaxBytes) + 2) / 3 + EnvelopeMargin,
                 "invalid_configuration: Mcp:MaxRequestBodyBytes cannot hold a write of Mcp:WriteFile:MaxBytes in base64 plus 64 KiB.")
+            .Validate(o => o.RateLimit.RequestsPerMinute is >= 10 and <= 1000,
+                "invalid_configuration: Mcp:RateLimit:RequestsPerMinute must be between 10 and 1000.")
+            .Validate(o => o.RateLimit.RequestsPerMinutePerUser is >= 10 and <= 5000,
+                "invalid_configuration: Mcp:RateLimit:RequestsPerMinutePerUser must be between 10 and 5000.")
+            .Validate(o => o.RateLimit.ExpensiveCallsPerMinute is >= 1 and <= 200,
+                "invalid_configuration: Mcp:RateLimit:ExpensiveCallsPerMinute must be between 1 and 200.")
+            .Validate(o => o.RateLimit.UnauthorizedPerMinutePerAddress is >= 5 and <= 1000,
+                "invalid_configuration: Mcp:RateLimit:UnauthorizedPerMinutePerAddress must be between 5 and 1000.")
+            .Validate(o => o.MaxConcurrentCallsPerCredential is >= 1 and <= 32,
+                "invalid_configuration: Mcp:MaxConcurrentCallsPerCredential must be between 1 and 32.")
+            .Validate(o => o.MaxConcurrentExpensiveCalls is >= 1 and <= 64,
+                "invalid_configuration: Mcp:MaxConcurrentExpensiveCalls must be between 1 and 64.")
+            .Validate(o => o.WriteFile.MaxBytesPerHourPerCredential is >= 10 * MiB and <= 10 * 1024 * MiB,
+                "invalid_configuration: Mcp:WriteFile:MaxBytesPerHourPerCredential must be between 10 MiB and 10 GiB.")
+            .Validate(o => o.ToolTimeout >= TimeSpan.FromSeconds(5) && o.ToolTimeout <= TimeSpan.FromSeconds(300),
+                "invalid_configuration: Mcp:ToolTimeout must be between 5 and 300 seconds.")
             .ValidateOnStart();
         return services;
     }
@@ -65,6 +83,13 @@ public static class McpAdapter
     {
         var gate = app.ApplicationServices.GetRequiredService<McpGate>();
         return app.Use(next => context => gate.InvokeAsync(context, next));
+    }
+
+    /// <summary>The limits per credential and per user; goes after authorization.</summary>
+    public static IApplicationBuilder UseMcpRequestLimits(this IApplicationBuilder app)
+    {
+        var limits = app.ApplicationServices.GetRequiredService<McpLimits>();
+        return app.Use(next => context => limits.InvokeAsync(context, next));
     }
 
     /// <summary>Maps <c>/mcp</c>; needs authentication and authorization in the pipeline.</summary>

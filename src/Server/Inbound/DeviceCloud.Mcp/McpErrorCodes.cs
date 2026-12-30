@@ -9,4 +9,10 @@ public static class McpErrorCodes
     public const string InvalidArguments = "invalid_arguments";
 
     public const string InternalError = "internal_error";
+
+    public const string RateLimited = "rate_limited";
+
+    public const string Busy = "busy";
+
+    public const string Timeout = "timeout";
 }

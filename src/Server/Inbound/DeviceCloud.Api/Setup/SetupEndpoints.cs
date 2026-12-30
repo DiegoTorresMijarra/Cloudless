@@ -1,6 +1,5 @@
 using DeviceCloud.Identity.Contracts;
 using System.Net;
-using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Application.Setup;
@@ -33,15 +32,7 @@ public static class RateLimiting
     public const string TokenPolicy = "token";
 
     /// <summary>IPv4 whole; IPv6 grouped by /64 (same grouping as the lockout by source address, issue 0073).</summary>
-    public static string PartitionKey(IPAddress? address)
-    {
-        if (address is null) return "unknown";
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        if (address.AddressFamily != AddressFamily.InterNetworkV6) return address.ToString();
-        var bytes = address.GetAddressBytes();
-        Array.Clear(bytes, 8, 8);
-        return new IPAddress(bytes).ToString() + "/64";
-    }
+    public static string PartitionKey(IPAddress? address) => AddressPartition.Of(address);
 
     public static IServiceCollection AddDeviceCloudRateLimiting(this IServiceCollection services) =>
         services.AddRateLimiter(options =>

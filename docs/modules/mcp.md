@@ -354,6 +354,13 @@ Además, `403` sin cuerpo para un `Origin` ajeno (§3.1), y la métrica `devicec
 - Las solicitudes de aprobación tienen sus propios límites ([approvals.md §11](approvals.md#11-ajustes)).
 - Los límites usan el *rate limiter* de ASP.NET Core con particiones por credencial y por usuario; las particiones se crean solo tras autenticar (una petición anónima no crea estado) **(decisión local)**.
 - Las peticiones rechazadas por límite se cuentan en métricas y se auditan agregadas (`mcp.rate_limited`).
+- **Cupo de `401` por dirección**: se mira antes de validar la credencial y solo lo gastan las respuestas `401` (también la petición sin credencial del descubrimiento, que cuenta pero no se audita; el `403` de `Origin` no cuenta). Superado, esa dirección recibe `429` **con cualquier credencial, también una válida**: varias aplicaciones de una casa comparten dirección y quedan afectadas a la vez hasta que acaba el minuto.
+- La partición de una conexión es usuario más cliente OAuth, no la Sesión ni la concesión: volver a consentir no reinicia el cupo. Las ventanas son fijas y empiezan con el primer uso.
+- Orden en HTTP: interruptor, `Origin`, tamaño, cupo de `401` por dirección, credencial, límite por credencial y por usuario, SDK. El `429` lleva `Retry-After` y un *problem details* con `code: rate_limited`; las peticiones de protocolo (`tools/list`, `initialize`) también gastan cupo.
+- En una tool, por este orden: huecos de la credencial (`MaxConcurrentCallsPerCredential` vale para **todas** las tools; `rate_limited`), huecos globales de tools caras (`busy`), llamadas caras por minuto, bytes de `write_file` y tiempo límite. `retryAfterSeconds` es 5 en `busy`, `timeout` y concurrencia, y lo que falte de ventana en el resto. La clase de coste de cada tool está en `McpToolCosts`; una tool sin clase hace fallar un test.
+- Los bytes de `write_file` se cuentan sobre el argumento sin decodificarlo y se cargan aunque el caso de uso rechace después; una llamada rechazada por límite no carga nada.
+- Al vencer `ToolTimeout` se responde `timeout` y se cancela el token del caso de uso; una tool que ignore la cancelación conserva sus huecos hasta que termina. No afecta a la ejecución de una operación ya aprobada, que va por Approvals.
+- El detalle `limit` de `mcp.rate_limited` es `requests_per_minute`, `requests_per_minute_per_user`, `unauthorized_per_address` (principal anónimo), `expensive_calls_per_minute`, `concurrent_calls_per_credential`, `concurrent_expensive_calls` o `write_bytes_per_hour`. Métrica: `devicecloud.mcp.rate_limited` (etiqueta `limit`).
 
 ## 9. Auditoría
 
@@ -363,7 +370,7 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 |---|---|---|---|
 | `mcp.tool.called` | Toda llamada a `tools/call`, una entrada por llamada (no se agrega) | Token, o usuario con `client` | `tool`, `outcome` (`succeeded`, `failed`, `denied`, `confirmation_requested`, `approval_requested`, `cancelled_by_user`), `code?`, `durationMs`, `paramsHash`, `client?`, `tokenId?`, `sessionId?`, `approvalId?`, `includeLocation?`, `asTask?` (Q114), `offset?` y `bytesRead?` (`read_text`, Q116); `NodeId` = el objetivo principal. **Nunca** el contenido de `write_file` ni los argumentos completos |
 | `mcp.access.denied` | `401` en `/mcp` con credencial (agregado, §8.3 de authorization.md) | La credencial si se pudo identificar; si no, `Anonymous` | `reason` (`invalid_token`, `token_kind_not_allowed`, `wrong_audience`, `no_grant`, `user_inactive`) |
-| `mcp.rate_limited` | Límite superado (agregado) | La credencial | `limit` |
+| `mcp.rate_limited` | Límite superado (agregado) | La credencial (anónimo en el cupo de `401`) | `limit` |
 | `mcp.confirmation.rejected` | Token de confirmación inválido, reutilizado o de otros argumentos | La credencial | `reason` |
 
 - `tools/list` y los metadatos no se auditan (solo métricas) **(decisión local)**.

@@ -58,6 +58,7 @@ app.UseDeviceCloudMcp(); // before authentication: a disabled /mcp is a 404 for 
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
+app.UseDeviceCloudMcpLimits(); // after authorization (installed by MapIdentityApi): only an authenticated request has a quota
 app.UseBackupProtocolVersion(); // after authentication (installed by MapIdentityApi): it looks at the Session kind
 app.UseBackupRequestLimits(); // after the version filter (a 426 consumes no quota) and before tus
 app.UseTusUploads(); // after the version filter: the Device Session is checked and /uploads is served by tusdotnet

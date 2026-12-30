@@ -17,6 +17,7 @@ public static class AuditAggregation
     private const string ContentRead = "backup.restore.content_read";
     private const string ProofRejected = "identity.reauthentication.proof_rejected";
     private const string McpAccessDenied = "mcp.access.denied";
+    private const string McpRateLimited = "mcp.rate_limited";
     private const char Separator = '\u001f';
 
     private static readonly HashSet<string> Denials = new(StringComparer.Ordinal)
@@ -30,6 +31,7 @@ public static class AuditAggregation
         ProofRejected,
         // E8 (mcp.md 9).
         McpAccessDenied,
+        McpRateLimited,
     };
 
     private static readonly HashSet<string> PrivilegedAccesses = new(StringComparer.Ordinal)
@@ -55,8 +57,8 @@ public static class AuditAggregation
 
         // (Action, PrincipalType, PrincipalId, NodeId, TargetId, SourceAddress, via or reason); viaUserId stays out of the key (Q53).
         // The one detail that does split entries: how an admin got in, or why a proof or an MCP credential was
-        // rejected (identity.md 15.10, mcp.md 9).
-        var detail = record.Action switch { AdminAccess => "via", ProofRejected or McpAccessDenied => "reason", _ => null };
+        // rejected (identity.md 15.10, mcp.md 9), and which limit of /mcp was exceeded.
+        var detail = record.Action switch { AdminAccess => "via", ProofRejected or McpAccessDenied => "reason", McpRateLimited => "limit", _ => null };
         var via = detail is not null && record.Details.TryGetValue(detail, out var v) ? v : "";
         var parts = new[]
         {

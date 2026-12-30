@@ -5,6 +5,7 @@ import { Observable, firstValueFrom } from 'rxjs';
 import { ApiError, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { TOKEN_ACTIONS, TokenApi, TokenKind, TokenSummary } from '../../shared/api/token-api';
+import { AuthService } from '../../core/auth/auth.service';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { FormError } from '../../shared/ui/form-error';
 import { TokenList } from '../../shared/tokens/token-list';
@@ -156,6 +157,7 @@ import {
 export class TokensPage {
   private readonly api = inject(TokenApi);
   private readonly dialogs = inject(AppDialogs);
+  private readonly auth = inject(AuthService);
   private readonly forms = inject(NonNullableFormBuilder);
   private readonly document = inject(DOCUMENT);
 
@@ -207,6 +209,7 @@ export class TokensPage {
       return;
     }
 
+    const asker = this.auth.user()?.id;
     const result = await this.call(
       this.api.issue({
         name: value.name.trim(),
@@ -217,7 +220,8 @@ export class TokensPage {
         ...(value.kind === 'ai' ? { requireOutOfBandApproval: raw.requireOutOfBandApproval } : {}),
       }),
     );
-    if (result === null) return;
+    // The secret is shown once, and only to who asked for it.
+    if (result === null || this.auth.user()?.id !== asker) return;
     const issued = result.value;
     await this.dialogs.showOneTimeLink({
       title: $localize`Token ${quoted(issued.name)}:name:`,

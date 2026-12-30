@@ -100,6 +100,7 @@ describe('TokensPage (/tokens, issue 0037)', () => {
   it('does not show a secret that arrives once the person who asked for it is gone', async () => {
     await open([]);
     type(harness.fixture, '#token-name', 'Copias del NAS');
+    type(harness.fixture, '#token-node-ids', NODE);
     check('read');
     submit(harness.fixture);
     await settle(harness.fixture);

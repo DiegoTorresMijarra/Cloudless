@@ -302,6 +302,7 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
 
 internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdentityQueries
 {
+    public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
     public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) =>
         Task.FromResult(world.Roles.TryGetValue(userId, out var role)
             ? new IdentityUserSummary(userId, world.NameOf(userId), "User", role, world.InactiveUsers.Contains(userId) ? IdentityUserStatus.Deactivated : IdentityUserStatus.Active, null)

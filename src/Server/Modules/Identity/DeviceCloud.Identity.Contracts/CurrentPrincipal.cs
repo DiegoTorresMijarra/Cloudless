@@ -9,7 +9,10 @@ public enum SessionKind { Pwa = 0, Device = 1, OAuthClient = 2 }
 /// <summary>Global role of the owning user. Same values as the domain enum, which Contracts cannot reference.</summary>
 public enum GlobalRole { User = 0, Admin = 1, Superadmin = 2 }
 
-/// <summary>Scope of an opaque Token: the Nodes it reaches and the actions it allows.</summary>
+/// <summary>Kind of an opaque Token: <c>api_key</c> (REST) or <c>ai</c> (MCP).</summary>
+public enum TokenCredentialKind { ApiKey = 0, Ai = 1 }
+
+/// <summary>Scope of an opaque Token or of the grant of an OAuth client: the Nodes it reaches and the actions it allows.</summary>
 public sealed record TokenScope(IReadOnlyList<Guid> ScopeNodeIds, IReadOnlyList<string> ScopeActions);
 
 /// <summary>The authenticated principal of a request, built by the inbound adapters from the claims.</summary>
@@ -18,9 +21,25 @@ public sealed record CurrentPrincipal(
     Guid PrincipalId,        // UserId, DeviceId or TokenId
     Guid UserId,             // owning user (the same when Type = User)
     GlobalRole Role,         // global role of the owning user
-    TokenScope? Scope,       // only Type = Token
+    TokenScope? Scope,       // Type = Token and SessionKind = OAuthClient; an OAuthClient without it may reach nothing
     Guid? SessionId,
-    SessionKind? SessionKind); // null when Type = Token
+    SessionKind? SessionKind) // null when Type = Token
+{
+    /// <summary>The OAuth client of an <c>OAuthClient</c> Session or of a client grant.</summary>
+    public string? ClientId { get; init; }
+
+    /// <summary>The client grant behind an <c>OAuthClient</c> principal.</summary>
+    public Guid? GrantId { get; init; }
+
+    /// <summary>"Require out of band approval" of the Token or of the client grant (identity.md 15.4).</summary>
+    public bool RequireOutOfBandApproval { get; init; }
+
+    /// <summary>Expiry of the Token; null for a client grant and for interactive principals.</summary>
+    public DateTimeOffset? CredentialExpiresAt { get; init; }
+
+    /// <summary>Only Type = Token: tells an <c>ai</c> Token from an <c>api_key</c>.</summary>
+    public TokenCredentialKind? TokenKind { get; init; }
+}
 
 /// <summary>Names of the claims of the access tokens (identity.md 6.1). Shared by the issuer and the inbound adapters.</summary>
 public static class IdentityClaims

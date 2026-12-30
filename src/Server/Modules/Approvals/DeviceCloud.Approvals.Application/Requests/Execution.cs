@@ -138,19 +138,20 @@ public sealed class ApprovalExecutor(
 
     private (ApprovalTransition, ApprovalOutcome) Fail(ApprovalRequest request, ApprovalExecution.Failed failed)
     {
-        var details = failed.HiddenFromRequester
-            ? Json($$"""{"failureCode":"{{ExecutionFailed}}"}""")
-            : failed.Details;
+        // What the requester may read is written on purpose; what only the owner sees keeps the operation's details.
+        var hidden = failed.HiddenFromRequester ? Json($$"""{"failureCode":"{{ExecutionFailed}}"}""") : (JsonElement?)null;
+        var details = hidden ?? failed.Details;
+        var stored = hidden ?? Reading.WithFailureCode(failed.Details, failed.Code);
         ApprovalTransition transition;
         try
         {
-            transition = request.Fail(instance.Id, failed.Code, details, time.GetUtcNow());
+            transition = request.Fail(instance.Id, failed.Code, stored, time.GetUtcNow());
         }
         catch (Exception e)
         {
             log.Warn(request.Id, request.Operation, "The failure details cannot be stored.", e.GetType().Name);
-            details = null;
-            transition = request.Fail(instance.Id, failed.Code, details, time.GetUtcNow());
+            details = hidden;
+            transition = request.Fail(instance.Id, failed.Code, hidden ?? Reading.WithFailureCode(null, failed.Code), time.GetUtcNow());
         }
 
         return (transition, new ApprovalOutcome(ApprovalStatus.Failed, details, failed.Code));

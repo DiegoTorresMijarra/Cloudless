@@ -65,6 +65,31 @@ public sealed record ApprovalQueryResult<T>(T? Value, string? Code = null)
 /// <summary>Who may read and how a request is shown; shared by the three queries.</summary>
 internal static class Reading
 {
+    private const string FailureCodeField = "failureCode";
+
+    /// <summary>The details of a failure plus its code, which is how the requester reads it.</summary>
+    public static JsonElement WithFailureCode(JsonElement? details, string code)
+    {
+        var fields = details is { ValueKind: JsonValueKind.Object } given
+            ? given.EnumerateObject().ToDictionary(p => p.Name, p => p.Value)
+            : [];
+        fields[FailureCodeField] = JsonSerializer.SerializeToElement(code);
+        return JsonSerializer.SerializeToElement(fields);
+    }
+
+    /// <summary>A stored result: as it is, without its failure code (null if nothing else is left) and the code.</summary>
+    public static (JsonElement? Whole, JsonElement? Result, string? FailureCode) Stored(string? json)
+    {
+        if (json is null) return (null, null, null);
+
+        var whole = JsonSerializer.Deserialize<JsonElement>(json);
+        if (whole.ValueKind != JsonValueKind.Object || !whole.TryGetProperty(FailureCodeField, out var code))
+            return (whole, whole, null);
+
+        var rest = whole.EnumerateObject().Where(p => p.Name != FailureCodeField).ToDictionary(p => p.Name, p => p.Value);
+        return (whole, rest.Count == 0 ? null : JsonSerializer.SerializeToElement(rest), code.GetString());
+    }
+
     private static readonly Dictionary<string, ApprovalStatus> Statuses =
         Enum.GetValues<ApprovalStatus>().ToDictionary(Name, StringComparer.Ordinal);
 
@@ -217,7 +242,8 @@ public sealed class GetApproval(
             view.Content,
             view.ViewHash,
             pending ? await SimilarAsync(request, ct) : null,
-            request.ResultJson is { } result ? JsonSerializer.Deserialize<JsonElement>(result) : null,
+            // The code already goes in its own field.
+            Reading.Stored(request.ResultJson) is var stored && stored.FailureCode == request.FailureCode ? stored.Result : stored.Whole,
             request.FailureCode,
             request.ParamsHash,
             request.Version,

@@ -133,6 +133,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/account/account-page').then((m) => m.AccountPage),
       },
       {
+        path: 'account/connections',
+        title: $localize`Conexiones de IA · Device Cloud`,
+        loadComponent: () => import('./features/connections/connections-page').then((m) => m.ConnectionsPage),
+      },
+      {
         path: 'admin',
         title: $localize`Administración · Device Cloud`,
         canActivate: [adminGuard],

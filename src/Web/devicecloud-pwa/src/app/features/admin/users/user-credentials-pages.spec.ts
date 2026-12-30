@@ -140,4 +140,13 @@ describe('Devices and Tokens of a user, for admin and superadmin (issue 0037)', 
     await settle(harness.fixture);
     expect(text(harness.fixture, '[data-testid="token-status"]')).toBe('Revocado');
   });
+
+  it('shows the out-of-band approval of an AI Token without offering to change it (issue 0301)', async () => {
+    harness = await RouterTestingHarness.create('/admin/users/u1/tokens');
+    backend.expectOne('/api/admin/users/u1').flush(lucia);
+    backend.expectOne((r) => r.url === '/api/tokens').flush([token({ kind: 'ai', requireOutOfBandApproval: true })]);
+    await settle(harness.fixture);
+    expect(text(harness.fixture, '[data-testid="token-approval"]')).toBe('Aprobación fuera de banda');
+    expect(Array.from(root().querySelectorAll('[data-testid="token-row"] button')).map((b) => b.textContent?.trim())).toEqual(['Revocar']);
+  });
 });

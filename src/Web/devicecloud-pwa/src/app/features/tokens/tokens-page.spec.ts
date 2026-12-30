@@ -190,4 +190,173 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     await settle(harness.fixture);
     backend.expectNone('/api/tokens/t1/revoke');
   });
+
+  describe('out-of-band approval (issue 0301)', () => {
+    const BADGE = '[data-testid="token-approval"]';
+    const REQUIRE = 'Exigir aprobación fuera de banda';
+    const STOP = 'Dejar de exigir aprobación';
+    const aiToken = (over: Partial<TokenSummary> = {}) => token({ id: 'a1', name: 'Asistente', kind: 'ai', requireOutOfBandApproval: true, ...over });
+    const approvalBox = () => root().querySelector<HTMLInputElement>('#token-approval');
+    const badge = () => rows()[0].querySelector(BADGE)?.textContent?.trim();
+    const labels = () => Array.from(rows()[0].querySelectorAll('button')).map((b) => b.textContent?.trim());
+    const alert = () => text(harness.fixture, '[role="alert"]');
+    const patch = () => backend.expectOne((r) => r.method === 'PATCH' && r.url === '/api/tokens/a1');
+
+    async function chooseKind(value: 'ai' | 'api_key'): Promise<void> {
+      const kind = root().querySelector<HTMLSelectElement>('#token-kind')!;
+      kind.value = value;
+      kind.dispatchEvent(new Event('change'));
+      await settle(harness.fixture);
+    }
+
+    async function fillAndSubmit(): Promise<TestRequest> {
+      type(harness.fixture, '#token-name', 'Asistente');
+      check('read');
+      type(harness.fixture, '#token-node-ids', NODE);
+      submit(harness.fixture);
+      await settle(harness.fixture);
+      return backend.expectOne((r) => r.method === 'POST' && r.url === '/api/tokens');
+    }
+
+    async function click(label: string): Promise<void> {
+      expect(labels()).toContain(label);
+      buttonIn(rows()[0], label).click();
+      await settle(harness.fixture);
+    }
+
+    it('says what each kind of Token is for', async () => {
+      await open([]);
+      expect(root().textContent).toContain('Un Token de IA solo sirve para conectar un cliente MCP; una API key solo sirve para la API REST');
+    });
+
+    it('shows the box, checked, only for an AI token', async () => {
+      await open([]);
+      expect(approvalBox()).toBeNull();
+      await chooseKind('ai');
+      expect(approvalBox()?.checked).toBe(true);
+      expect(approvalBox()?.closest('label')?.textContent).toContain('Exigir aprobación fuera de banda (recomendado para agentes que funcionan solos)');
+      await chooseKind('api_key');
+      expect(approvalBox()).toBeNull();
+    });
+
+    it('sends true by default for an AI token', async () => {
+      await open([]);
+      await chooseKind('ai');
+      const post = await fillAndSubmit();
+      expect(post.request.body.requireOutOfBandApproval).toBe(true);
+      post.flush({ ...aiToken(), token: SECRET }, { status: 201, statusText: 'Created' });
+      await settle(harness.fixture);
+      await flushList([aiToken()]);
+      expect(badge()).toBe('Aprobación fuera de banda');
+    });
+
+    it('sends false when unchecked, and the next form starts checked again', async () => {
+      await open([]);
+      await chooseKind('ai');
+      expect(approvalBox()).not.toBeNull();
+      approvalBox()!.click();
+      const post = await fillAndSubmit();
+      expect(post.request.body.requireOutOfBandApproval).toBe(false);
+      post.flush({ ...aiToken(), token: SECRET }, { status: 201, statusText: 'Created' });
+      await settle(harness.fixture);
+      await flushList([]);
+      await chooseKind('ai');
+      expect(approvalBox()?.checked).toBe(true);
+    });
+
+    it('does not send the field for an API key', async () => {
+      await open([]);
+      const post = await fillAndSubmit();
+      expect(post.request.body).not.toHaveProperty('requireOutOfBandApproval');
+      post.flush({ code: 'expiration_too_long' }, { status: 400, statusText: 'Bad Request' });
+    });
+
+    it('confirms before turning it off, sends the PATCH and removes the label', async () => {
+      await open([aiToken()]);
+      await click(STOP);
+      expect(dialogs.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Las acciones destructivas podrán confirmarse dentro del cliente de IA, sin pasar por Device Cloud',
+          confirmLabel: 'Desactivar',
+        }),
+      );
+      const request = patch();
+      expect(request.request.body).toEqual({ requireOutOfBandApproval: false });
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      await settle(harness.fixture);
+      await flushList([aiToken({ requireOutOfBandApproval: false })]);
+      expect(badge()).toBeUndefined();
+      expect(labels()).toContain(REQUIRE);
+      expect(text(harness.fixture, '[role="status"].dc-status')).toBe('Aprobación fuera de banda desactivada');
+    });
+
+    it('keeps it when the confirmation is cancelled', async () => {
+      dialogs.confirm.mockResolvedValueOnce(false);
+      await open([aiToken()]);
+      await click(STOP);
+      backend.expectNone('/api/tokens/a1');
+      expect(badge()).toBe('Aprobación fuera de banda');
+    });
+
+    it('turns it on without confirmation', async () => {
+      await open([aiToken({ requireOutOfBandApproval: false })]);
+      await click(REQUIRE);
+      expect(dialogs.confirm).not.toHaveBeenCalled();
+      const request = patch();
+      expect(request.request.body).toEqual({ requireOutOfBandApproval: true });
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      await settle(harness.fixture);
+      await flushList([aiToken()]);
+      expect(badge()).toBe('Aprobación fuera de banda');
+    });
+
+    it('sends one request on a double click', async () => {
+      await open([aiToken()]);
+      expect(labels()).toContain(STOP);
+      const button = buttonIn(rows()[0], STOP);
+      button.click();
+      button.click();
+      await settle(harness.fixture);
+      expect(dialogs.confirm).toHaveBeenCalledTimes(1);
+      patch().flush(null, { status: 204, statusText: 'No Content' });
+      await settle(harness.fixture);
+      await flushList([aiToken({ requireOutOfBandApproval: false })]);
+    });
+
+    it('says the Token no longer exists on 404 and reloads the list', async () => {
+      await open([aiToken()]);
+      await click(STOP);
+      patch().flush({ code: 'token_not_found' }, { status: 404, statusText: 'Not Found' });
+      await settle(harness.fixture);
+      await flushList([]);
+      expect(alert()).toBe('Este Token ya no existe');
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('goes back to the value of the server after a failure', async () => {
+      await open([aiToken()]);
+      await click(STOP);
+      patch().flush(null, { status: 500, statusText: 'Server Error' });
+      await settle(harness.fixture);
+      await flushList([aiToken()]);
+      expect(badge()).toBe('Aprobación fuera de banda');
+      expect(labels()).toContain(STOP);
+      expect(alert()).not.toBeNull();
+    });
+
+    it('shows neither label nor action without the field, on an API key or on a revoked Token', async () => {
+      await open([
+        aiToken({ requireOutOfBandApproval: undefined }),
+        token({ requireOutOfBandApproval: true }),
+        aiToken({ id: 'a2', revokedAt: '2026-11-10T10:00:00Z' }),
+      ]);
+      for (const row of rows()) {
+        const names = Array.from(row.querySelectorAll('button')).map((b) => b.textContent?.trim());
+        expect(names).not.toContain(STOP);
+        expect(names).not.toContain(REQUIRE);
+      }
+      expect(rows()[0].querySelector(BADGE)).toBeNull();
+      expect(rows()[1].querySelector(BADGE)).toBeNull();
+    });
+  });
 });

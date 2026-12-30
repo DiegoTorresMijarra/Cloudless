@@ -75,6 +75,16 @@ public class AuditAggregationTests
         Assert.Equal(Slot("expired").Key, Slot("expired").Key);
     }
 
+    // mcp.md 9: one entry per credential and limit.
+    [Fact]
+    public void Rate_limits_of_different_kinds_do_not_share_an_entry()
+    {
+        AggregationSlot Slot(string limit) => AuditAggregation.TryCompute(
+            Record("mcp.rate_limited", details: new() { ["limit"] = limit }), Settings)!;
+
+        Assert.NotEqual(Slot("requests_per_minute").Key, Slot("write_bytes_per_hour").Key);
+    }
+
     // Escenario: tres denegaciones en la misma ventana
     [Theory]
     [InlineData("identity.access.denied")]
@@ -90,6 +100,7 @@ public class AuditAggregationTests
     [InlineData("authorization.superadmin.access")]
     [InlineData("authorization.admin.access")]
     [InlineData("backup.restore.content_read")]
+    [InlineData("mcp.rate_limited")]
     public void Listed_actions_get_a_key_and_the_same_key_for_identical_records(string action)
     {
         var first = AuditAggregation.TryCompute(Record(action), Settings);

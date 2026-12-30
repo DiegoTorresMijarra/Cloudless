@@ -20,6 +20,13 @@ public static class McpHostExtensions
         return app;
     }
 
+    /// <summary>The limits of <c>/mcp</c> per credential and user; goes after authorization.</summary>
+    public static WebApplication UseDeviceCloudMcpLimits(this WebApplication app)
+    {
+        app.UseMcpRequestLimits();
+        return app;
+    }
+
     public static WebApplication MapDeviceCloudMcp(this WebApplication app)
     {
         // Like the Identity endpoints, /mcp only exists when there is something to authenticate against.

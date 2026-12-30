@@ -1,3 +1,4 @@
+using DeviceCloud.Audit.Contracts;
 using System.Text.Json;
 using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Authorization.Contracts;
@@ -41,16 +42,7 @@ internal static class McpTwoLayer
 
         var stop = await McpConfirmation.AskAsync(context, shown, question, async () =>
         {
-            var requested = await services.GetRequiredService<IApprovalsFacade>().RequestAsync(principal, operation, json, null, ct);
-            return requested switch
-            {
-                RequestApprovalResult.Created created => Required(services, created.Approval),
-                RequestApprovalResult.Existing existing => Required(services, existing.Approval),
-                RequestApprovalResult.TooMany tooMany =>
-                    ToolResults.Error("too_many_pending_approvals", (int)Math.Ceiling(tooMany.RetryAfter.TotalSeconds)),
-                RequestApprovalResult.Rejected refused => await RefusedAsync(refused.Code),
-                _ => throw new InvalidOperationException($"Unknown result of a request of {operation}."),
-            };
+            return await RequestApprovalAsync(context, operation, json, ct, RefusedAsync);
         }, ct);
         if (stop is not null)
             return stop;
@@ -62,6 +54,27 @@ internal static class McpTwoLayer
                 details: details.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ToString())),
             ApprovalExecution.Failed failed => await RefusedAsync(failed.Code),
             _ => throw new InvalidOperationException($"Unknown result of {operation}."),
+        };
+    }
+
+    /// <summary>Leaves the operation waiting for its owner: what an approval-only tool does, and nothing else.</summary>
+    /// <param name="refusedAsync">The answer to a request that the operation refuses.</param>
+    public static async Task<CallToolResult> RequestApprovalAsync(RequestContext<CallToolRequestParams> context, string operation,
+        JsonElement parameters, CancellationToken ct, Func<string, Task<CallToolResult>> refusedAsync)
+    {
+        var services = context.Services!;
+        var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
+        // Links mcp.tool.called to the request.
+        var callId = context.Items.TryGetValue(AuditContextKeys.McpCallId, out var id) ? id as string : null;
+        var requested = await services.GetRequiredService<IApprovalsFacade>().RequestAsync(principal, operation, parameters, callId, ct);
+        return requested switch
+        {
+            RequestApprovalResult.Created created => Required(services, created.Approval),
+            RequestApprovalResult.Existing existing => Required(services, existing.Approval),
+            RequestApprovalResult.TooMany tooMany =>
+                ToolResults.Error("too_many_pending_approvals", (int)Math.Ceiling(tooMany.RetryAfter.TotalSeconds)),
+            RequestApprovalResult.Rejected refused => await refusedAsync(refused.Code),
+            _ => throw new InvalidOperationException($"Unknown result of a request of {operation}."),
         };
     }
 

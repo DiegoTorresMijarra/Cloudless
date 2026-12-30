@@ -233,7 +233,7 @@ describe('Aprobaciones (issue 0292)', () => {
       await tick();
       await show({ status: 'succeeded', canDecide: false, canReject: false });
       backend.expectNone(`${LIST}/a1/approve`);
-      expect(text()).toContain('Se perdió la conexión');
+      expect(text()).toContain('El servidor no ha confirmado la operación.');
       expect(text()).toContain('Hecho');
     });
 
@@ -649,7 +649,7 @@ describe('failed executions (issue 0292)', () => {
     await tick();
 
     expect(text()).toContain('La solicitud sigue pendiente. Inténtalo de nuevo en un momento.');
-    expect(text()).not.toContain('Se perdió la conexión');
+    expect(text()).not.toContain('El servidor no ha confirmado la operación.');
   });
 });
 
@@ -779,7 +779,7 @@ describe('failed executions (issue 0292)', () => {
       await tick();
       await show(sensitive);
       backend.expectNone(`${LIST}/a1/approve`);
-      expect(text()).toContain('Se perdió la conexión');
+      expect(text()).toContain('El servidor no ha confirmado la operación.');
     });
 
     it('empties and closes on cancel, and drops the answer still coming', async () => {

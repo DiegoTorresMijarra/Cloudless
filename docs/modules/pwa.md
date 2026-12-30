@@ -562,7 +562,7 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 - Un `user` sin solicitudes ve la bandeja vacía con una explicación breve de qué es.
 
 ### 16.3 Consentimiento
-- Amplía `/consent` de 0038: arriba, el **cliente** (nombre saneado y truncado, `client_id`, dominio de la `redirect_uri`, quién lo registró y cuándo); en medio, la **selección de alcance** con el selector de carpetas de 0155 limitado a las que tienen `token.issue` (consulta `permissions/mine`) y casillas de acciones agrupadas («Ver y descargar», «Ver Versiones anteriores», «Crear y modificar», «Mover y renombrar», «Enviar a la papelera», «Restaurar», «Gestionar copias de seguridad»); abajo, el aviso fijo de lo que **nunca** podrá hacer sin una aprobación aparte.
+- Amplía `/consent` de 0038: arriba, el **cliente** (nombre saneado y truncado, `client_id`, dominio de la `redirect_uri`, quién lo registró y cuándo); en medio, la **selección de alcance** con el selector de carpetas de 0155 limitado a las que tienen `token.issue` (consulta `permissions/mine`) y casillas de acciones agrupadas («Ver y descargar», «Ver Versiones anteriores», «Crear y modificar», «Mover y renombrar», «Enviar a la papelera y borrar definitivamente», «Restaurar», «Gestionar copias de seguridad»); abajo, el aviso fijo de lo que **nunca** podrá hacer sin una aprobación aparte.
 - Casilla «Exigir que apruebe en Device Cloud las acciones destructivas (recomendado si el cliente funciona sin supervisión)», desmarcada por defecto en el consentimiento (U3).
 - Con una concesión vigente, la pantalla parte de su alcance. «Aprobar» queda deshabilitado sin al menos una carpeta y una acción.
 - Errores del servidor (`grant_scope_required`, `forbidden_scope_action`, `invalid_scope`, `node_action_denied`) marcan el campo con el motivo; con `nodeId`, `invalid_scope` marca esa carpeta como «en la papelera».
@@ -597,6 +597,7 @@ Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-da
 - Tras el alta de un confidencial, un panel muestra el `client_id` y el **secreto** con «Copiar» y el aviso «No se volverá a mostrar. Si lo pierdes, rota el secreto». El secreto no se guarda en el *store* y desaparece al cerrar el panel, como el de los Tokens (0037).
 - La regla de *loopback* se aplica también al editar las `redirectUris` de un confidencial (N5).
 - El listado muestra el tipo y, en los confidenciales, la fecha de la última rotación; «Rotar secreto» (issue [0310](../../issues/08-mcp/0310-rotar-el-secreto-de-los-clientes-oauth-confidenciales.md), rotación sin solape decidida por el usuario, D3) pide confirmación avisando de que el secreto anterior deja de valer al momento y de que se cerrarán todas las conexiones del cliente, y muestra el secreto nuevo en el mismo panel.
+- Alta confidencial, rotación y emisión de un Token en `/tokens`: sin respuesta o con un `5xx` (el proxy perdió la respuesta, o falló después de guardar) no se sabe si se hizo; se relee la lista y se avisa de que puede haberse hecho y el secreto estar perdido (`mayHaveBeenDone`, `core/http/api-error.ts`).
 
 ## 17. Ampliaciones de E9
 

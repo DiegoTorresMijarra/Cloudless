@@ -15,7 +15,7 @@ export const GRANT_ACTION_GROUPS: readonly GrantActionGroup[] = [
   { label: $localize`Ver Versiones anteriores`, actions: ['history'] },
   { label: $localize`Crear y modificar`, actions: ['write'] },
   { label: $localize`Mover y renombrar`, actions: ['move'] },
-  { label: $localize`Enviar a la papelera`, actions: ['delete'] },
+  { label: $localize`Enviar a la papelera y borrar definitivamente`, actions: ['delete'] },
   { label: $localize`Restaurar`, actions: ['restore'] },
   { label: $localize`Gestionar copias de seguridad`, actions: ['backup.manage'] },
 ];

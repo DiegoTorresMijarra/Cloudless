@@ -6,7 +6,7 @@ import { Subscription, firstValueFrom, map } from 'rxjs';
 import { ApprovalCounter } from '../../core/approvals/approval-counter';
 import { AuthService } from '../../core/auth/auth.service';
 import { samePerson } from '../../core/auth/same-person';
-import { isNoResponse, toApiError } from '../../core/http/api-error';
+import { toApiError, mayHaveBeenDone } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { ApprovalDetail, ApprovalsApi } from '../../shared/api/approvals-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
@@ -493,8 +493,8 @@ function decisionError(error: unknown): string {
   const status = apiError.status;
   // The server answered: nothing was decided.
   if (status === 503) return $localize`La solicitud sigue pendiente. Inténtalo de nuevo en un momento.`;
-  if (status === 0 || status >= 500 || isNoResponse(status, (error as { error?: unknown }).error)) {
-    return $localize`Se perdió la conexión al decidir. Este es el estado actual de la solicitud.`;
+  if (mayHaveBeenDone(status)) {
+    return $localize`El servidor no ha confirmado la operación. Este es el estado actual de la solicitud.`;
   }
   return describeError(apiError).text;
 }

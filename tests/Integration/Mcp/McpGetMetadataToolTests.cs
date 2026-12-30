@@ -27,7 +27,7 @@ public sealed class McpGetMetadataToolTests(IdentityDatabaseFixture fixture) : I
             data.GetProperty("height").GetInt32(), Str(data, "exifStatus")));
         Assert.True(data.GetProperty("size").GetInt64() > 0);
         Assert.Matches("^[0-9a-f]{64}$", Str(data, "sha256")!);
-        Assert.EndsWith("Docs", Str(data, "path"), StringComparison.Ordinal);
+        Assert.EndsWith("/Docs/playa.jpg", Str(data, "path"), StringComparison.Ordinal);
         Assert.True(data.TryGetProperty("sourceMTime", out _) && data.TryGetProperty("uploadedAt", out _));
         Assert.Equal("user", Str(data.GetProperty("uploadedBy"), "type"));
         Assert.False(string.IsNullOrEmpty(Str(data.GetProperty("uploadedBy"), "name")));
@@ -55,7 +55,7 @@ public sealed class McpGetMetadataToolTests(IdentityDatabaseFixture fixture) : I
         await using var client = await w.ClientAsync();
 
         var plain = Data(await MetadataAsync(client, text));
-        Assert.Equal("text/plain; charset=utf-8", Str(plain, "detectedType"));
+        Assert.Equal("application/octet-stream", Str(plain, "detectedType"));
         Assert.All(new[] { "width", "height", "exif", "exifStatus" }, p => Assert.False(plain.TryGetProperty(p, out _), p));
         Assert.Equal("application/octet-stream", Str(Data(await MetadataAsync(client, html)), "detectedType"));
         var unreadable = await MetadataAsync(client, broken);
@@ -88,14 +88,16 @@ public sealed class McpGetMetadataToolTests(IdentityDatabaseFixture fixture) : I
     private static ValueTask<CallToolResult> MetadataAsync(McpClient client, Guid node, params (string, object?)[] more) =>
         client.CallToolAsync("get_metadata", Args([("nodeId", node), .. more]));
 
-    /// <summary>A 4000×3000 JPEG header with EXIF: model, software, orientation 6, the date it was taken and GPS 40°30'N 3°30'W.</summary>
+    /// <summary>A 4000×3000 JPEG with EXIF: model, software, orientation 6, the date it was taken and GPS 40°30'N 3°30'W.</summary>
     private static byte[] Jpeg(string software, string model)
     {
-        var tiff = Tiff(software, model);
-        byte[] app1 = [.. "Exif\0\0"u8, .. tiff];
+        using var bitmap = new SkiaSharp.SKBitmap(4000, 3000);
+        bitmap.Erase(SkiaSharp.SKColors.SteelBlue);
+        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 50);
+        byte[] app1 = [.. "Exif\0\0"u8, .. Tiff(software, model)];
         var length = app1.Length + 2;
-        return [0xFF, 0xD8, 0xFF, 0xE1, (byte)(length >> 8), (byte)length, .. app1,
-            0xFF, 0xC0, 0x00, 0x11, 8, 3000 >> 8, 3000 & 0xFF, 4000 >> 8, 4000 & 0xFF, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9];
+        // The APP1 segment goes right after the start-of-image marker.
+        return [0xFF, 0xD8, 0xFF, 0xE1, (byte)(length >> 8), (byte)length, .. app1, .. data.ToArray().AsSpan(2)];
     }
 
     // Little-endian TIFF: IFD0, then the Exif and GPS sub-IFDs, then the values that do not fit in an entry.

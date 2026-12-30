@@ -316,6 +316,27 @@ describe('Aprobaciones (issue 0292)', () => {
     });
   });
 
+  describe('AI text of any shape (issue 0292)', () => {
+    it.each([
+      [{ motivo: 'Libera espacio' }, 'Libera espacio'],
+      ['Libera\u202E espacio', 'Libera espacio'],
+      [['Libera espacio'], 'Libera espacio'],
+      [[{ label: 'Motivo', text: 'Libera espacio' }], 'Libera espacio'],
+    ])('shows %j raw and sanitised in the same box', async (aiText, expected) => {
+      await open('/approvals/a1');
+      await show({ aiText });
+      expect(byId('ai-text')?.textContent).toContain(expected);
+      expect(byId('ai-text')?.textContent).toContain('Texto proporcionado por la IA');
+    });
+
+    it.each([undefined, null, []])('has no box for %j', async (aiText) => {
+      await open('/approvals/a1');
+      await show({ aiText });
+      expect(byId('ai-text')).toBeNull();
+    });
+  });
+
+
   describe('password (issue 0306)', () => {
     const REAUTH = '/api/auth/reauthenticate';
     const sensitive = { operation: 'identity.issue_token', requiresReauthentication: true };

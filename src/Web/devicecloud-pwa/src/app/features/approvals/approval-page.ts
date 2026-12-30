@@ -60,15 +60,19 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
           <p i18n class="dc-warning mt-3">Hay una petición igual que empezó el {{ date(similar.at) }} y no se sabe si llegó a completarse; revisa el resultado antes de aprobar otra vez</p>
         }
         <app-approval-view [view]="d.view" />
-        @if (d.aiText?.length) {
+        @if (aiText(); as ai) {
           <div class="mt-4 rounded border-2 border-dashed border-gray-400 p-3" data-testid="ai-text">
             <h2 i18n>Texto proporcionado por la IA</h2>
-            <dl>
-              @for (entry of d.aiText; track $index) {
-                <dt class="font-semibold">{{ text(entry.label, 100) }}</dt>
-                <dd class="break-words">{{ text(entry.value, 2000) }}</dd>
-              }
-            </dl>
+            @if (ai.entries; as entries) {
+              <dl>
+                @for (entry of entries; track $index) {
+                  <dt class="font-semibold">{{ text(entry.label, 100) }}</dt>
+                  <dd class="break-words">{{ text(entry.value, 2000) }}</dd>
+                }
+              </dl>
+            } @else {
+              <p class="break-all font-mono text-sm">{{ text(ai.raw, 20000) }}</p>
+            }
           </div>
         }
         @if (outcome(); as message) {
@@ -135,6 +139,7 @@ export class ApprovalPage {
     const by = this.detail()?.decidedBy;
     return by ? clean(by.displayName || by.userName, 100) : '';
   });
+  protected readonly aiText = computed(() => readAiText(this.detail()?.aiText));
   protected readonly statusLabel = computed(() => {
     const d = this.detail();
     if (!d) return '';
@@ -345,6 +350,13 @@ export class ApprovalPage {
     this.expiry = null;
     this.expired.set(false);
   }
+}
+
+/** `[{label, value}]` as agreed; anything else is shown as it came: the AI's text is never silently dropped. */
+function readAiText(value: unknown): { entries: { label: string; value: string }[] | null; raw: string } | null {
+  if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return null;
+  const known = Array.isArray(value) && value.every((e) => typeof e?.label === 'string' && typeof e?.value === 'string');
+  return { entries: known ? value : null, raw: typeof value === 'string' ? value : JSON.stringify(value) };
 }
 
 const parsesUnknown = (d: ApprovalDetail) => parseView(d.view).rest !== null;

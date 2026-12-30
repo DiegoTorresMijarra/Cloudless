@@ -26,7 +26,7 @@ public sealed partial class OAuthClientFlowTests
     {
         /// <summary>"Commits", waits for the response to be gone and only then audits, as a use case does.</summary>
         [McpServerTool(Name = "commit_probe")]
-        public async Task<string> Commit(IAuditLog audit, ICurrentPrincipalAccessor principals, IHttpContextAccessor http, CommitProbe probe)
+        public async Task<string> Commit(IAuditLog audit, ICurrentPrincipalAccessor principals, IHttpContextAccessor http, AuditDbContext database, CommitProbe probe)
         {
             gate.Entered.TrySetResult();
             await gate.Release.Task;
@@ -36,6 +36,7 @@ public sealed partial class OAuthClientFlowTests
                 while (http.HttpContext is not null)
                     await Task.Delay(10);
 
+                await database.Entries.CountAsync(); // a scoped context, as the use cases have
                 var who = principals.Current ?? throw new InvalidOperationException("no principal");
                 await audit.RecordAsync(new AuditRecord(DateTimeOffset.UtcNow, new AuditPrincipal(AuditPrincipalType.User, who.UserId),
                     LateAction, AuditOutcome.Succeeded, null, null, new Dictionary<string, string>(), null), CancellationToken.None);

@@ -611,9 +611,6 @@
       <trans-unit id="2091113424473238503" datatype="html">
         <source>Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</source>
       </trans-unit>
-      <trans-unit id="2106199672506870583" datatype="html">
-        <source>No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; desactívalo y registra otro.</source>
-      </trans-unit>
       <trans-unit id="2111366360255563133" datatype="html">
         <source>Reasignar</source>
       </trans-unit>
@@ -1063,6 +1060,9 @@
       </trans-unit>
       <trans-unit id="2754974998595549816" datatype="html">
         <source>El Dispositivo se revoca en el servidor.</source>
+      </trans-unit>
+      <trans-unit id="275833998370398157" datatype="html">
+        <source>No se puede conectar con el servidor. Puede que el secreto anterior ya no valga: vuelve a rotarlo.</source>
       </trans-unit>
       <trans-unit id="2759773909798147145" datatype="html">
         <source>Tipo</source>
@@ -1773,6 +1773,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3823343810634099403" datatype="html">
         <source>Ver tu nombre de usuario y tu perfil</source>
       </trans-unit>
+      <trans-unit id="3838874525063597720" datatype="html">
+        <source>No se puede conectar con el servidor. Puede que se haya registrado: si aparece en la lista, su secreto se ha perdido; rota su secreto.</source>
+      </trans-unit>
       <trans-unit id="3847848050759748133" datatype="html">
         <source>Borrado masivo: ficheros mínimos</source>
       </trans-unit>
@@ -1877,6 +1880,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4011002944979854147" datatype="html">
         <source>La copia pedida todavía no ha empezado: Android decide el momento.</source>
+      </trans-unit>
+      <trans-unit id="4013950390545970235" datatype="html">
+        <source>Rotar secreto</source>
       </trans-unit>
       <trans-unit id="4015045459810087597" datatype="html">
         <source>La caducidad es obligatoria y tiene que ser posterior a ahora</source>
@@ -3126,6 +3132,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="590424650877292197" datatype="html">
         <source>Borrado pendiente de confirmar</source>
       </trans-unit>
+      <trans-unit id="5906078488179417181" datatype="html">
+        <source>El cliente está desactivado</source>
+      </trans-unit>
       <trans-unit id="5908828003557859490" datatype="html">
         <source>Otro</source>
       </trans-unit>
@@ -3435,6 +3444,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6455291521154525501" datatype="html">
         <source>Elige otra persona como propietario</source>
       </trans-unit>
+      <trans-unit id="6458267998950698280" datatype="html">
+        <source>El cliente es público: no tiene secreto</source>
+      </trans-unit>
       <trans-unit id="6459338148967667237" datatype="html">
         <source>Rol</source>
       </trans-unit>
@@ -3602,6 +3614,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6673330307979298253" datatype="html">
         <source>Se eliminarán <x id="count" equiv-text="affectedVersions"/> Versiones en la próxima pasada</source>
+      </trans-unit>
+      <trans-unit id="6675470396005005143" datatype="html">
+        <source>Rotar el secreto</source>
       </trans-unit>
       <trans-unit id="6676381747451997725" datatype="html">
         <source>Caduca el</source>
@@ -3884,6 +3899,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="707048186892896460" datatype="html">
         <source>Eliminación</source>
+      </trans-unit>
+      <trans-unit id="7084594144451095918" datatype="html">
+        <source><x id="name" equiv-text="quoted(this.name(client))"/>: El secreto anterior deja de valer al momento y se cierran todas las conexiones del cliente.</source>
       </trans-unit>
       <trans-unit id="7095826782533900429" datatype="html">
         <source>Subidas abiertas por usuario</source>
@@ -4346,6 +4364,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7880161727844701063" datatype="html">
         <source>Instalar</source>
+      </trans-unit>
+      <trans-unit id="7880748498454862462" datatype="html">
+        <source> Rotar secreto </source>
       </trans-unit>
       <trans-unit id="788280792964265494" datatype="html">
         <source>Solo se libera lo que retiene esta Ejecución: <x id="INTERPOLATION" equiv-text="{{ held }}"/> en «<x id="INTERPOLATION_1" equiv-text="{{ data.spaceName }}"/>».</source>

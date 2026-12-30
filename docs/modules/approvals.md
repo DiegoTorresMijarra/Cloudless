@@ -205,6 +205,8 @@ Operaciones de E8:
 
 **Reautenticación** ([Q117](../research/05-preguntas-resueltas.md#q117), [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): devuelven `RequiresReauthentication = true` `authorization.set_ace`, `authorization.remove_ace`, `identity.issue_token`, `identity.manage_user`, `replication.configure` y, por **decisión del usuario del 2026-11-11** (revisión del PR #19, D1), `backup.create_job` y `backup.update_job`; las demás (incluidas `backup.delete_job` y `backup.cancel_run`), `false`. Un test de catálogo con esta **lista cerrada** (0304) falla si una operación de la lista no la exige o si una de las otras la exige sin estar en la lista.
 
+**Operaciones confirmables** (issue 0284): una operación `TwoLayer` que un adaptador puede además ejecutar tras preguntar a la persona (MRTR) implementa `IConfirmableOperation : IApprovalOperation`, con `PreviewAsync(requester, parameters)` → `Ok(question, shown)` | `Rejected(code)`. Aplica los rechazos de `PrepareAsync`; `question` y el resumen de la solicitud salen de la misma función (la pregunta dice «contiene N» y el resumen «contenía N … al pedirlo») y `shown` (pregunta, ruta, recuentos y huella) es lo que firma el token de confirmación. Las implementan `storage.trash_node`, `storage.delete_version` y `storage.purge_trashed_node`.
+
 ### 3.3 Fachada pública (`DeviceCloud.Approvals.Contracts`)
 
 ```csharp

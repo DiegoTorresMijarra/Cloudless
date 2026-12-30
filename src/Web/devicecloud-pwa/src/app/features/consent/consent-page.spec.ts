@@ -432,7 +432,7 @@ describe('ConsentPage', () => {
       await permissions('n-hidden', 404);
       await permissions('n-docs', ['token.issue']);
       expect(folders()[0]).toContain('Ya no existe');
-      expect(folders()[1]).toContain('Ya no puedes conceder');
+      expect(folders()[1]).toContain('no tienes permiso para concederla');
       expect(folders()[2]).toContain('Ya no existe');
       const call = await post();
       expect(call.request.body.scopeNodeIds).toEqual(['n-docs']);

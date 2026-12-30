@@ -1,10 +1,21 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { AuthService } from '../../core/auth/auth.service';
 import { BROWSER_LOCATION } from '../../core/browser';
 import { ApiError, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { ConsentApi, ConsentRequest } from '../../shared/api/consent-api';
+import { NodeApi } from '../../shared/api/node-api';
+import {
+  EMPTY_SCOPE,
+  GrantFolder,
+  GrantScope,
+  checkGrantable,
+  scopeOfGrant,
+  sendableFolderIds,
+} from '../../shared/grants/grant-scope';
+import { ScopeEditor } from '../../shared/grants/scope-editor';
 import { AuthLayout } from '../../shared/ui/auth-layout';
 import { FormError } from '../../shared/ui/form-error';
 import { untrustedText } from '../../shared/ui/untrusted-text';
@@ -15,21 +26,28 @@ const SCOPE_TEXTS: ReadonlyMap<string, string> = new Map([
   ['profile', $localize`Ver tu nombre de usuario y tu perfil`],
   ['offline_access', $localize`Seguir conectada cuando no la estés usando`],
   ['dc.api', $localize`Usar Device Cloud en tu nombre, con tus permisos sobre Espacios y carpetas`],
+  ['dc.mcp', $localize`Usar Device Cloud como herramienta de una IA, en las carpetas y con las acciones que elijas`],
 ]);
+
+/** Request whose sign in of the PWA was already tried in this tab: it is not tried again on its own. */
+const SIGN_IN_KEY = 'dc.consent.signin';
+const NAME_GRAPHEMES = 64;
+const DATE = new Intl.DateTimeFormat('es', { dateStyle: 'long' });
 
 const INVALID_REQUEST = $localize`Esta solicitud de acceso no es válida o ha caducado. Vuelve a la aplicación que pedía acceso y empieza de nuevo.`;
 const LOGIN_EXPIRED = $localize`Tu inicio de sesión ha caducado: vuelve a la aplicación que pedía acceso y empieza de nuevo.`;
 const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no válida y no se ha abierto.`;
 
 /**
- * `/consent?requestId=` (issue 0038): a third-party application asks for access. It works with the cookie of the login
- * alone, with or without a Session of the PWA in this tab, and never starts nor refreshes one. The answer of the server
- * is followed by a full navigation, so that `/connect/authorize` redirects to the application.
+ * `/consent?requestId=` (issues 0038 and 0293): a third-party application asks for access and the person chooses the
+ * folders and actions. The request is read and answered with the cookie of the login alone; the folder picker needs a
+ * Session of the PWA of that same person, which is started here if there is none. «Denegar» needs no Session. The answer
+ * of the server is followed by a full navigation, so that `/connect/authorize` redirects to the application.
  */
 @Component({
   selector: 'app-consent-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AuthLayout, FormError],
+  imports: [AuthLayout, FormError, ScopeEditor],
   template: `
     <app-auth-layout>
       <h1 i18n>Autorizar una aplicación</h1>
@@ -38,6 +56,9 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
         <p role="alert" class="dc-field-error mt-4" data-testid="consent-error">{{ fatal }}</p>
       } @else if (view(); as view) {
         <p i18n class="mt-4">Una aplicación quiere acceder a tu cuenta.</p>
+        <p class="mt-2 font-semibold break-all" data-testid="consent-subject">
+          <ng-container i18n>Vas a dar acceso a la cuenta de {{ view.userName }}</ng-container>
+        </p>
         <dl class="mt-3 rounded-md border border-gray-300 p-3 dark:border-gray-600">
           <dt i18n class="dc-hint">Nombre que declara la aplicación</dt>
           <dd class="text-lg font-semibold break-all" dir="auto" data-testid="consent-client-name">
@@ -52,6 +73,9 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
             {{ view.redirectHost }}
           </dd>
         </dl>
+        <p class="dc-hint mt-2 break-all" data-testid="consent-registered-by">
+          <ng-container i18n>Registrado por {{ view.registeredBy }} el {{ view.registeredAt }}</ng-container>
+        </p>
 
         <h2 i18n class="mt-5 text-base" id="consent-scopes-title">Si la autorizas, podrá</h2>
         <ul class="mt-2 list-disc pl-5" aria-labelledby="consent-scopes-title">
@@ -59,9 +83,40 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
             <li class="break-all" data-testid="consent-scope">{{ scope }}</li>
           }
         </ul>
-        <p i18n class="dc-hint mt-3">
-          Aunque la autorices, no podrá compartir, administrar, emitir Tokens ni gestionar usuarios.
+        <p class="mt-3 font-medium" data-testid="consent-notice">
+          <ng-container i18n>Este cliente no podrá compartir, administrar, emitir Tokens, gestionar usuarios ni Jobs sin que lo apruebes aparte en la PWA</ng-container>
         </p>
+
+        @switch (session()) {
+          @case ('other') {
+            <p class="dc-field-error mt-4" role="alert" data-testid="consent-session">
+              <ng-container i18n>Este acceso lo pide la cuenta de {{ view.userName }}, pero en este navegador tienes abierta la Sesión de {{ otherUser() }}. Puedes denegarlo o volver a la aplicación y empezar de nuevo.</ng-container>
+            </p>
+          }
+          @case ('none') {
+            <div class="mt-4 flex flex-col items-start gap-3">
+              <p class="dc-field-error" role="alert" data-testid="consent-session">
+                <ng-container i18n>No se ha podido iniciar tu Sesión en Device Cloud, necesaria para elegir las carpetas. Puedes denegar el acceso o volver a intentarlo.</ng-container>
+              </p>
+              <button i18n type="button" class="dc-button dc-button-secondary" (click)="signIn()">Iniciar la Sesión</button>
+            </div>
+          }
+          @case ('checking') {
+            <p i18n role="status" class="mt-4">Comprobando tu Sesión…</p>
+          }
+        }
+
+        @if (session() !== 'other') {
+          <dc-scope-editor
+            class="mt-5 block"
+            [value]="selection()"
+            (valueChange)="choose($event)"
+            [previous]="previous()"
+            [canPick]="session() === 'ready'"
+            [foldersError]="foldersError()"
+            [actionsError]="actionsError()"
+          />
+        }
 
         <div class="mt-4" [attr.aria-busy]="busy()">
           <app-form-error [message]="error()" />
@@ -81,7 +136,7 @@ const UNSAFE_ADDRESS = $localize`El servidor ha respondido con una dirección no
               type="button"
               class="dc-button dc-button-primary"
               data-testid="consent-approve"
-              [disabled]="busy()"
+              [disabled]="!canApprove()"
               (click)="decide(true)"
             >
               Aprobar
@@ -105,13 +160,20 @@ export class ConsentPage {
   private readonly api = inject(ConsentApi);
   private readonly location = inject(BROWSER_LOCATION);
   private readonly requestId = inject(ActivatedRoute).snapshot.queryParamMap.get('requestId');
+  private readonly auth = inject(AuthService);
+  private readonly nodes = inject(NodeApi);
 
   private readonly request = signal<ConsentRequest | null>(null);
   protected readonly view = computed(() => {
     const request = this.request();
     if (request === null) return null;
+    const by = request.client.registeredBy;
+    const registeredAt = new Date(request.client.registeredAt);
     return {
-      name: untrustedText(request.client.displayName, 80),
+      userName: untrustedText(request.user.userName, NAME_GRAPHEMES),
+      registeredBy: untrustedText(by.displayName || by.userName, NAME_GRAPHEMES),
+      registeredAt: Number.isNaN(registeredAt.getTime()) ? '' : DATE.format(registeredAt),
+      name: untrustedText(request.client.displayName, NAME_GRAPHEMES),
       clientId: request.client.clientId,
       redirectHost: request.client.redirectHost,
       // An unknown scope is shown as it comes: what is being granted is never hidden.
@@ -121,6 +183,32 @@ export class ConsentPage {
   protected readonly fatal = signal<string | null>(null);
   protected readonly error = signal<UserMessage | null>(null);
   protected readonly busy = signal(false);
+
+  protected readonly selection = signal<GrantScope>(EMPTY_SCOPE);
+  protected readonly previous = computed(() => {
+    const grant = this.request()?.existingGrant;
+    return grant ? scopeOfGrant(grant) : null;
+  });
+  protected readonly foldersError = signal<string | null>(null);
+  protected readonly actionsError = signal<string | null>(null);
+
+  /** Whether there is a Session of the PWA; whose it is comes from `AuthService`, which may change under us. */
+  private readonly restored = signal<boolean | null>(null);
+  protected readonly session = computed(() => {
+    const restored = this.restored();
+    if (restored === null) return 'checking';
+    const user = this.auth.user();
+    if (!restored || !user) return 'none';
+    return user.id === this.request()?.user.id ? 'ready' : 'other';
+  });
+  protected readonly otherUser = computed(() => untrustedText(this.auth.user()?.userName ?? '', NAME_GRAPHEMES));
+  protected readonly canApprove = computed(
+    () =>
+      !this.busy() &&
+      this.session() === 'ready' &&
+      sendableFolderIds(this.selection()).length > 0 &&
+      this.selection().actions.length > 0,
+  );
 
   constructor() {
     void this.load();
@@ -133,30 +221,117 @@ export class ConsentPage {
     }
     this.error.set(null);
     try {
-      this.request.set(await firstValueFrom(this.api.get(this.requestId)));
+      const first = this.request() === null;
+      const request = await firstValueFrom(this.api.get(this.requestId));
+      this.request.set(request);
+      // A reload keeps what was chosen.
+      if (!first) return;
+      this.selection.set(request.existingGrant ? scopeOfGrant(request.existingGrant) : EMPTY_SCOPE);
+      void this.openSession();
     } catch (error) {
       this.fail(toApiError(error));
     }
   }
 
+  private async openSession(): Promise<void> {
+    const restored = await this.auth.ensureSession().catch(() => false);
+    if (!restored) {
+      if (sessionStorage.getItem(SIGN_IN_KEY) === this.requestId) this.restored.set(false);
+      else this.signIn();
+      return;
+    }
+    sessionStorage.removeItem(SIGN_IN_KEY);
+    this.restored.set(true);
+    if (this.session() !== 'ready') return;
+    const checked = await checkGrantable(this.nodes, this.selection().folders);
+    const problems = new Map(checked.map((folder) => [folder.id, folder.problem]));
+    this.selection.update((scope) => ({
+      ...scope,
+      folders: scope.folders.map((folder) => this.marked(folder, problems.get(folder.id))),
+    }));
+  }
+
+  /** The normal OIDC flow of the PWA, which comes back here; the login cookie spares the password. */
+  protected signIn(): void {
+    sessionStorage.setItem(SIGN_IN_KEY, this.requestId!);
+    this.auth.rememberReturnUrl(`/consent?requestId=${encodeURIComponent(this.requestId!)}`);
+    this.auth.beginAuthorize();
+  }
+
+  protected choose(scope: GrantScope): void {
+    this.selection.set(scope);
+    this.foldersError.set(null);
+    this.actionsError.set(null);
+  }
+
+  private marked(folder: GrantFolder, problem: GrantFolder['problem']): GrantFolder {
+    return problem ? { ...folder, problem } : folder;
+  }
+
   protected async decide(approve: boolean): Promise<void> {
-    if (this.busy() || !this.requestId) return;
+    if (this.busy() || !this.requestId || (approve && !this.canApprove())) return;
     this.busy.set(true);
     this.error.set(null);
+    this.foldersError.set(null);
+    this.actionsError.set(null);
+    const scope = this.selection();
+    const version = this.request()?.existingGrant?.version;
     try {
-      const { redirectUri } = await firstValueFrom(this.api.decide(this.requestId, approve));
+      const { redirectUri } = await firstValueFrom(
+        this.api.decide(
+          approve
+            ? {
+                requestId: this.requestId,
+                approve,
+                scopeNodeIds: sendableFolderIds(scope),
+                scopeActions: scope.actions,
+                requireOutOfBandApproval: scope.requireApproval,
+                ...(version === undefined ? {} : { ifMatch: version }),
+              }
+            : { requestId: this.requestId, approve, scopeNodeIds: [], scopeActions: [] },
+        ),
+      );
       // Stays busy: the page is being left.
       if (isSameOriginPath(redirectUri)) this.location.assign(redirectUri);
       else this.fatal.set(UNSAFE_ADDRESS);
     } catch (error) {
-      this.fail(toApiError(error));
+      await this.rejected(toApiError(error));
       this.busy.set(false);
+    }
+  }
+
+  private async rejected(error: ApiError): Promise<void> {
+    switch (error.code) {
+      case 'grant_version_mismatch':
+        await this.load();
+        this.error.set(describeError(error));
+        return;
+      case 'grant_scope_required':
+      case 'invalid_scope':
+        this.foldersError.set(describeError(error).text);
+        return;
+      case 'forbidden_scope_action':
+        this.actionsError.set($localize`Una aplicación no puede tener las acciones de compartir, administrar ni emitir Tokens`);
+        return;
+      case 'node_action_denied':
+      case 'node_not_found': {
+        const problem = error.code === 'node_not_found' ? 'gone' : 'denied';
+        if (this.selection().folders.some((folder) => folder.id === error.nodeId)) {
+          this.selection.update((scope) => ({
+            ...scope,
+            folders: scope.folders.map((folder) => (folder.id === error.nodeId ? { ...folder, problem } : folder)),
+          }));
+        } else this.foldersError.set(describeError(error).text);
+        return;
+      }
+      default:
+        this.fail(error);
     }
   }
 
   private fail(error: ApiError): void {
     if (error.status === 401) this.fatal.set(LOGIN_EXPIRED);
-    else if (error.status === 404 || error.code === 'consent_request_invalid')
+    else if (error.code === 'consent_request_invalid' || (error.status === 404 && error.code !== 'node_not_found'))
       this.fatal.set(INVALID_REQUEST);
     else this.error.set(describeError(error));
   }

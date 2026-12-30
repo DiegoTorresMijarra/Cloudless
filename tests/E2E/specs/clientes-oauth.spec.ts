@@ -91,7 +91,7 @@ async function registerClient(page: Page, displayName: string): Promise<string> 
   return (await page.getByTestId('oauth-client-id').innerText()).trim();
 }
 
-// Issue 0038: OAuth client administration and the consent screen.
+// Issues 0038 and 0293: OAuth client administration, the consent screen and the choice of scope.
 test.describe('Clientes OAuth y consentimiento', () => {
   let client: LoopbackClient;
 
@@ -103,7 +103,7 @@ test.describe('Clientes OAuth y consentimiento', () => {
     await client.close();
   });
 
-  test('alta de un cliente y aprobación sin Sesión de la PWA: el cliente recibe el código y lo canjea', async ({ page, browser }) => {
+  test('alta de un cliente y aprobación sin Sesión previa de la PWA: se inicia, se elige una carpeta y el cliente recibe el código y lo canjea', async ({ page, browser }) => {
     const name = `Asistente ${uniqueUserName('claude')}`;
     const clientId = await registerClient(page, name);
     await expect(page.getByTestId('oauth-client-row').filter({ hasText: clientId }).getByTestId('oauth-client-name')).toHaveText(name);
@@ -113,8 +113,6 @@ test.describe('Clientes OAuth y consentimiento', () => {
     const context = await browser.newContext();
     try {
       const guest = await context.newPage();
-      const fromPage: string[] = [];
-      guest.on('request', (request) => fromPage.push(`${request.method()} ${new URL(request.url()).pathname}`));
       const consentRequests: Record<string, string>[] = [];
       guest.on('request', (request) => {
         if (new URL(request.url()).pathname.startsWith('/api/auth/consent')) consentRequests.push(request.headers());
@@ -131,6 +129,15 @@ test.describe('Clientes OAuth y consentimiento', () => {
         'Seguir conectada cuando no la estés usando',
         'Usar Device Cloud en tu nombre, con tus permisos sobre Espacios y carpetas',
       ]);
+      await expect(guest.getByTestId('consent-subject')).toContainText(`Vas a dar acceso a la cuenta de ${user.userName}`);
+      await expect(guest.getByRole('button', { name: 'Aprobar' })).toBeDisabled();
+
+      // The Session of the PWA was started on the way, without asking for the password again.
+      await guest.getByTestId('scope-add-folder').click();
+      await guest.getByTestId('picker-folder').first().click();
+      await guest.getByTestId('picker-confirm').click();
+      await expect(guest.getByTestId('scope-folder')).toHaveCount(1);
+      await guest.getByRole('checkbox', { name: 'Ver y descargar', exact: true }).check();
       await expect(guest.getByRole('button', { name: 'Aprobar' })).not.toBeFocused();
       await expectAccessible(guest, 'consentimiento');
 
@@ -142,8 +149,7 @@ test.describe('Clientes OAuth y consentimiento', () => {
       expect(token.status).toBe(200);
       expect(await token.json()).toEqual(expect.objectContaining({ access_token: expect.any(String) }));
 
-      // The screen works with the cookie of the login alone: it neither starts nor refreshes a Session of the PWA.
-      expect(fromPage).not.toContain('POST /connect/token');
+      // The request is read and answered with the cookie of the login alone.
       expect(consentRequests.length).toBeGreaterThanOrEqual(2);
       for (const headers of consentRequests) expect(headers['authorization']).toBeUndefined();
     } finally {

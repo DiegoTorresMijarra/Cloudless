@@ -108,15 +108,26 @@ public class StorageApprovalOperationsTests
     }
 
     [Fact]
-    public async Task The_fingerprint_changes_when_a_file_is_added_below_or_the_target_is_renamed()
+    public async Task The_fingerprint_holds_identity_and_place_not_how_much_is_below()
     {
         var before = (await Trash().FingerprintAsync(OfNode(_folder), default)).GetRawText();
         Add(_folder, "new.txt", NodeKind.File);
         var more = (await Trash().FingerprintAsync(OfNode(_folder), default)).GetRawText();
         _folder.Rename(NodeName.Create("Other"), Now);
 
-        Assert.NotEqual(before, more);
+        Assert.Equal(before, more);
         Assert.NotEqual(more, (await Trash().FingerprintAsync(OfNode(_folder), default)).GetRawText());
+    }
+
+    [Theory]
+    [InlineData(NodeKind.File)]
+    [InlineData(NodeKind.Folder)]
+    public async Task Something_new_below_the_target_changes_the_view_hash(NodeKind kind)
+    {
+        var before = (await Trash().DescribeAsync(_lucia, OfNode(_folder), default)).ViewHash;
+        Add(_folder, "new", kind);
+
+        Assert.NotEqual(before, (await Trash().DescribeAsync(_lucia, OfNode(_folder), default)).ViewHash);
     }
 
     [Fact]

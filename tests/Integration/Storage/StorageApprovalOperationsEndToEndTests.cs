@@ -61,6 +61,49 @@ public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixtu
     }
 
     [Fact]
+    public async Task A_file_added_below_asks_to_look_again_and_then_the_folder_is_trashed()
+    {
+        await using var w = await WorldAsync("Informes");
+        var request = await RequestTrashAsync(w);
+        var seen = await DetailAsync(w, request.Id);
+        await AddFileAsync(w);
+
+        var stale = await ApproveAsync(w, request.Id, seen);
+
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Contains("approval_stale", await stale.Content.ReadAsStringAsync());
+        var again = await DetailAsync(w, request.Id);
+        Assert.Equal(1, again.GetProperty("view").GetProperty("targets")[0].GetProperty("fileCount").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, (await ApproveAsync(w, request.Id, again)).StatusCode);
+        var done = await DetailAsync(w, request.Id);
+        Assert.True(done.GetProperty("status").GetString() == "succeeded", done.GetRawText());
+        Assert.Equal("trashed", await StateAsync(w));
+    }
+
+    [Fact]
+    public async Task A_request_stored_with_the_old_fingerprint_fails_with_target_changed()
+    {
+        var database = $"mcpops_{Guid.NewGuid():N}";
+        await using var w = await WorldAsync("Informes", database);
+        var request = await RequestTrashAsync(w);
+        await using (var db = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor(database)))
+        {
+            await db.OpenAsync();
+            await using var update = new Npgsql.NpgsqlCommand(
+                """UPDATE approvals.approval_requests SET "TargetsJson" = jsonb_set("TargetsJson", '{0,activeFiles}', '0') WHERE "Id" = $1""", db);
+            update.Parameters.AddWithValue(request.Id);
+            Assert.Equal(1, await update.ExecuteNonQueryAsync());
+        }
+
+        var response = await ApproveAsync(w, request.Id, await DetailAsync(w, request.Id));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await DetailAsync(w, request.Id);
+        Assert.Contains("approval_target_changed", stored.GetRawText());
+        Assert.Equal("active", await StateAsync(w));
+    }
+
+    [Fact]
     public async Task Approving_writes_the_file_as_the_approver_and_the_audit_carries_the_approval()
     {
         await using var w = await WorldAsync("Notas");
@@ -104,9 +147,9 @@ public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixtu
         public ValueTask DisposeAsync() => Host.DisposeAsync();
     }
 
-    private async Task<World> WorldAsync(string folderName)
+    private async Task<World> WorldAsync(string folderName, string? named = null)
     {
-        var database = $"mcpops_{Guid.NewGuid():N}";
+        var database = named ?? $"mcpops_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
         {
             await admin.OpenAsync();
@@ -124,6 +167,15 @@ public sealed class StorageApprovalOperationsEndToEndTests(IdentityDatabaseFixtu
         var folder = await SendAsync(host, HttpMethod.Post, $"/api/nodes/{root}/folders", new { name = folderName }, bearer);
         Assert.Equal(HttpStatusCode.Created, folder.StatusCode);
         return new World(host, bearer, (await JsonAsync(folder)).GetProperty("id").GetGuid(), root, lucia.Value);
+    }
+
+    private static async Task AddFileAsync(World w)
+    {
+        await using var scope = w.Host.Factory.Services.CreateAsyncScope();
+        var ai = await AiAsync(w, ["read", "write"]);
+        await scope.ServiceProvider.GetRequiredService<WriteInlineFile>().WriteAsync(ai,
+            new InlineWriteRequest(w.Folder, "nuevo.txt", DeviceCloud.Storage.Contracts.NamePolicy.FailIfExists),
+            "hola"u8.ToArray(), confirm: false, null, CancellationToken.None);
     }
 
     private static async Task<ApprovalSummary> RequestTrashAsync(World w)

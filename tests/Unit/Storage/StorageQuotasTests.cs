@@ -51,7 +51,7 @@ public class StorageQuotasTests
     private readonly FakeTimeProvider _time = new(Now);
     private readonly FakeAdministrationScope Scope = new();
 
-    private StorageQuotas Sut(IStorageUnitOfWork? uow = null) => new(_queries, _quotas, _counters, _spaces, uow ?? new FakeUnitOfWork(), _identity, new StorageAdministrationGate(Scope), _audit, _time);
+    private StorageQuotas Sut(IStorageUnitOfWork? uow = null) => new(_queries, _quotas, _counters, _spaces, uow ?? new FakeUnitOfWork(), _identity, new StorageAdministrationGate(Scope), _audit, _time, null!);
 
     private static CurrentPrincipal Pwa(IdentityUserSummary user) =>
         new(PrincipalType.User, user.Id, user.Id, user.Role, null, Guid.NewGuid(), SessionKind.Pwa);

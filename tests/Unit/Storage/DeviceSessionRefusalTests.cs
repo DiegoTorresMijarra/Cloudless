@@ -58,7 +58,7 @@ public sealed class DeviceSessionRefusalTests
         ["versioning.get"] = (d, p) => Policies(d).GetOverrideAsync(p, Guid.NewGuid(), null, Ct),
         ["versioning.set"] = (d, p) => Policies(d).SetOverrideAsync(p, Guid.NewGuid(), new SetVersioningCommand(true, null, null), null, Ct),
         ["versioning.remove"] = (d, p) => Policies(d).RemoveOverrideAsync(p, Guid.NewGuid(), true, null, Ct),
-        ["quota.mine"] = (d, p) => new StorageQuotas(null!, null!, null!, null!, null!, null!, null!, d.Audit, TimeProvider.System).GetMyStorageAsync(p, Ct),
+        ["quota.mine"] = (d, p) => new StorageQuotas(null!, null!, null!, null!, null!, null!, null!, d.Audit, TimeProvider.System, null!).GetMyStorageAsync(p, Ct),
     };
 
     private static NodeUseCases Nodes(Deps d) => new(null!, null!, null!, null!, null!, null!, d.Guard, null!, null!, d.Audit, null!, TimeProvider.System);

@@ -1,3 +1,4 @@
+using DeviceCloud.Authorization.Contracts;
 using System.Globalization;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
@@ -44,7 +45,8 @@ public sealed class StorageQuotas(
     IIdentityQueries identity,
     StorageAdministrationGate gate,
     IAuditLog audit,
-    TimeProvider time)
+    TimeProvider time,
+    IAuthorizationService authorization)
 {
     public const string UserNotFound = "user_not_found";
 
@@ -53,6 +55,7 @@ public sealed class StorageQuotas(
     {
         if (await DeviceSessionRefusal.CheckAsync(audit, time, principal, null, ct) is { } refused)
             throw new Nodes.NodeException(refused);
+        _ = authorization;
         return UserStorageView.From(await queries.GetUserStorageSummaryAsync(principal.UserId, ct));
     }
 

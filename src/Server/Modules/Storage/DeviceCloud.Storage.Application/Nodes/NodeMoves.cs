@@ -53,11 +53,14 @@ public sealed class NodeMoves(
     public Task UpdateAsync(CurrentPrincipal principal, Guid nodeId, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: false, null, sourceAddress, ct);
+            await UpdateCoreAsync(principal, new NodeId(nodeId), command, byAi: false, null, sourceAddress, ct);
             return 0;
         });
 
-    /// <summary><see cref="UpdateAsync"/> for who may not leave the Space (<c>storage.move_node</c>): decided again under the locks.</summary>
+    /// <summary>
+    /// <see cref="UpdateAsync"/> for <c>storage.move_node</c>, whose requester is always an AI, also when a person approves it: it neither leaves
+    /// the Space nor touches the copy of a Device (Q159). Decided again under the locks.
+    /// </summary>
     public Task MoveWithinSpaceAsync(CurrentPrincipal principal, Guid nodeId, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct) =>
         MoveWithinSpaceAsync(principal, nodeId, command, null, sourceAddress, ct);
 
@@ -68,7 +71,7 @@ public sealed class NodeMoves(
         string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: true, checkPurged, sourceAddress, ct);
+            await UpdateCoreAsync(principal, new NodeId(nodeId), command, byAi: true, checkPurged, sourceAddress, ct);
             return 0;
         });
 
@@ -92,6 +95,8 @@ public sealed class NodeMoves(
             {
                 var target = await nodes.GetAsync(new NodeId(wanted), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
                 await RequireVisibleAsync(principal, NodeActions.Write, wanted, sourceAddress, ct);
+                await RefuseDeviceRootAsync(id, ct);
+                await RefuseDeviceRootAsync(target.Id, ct);
                 if (target.SpaceId != node.SpaceId)
                     throw new NodeException(NodeErrorCodes.CrossSpaceMoveNotAllowed);
                 var ancestors = (await nodes.GetAncestorsAsync(target.Id, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
@@ -105,10 +110,18 @@ public sealed class NodeMoves(
             }
             else
             {
+                await RefuseDeviceRootAsync(id, ct);
                 TreePolicy.ValidateRename(node);
             }
             return new MovePreview(node, destination, newName?.Value ?? node.Name.Value, affected);
         });
+
+    /// <summary>A DeviceRoot and what it contains are read-only for an AI (mcp.md 4).</summary>
+    private async Task RefuseDeviceRootAsync(NodeId id, CancellationToken ct)
+    {
+        if ((await nodes.GetAncestorsAsync(id, ct)).Any(a => a.Node.Kind == NodeKind.DeviceRoot))
+            throw new NodeException(NodeErrorCodes.DeviceRootReadOnlyForAi);
+    }
 
     /// <summary>A denial on a Node the principal cannot read says the Node does not exist.</summary>
     private async Task RequireVisibleAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
@@ -131,7 +144,7 @@ public sealed class NodeMoves(
         return PolicyChange.IsStricter(previous, next) ? await versions.CountRetentionCandidatesAsync(node.Id, next, time.GetUtcNow(), ct) : 0;
     }
 
-    private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, bool sameSpaceOnly, Action<int>? checkPurged,
+    private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, bool byAi, Action<int>? checkPurged,
         string? sourceAddress, CancellationToken ct)
     {
         await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
@@ -150,7 +163,7 @@ public sealed class NodeMoves(
             {
                 target = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
                 // Nothing about the destination is said until everything is authorized: rules, state, size and quota come under the locks.
-                if (target.SpaceId != node.SpaceId && !sameSpaceOnly)
+                if (target.SpaceId != node.SpaceId && !byAi)
                 {
                     var delete = await guard.RequireAsync(principal, NodeActions.Delete, id.Value, sourceAddress, ct);
                     if (!delete.IsAllowed)
@@ -158,7 +171,7 @@ public sealed class NodeMoves(
                     (deleteAllowed, deleteBasis) = (true, delete.Basis);
                 }
                 await RequireAsync(principal, NodeActions.Write, parentId, sourceAddress, ct);
-                if (sameSpaceOnly && target.SpaceId != node.SpaceId)
+                if (byAi && target.SpaceId != node.SpaceId)
                     throw new NodeException(NodeErrorCodes.CrossSpaceMoveNotAllowed);
             }
 
@@ -169,7 +182,7 @@ public sealed class NodeMoves(
                 if (target is not null && target.SpaceId != node.SpaceId)
                     await RejectBeforeLockingAsync(node, target, authorized, ct);
                 result = await unitOfWork.ExecuteAsync(
-                    token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, sameSpaceOnly, checkPurged, authorized, token), ct);
+                    token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, byAi, checkPurged, authorized, token), ct);
             }
             catch (StorageDomainException e) when (e.Code == StorageErrorCodes.MoveRequiresSuperadmin)
             {
@@ -271,7 +284,7 @@ public sealed class NodeMoves(
     /// under it and no destination was authorized (it was under it when it was read), the request has to be decided again.
     /// Nothing to change is a null outcome.
     /// </summary>
-    private Task<Applied> ApplyAsync(NodeId id, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, bool sameSpaceOnly,
+    private Task<Applied> ApplyAsync(NodeId id, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, bool byAi,
         Action<int>? checkPurged, Authorized authorized, CancellationToken ct)
     {
         Node? locked = null;
@@ -284,15 +297,17 @@ public sealed class NodeMoves(
                 else
                     await nodes.LockSubtreeForUpdateAsync(id, token);
             },
-            token => ApplyLockedAsync(id, locked, newName, targetId, wanted, confirm, sameSpaceOnly, checkPurged, authorized, token), ct);
+            token => ApplyLockedAsync(id, locked, newName, targetId, wanted, confirm, byAi, checkPurged, authorized, token), ct);
     }
 
     private async Task<Applied> ApplyLockedAsync(NodeId id, Node? locked, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm,
-        bool sameSpaceOnly, Action<int>? checkPurged, Authorized authorized, CancellationToken ct)
+        bool byAi, Action<int>? checkPurged, Authorized authorized, CancellationToken ct)
     {
         var node = (targetId is null ? locked : await nodes.GetAsync(id, ct)) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         if (targetId is null && wanted is { } w && node.ParentId != w)
             return new Applied(null, Restart: true);
+        if (byAi)
+            await RefuseDeviceRootAsync(id, ct);
 
         var now = time.GetUtcNow();
         var oldParent = node.ParentId ?? id;
@@ -303,10 +318,12 @@ public sealed class NodeMoves(
         if (targetId is { } destination && destination != node.ParentId)
         {
             var target = await nodes.LockParentForInsertAsync(destination, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            if (byAi)
+                await RefuseDeviceRootAsync(target.Id, ct);
             // Both Spaces were revalidated under their locks: the destination may be in another one than when it was authorized.
             var sourceSpace = node.SpaceId;
             var crosses = target.SpaceId != sourceSpace;
-            if (crosses && sameSpaceOnly)
+            if (crosses && byAi)
                 throw new NodeException(NodeErrorCodes.CrossSpaceMoveNotAllowed);
             if (crosses && !authorized.Delete)
                 return new Applied(null, Restart: true);

@@ -90,7 +90,7 @@ public sealed class WriteInlineFile(StorageIngestion ingestion)
         }
     }
 
-    private static bool IsAi(CurrentPrincipal principal) =>
+    internal static bool IsAi(CurrentPrincipal principal) =>
         principal.Type == DeviceCloud.Identity.Contracts.PrincipalType.Token || principal.SessionKind == SessionKind.OAuthClient;
 
     private static InlineWriteResult.ConfirmationRequired Ask(string fileName, int lost) => new(

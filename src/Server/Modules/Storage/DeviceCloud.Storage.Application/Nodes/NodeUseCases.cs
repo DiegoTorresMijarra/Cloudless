@@ -132,7 +132,11 @@ public sealed class NodeUseCases(
         var node = await unitOfWork.ExecuteAsync(async token =>
         {
             var parent = await nodes.LockParentForInsertAsync(parentId, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-            var ancestors = (await nodes.GetAncestorsAsync(parentId, token)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
+            var chain = await nodes.GetAncestorsAsync(parentId, token);
+            // Q159: the copy of a Device is read-only for an AI (mcp.md 4), decided here under the lock of the parent.
+            if (WriteInlineFile.IsAi(principal) && chain.Any(a => a.Node.Kind == NodeKind.DeviceRoot))
+                throw new NodeException(NodeErrorCodes.DeviceRootReadOnlyForAi);
+            var ancestors = chain.Where(a => a.Depth > 0).Select(a => a.Node).ToList();
             var child = Node.CreateChild(NodeId.New(), NodeKind.Folder, name, parent, ancestors, settings.Current.MaxNodeDepth, null, time.GetUtcNow());
             await nodes.AddAsync(child, token);
             return child;

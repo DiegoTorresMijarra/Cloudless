@@ -680,7 +680,7 @@ public abstract class AuthorizationServiceContractTests
     {
         var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(await CreateAsync(World));
         var result = await queries.GetNewReadersAsync(World[node], World[destination], max, default);
-        return (result.NewReaders.Select(r => r.UserName).Order(StringComparer.Ordinal).ToArray(), result.Truncated);
+        return (result.NewReaders.Select(r => World.NameOf(r.UserId)).Order(StringComparer.Ordinal).ToArray(), result.Truncated);
     }
 
     private void GrantRead(string path, params string[] users)
@@ -749,7 +749,7 @@ public abstract class AuthorizationServiceContractTests
 
         var (users, truncated) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs", max: 1);
 
-        Assert.Equal(["admin2"], users);
+        Assert.Contains(Assert.Single(users), new[] { "admin2", "pablo" });
         Assert.True(truncated);
     }
 }

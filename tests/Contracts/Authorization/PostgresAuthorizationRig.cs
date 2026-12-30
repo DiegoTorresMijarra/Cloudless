@@ -74,8 +74,13 @@ internal static class PostgresWorldSeeder
                 DeviceCloud.Identity.Contracts.GlobalRole.Admin => IdentityDomain.GlobalRole.Admin,
                 _ => IdentityDomain.GlobalRole.User,
             };
-            await users.AddAsync(IdentityDomain.User.Create(new IdentityDomain.UserId(id), IdentityDomain.UserName.Create("u" + id.ToString("N")[..24]),
-                world.NameOf(id), domainRole, null, now), ct);
+            var user = IdentityDomain.User.Create(new IdentityDomain.UserId(id), IdentityDomain.UserName.Create("u" + id.ToString("N")[..24]),
+                world.NameOf(id), domainRole, null, now);
+            if (world.InactiveUsers.Contains(id))
+                user.Deactivate(user.Id, now);
+            else
+                user.Activate(now);
+            await users.AddAsync(user, ct);
         }
 
         var spaces = sp.GetRequiredService<ISpaceRepository>();

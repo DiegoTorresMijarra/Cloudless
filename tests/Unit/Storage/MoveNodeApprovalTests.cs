@@ -192,6 +192,8 @@ public class MoveNodeApprovalTests
         Assert.Equal("invalid_request", Code(await Sut().PrepareAsync(_lucia, Json(new { nodeId = _source.Id.Value, newParentId = _shared.Id.Value, confirm = true }), default)));
         Assert.Equal("cross_space_move_not_allowed", Code(await Sut().PrepareAsync(_lucia, Move(other), default)));
         _authorization.Denied.Add(("write", _shared.Id.Value));
+        Assert.Equal("node_action_denied", Code(await Sut().PrepareAsync(_lucia, Move(), default)));
+        _authorization.Denied.Add(("read", _shared.Id.Value));
         Assert.Equal("node_not_found", Code(await Sut().PrepareAsync(_lucia, Move(), default)));
         Assert.Equal("cross_space_move_not_allowed", Assert.IsType<ApprovalExecution.Failed>(await Sut().ExecuteAsync(_lucia, Move(other), default)).Code);
         _authorization.Denied.Clear();

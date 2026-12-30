@@ -907,14 +907,14 @@ Decisión del usuario U5 (2026-11-11, revisión del PR #18): `move_node` desde u
 ```csharp
 // Usuarios que tendrían read sobre el Nodo en destParentId y no lo tienen hoy en su sitio. Sin efectos.
 Task<NewReadersResult> GetNewReadersAsync(Guid nodeId, Guid destParentId, int maxCandidates, CancellationToken ct);
-// NewReadersResult(IReadOnlyList<PrincipalRef> NewReaders, bool Truncated)   // Truncated → tratar como «hay lectores nuevos»
+// NewReadersResult(IReadOnlyList<NewReader> NewReaders, bool Truncated)   NewReader(Guid UserId, string UserName, string DisplayName)   // Truncated → tratar como «hay lectores nuevos»
 ```
 
 - **Candidatos**: usuarios con una ACE propia, o miembros de un grupo con una ACE, que incluya `read` en `allow` en algún Nodo de la cadena de herencia de `destParentId` (hasta la raíz o el primer corte de herencia, incluido), activos. Se excluyen el propietario del Espacio, los admins asignados y los superadmins: el movimiento es dentro del mismo Espacio (Q110), así que su acceso no cambia **(decisión local)**.
 - **Decisión exacta por candidato**: `read` efectivo como ese usuario en Sesión `Pwa` (el algoritmo de §5.1, con los `deny` y los cortes) sobre `destParentId` y sobre el Nodo en su posición actual. Es lector nuevo si lo tiene en el destino y no en el origen. Un usuario que en el origen solo lee por una ACE propia del Nodo movido (que viaja con él) no cuenta como nuevo.
 - **Acotado**: como mucho `maxCandidates` (`Mcp:SharingDelta:MaxPrincipals`, 200); si hay más, `Truncated = true`. Una sola consulta de ACEs de la cadena (`GetSliceAsync`) y la evaluación en lote de 0094 con la caché por petición.
 - **Conservador**: ante cualquier duda (truncado, tiempo límite, `AuthorizationBusyException`), el llamante pide confirmación.
-- Lo implementa 0302.
+- Implementado en 0302. Una consulta de las ACE de las dos cadenas (`INodeAclRepository.GetPathAcesAsync`), sin consulta por candidato. «En el destino» es la unión de leer `destParentId` y leer el Nodo ya colocado en él (conservador). Las ACE propias de lo que hay dentro de una carpeta movida no se recorren.
 
 ## 17. Ampliaciones de E10
 

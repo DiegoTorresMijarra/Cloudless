@@ -13,6 +13,9 @@ namespace DeviceCloud.Storage.Application.Nodes;
 /// <summary>Body of <c>PATCH /api/nodes/{id}</c>: a new name, a new parent, or both. <see cref="Confirm"/> accepts a stricter versioning policy at the destination.</summary>
 public sealed record UpdateNodeCommand(string? Name, Guid? ParentId, bool Confirm = false);
 
+/// <summary>A move decided without doing it: what would change, and how many Versions a stricter policy of the destination would purge.</summary>
+public sealed record MovePreview(Node Node, NodeId ParentId, string Name, int AffectedVersions);
+
 /// <summary>
 /// Rename and move a Node, also to another Space (issues 0053 and 0143, storage.md 2.2, 5.2, 6.4, 12.1). Only the Node rows, <c>NodeClosure</c>
 /// and the usage of the Spaces change: Versions and Blobs are never touched. Authorization: <c>move</c> on the Node, <c>delete</c> too if it
@@ -50,11 +53,79 @@ public sealed class NodeMoves(
     public Task UpdateAsync(CurrentPrincipal principal, Guid nodeId, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sourceAddress, ct);
+            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: false, sourceAddress, ct);
             return 0;
         });
 
-    private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct)
+    /// <summary><see cref="UpdateAsync"/> for who may not leave the Space (<c>storage.move_node</c>): decided again under the locks.</summary>
+    public Task MoveWithinSpaceAsync(CurrentPrincipal principal, Guid nodeId, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct) =>
+        NodeUseCases.TranslateAsync(async () =>
+        {
+            await UpdateCoreAsync(principal, new NodeId(nodeId), command, sameSpaceOnly: true, sourceAddress, ct);
+            return 0;
+        });
+
+    /// <summary>
+    /// The authorization and rules of <see cref="MoveWithinSpaceAsync"/> without locks or changes, plus the Versions that would need
+    /// confirmation. The answer may be stale: the execution decides again.
+    /// </summary>
+    public Task<MovePreview> PreviewMoveAsync(CurrentPrincipal principal, Guid nodeId, Guid? parentId, string? name, string? sourceAddress,
+        CancellationToken ct) =>
+        NodeUseCases.TranslateAsync(async () =>
+        {
+            var id = new NodeId(nodeId);
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
+            var newName = name is null ? (NodeName?)null : NodeName.Create(name);
+            var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            await RequireVisibleAsync(principal, NodeActions.Move, nodeId, sourceAddress, ct);
+            var renames = newName is { } n && n.Value != node.Name.Value;
+            var destination = node.ParentId ?? id;
+            var affected = 0;
+            if (parentId is { } wanted && wanted != node.ParentId?.Value)
+            {
+                var target = await nodes.GetAsync(new NodeId(wanted), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+                await RequireVisibleAsync(principal, NodeActions.Write, wanted, sourceAddress, ct);
+                if (target.SpaceId != node.SpaceId)
+                    throw new NodeException(NodeErrorCodes.CrossSpaceMoveNotAllowed);
+                var ancestors = (await nodes.GetAncestorsAsync(target.Id, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
+                var stats = await nodes.GetSubtreeStatsAsync(id, ct);
+                TreePolicy.ValidateMove(node, target, ancestors, settings.Current.MaxNodeDepth, stats.Height, stats.HasDeviceRoot, null);
+                if (renames)
+                    TreePolicy.ValidateRename(node);
+                destination = target.Id;
+                affected = await CountPurgedByMoveAsync(node, await RequiredSpaceAsync(node.SpaceId, ct), node.ParentId ?? id, target.Id,
+                    await RequiredSpaceAsync(target.SpaceId, ct), ct);
+            }
+            else
+            {
+                TreePolicy.ValidateRename(node);
+            }
+            return new MovePreview(node, destination, newName?.Value ?? node.Name.Value, affected);
+        });
+
+    /// <summary>A denial on a Node the principal cannot read says the Node does not exist.</summary>
+    private async Task RequireVisibleAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
+    {
+        var access = await guard.RequireAsync(principal, action, nodeId, sourceAddress, ct);
+        if (!access.IsAllowed)
+            throw new NodeException(await guard.CanReadAsync(principal, nodeId, ct) ? access.ErrorCode! : NodeErrorCodes.NodeNotFound);
+    }
+
+    private async Task<Space> RequiredSpaceAsync(SpaceId id, CancellationToken ct) =>
+        await spaces.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+
+    /// <summary>A moved Node with its own policy keeps it: nothing it contains inherits the destination's.</summary>
+    private async Task<int> CountPurgedByMoveAsync(Node node, Space source, NodeId oldParent, NodeId target, Space destination, CancellationToken ct)
+    {
+        if (await overrides.GetAsync(node.Id, ct) is not null)
+            return 0;
+        var previous = await overrides.FindNearestAsync(oldParent, ct) ?? source.Versioning;
+        var next = await overrides.FindNearestAsync(target, ct) ?? destination.Versioning;
+        return PolicyChange.IsStricter(previous, next) ? await versions.CountRetentionCandidatesAsync(node.Id, next, time.GetUtcNow(), ct) : 0;
+    }
+
+    private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, bool sameSpaceOnly, string? sourceAddress,
+        CancellationToken ct)
     {
         await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var name = command.Name is null ? (NodeName?)null : NodeName.Create(command.Name);
@@ -72,7 +143,7 @@ public sealed class NodeMoves(
             {
                 target = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
                 // Nothing about the destination is said until everything is authorized: rules, state, size and quota come under the locks.
-                if (target.SpaceId != node.SpaceId)
+                if (target.SpaceId != node.SpaceId && !sameSpaceOnly)
                 {
                     var delete = await guard.RequireAsync(principal, NodeActions.Delete, id.Value, sourceAddress, ct);
                     if (!delete.IsAllowed)
@@ -80,6 +151,8 @@ public sealed class NodeMoves(
                     (deleteAllowed, deleteBasis) = (true, delete.Basis);
                 }
                 await RequireAsync(principal, NodeActions.Write, parentId, sourceAddress, ct);
+                if (sameSpaceOnly && target.SpaceId != node.SpaceId)
+                    throw new NodeException(NodeErrorCodes.CrossSpaceMoveNotAllowed);
             }
 
             var authorized = new Authorized(deleteAllowed, move.Basis == DecisionBasis.AdminAssignment || deleteBasis == DecisionBasis.AdminAssignment);
@@ -89,7 +162,7 @@ public sealed class NodeMoves(
                 if (target is not null && target.SpaceId != node.SpaceId)
                     await RejectBeforeLockingAsync(node, target, authorized, ct);
                 result = await unitOfWork.ExecuteAsync(
-                    token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, authorized, token), ct);
+                    token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, sameSpaceOnly, authorized, token), ct);
             }
             catch (StorageDomainException e) when (e.Code == StorageErrorCodes.MoveRequiresSuperadmin)
             {
@@ -191,8 +264,8 @@ public sealed class NodeMoves(
     /// under it and no destination was authorized (it was under it when it was read), the request has to be decided again.
     /// Nothing to change is a null outcome.
     /// </summary>
-    private Task<Applied> ApplyAsync(NodeId id, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, Authorized authorized,
-        CancellationToken ct)
+    private Task<Applied> ApplyAsync(NodeId id, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, bool sameSpaceOnly,
+        Authorized authorized, CancellationToken ct)
     {
         Node? locked = null;
         return TreeLockRevalidation.ExecuteAsync(nodes, unitOfWork, settings.Current.TreeLockRevalidationAttempts,
@@ -204,11 +277,11 @@ public sealed class NodeMoves(
                 else
                     await nodes.LockSubtreeForUpdateAsync(id, token);
             },
-            token => ApplyLockedAsync(id, locked, newName, targetId, wanted, confirm, authorized, token), ct);
+            token => ApplyLockedAsync(id, locked, newName, targetId, wanted, confirm, sameSpaceOnly, authorized, token), ct);
     }
 
-    private async Task<Applied> ApplyLockedAsync(NodeId id, Node? locked, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, Authorized authorized,
-        CancellationToken ct)
+    private async Task<Applied> ApplyLockedAsync(NodeId id, Node? locked, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm,
+        bool sameSpaceOnly, Authorized authorized, CancellationToken ct)
     {
         var node = (targetId is null ? locked : await nodes.GetAsync(id, ct)) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         if (targetId is null && wanted is { } w && node.ParentId != w)
@@ -226,6 +299,8 @@ public sealed class NodeMoves(
             // Both Spaces were revalidated under their locks: the destination may be in another one than when it was authorized.
             var sourceSpace = node.SpaceId;
             var crosses = target.SpaceId != sourceSpace;
+            if (crosses && sameSpaceOnly)
+                throw new NodeException(NodeErrorCodes.CrossSpaceMoveNotAllowed);
             if (crosses && !authorized.Delete)
                 return new Applied(null, Restart: true);
             var ancestors = (await nodes.GetAncestorsAsync(target.Id, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
@@ -279,15 +354,7 @@ public sealed class NodeMoves(
         var source = await spaces.GetAsync(sourceSpace, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var destination = await spaces.GetAsync(target.SpaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var trashed = transfer is null ? 0 : TreePolicy.TrashedExpiringEarlier(source.TrashDays, destination.TrashDays, transfer.TrashedNodes);
-        var affected = 0;
-        // A moved Node with its own policy keeps it: nothing it contains inherits the destination's.
-        if (await overrides.GetAsync(node.Id, ct) is null)
-        {
-            var previous = await overrides.FindNearestAsync(oldParent, ct) ?? source.Versioning;
-            var next = await overrides.FindNearestAsync(target.Id, ct) ?? destination.Versioning;
-            if (PolicyChange.IsStricter(previous, next))
-                affected = await versions.CountRetentionCandidatesAsync(node.Id, next, time.GetUtcNow(), ct);
-        }
+        var affected = await CountPurgedByMoveAsync(node, source, oldParent, target.Id, destination, ct);
         if (affected == 0 && trashed == 0)
             return;
         var extensions = new Dictionary<string, object?> { ["affectedVersions"] = affected };

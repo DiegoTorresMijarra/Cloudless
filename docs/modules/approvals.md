@@ -336,7 +336,7 @@ Cómo quedó (issue 0283, parte de Approvals):
 - El canje comprueba, en este orden, firma, caducidad, credencial, tool y parámetros; solo si todo coincide consume el nonce, que se guarda 1 minuto más que la vida del token.
 - `Mcp:Confirmation:Lifetime` la enlaza el Host con `ConfirmationOptions` de Approvals (de 1 a 30 minutos, validado al arrancar); Approvals no referencia el adaptador MCP.
 - `IssueConfirmationAsync` lanza `InvalidOperationException` si quien la pide no es una credencial IA.
-- **Pendiente** (al integrar el adaptador MCP, issues 0265 y 0268): el ayudante `McpConfirmation` y la auditoría `mcp.confirmation.rejected`.
+- El adaptador MCP lo usa con el ayudante `McpConfirmation`, que audita `mcp.confirmation.rejected` ([mcp.md §5.2](mcp.md#52-capa-1-mrtr)).
 
 ## 7. Concurrencia y cambios entre la solicitud y la aprobación
 

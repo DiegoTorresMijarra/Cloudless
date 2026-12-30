@@ -26,15 +26,28 @@ public sealed class QueryTests
     private static CurrentPrincipal Pwa(Guid user, GlobalRole role = GlobalRole.User) =>
         new(PrincipalType.User, user, user, role, null, Guid.NewGuid(), SessionKind.Pwa);
 
-    private ApprovalRequest Add(Guid? owner = null, TimeSpan? age = null, string label = "Asistente")
+    private ApprovalRequest Add(Guid? owner = null, TimeSpan? age = null, string label = "Asistente",
+        string aiText = """[{"label":"Motivo","value":"urgente"}]""")
     {
         var request = ApprovalRequest.Create(new NewApprovalRequest(owner ?? Ana, RequesterKind.Token, Guid.NewGuid(), label,
             "test.noop", ApprovalFixtures.Json("""{"a":1}"""), ApprovalFixtures.Json($$"""[{"id":"{{NoopOperation.Node}}","version":1}]"""),
             [NoopOperation.Node], "Operación de prueba")
-        { AiText = ApprovalFixtures.Json("""[{"label":"Motivo","value":"urgente"}]""") }, TimeSpan.FromHours(1),
+        { AiText = ApprovalFixtures.Json(aiText) }, TimeSpan.FromHours(1),
             Now - (age ?? TimeSpan.Zero));
         _repository.Items.Add(request);
         return request;
+    }
+
+    [Fact]
+    public async Task A_request_stored_with_the_old_object_shape_of_aiText_is_read_as_labelled_entries()
+    {
+        var request = Add(aiText: """{"jobName":"Fotos\u202E","sourceNames":["a","b"],"other":null}""");
+
+        var detail = (await Get(Pwa(Ana), request.Id)).Value!;
+
+        Assert.Equal(JsonValueKind.Array, detail.AiText!.Value.ValueKind);
+        Assert.Equal(["Fotos", "a", "b"], detail.AiText!.Value.EnumerateArray().Select(e => e.GetProperty("value").GetString()!));
+        Assert.All(detail.AiText!.Value.EnumerateArray(), e => Assert.Equal("Texto de la IA", e.GetProperty("label").GetString()));
     }
 
     private Task<ApprovalQueryResult<ApprovalList>> List(CurrentPrincipal who, string? status = null, string? scope = null,

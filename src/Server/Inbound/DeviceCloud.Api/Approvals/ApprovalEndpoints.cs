@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DeviceCloud.Api.Security;
+using DeviceCloud.Approvals.Application;
 using DeviceCloud.Approvals.Application.Requests;
-using DeviceCloud.Approvals.Domain;
 using DeviceCloud.Identity.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -59,7 +59,7 @@ public static class ApprovalEndpoints
                 // What the execution shows once must not stay in any cache.
                 http.Response.Headers.CacheControl = "no-store";
                 var outcome = result.Outcome!;
-                return Results.Ok(new ApproveResponse(outcome.Status.ToString().ToLowerInvariant(), outcome.Result, outcome.FailureCode,
+                return Results.Ok(new ApproveResponse(outcome.StatusName, outcome.Result, outcome.FailureCode,
                     outcome.ShownOnce));
             })
             .RequireInteractiveSession("approvals.approve");
@@ -95,12 +95,12 @@ public static class ApprovalEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        ApprovalErrorCodes.NotFound => StatusCodes.Status404NotFound,
-        ApprovalErrorCodes.OwnerOnly or ApprovalErrorCodes.SuperadminRequired or ApprovalErrorCodes.InteractiveSessionRequired => StatusCodes.Status403Forbidden,
-        ApprovalErrorCodes.ParamsMismatch or ApprovalErrorCodes.Stale or ApprovalErrorCodes.NotPending or ApprovalErrorCodes.Expired
+        ApprovalsErrorCodes.NotFound => StatusCodes.Status404NotFound,
+        ApprovalsErrorCodes.OwnerOnly or ApprovalsErrorCodes.SuperadminRequired or ApprovalsErrorCodes.InteractiveSessionRequired => StatusCodes.Status403Forbidden,
+        ApprovalsErrorCodes.ParamsMismatch or ApprovalsErrorCodes.Stale or ApprovalsErrorCodes.NotPending or ApprovalsErrorCodes.Expired
             => StatusCodes.Status409Conflict,
-        ApprovalErrorCodes.VersionMismatch => StatusCodes.Status412PreconditionFailed,
-        ApprovalErrorCodes.VersionRequired => StatusCodes.Status428PreconditionRequired,
+        ApprovalsErrorCodes.VersionMismatch => StatusCodes.Status412PreconditionFailed,
+        ApprovalsErrorCodes.VersionRequired => StatusCodes.Status428PreconditionRequired,
         _ => StatusCodes.Status400BadRequest,
     };
 }

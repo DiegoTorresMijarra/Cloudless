@@ -14,6 +14,11 @@ const superadmin: Me = { id: 's1', userName: 'root', displayName: 'Root', role: 
 const admin: Me = { id: 'a1', userName: 'ana', displayName: 'Ana', role: 'admin', principalType: 'user' };
 const URL = 'https://nas.local/invitation#un-token-de-un-solo-uso';
 
+const GONE: [string, Me | null][] = [
+  ['signs out', null],
+  ['is replaced by another person', { id: 'x9', userName: 'eva', displayName: 'Eva', role: 'superadmin', principalType: 'user' }],
+];
+
 describe('UserCreatePage (/admin/users/new)', () => {
   let backend: HttpTestingController;
   let dialogs: { showOneTimeLink: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
@@ -107,6 +112,22 @@ describe('UserCreatePage (/admin/users/new)', () => {
     backend.expectOne('/api/admin/users').flush({ code: 'username_taken' }, { status: 409, statusText: 'Conflict' });
     await settle(harness.fixture);
     expect(text(harness.fixture, '[role="alert"]')).toBe('Ese nombre de usuario ya existe');
+    expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
+    expect(TestBed.inject(Router).url).toBe('/admin/users/new');
+  });
+
+  it.each(GONE)('does not show an invitation link that arrives once the person who asked %s', async (_how, next) => {
+    const harness = await open();
+    type(harness.fixture, '#user-create-username', 'lucia');
+    type(harness.fixture, '#user-create-display-name', 'Lucía García');
+    submit(harness.fixture);
+    const request = backend.expectOne('/api/admin/users');
+    user.set(next);
+    request.flush(
+      { user: { id: 'u9', displayName: 'Lucía García' }, invitationUrl: URL, expiresAt: '2026-12-08T10:00:00Z' },
+      { status: 201, statusText: 'Created' },
+    );
+    await settle(harness.fixture);
     expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
     expect(TestBed.inject(Router).url).toBe('/admin/users/new');
   });

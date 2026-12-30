@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { signal } from '@angular/core';
+import { Me } from '../../shared/api/identity-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { TokenSummary } from '../../shared/api/token-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
@@ -27,6 +28,11 @@ const token = (over: Partial<TokenSummary> = {}): TokenSummary => ({
   revokedAt: null,
   ...over,
 });
+
+const GONE: [string, Me | null][] = [
+  ['signs out', null],
+  ['is replaced by another person', { id: 'x9', userName: 'eva', displayName: 'Eva', role: 'superadmin', principalType: 'user' }],
+];
 
 describe('TokensPage (/tokens, issue 0037)', () => {
   let backend: HttpTestingController;
@@ -97,7 +103,7 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     expect(dialogs.confirm.mock.calls[0][0].title).toBe('¿Revocar el Token «copias› de ‹fiar»?');
   });
 
-  it('does not show a secret that arrives once the person who asked for it is gone', async () => {
+  it.each(GONE)('does not show a secret that arrives once the person who asked for it %s', async (_how, next) => {
     await open([]);
     type(harness.fixture, '#token-name', 'Copias del NAS');
     type(harness.fixture, '#token-node-ids', NODE);
@@ -105,7 +111,7 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     submit(harness.fixture);
     await settle(harness.fixture);
     const post = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/tokens');
-    person.set(null);
+    person.set(next);
     post.flush({ ...token(), token: SECRET }, { status: 201, statusText: 'Created' });
     await settle(harness.fixture);
     expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();

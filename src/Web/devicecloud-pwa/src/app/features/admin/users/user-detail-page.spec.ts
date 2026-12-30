@@ -40,6 +40,11 @@ const ACTION_LABELS = [
   'Reactivar',
 ];
 
+const GONE: [string, Me | null][] = [
+  ['signs out', null],
+  ['is replaced by another person', { id: 'x9', userName: 'eva', displayName: 'Eva', role: 'superadmin', principalType: 'user' }],
+];
+
 describe('UserDetailPage (/admin/users/:id)', () => {
   let backend: HttpTestingController;
   let dialogs: { showOneTimeLink: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
@@ -182,6 +187,26 @@ describe('UserDetailPage (/admin/users/:id)', () => {
       .flush({ resetUrl: 'https://nas.local/invitation#reset', expiresAt: '2026-12-02T10:00:00Z' }, { status: 201, statusText: 'Created' });
     await settle(harness.fixture);
     expect(dialogs.showOneTimeLink.mock.calls[0][0]).toMatchObject({ url: 'https://nas.local/invitation#reset' });
+  });
+
+  it.each(GONE)('does not show a new invitation link that arrives once the person who asked %s', async (_how, next) => {
+    await open(detail({ status: 'pendingactivation', activatedAt: null }));
+    button('Regenerar invitación').click();
+    const request = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/admin/users/u1/invitation');
+    user.set(next);
+    request.flush({ invitationUrl: 'https://nas.local/invitation#nuevo', expiresAt: '2026-12-08T10:00:00Z' }, { status: 201, statusText: 'Created' });
+    await settle(harness.fixture);
+    expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
+  });
+
+  it.each(GONE)('does not show a reset link that arrives once the person who asked %s', async (_how, next) => {
+    await open(detail());
+    button('Generar enlace de restablecimiento').click();
+    const request = backend.expectOne('/api/admin/users/u1/password-reset');
+    user.set(next);
+    request.flush({ resetUrl: 'https://nas.local/invitation#reset', expiresAt: '2026-12-02T10:00:00Z' }, { status: 201, statusText: 'Created' });
+    await settle(harness.fixture);
+    expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
   });
 
   it('deactivates after confirming and shows the account deactivated with 0 Devices and 0 Tokens', async () => {

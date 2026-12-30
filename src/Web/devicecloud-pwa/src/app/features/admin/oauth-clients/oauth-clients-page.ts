@@ -11,7 +11,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { samePerson } from '../../../core/auth/same-person';
-import { ApiError, toApiError } from '../../../core/http/api-error';
+import { ApiError, mayHaveBeenDone, toApiError } from '../../../core/http/api-error';
 import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { OAuthClient, OAuthClientApi, OAuthClientData } from '../../../shared/api/oauth-client-api';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
@@ -23,10 +23,6 @@ import { ShownOncePanel } from '../../../shared/ui/shown-once-panel';
 import { ClientFieldErrors, ClientForm, clientTypeName } from './client-form';
 
 /** `/admin/oauth-clients` (issue 0038, superadmin): registers, edits and disables third-party OAuth clients. */
-/** No answer from the server: what was asked may or may not be done. */
-const unanswered = (error: ApiError) =>
-  error.status === 0 || (error.status === 504 && error.code === null);
-
 @Component({
   selector: 'app-oauth-clients-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -254,8 +250,7 @@ export class OAuthClientsPage {
       try {
         answer = await firstValueFrom(this.api.create(data));
       } catch (error) {
-        const failure = toApiError(error);
-        if (!confidential || !unanswered(failure) || !stillThere()) throw error;
+        if (!confidential || !mayHaveBeenDone(toApiError(error).status) || !stillThere()) throw error;
         // It may have been registered, and then its secret is gone with the answer.
         await this.load();
         this.error.set({
@@ -307,7 +302,7 @@ export class OAuthClientsPage {
       try {
         answer = await firstValueFrom(this.api.rotateSecret(client.clientId));
       } catch (error) {
-        if (!unanswered(toApiError(error)) || !stillThere()) throw error;
+        if (!mayHaveBeenDone(toApiError(error).status) || !stillThere()) throw error;
         // It may have been rotated, and then the new secret is gone with the answer.
         await this.load();
         this.error.set({

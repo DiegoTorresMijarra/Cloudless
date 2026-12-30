@@ -131,6 +131,9 @@
       <trans-unit id="1206535677069733058" datatype="html">
         <source>No hay carpetas aquí.</source>
       </trans-unit>
+      <trans-unit id="1206590029906370978" datatype="html">
+        <source>Enviar a la papelera y borrar definitivamente</source>
+      </trans-unit>
       <trans-unit id="1206907748448390719" datatype="html">
         <source>su rol tiene acceso privilegiado</source>
       </trans-unit>
@@ -1766,6 +1769,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3803395076611071254" datatype="html">
         <source>administra el Espacio por asignación</source>
+      </trans-unit>
+      <trans-unit id="3809158783298065099" datatype="html">
+        <source>No se puede conectar con el servidor. Puede que se haya emitido: si aparece en la lista, su secreto se ha perdido; revócalo y emite otro.</source>
       </trans-unit>
       <trans-unit id="382224285571054578" datatype="html">
         <source>Sí</source>

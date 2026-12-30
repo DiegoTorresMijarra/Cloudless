@@ -8,6 +8,14 @@ export function isNoResponse(status: number, body: unknown): boolean {
   return status === 0 || (status === 504 && !body);
 }
 
+/**
+ * True when a request that changes something may have been carried out although it failed: no answer at all, or a
+ * 5xx (a proxy that lost the answer, or a failure after the commit).
+ */
+export function mayHaveBeenDone(status: number): boolean {
+  return status === 0 || status >= 500;
+}
+
 /** One scope of a `quota_exceeded` answer; `missingBytes` is computed from required and available when absent. */
 export interface QuotaShortfall {
   readonly scope: 'space' | 'user';

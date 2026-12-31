@@ -766,7 +766,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 | `GET /connect/authorize` | Authorization Code + PKCE (`S256`). Redirige a `/login` o a `/consent?requestId=…` de la PWA cuando hace falta (§6.4) |
 | `POST /connect/token` | `authorization_code`, `refresh_token`, `urn:devicecloud:params:oauth:grant-type:device_link_code`. Errores OAuth estándar (`invalid_grant`, `invalid_client`, `unsupported_grant_type`) |
 | `POST /connect/revoke` | Revocación (RFC 7009) |
-| `GET /connect/userinfo` | `sub`, `name`, `preferred_username`, `dc_role` |
+| `GET /connect/userinfo` | Clientes propios: `sub`, `name`, `preferred_username`, `dc_role`. Terceros: `sub`, y `name` y `preferred_username` solo con `profile` concedido; nunca `dc_role` (en el access token va cifrado y el `id_token` solo lleva `sub` como dato del usuario) |
 
 ### 10.3 Invitaciones
 

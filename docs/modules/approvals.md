@@ -160,7 +160,9 @@ public interface IApprovalOperation
     // (§6.1): una solicitud caducada no cuenta y una idéntica que se reutiliza no cuenta como nueva.
     int? MaxPendingPerCredential => null;
     string? TooManyPendingCode => null;
-    (int Max, TimeSpan Window)? UnexecutedLimit => null; // tope de terminadas sin ejecutar (canceladas, rechazadas, caducadas) en la ventana
+    (int Max, TimeSpan Window)? UnsuccessfulLimit => null; // tope de terminadas sin éxito (canceladas, rechazadas, caducadas, fallidas, interrumpidas) en la ventana
+    // campos del resultado que la solicitante no recibe (el dueño sí); se pregunta justo antes de ejecutar
+    Task<IReadOnlyList<string>> WithheldFromRequesterAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 
     // Con el principal de la IA, al pedirla: valida los parámetros, comprueba que la IA puede pedirla
     // (en TwoLayer, que tiene la acción; en ApprovalOnly, que cada objetivo está en su alcance y le es legible)

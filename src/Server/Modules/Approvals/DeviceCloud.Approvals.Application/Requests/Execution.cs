@@ -78,7 +78,9 @@ public sealed class ApprovalExecutor(
             return new ApprovalExecution.Failed(TargetChanged) { HiddenFromRequester = operation.HidesTargetChange };
 
         ct.ThrowIfCancellationRequested();
-        return await operation.ExecuteShownAsync(approver, parameters, shown, ct);
+        // Before it runs: what is deleted can no longer be looked at afterwards.
+        var withheld = await operation.WithheldFromRequesterAsync(requester, parameters, ct);
+        return await operation.ExecuteShownAsync(approver, parameters, shown, ct) with { WithheldFromRequester = withheld };
     }
 
     private async Task<ApprovalOutcome> CloseAsync(ApprovalRequest request, CurrentPrincipal approver, ApprovalExecution execution)
@@ -123,7 +125,7 @@ public sealed class ApprovalExecutor(
         ApprovalTransition transition;
         try
         {
-            transition = request.Succeed(instance.Id, result, time.GetUtcNow());
+            transition = request.Succeed(instance.Id, Reading.Marked(result, succeeded.WithheldFromRequester), time.GetUtcNow());
         }
         catch (Exception e)
         {
@@ -145,7 +147,8 @@ public sealed class ApprovalExecutor(
         ApprovalTransition transition;
         try
         {
-            transition = request.Fail(instance.Id, failed.Code, stored, time.GetUtcNow());
+            transition = request.Fail(instance.Id, failed.Code,
+                hidden ?? Reading.Marked(stored, failed.WithheldFromRequester), time.GetUtcNow());
         }
         catch (Exception e)
         {

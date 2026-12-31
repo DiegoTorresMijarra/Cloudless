@@ -16,7 +16,7 @@ public sealed class GetApprovalForRequester(IApprovalRepository repository, IAud
         if (request is null) return new ApprovalQueryResult<RequesterApproval>(null, code);
 
         // Both from the stored result, never the column: that one may say what is hidden from the requester.
-        var (_, result, failureCode) = Reading.Stored(request.ResultJson);
+        var (result, failureCode) = Reading.StoredForRequester(request.ResultJson);
         return new ApprovalQueryResult<RequesterApproval>(new RequesterApproval(
             request.Id,
             request.Operation,

@@ -24,7 +24,7 @@ public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceReposit
     IAuthorizationQueries queries)
 {
     /// <summary>Past these the permissions are not looked at one by one, and the answer is that not everything is read.</summary>
-    private const int ReadCheckLimit = 10_000;
+    private const int ReadCheckLimit = 2_000;
 
     /// <summary>
     /// Whether the principal reads the Node and everything below it: only then may what is below be counted to it, since a count is also about

@@ -114,8 +114,8 @@ public sealed class RequestApproval(
             if (handler.MaxPendingPerCredential is { } max
                 && await repository.CountPendingOfOperationAsync(key.Credential, key.Operation, token) >= max)
                 return new RequestApprovalResult.Rejected(handler.TooManyPendingCode ?? ApprovalRequestErrorCodes.TooManyPending);
-            if (handler.UnexecutedLimit is { } unexecuted
-                && await repository.CountUnexecutedOfOperationAsync(key.Credential, key.Operation, now - unexecuted.Window, token) >= unexecuted.Max)
+            if (handler.UnsuccessfulLimit is { } unsuccessful
+                && await repository.CountUnsuccessfulOfOperationAsync(key.Credential, key.Operation, now - unsuccessful.Window, token) >= unsuccessful.Max)
                 return new RequestApprovalResult.Rejected(handler.TooManyPendingCode ?? ApprovalRequestErrorCodes.TooManyPending);
 
             return await then(token);

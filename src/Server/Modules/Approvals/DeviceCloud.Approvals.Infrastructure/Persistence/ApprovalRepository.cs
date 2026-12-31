@@ -22,8 +22,9 @@ internal sealed class ApprovalRepository(ApprovalsDbContext db, TimeProvider tim
     public Task<int> CountPendingOfOperationAsync(Guid credentialId, string operation, CancellationToken ct) =>
         Requests.CountAsync(x => x.Status == ApprovalStatus.Pending && x.RequesterCredentialId == credentialId && x.Operation == operation, ct);
 
-    public Task<int> CountUnexecutedOfOperationAsync(Guid credentialId, string operation, DateTimeOffset since, CancellationToken ct) =>
-        Requests.CountAsync(x => (x.Status == ApprovalStatus.Cancelled || x.Status == ApprovalStatus.Rejected || x.Status == ApprovalStatus.Expired)
+    public Task<int> CountUnsuccessfulOfOperationAsync(Guid credentialId, string operation, DateTimeOffset since, CancellationToken ct) =>
+        Requests.CountAsync(x => (x.Status == ApprovalStatus.Cancelled || x.Status == ApprovalStatus.Rejected || x.Status == ApprovalStatus.Expired
+            || x.Status == ApprovalStatus.Failed || x.Status == ApprovalStatus.Interrupted)
             && x.RequesterCredentialId == credentialId && x.Operation == operation && x.CreatedAt > since, ct);
 
     public Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct)

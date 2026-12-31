@@ -26,10 +26,10 @@ public sealed class WriteInlineFileApproval(StorageIngestion ingestion, Describe
     public const string TooManyPendingCode = "write_too_many_pending";
 
     /// <summary>Each refused or cancelled write leaves its Blob until the GC takes it: past these within the grace period, no more (mcp.md 6.3).</summary>
-    public const int MaxUnexecutedPerCredential = 20;
+    public const int MaxUnsuccessfulPerCredential = 20;
 
     int? IApprovalOperation.MaxPendingPerCredential => MaxPendingPerCredential;
-    (int Max, TimeSpan Window)? IApprovalOperation.UnexecutedLimit => (MaxUnexecutedPerCredential, settings.Current.BlobGcGracePeriod);
+    (int Max, TimeSpan Window)? IApprovalOperation.UnsuccessfulLimit => (MaxUnsuccessfulPerCredential, settings.Current.BlobGcGracePeriod);
     string? IApprovalOperation.TooManyPendingCode => TooManyPendingCode;
 
     private const int PreviewCharacters = 500;

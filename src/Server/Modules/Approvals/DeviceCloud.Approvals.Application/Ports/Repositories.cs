@@ -82,7 +82,7 @@ public interface IApprovalRepository
     Task<int> CountPendingOfOperationAsync(Guid credentialId, string operation, CancellationToken ct);
 
     /// <summary>The requests of the credential for the operation, asked after <paramref name="since"/>, that ended cancelled, rejected or expired.</summary>
-    Task<int> CountUnexecutedOfOperationAsync(Guid credentialId, string operation, DateTimeOffset since, CancellationToken ct);
+    Task<int> CountUnsuccessfulOfOperationAsync(Guid credentialId, string operation, DateTimeOffset since, CancellationToken ct);
 
     /// <summary>False when the deduplication index already holds an equal pending request.</summary>
     Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct);

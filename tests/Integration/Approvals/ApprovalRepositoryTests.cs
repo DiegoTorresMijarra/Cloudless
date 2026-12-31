@@ -406,7 +406,7 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
         }
         var operation = Request("x").Operation;
 
-        Assert.Equal(3, await db.WithRepository(r => r.CountUnexecutedOfOperationAsync(Credential, operation, Now.AddHours(-1), Ct)));
+        Assert.Equal(3, await db.WithRepository(r => r.CountUnsuccessfulOfOperationAsync(Credential, operation, Now.AddHours(-1), Ct)));
     }
 
     [Fact]

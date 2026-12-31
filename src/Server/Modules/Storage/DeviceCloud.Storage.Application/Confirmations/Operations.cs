@@ -44,6 +44,15 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
     public abstract string Operation { get; }
     public ApprovalOperationKind Kind => ApprovalOperationKind.TwoLayer;
 
+    /// <summary>The counts of the result, which only who reads everything below the Node gets.</summary>
+    protected virtual IReadOnlyList<string> Withholdable => [];
+
+    public async Task<IReadOnlyList<string>> WithheldFromRequesterAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) =>
+        Withholdable.Count == 0
+        || (Parse(parameters) is { } target && await describe.ReadsAllBelowAsync(requester, target.NodeId, ct))
+            ? []
+            : Withholdable;
+
     protected virtual bool TakesVersion => false;
     protected abstract string Warning { get; }
 
@@ -196,6 +205,7 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
 public sealed class TrashNodeApproval(DescribeApprovalTargets describe, NodeTrash trash, NodeApprovalChecks checks) : StorageApprovalOperation(describe)
 {
     public override string Operation => "storage.trash_node";
+    protected override IReadOnlyList<string> Withholdable => ["nodeCount"];
     protected override string Warning => "Irá a la papelera, desde donde se puede restaurar mientras no se purgue.";
 
     protected override async Task<Shown> CheckAsync(CurrentPrincipal requester, Target target, CancellationToken ct)
@@ -257,6 +267,7 @@ public sealed class DeleteVersionApproval(DescribeApprovalTargets describe, Vers
 public sealed class PurgeTrashedNodeApproval(DescribeApprovalTargets describe, PurgeTrash purge, NodeApprovalChecks checks) : StorageApprovalOperation(describe)
 {
     public override string Operation => "storage.purge_trashed_node";
+    protected override IReadOnlyList<string> Withholdable => ["nodesPurged", "versionsPurged", "bytesFreed"];
     protected override string Warning => "Se eliminará definitivamente, con sus Versiones: no se puede recuperar.";
 
     protected override async Task<Shown> CheckAsync(CurrentPrincipal requester, Target target, CancellationToken ct)

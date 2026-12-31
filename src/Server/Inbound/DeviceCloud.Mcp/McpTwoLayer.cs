@@ -50,10 +50,13 @@ internal static class McpTwoLayer
 
         if (store is not null)
             await store();
+        // Before it runs: what is deleted can no longer be looked at afterwards.
+        var withheld = await ((IApprovalOperation)handler).WithheldFromRequesterAsync(principal, json, ct);
         return await handler.ExecuteAsync(principal, json, ct) switch
         {
-            ApprovalExecution.Succeeded done => ToolResults.Ok(done.Public),
-            ApprovalExecution.Failed { Details: { } details } failed => await ToolResults.RefusalAsync(failed.Code, details,
+            ApprovalExecution.Succeeded done => ToolResults.Ok(ApprovalExecution.Without(done.Public, withheld)),
+            ApprovalExecution.Failed { Details: { } details } failed => await ToolResults.RefusalAsync(failed.Code,
+                ApprovalExecution.Without(details, withheld),
                 services.GetRequiredService<IAuthorizationService>(), principal, ct, nodeIds),
             ApprovalExecution.Failed failed => await RefusedAsync(failed.Code),
             _ => throw new InvalidOperationException($"Unknown result of {operation}."),

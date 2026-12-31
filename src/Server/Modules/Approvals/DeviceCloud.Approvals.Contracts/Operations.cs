@@ -32,7 +32,7 @@ public interface IApprovalOperation
     /// How many requests of this operation may have ended without running (cancelled, rejected or expired) among those a credential made
     /// in the window, before the next is refused with <see cref="TooManyPendingCode"/>; null, no limit.
     /// </summary>
-    (int Max, TimeSpan Window)? UnexecutedLimit => null;
+    (int Max, TimeSpan Window)? UnsuccessfulLimit => null;
 
     /// <summary>
     /// Fields of the result, or of the details of a failure, that the requester must not receive; the owner keeps them.
@@ -111,6 +111,12 @@ public sealed record ApprovalView(JsonElement Content, string ViewHash, JsonElem
 public abstract record ApprovalExecution
 {
     public IReadOnlyList<string> WithheldFromRequester { get; init; } = [];
+
+    /// <summary>A result or the details of a failure without the fields its requester must not receive.</summary>
+    public static JsonElement Without(JsonElement json, IReadOnlyCollection<string> fields) =>
+        fields.Count == 0 || json.ValueKind != JsonValueKind.Object
+            ? json
+            : JsonSerializer.SerializeToElement(json.EnumerateObject().Where(p => !fields.Contains(p.Name)).ToDictionary(p => p.Name, p => p.Value));
 
     /// <summary><see cref="ShownOnce"/> goes only to the approver: it is never stored, audited or logged.</summary>
     public sealed record Succeeded(JsonElement Public, JsonElement? ShownOnce = null) : ApprovalExecution;

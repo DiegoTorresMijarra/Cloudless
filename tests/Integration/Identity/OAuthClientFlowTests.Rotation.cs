@@ -1,3 +1,5 @@
+using DeviceCloud.Identity.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Text.Json;
 using DeviceCloud.Identity.Application.Ports;
@@ -158,7 +160,9 @@ public sealed partial class OAuthClientFlowTests
     {
         await using var host = await StartAsync();
         var c = await RegisterConfidentialAsync(host);
-        var diegoFolder = ConsentFolders.Values.Single(); // before anybody else is seeded
+        // ConsentFolders is shared by every test of the class: ask for the folder of this Host's diego, its only user so far.
+        var diegoId = await WithAsync<IdentityDbContext, Guid>(host, async db => (await db.Users.AsNoTracking().SingleAsync()).Id.Value);
+        var diegoFolder = ConsentFolders[diegoId];
         var publicId = (await JsonAsync(await PostClientAsync(host, c.Admin, "public"))).GetProperty("clientId").GetString()!;
 
         await AssertProblemAsync(await RotateAsync(host, publicId, c.Admin), HttpStatusCode.Conflict, "client_not_confidential");

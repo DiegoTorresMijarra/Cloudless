@@ -320,13 +320,18 @@ internal static class OidcEndpoints
         if (user is null)
             return Results.Challenge(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
 
-        return Results.Ok(new Dictionary<string, object?>
+        // A third-party client learns only what the user consented: the name with profile, and never the role. An unknown presenter is a third party.
+        var firstParty = result.Principal.GetPresenters().FirstOrDefault() is FirstPartyClients.Pwa or FirstPartyClients.Android or FirstPartyClients.Agent;
+        var claims = new Dictionary<string, object?> { [Claims.Subject] = user.Id.ToString() };
+        if (firstParty || result.Principal.HasScope(Scopes.Profile))
         {
-            [Claims.Subject] = user.Id.ToString(),
-            [Claims.PreferredUsername] = user.UserName,
-            [Claims.Name] = user.DisplayName,
-            [IdentityClaims.Role] = user.Role,
-        });
+            claims[Claims.PreferredUsername] = user.UserName;
+            claims[Claims.Name] = user.DisplayName;
+        }
+
+        if (firstParty)
+            claims[IdentityClaims.Role] = user.Role;
+        return Results.Ok(claims);
     }
 
     /// <summary>The subject of the login cookie after validating it against the user, or <c>null</c> when there is no valid login.</summary>

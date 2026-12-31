@@ -131,6 +131,9 @@ public sealed class McpSecurityTests(IdentityDatabaseFixture fixture) : IClassFi
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         while (calls.Count(c => c.IsCompleted) < 46)
             await Task.WhenAny(calls.Where(c => !c.IsCompleted)).WaitAsync(deadline.Token);
+        // The refusals may all arrive before the four that were let in get to the Blob.
+        while (w.Blobs.Reads < 4)
+            await Task.Delay(20, deadline.Token);
 
         Assert.Equal(4, w.Blobs.Reads);
         Assert.All(calls.Where(c => c.IsCompleted), c => Assert.Equal("rate_limited", Str(Data(c.Result), "code")));

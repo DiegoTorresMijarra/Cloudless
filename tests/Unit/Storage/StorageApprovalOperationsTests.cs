@@ -125,6 +125,31 @@ public class StorageApprovalOperationsTests
         Assert.Equal(2, view.Content.GetProperty("targets")[0].GetProperty("fileCount").GetInt32());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_counts_of_a_result_are_withheld_from_who_cannot_read_everything_below(bool unreadable)
+    {
+        var child = Add(_folder, "secreto.txt", NodeKind.File);
+        if (unreadable) _readable.Unreadable.Add(child.Id.Value);
+
+        var trash = await ((IApprovalOperation)Trash()).WithheldFromRequesterAsync(_lucia, OfNode(_folder), default);
+        var purge = await ((IApprovalOperation)Purge()).WithheldFromRequesterAsync(_lucia, OfNode(_folder), default);
+
+        Assert.Equal(unreadable ? ["nodeCount"] : [], trash);
+        Assert.Equal(unreadable ? ["nodesPurged", "versionsPurged", "bytesFreed"] : [], purge);
+    }
+
+    [Fact]
+    public async Task Past_two_thousand_Nodes_the_permissions_are_not_looked_at_and_no_count_is_given()
+    {
+        for (var i = 0; i < 2_000; i++) Add(_folder, $"f{i}.txt", NodeKind.File);
+
+        var preview = Assert.IsType<ConfirmationPreview.Ok>(await Trash().PreviewAsync(_lucia, OfNode(_folder), default));
+
+        Assert.Equal(JsonValueKind.Null, preview.Shown.GetProperty("nodeCount").ValueKind);
+    }
+
     [Fact]
     public async Task The_question_of_a_Version_gives_seconds_and_size()
     {

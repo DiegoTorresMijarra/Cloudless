@@ -34,6 +34,13 @@ public interface IApprovalOperation
     /// </summary>
     (int Max, TimeSpan Window)? UnexecutedLimit => null;
 
+    /// <summary>
+    /// Fields of the result, or of the details of a failure, that the requester must not receive; the owner keeps them.
+    /// Asked right before executing, while the targets are still there to be looked at.
+    /// </summary>
+    Task<IReadOnlyList<string>> WithheldFromRequesterAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+
     /// <summary>Its <c>approval_target_changed</c> is hidden from the requester, as <c>HiddenFromRequester</c> says.</summary>
     bool HidesTargetChange => false;
 
@@ -103,6 +110,8 @@ public sealed record ApprovalView(JsonElement Content, string ViewHash, JsonElem
 
 public abstract record ApprovalExecution
 {
+    public IReadOnlyList<string> WithheldFromRequester { get; init; } = [];
+
     /// <summary><see cref="ShownOnce"/> goes only to the approver: it is never stored, audited or logged.</summary>
     public sealed record Succeeded(JsonElement Public, JsonElement? ShownOnce = null) : ApprovalExecution;
 

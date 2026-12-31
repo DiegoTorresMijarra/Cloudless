@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormArray, FormControl, NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Observable, firstValueFrom } from 'rxjs';
-import { ApiError, toApiError } from '../../core/http/api-error';
+import { ApiError, toApiError, mayHaveBeenDone } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
 import { TOKEN_ACTIONS, TokenApi, TokenKind, TokenSummary } from '../../shared/api/token-api';
 import { AuthService } from '../../core/auth/auth.service';
@@ -220,6 +220,13 @@ export class TokensPage {
         expiresAt: expiresAtOf(value.expiresOn, now),
         ...(value.kind === 'ai' ? { requireOutOfBandApproval: raw.requireOutOfBandApproval } : {}),
       }),
+      {
+        // It may have been issued, and then its secret is gone with the answer.
+        uncertain: {
+          text: $localize`El servidor no ha confirmado la operación. Puede que se haya emitido: si aparece en la lista, su secreto se ha perdido; revócalo y emite otro.`,
+          details: [],
+        },
+      },
     );
     if (result === null || !stillThere()) return;
     const issued = result.value;
@@ -307,7 +314,12 @@ export class TokensPage {
 
   private async call<T>(
     action: Observable<T>,
-    options: { readonly describe?: (failure: ApiError) => UserMessage; readonly reloadOnAnyFailure?: boolean } = {},
+    options: {
+      readonly describe?: (failure: ApiError) => UserMessage;
+      readonly reloadOnAnyFailure?: boolean;
+      /** Said instead, after reading the list again, when the change may have been made. */
+      readonly uncertain?: UserMessage;
+    } = {},
   ): Promise<{ value: T } | null> {
     if (this.busy()) return null;
     this.busy.set(true);
@@ -322,7 +334,12 @@ export class TokensPage {
       return null;
     } finally {
       this.busy.set(false);
-      if (failure !== null && (options.reloadOnAnyFailure || failure.status === 404 || failure.status === 409)) await this.load();
+      if (failure !== null) {
+        const uncertain = mayHaveBeenDone(failure.status) ? options.uncertain : undefined;
+        if (uncertain || options.reloadOnAnyFailure || failure.status === 404 || failure.status === 409) await this.load();
+        // Last, so that a failure of that reading does not hide it.
+        if (uncertain) this.error.set(uncertain);
+      }
     }
   }
 

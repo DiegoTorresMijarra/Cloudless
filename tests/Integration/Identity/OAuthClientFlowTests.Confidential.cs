@@ -16,7 +16,7 @@ public sealed partial class OAuthClientFlowTests
 {
     private const string FailedAuthentication = "identity.oauth_client.authentication_failed";
 
-    private sealed record Confidential(string ClientId, string Secret, string Admin);
+    private sealed record Confidential(string ClientId, string Secret, string Admin, Guid AdminId);
 
     private static async Task<HttpResponseMessage> PostClientAsync(OidcTestHost host, string? bearer, string? clientType, string redirectUri = Https) =>
         await SendAsync(host, HttpMethod.Post, "/api/admin/oauth-clients",
@@ -24,13 +24,13 @@ public sealed partial class OAuthClientFlowTests
 
     private static async Task<Confidential> RegisterConfidentialAsync(OidcTestHost host)
     {
-        var (admin, _) = await SuperadminAsync(host);
+        var (admin, adminId) = await SuperadminAsync(host);
         var response = await PostClientAsync(host, admin, "confidential");
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Contains("no-store", response.Headers.CacheControl?.ToString() ?? "");
         var body = await JsonAsync(response);
         await SeedConsentFoldersAsync(host);
-        return new Confidential(body.GetProperty("clientId").GetString()!, body.GetProperty("clientSecret").GetString()!, admin);
+        return new Confidential(body.GetProperty("clientId").GetString()!, body.GetProperty("clientSecret").GetString()!, admin, adminId.Value);
     }
 
     private static AuthenticationHeaderValue Basic(string clientId, string secret) =>
@@ -227,10 +227,10 @@ public sealed partial class OAuthClientFlowTests
     public async Task A_public_client_that_sends_a_secret_is_refused(bool basic)
     {
         await using var host = await StartAsync();
-        var (admin, _) = await SuperadminAsync(host);
+        var (admin, adminId) = await SuperadminAsync(host);
         var clientId = (await JsonAsync(await PostClientAsync(host, admin, "public"))).GetProperty("clientId").GetString()!;
         await SeedConsentFoldersAsync(host);
-        var form = await AuthorizedCodeAsync(host, new Confidential(clientId, "not-a-secret", admin));
+        var form = await AuthorizedCodeAsync(host, new Confidential(clientId, "not-a-secret", admin, adminId.Value));
 
         var response = await AuthenticatedAsync(host, "/connect/token", form, clientId, "not-a-secret", basic);
 

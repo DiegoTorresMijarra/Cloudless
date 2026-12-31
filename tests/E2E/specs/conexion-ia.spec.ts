@@ -9,7 +9,7 @@ import { login } from '../support/pages';
 
 // Issue 0297: from the consent to the decision, against the real server, with a test client of an AI.
 
-const GRANT = ['Ver y descargar', 'Enviar a la papelera'];
+const GRANT = ['Ver y descargar', 'Enviar a la papelera y borrar definitivamente'];
 
 /** Opens the request from the inbox, as the person does. */
 async function openFromInbox(page: Page, approvalId: string): Promise<void> {

@@ -539,6 +539,8 @@ describe('OAuthClientsPage', () => {
     it.each([
       ['the network is down', 0],
       ['the gateway times out', 504],
+      ['the server fails after it may have committed', 500],
+      ['the proxy loses the answer', 502],
     ])('reads the list again and says so when %s', async (_name, status) => {
       const post = await send('confidential');
       if (status === 0) post.error(new ProgressEvent('error'));
@@ -547,6 +549,7 @@ describe('OAuthClientsPage', () => {
       await list([PWA, WEB]);
       expect(rows()).toHaveLength(2);
       expect(element().textContent).toContain(MAYBE);
+      expect(element().textContent).toContain('El servidor no ha confirmado la operación.');
       expect(element().textContent).toContain('su secreto se ha perdido; rota su secreto');
     });
 
@@ -675,6 +678,8 @@ describe('OAuthClientsPage', () => {
     it.each([
       ['the network is down', 0],
       ['the gateway times out', 504],
+      ['the server fails after it may have committed', 500],
+      ['the proxy loses the answer', 502],
     ])('reads the list again and says what may have happened when %s', async (_name, status) => {
       const post = await request();
       if (status === 0) post.error(new ProgressEvent('error'));
@@ -682,7 +687,7 @@ describe('OAuthClientsPage', () => {
       await settle(harness.fixture);
       await list([PWA, rotated]);
       expect(element().querySelector('[role="alert"]')?.textContent).toContain(
-        'Puede que el secreto anterior ya no valga: vuelve a rotarlo',
+        'El servidor no ha confirmado la operación. Puede que el secreto anterior ya no valga: vuelve a rotarlo',
       );
       expect(byId('shown-once')).toBeNull();
       expect(rotateButtons()[0].hasAttribute('disabled')).toBe(false);

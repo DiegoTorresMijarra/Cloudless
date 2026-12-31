@@ -66,6 +66,9 @@ public interface INodeRepository
     /// <summary>The Nodes of the subtree of <paramref name="root"/> (itself and the trashed ones included), counting no further than <paramref name="limit"/>.</summary>
     Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct);
 
+    /// <summary>The Node and everything below it, the trashed ones included, up to <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<NodeId>> ListSubtreeIdsAsync(NodeId root, int limit, CancellationToken ct);
+
     /// <summary>What a move of the subtree of <paramref name="root"/> (itself and the trashed Nodes included) to another Space takes with it, in one set query.</summary>
     Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct);
 

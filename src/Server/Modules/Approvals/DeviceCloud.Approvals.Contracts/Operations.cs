@@ -28,6 +28,12 @@ public interface IApprovalOperation
     /// <summary>The code of the request over <see cref="MaxPendingPerCredential"/>.</summary>
     string? TooManyPendingCode => null;
 
+    /// <summary>
+    /// How many requests of this operation may have ended without running (cancelled, rejected or expired) among those a credential made
+    /// in the window, before the next is refused with <see cref="TooManyPendingCode"/>; null, no limit.
+    /// </summary>
+    (int Max, TimeSpan Window)? UnexecutedLimit => null;
+
     /// <summary>Its <c>approval_target_changed</c> is hidden from the requester, as <c>HiddenFromRequester</c> says.</summary>
     bool HidesTargetChange => false;
 

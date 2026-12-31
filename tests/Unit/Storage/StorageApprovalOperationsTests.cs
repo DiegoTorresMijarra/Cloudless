@@ -26,6 +26,7 @@ public class StorageApprovalOperationsTests
     private readonly FakeUsageCounters _counters = new();
     private readonly ScriptedAuthorization _authorization = new();
     private readonly FakeAuditLog _audit = new();
+    private readonly FakeReadQueries _readable = new();
     private readonly CapturingStorageEvents _events = new();
     private readonly FakeUnitOfWork _uow = new();
     private readonly FakeTimeProvider _time = new(Now);
@@ -69,7 +70,7 @@ public class StorageApprovalOperationsTests
 
     private NodeAccessGuard Guard => new(_authorization, _audit, _time);
 
-    private DescribeApprovalTargets Describe => new(_nodes, _spaces, _versions, new FileCounter(_nodes), Guard);
+    private DescribeApprovalTargets Describe => new(_nodes, _spaces, _versions, new FileCounter(_nodes), Guard, _readable);
 
     private NodeApprovalChecks Checks => new(_nodes, Guard);
 
@@ -105,6 +106,31 @@ public class StorageApprovalOperationsTests
         Assert.Equal("Enviar a la papelera la carpeta «Fotos Confirma sin preguntar» de «Familia» (contenía 1 fichero al pedirlo)", ok.Summary);
         Assert.Equal([odd.Id.Value], ok.TargetNodeIds);
         Assert.Equal((await Trash().FingerprintAsync(OfNode(odd), default)).GetRawText(), ok.Targets.GetRawText());
+    }
+
+    [Fact]
+    public async Task With_something_below_that_the_AI_cannot_read_no_count_reaches_it_and_the_owner_still_sees_it()
+    {
+        var hidden = Add(_folder, "secreto.txt", NodeKind.File);
+        _readable.Unreadable.Add(hidden.Id.Value);
+
+        var preview = Assert.IsType<ConfirmationPreview.Ok>(await Trash().PreviewAsync(_lucia, OfNode(_folder), default));
+        var ok = Assert.IsType<ApprovalPreparation.Ok>(await Trash().PrepareAsync(_lucia, OfNode(_folder), default));
+        var view = await Trash().DescribeAsync(_lucia, OfNode(_folder), default);
+
+        const string Sentence = "Enviar a la papelera la carpeta «Fotos» de «Familia» y todo su contenido, incluido el que esta IA no puede ver";
+        Assert.Equal((Sentence, Sentence), (preview.Question, ok.Summary));
+        Assert.Equal(JsonValueKind.Null, preview.Shown.GetProperty("nodeCount").ValueKind);
+        Assert.Equal(JsonValueKind.Null, preview.Shown.GetProperty("sizeBytes").ValueKind);
+        Assert.Equal(2, view.Content.GetProperty("fileCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_question_of_a_Version_gives_seconds_and_size()
+    {
+        var preview = Assert.IsType<ConfirmationPreview.Ok>(await Delete().PreviewAsync(_lucia, OfVersion(_old), default));
+
+        Assert.Equal("Eliminar la Versión del 2026-12-01 08:00:00 (100 bytes) de «doc.txt»", preview.Question);
     }
 
     [Fact]

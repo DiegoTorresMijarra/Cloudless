@@ -20,8 +20,11 @@ public sealed record VersionTarget(Guid VersionId, TrashTarget File, DateTimeOff
 /// <c>DescribeTrashTarget</c>, <c>DescribeVersionTarget</c> (storage.md 14.1) and the fingerprint of their targets (14.3). The descriptions need
 /// <c>read</c>; the fingerprint has no principal and takes no lock.
 /// </summary>
-public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceRepository spaces, IFileVersionRepository versions, IIngestionReads reads, NodeAccessGuard guard)
+public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceRepository spaces, IFileVersionRepository versions, IIngestionReads reads, NodeAccessGuard guard,
+    IAuthorizationQueries queries)
 {
+    private IAuthorizationQueries Queries => queries;
+
     public async Task<TrashTarget> DescribeTrashTargetAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);

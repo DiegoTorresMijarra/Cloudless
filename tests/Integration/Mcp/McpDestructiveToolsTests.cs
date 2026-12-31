@@ -323,9 +323,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         }
 
-        /// <summary>A new ai Token of ana and its client.</summary>
-        public async Task<McpClient> ClientAsync(bool? oob, bool confirm, string[]? actions = null, Guid? scope = null, string? protocol = null,
-            Guid? alsoScope = null)
+        public async Task<string> TokenAsync(bool? oob, string[]? actions = null, Guid? scope = null, Guid? alsoScope = null)
         {
             var issued = await SendAsync(mcp.Host, HttpMethod.Post, "/api/tokens",
                 new
@@ -335,7 +333,28 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
                     requireOutOfBandApproval = oob,
                 }, bearer);
             Assert.True(issued.IsSuccessStatusCode, await issued.Content.ReadAsStringAsync());
-            var secret = (await JsonAsync(issued)).GetProperty("token").GetString()!;
+            return (await JsonAsync(issued)).GetProperty("token").GetString()!;
+        }
+
+        /// <summary>A tools/call whose arguments are sent as written, for what the client library would not serialize.</summary>
+        public async Task<string> RawCallAsync(string secret, string tool, string arguments)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "https://localhost/mcp")
+            {
+                Content = new StringContent($$$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"{{{tool}}}","arguments":{{{arguments}}}}}""",
+                    System.Text.Encoding.UTF8, "application/json"),
+            };
+            request.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
+            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {secret}");
+            request.Headers.TryAddWithoutValidation("MCP-Protocol-Version", "2025-06-18");
+            return await (await mcp.Host.SecureClient().SendAsync(request)).Content.ReadAsStringAsync();
+        }
+
+        /// <summary>A new ai Token of ana and its client.</summary>
+        public async Task<McpClient> ClientAsync(bool? oob, bool confirm, string[]? actions = null, Guid? scope = null, string? protocol = null,
+            Guid? alsoScope = null)
+        {
+            var secret = await TokenAsync(oob, actions, scope, alsoScope);
             var transport = new HttpClientTransport(new HttpClientTransportOptions
             {
                 Endpoint = new Uri("https://localhost/mcp"),
@@ -413,6 +432,9 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
             """, null));
 
         public Task<long> BlobsAsync() => CountAsync("SELECT count(*) FROM storage.blobs", null);
+
+        public async Task<int> AuditCountAsync(string action) =>
+            (await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries WHERE "Action" = $1""", action)).Count();
 
         public async Task<string> AllAuditAsync() =>
             string.Join(" ", await RowsAsync("""SELECT "Details"::text FROM audit.audit_entries""", null));

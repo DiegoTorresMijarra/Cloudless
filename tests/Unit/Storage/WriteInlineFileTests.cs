@@ -111,7 +111,7 @@ public class WriteInlineFileTests
     private VersionManagement Management(IStorageUnitOfWork? uow = null) => new(_nodes, _spaces, _versions, _versions, _blobs, _counters, _userQuotas,
         uow ?? _uow, Guard, _audit, _events, _time);
 
-    private DescribeApprovalTargets Describe => new(_nodes, _spaces, _versions, new StorageApprovalOperationsTests.FileCounter(_nodes), Guard);
+    private DescribeApprovalTargets Describe => new(_nodes, _spaces, _versions, new StorageApprovalOperationsTests.FileCounter(_nodes), Guard, FakeReadQueries.AllowAll);
 
     private WriteInlineFile Write => new(Ingestion());
     private WriteInlineFileApproval WriteOp(IStorageUnitOfWork? uow = null) => new(Ingestion(uow), Describe, _store);

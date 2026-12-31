@@ -116,8 +116,15 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
                         dead = sink.LastToken ?? credential.RefreshToken;
                     pause = options.RetryPause;
                 }
-                catch (Exception e) when (!stopping.IsCancellationRequested)
+                // A failure that is not the cancellation itself may arrive once the stop was asked: noted, and the loop ends.
+                catch (Exception e) when (e is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
+                    if (stopping.IsCancellationRequested)
+                    {
+                        Log($"Error inesperado al detener el agente: {e}");
+                        break;
+                    }
+
                     Log($"Error inesperado; se reintenta en {pause.TotalSeconds:0} s: {e}");
                     await Task.Delay(pause, services.Time, stopping);
                     pause = pause * 2 < LongestPause ? pause * 2 : LongestPause;
@@ -241,7 +248,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
                             wake.Release();
                     }
                 }
-                catch (Exception e) when (!ct.IsCancellationRequested)
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     Log($"No se pudieron pedir los Jobs: {e.GetType().Name}");
                 }
@@ -370,9 +377,11 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             await state.RemoveStatusNoteAsync(CaKey, ct);
             return root;
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            await state.SaveStatusNoteAsync(new StatusNote(CaKey, StatusSeverity.Error, "{}", services.Time.GetUtcNow()), ct);
+            // Also with the stop asked: the note says why there is no connection.
+            await state.SaveStatusNoteAsync(
+                new StatusNote(CaKey, StatusSeverity.Error, "{}", services.Time.GetUtcNow()), CancellationToken.None);
             throw;
         }
     }

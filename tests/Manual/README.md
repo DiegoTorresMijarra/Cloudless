@@ -1,4 +1,4 @@
-# Pruebas manuales pendientes (E0–E7)
+# Pruebas manuales pendientes (E0–E8)
 
 Lo que la CI no puede comprobar y necesita tus equipos. Está agrupado por aparato, para hacerlo por tandas. Marca cada casilla y anota lo que veas; con eso basta para cerrar los issues.
 
@@ -12,6 +12,7 @@ Lo que la CI no puede comprobar y necesita tus equipos. Está agrupado por apara
 | [5. Agente en Linux](#5-agente-en-linux) | Linux con escritorio | - |
 | [6. Medidas en el portátil servidor](#6-medidas-en-el-portátil-servidor) | Portátil servidor, .NET 10, 2–3 fotos HEIC | 0066 |
 | [7. Publicar en un fork](#7-publicar-en-un-fork) | Un fork en GitHub | 0013 y la primera publicación |
+| [8. Clientes de IA](#8-clientes-de-ia) | Dos programas con MCP (p. ej. Claude Code y VS Code) | 0299, y da por hecho el spike S2 |
 
 **Si solo haces una, que sea la 2**: es la que más issues tiene parados. Las tandas 1, 3, 4 y 5 usan el servidor de la 0.
 
@@ -164,9 +165,12 @@ Resultados: P1 ____ ms · P2 ____ filas, ____ MB · P3 ____
 
 Las claves definitivas se crean aparte y se guardan con copia: si pierdes la de Android, la app instalada no podrá actualizarse.
 
+## 8. Clientes de IA
+
+- [ ] **I1.** Sigue la [guía de 0299](../../docs/research/06-spike-s2-mcp.md#10-verificación-con-e8) con dos programas. Es en tu equipo, sin HTTPS ni Internet. *Las once pruebas salen como dice la tabla; apunta lo que no.*
+
 ## Lo que todavía no se puede probar
 
-- **Clientes MCP (spike S2, 0003 y 0004):** falta escribir el servidor de prueba. Bloquea 0032, 0038 y 0039.
 - **Panel de salud con S3:** espera a que se elija el motor (spike 0002) y a 0047.
 
 ## Firmar la app de pruebas

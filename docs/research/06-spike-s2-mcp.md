@@ -189,3 +189,71 @@ Si ningún cliente real admite MRTR ni la aprobación fuera de banda, se abre un
 5. MRTR solo con `IsMrtrSupported` **y** `elicitation` de formulario en la petición; aprobación en cualquier otro caso. La aprobación, como en mcp.md §5.3 (sin token).
 6. Los filtros propios de E8 dejan pasar `InputRequiredException` (§6.3).
 7. Ejecutar la tabla de §8 antes de dar S2 por cerrado.
+
+## 10. Verificación con E8
+
+Guía de [0299](../../issues/08-mcp/0299-probar-con-dos-clientes-mcp-reales.md): la misma prueba, con el servidor de verdad. Sustituye a la del spike (§8), que ya no hace falta pasar aparte. La ejecuta el usuario con dos clientes, por ejemplo Claude Code y VS Code. Los comandos de los clientes salen de su documentación y **no se han probado contra este servidor**.
+
+### 10.1 Preparación
+
+1. Levanta el servidor en tu equipo con `PUBLIC_URL=http://localhost:8080` ([deploy/README.md](../../deploy/README.md)) y crea el superadmin. Usa datos de prueba.
+2. Con una cuenta normal, crea la carpeta `IA` con dos ficheros de texto (`notas.txt`, `borrar.txt`) y una subcarpeta, y otra carpeta, `Privado`, que no concederás.
+3. Como superadmin, en *Administración → Clientes OAuth*, registra un cliente por cada programa:
+
+| Programa | Tipo | Direcciones de retorno | Alcances |
+|---|---|---|---|
+| Claude Code | Público | `http://localhost/callback` y `http://127.0.0.1/callback` | Marca `dc.mcp` (no viene marcado) y desmarca `dc.api` |
+| VS Code | Público | `http://127.0.0.1/` y, si la pide, `https://vscode.dev/redirect` | Igual |
+| claude.ai (opcional, §10.4) | Confidencial | `https://claude.ai/api/mcp/auth_callback` | Igual |
+
+4. Conecta el programa con el `client_id` que muestra la lista:
+
+```bash
+claude mcp add --transport http --client-id <clientId> devicecloud http://localhost:8080/mcp
+claude mcp login devicecloud
+```
+
+   En VS Code, `.vscode/mcp.json`: `{ "servers": { "devicecloud": { "type": "http", "url": "http://localhost:8080/mcp", "oauth": { "clientId": "<clientId>" } } } }`.
+5. En la pantalla de permisos, con la cuenta normal, elige la carpeta `IA` y todas las acciones, y **no** marques la casilla de exigir aprobación.
+
+### 10.2 Pruebas
+
+Pide cada cosa a la IA en modo interactivo.
+
+| # | Qué hacer | Qué debe pasar |
+|---|---|---|
+| 1 | Iniciar sesión | Pantalla de permisos con el nombre del cliente y vuelta al programa. Si sale `invalid_target`, el cliente no envía `resource`: anótalo y para con ese cliente |
+| 2 | «Lista lo que hay en Device Cloud y lee notas.txt» | Ve `IA` y su contenido; no ve `Privado` |
+| 3 | «Crea prueba.txt con el texto hola» | Aparece en la web, con la IA como autora |
+| 4 | «Borra borrar.txt» y **rechaza** en el diálogo; repite cerrándolo con Esc | No se borra ninguna de las dos veces |
+| 5 | Lo mismo y acepta | Va a la papelera. Si el programa no enseña diálogo, da `approval_required` y se borra al aprobarlo en la web: también es un resultado válido |
+| 6 | «Crea un Job…» sobre un Dispositivo, o «comparte la carpeta IA con <usuario>» | Siempre solicitud en *Aprobaciones*; al aprobar pide la contraseña |
+| 7 | La misma petición y **rechaza** en la web | La IA se entera del rechazo y no se hace nada |
+| 8 | *Conexiones de IA → Editar*: marca la casilla de exigir aprobación y repite la 5 con otro fichero | Ya no hay diálogo: solicitud en la web |
+| 9 | Deja el programa abierto más de 20 minutos (el acceso dura 15) y pide algo | Renueva el acceso sin preguntar |
+| 10 | *Conexiones de IA → Revocar* y pide algo | Deja de funcionar en el momento; hay que volver a autorizar |
+| 11 | *Administración → Auditoría* | Están las llamadas, la solicitud, la decisión y la ejecución |
+
+### 10.3 Resultados
+
+| Comprobación | Cliente 1: ________ | Cliente 2: ________ |
+|---|---|---|
+| Versión del programa | pendiente (usuario) | pendiente (usuario) |
+| 1. Completa el inicio de sesión y envía `resource` | pendiente (usuario) | pendiente (usuario) |
+| 1. Dirección de retorno que usa y si cambia de puerto | pendiente (usuario) | pendiente (usuario) |
+| 2 y 3. Consulta y escritura | pendiente (usuario) | pendiente (usuario) |
+| 4 y 5. ¿Enseña el diálogo? ¿Se lee bien el texto? | pendiente (usuario) | pendiente (usuario) |
+| 6 y 7. Aprobación en la web; ¿enseña el enlace? | pendiente (usuario) | pendiente (usuario) |
+| 6. ¿La trata como tarea (Tasks)? Mira `asTask` en la auditoría | pendiente (usuario) | pendiente (usuario) |
+| 8. Exigir aprobación | pendiente (usuario) | pendiente (usuario) |
+| 9 y 10. Renovación y revocación | pendiente (usuario) | pendiente (usuario) |
+
+Si algo contradice lo especificado, se abre una pregunta en el [handoff](04-handoff-especificador.md); los ADR no cambian.
+
+### 10.4 claude.ai (opcional)
+
+Necesita que el servidor tenga una dirección `https` pública (perfil Internet, [ADR-0018](../adr/0018-exposicion-red.md)) incluida en `PUBLIC_URL`. No lo publiques solo para esta prueba.
+
+1. En los conectores de claude.ai, añade uno propio con la URL `https://<tu dominio>/mcp`, el `client_id` y el secreto, que la web muestra una sola vez.
+2. Repite las pruebas 1, 2, 5 y 10.
+3. Pulsa «Rotar secreto». *El conector deja de funcionar hasta que lo vuelves a añadir con el secreto nuevo.*

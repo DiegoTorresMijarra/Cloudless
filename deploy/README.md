@@ -206,7 +206,7 @@ La PWA descarga y reproduce el contenido con **tickets de descarga** que van en 
 Los clientes de IA entran por `/mcp` y descubren cómo autorizarse en `/.well-known/oauth-protected-resource/mcp`. El proxy inverso tiene que reenviar las dos rutas sin quitar la cabecera `Authorization` (el `deploy/Caddyfile` ya reenvía todo).
 
 - Las direcciones que anuncia y acepta salen de `Identity:PublicUrls`: cada entrada da un recurso `{PublicUrl}/mcp`, la primera es la canónica (emisor OAuth), y al retirar una dejan de valer los tokens emitidos para ella. Una petición de navegador (cabecera `Origin`) solo se admite desde una de esas direcciones.
-- **No expongas `/mcp` a Internet hasta tener los límites de peticiones** (issue 0266). Mientras tanto, déjalo en la LAN o la VPN, o apágalo con el ajuste `Mcp:Enabled = false` (responde `404`).
+- Si no vas a conectar ninguna IA, apágalo con el ajuste `Mcp:Enabled = false` (responde `404`). Para usarlo desde Internet hace falta HTTPS; los límites de peticiones y de llamadas simultáneas ya están activos ([mcp.md §8](../docs/modules/mcp.md#8-límites-y-dos)).
 
 ## Observabilidad
 

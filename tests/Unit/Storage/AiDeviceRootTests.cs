@@ -51,7 +51,7 @@ public class AiDeviceRootTests
         _useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, new FakeUnitOfWork(), new FixedStorageSettings(), guard,
             FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, time);
         var reads = new StorageApprovalOperationsTests.FileCounter(_nodes);
-        _operation = new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard), _moves, _nodes,
+        _operation = new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard, FakeReadQueries.AllowAll), _moves, _nodes,
             new NobodyNew(), new SharingDeltaSettings());
     }
 

@@ -20,8 +20,25 @@ public sealed record VersionTarget(Guid VersionId, TrashTarget File, DateTimeOff
 /// <c>DescribeTrashTarget</c>, <c>DescribeVersionTarget</c> (storage.md 14.1) and the fingerprint of their targets (14.3). The descriptions need
 /// <c>read</c>; the fingerprint has no principal and takes no lock.
 /// </summary>
-public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceRepository spaces, IFileVersionRepository versions, IIngestionReads reads, NodeAccessGuard guard)
+public sealed class DescribeApprovalTargets(INodeRepository nodes, ISpaceRepository spaces, IFileVersionRepository versions, IIngestionReads reads, NodeAccessGuard guard,
+    IAuthorizationQueries queries)
 {
+    /// <summary>Past these the permissions are not looked at one by one, and the answer is that not everything is read.</summary>
+    private const int ReadCheckLimit = 2_000;
+
+    /// <summary>
+    /// Whether the principal reads the Node and everything below it: only then may what is below be counted to it, since a count is also about
+    /// what it cannot see.
+    /// </summary>
+    public async Task<bool> ReadsAllBelowAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct)
+    {
+        var ids = await nodes.ListSubtreeIdsAsync(new NodeId(nodeId), ReadCheckLimit + 1, ct);
+        if (ids.Count > ReadCheckLimit)
+            return false;
+        var decisions = await queries.AuthorizeManyAsync(principal, NodeActions.Read, ids.Select(x => x.Value).ToArray(), ct);
+        return ids.All(x => decisions.TryGetValue(x.Value, out var decision) && decision is AuthorizationDecision.Allowed);
+    }
+
     public async Task<TrashTarget> DescribeTrashTargetAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);

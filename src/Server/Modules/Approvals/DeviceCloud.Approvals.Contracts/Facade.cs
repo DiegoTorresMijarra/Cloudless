@@ -7,7 +7,7 @@ namespace DeviceCloud.Approvals.Contracts;
 public interface IApprovalsFacade
 {
     Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-        string? mcpCallId, CancellationToken ct, bool deliverAsTask = false);
+        string? mcpCallId, CancellationToken ct, bool deliverAsTask = false, Func<CancellationToken, Task>? beforePrepare = null);
 
     /// <summary>The request as the credential that made it reads it; null when it is not its own or does not exist.</summary>
     Task<RequesterApproval?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);

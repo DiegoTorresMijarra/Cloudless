@@ -38,6 +38,20 @@ public sealed class RequesterTests
         new CancelApproval(_repository, _audit, _time).ExecuteAsync(principal, id, CancellationToken.None);
 
     [Fact]
+    public async Task The_requester_does_not_receive_what_the_result_marks_as_withheld()
+    {
+        var request = Add();
+        var session = Guid.NewGuid();
+        var instance = Guid.NewGuid();
+        request.Approve(request.OwnerUserId, session, instance, reauthenticated: false, Ten);
+        request.Succeed(instance, ApprovalFixtures.Json("""{"id":"x","nodeCount":3,"withheldFromRequester":["nodeCount"]}"""), Ten);
+
+        var read = await GetAsync(Token(Credential), request.Id);
+
+        Assert.Equal("""{"id":"x"}""", read.Value!.Result?.GetRawText());
+    }
+
+    [Fact]
     public async Task Another_session_of_the_same_grant_reads_the_request()
     {
         var request = Add(RequesterKind.ClientGrant, Grant);

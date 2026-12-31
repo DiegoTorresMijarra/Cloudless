@@ -50,7 +50,7 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
 
         var conflict = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", "x"));
         var both = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", "x", "keep_both"));
-        var version = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", "tres", "new_version"));
+        var version = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", "contenido nuevo 3", "new_version"));
 
         Assert.Equal("name_conflict", Text(conflict, "code"));
         Assert.Equal("a (1).txt", Text(both, "finalName"));
@@ -154,6 +154,66 @@ public sealed class McpWriteToolsTests(IdentityDatabaseFixture fixture) : IClass
         var done = await w.DetailAsync(id);
         Assert.True(done.GetProperty("status").GetString() == "succeeded", done.GetRawText());
         Assert.Contains(Sha(Secret), await w.AuditDetailsAsync("storage.version.created"));
+    }
+
+    [Fact]
+    public async Task A_refused_write_stores_no_Blob()
+    {
+        await using var w = await WorldAsync();
+        await PolicyAsync(w, new { enabled = false, confirm = true });
+        var ai = await w.ClientAsync(oob: true, confirm: true, actions: Writer);
+        var start = await w.BlobsAsync();
+        var r1 = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", "contenido nuevo 1", "new_version"));
+        var r2 = await ai.CallToolAsync("write_file", Write(w.Folder, "b.txt", "contenido nuevo 2", "new_version"));
+        var blobs = await w.BlobsAsync();
+        Assert.Equal(start + 2, blobs);
+
+        var third = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", "contenido nuevo 3", "new_version"));
+
+        Assert.Equal("write_too_many_pending", Text(third, "code"));
+        Assert.Equal(blobs, await w.BlobsAsync());
+    }
+
+    [Fact]
+    public async Task Asking_and_cancelling_in_a_loop_stops_at_twenty_for_that_credential_only()
+    {
+        await using var w = await WorldAsync(settings: new() { ["Mcp:RateLimit:ExpensiveCallsPerMinute"] = "200" });
+        await PolicyAsync(w, new { enabled = false, confirm = true });
+        var ai = await w.ClientAsync(oob: true, confirm: true, actions: Writer);
+        for (var i = 0; i < 20; i++)
+        {
+            var asked = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", $"intento {i}", "new_version"));
+            Assert.Equal("approval_required", Text(asked, "status"));
+            await ai.CallToolAsync("cancel_approval",
+                new Dictionary<string, object?> { ["approvalId"] = asked.StructuredContent!.Value.GetProperty("approvalId").GetGuid() });
+        }
+
+        var blobs = await w.BlobsAsync();
+
+        var refused = await ai.CallToolAsync("write_file", Write(w.Folder, "a.txt", "uno más", "new_version"));
+        var other = await (await w.ClientAsync(oob: true, confirm: true, actions: Writer))
+            .CallToolAsync("write_file", Write(w.Folder, "a.txt", "otra credencial", "new_version"));
+
+        Assert.Equal("write_too_many_pending", Text(refused, "code"));
+        Assert.Equal("approval_required", Text(other, "status"));
+        Assert.Equal(blobs + 1, await w.BlobsAsync());
+    }
+
+    [Theory]
+    [InlineData("delete_node", """{"nodeId":"\ud800"}""")]
+    [InlineData("create_folder", """{"parentId":"\ud800","name":"x"}""")]
+    [InlineData("get_approval", """{"approvalId":"\ud800"}""")]
+    [InlineData("write_file", """{"parentId":"11111111-1111-1111-1111-111111111111","name":"x.txt","content":"\ud800"}""")]
+    public async Task A_lone_surrogate_is_refused_as_invalid_arguments_and_audited(string tool, string arguments)
+    {
+        await using var w = await WorldAsync();
+        var secret = await w.TokenAsync(oob: true, actions: ["read", "write", "delete"]);
+        var before = await w.AuditCountAsync("mcp.tool.called");
+
+        var answer = await w.RawCallAsync(secret, tool, arguments);
+
+        Assert.Contains("invalid_arguments", answer);
+        Assert.Equal(before + 1, await w.AuditCountAsync("mcp.tool.called"));
     }
 
     [Fact]

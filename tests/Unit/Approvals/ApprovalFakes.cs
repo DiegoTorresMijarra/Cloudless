@@ -45,6 +45,10 @@ internal sealed class FakeApprovalRepository : IApprovalRepository
     public Task<int> CountPendingOfOperationAsync(Guid credentialId, string operation, CancellationToken ct) =>
         Task.FromResult(Pending(credentialId, null).Count(x => x.Operation == operation));
 
+    public Task<int> CountUnsuccessfulOfOperationAsync(Guid credentialId, string operation, DateTimeOffset since, CancellationToken ct) =>
+        Task.FromResult(Items.Count(x => x.Status is ApprovalStatus.Cancelled or ApprovalStatus.Rejected or ApprovalStatus.Expired or ApprovalStatus.Failed or ApprovalStatus.Interrupted
+            && x.RequesterCredentialId == credentialId && x.Operation == operation && x.CreatedAt > since));
+
     public Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct)
     {
         Items.Add(request);

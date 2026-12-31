@@ -105,6 +105,9 @@ internal sealed class FakeNodeRepository : INodeRepository
     public async Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct) =>
         Math.Min(limit, (await GetSubtreeTransferAsync(root, ct)).Nodes);
 
+    public Task<IReadOnlyList<NodeId>> ListSubtreeIdsAsync(NodeId root, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<NodeId>>(Nodes.Values.Where(n => GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == root)).Select(n => n.Id).Take(limit).ToList());
+
     public Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
     {
         var all = Nodes.Values.Where(n => GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == root)).ToList();

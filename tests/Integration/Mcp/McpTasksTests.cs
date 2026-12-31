@@ -302,8 +302,8 @@ public sealed class McpTasksTests(IdentityDatabaseFixture fixture) : IClassFixtu
     private sealed class GatedFacade(IApprovalsFacade real, Gate gate) : IApprovalsFacade
     {
         public Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-            string? mcpCallId, CancellationToken ct, bool deliverAsTask = false) =>
-            real.RequestAsync(requester, operation, parameters, mcpCallId, ct, deliverAsTask);
+            string? mcpCallId, CancellationToken ct, bool deliverAsTask = false, Func<CancellationToken, Task>? beforePrepare = null) =>
+            real.RequestAsync(requester, operation, parameters, mcpCallId, ct, deliverAsTask, beforePrepare);
 
         public async Task<RequesterApproval?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct)
         {

@@ -391,6 +391,25 @@ public sealed class ApprovalRepositoryTests(ApprovalsDatabaseFixture fixture) : 
     }
 
     [Fact]
+    public async Task Every_request_that_ended_without_success_counts_against_the_credential()
+    {
+        await using var db = await fixture.CreateAsync();
+        var statuses = new[]
+        {
+            ApprovalStatus.Rejected, ApprovalStatus.Failed, ApprovalStatus.Interrupted, ApprovalStatus.Succeeded, ApprovalStatus.Pending,
+        };
+        foreach (var (status, i) in statuses.Select((x, i) => (x, i)))
+        {
+            var request = Request($"n{i}");
+            await db.AddAsync(request);
+            await db.ScalarAsync<object>($"UPDATE approvals.approval_requests SET \"Status\" = '{status}' WHERE \"Id\" = '{request.Id}' RETURNING 1");
+        }
+        var operation = Request("x").Operation;
+
+        Assert.Equal(3, await db.WithRepository(r => r.CountUnsuccessfulOfOperationAsync(Credential, operation, Now.AddHours(-1), Ct)));
+    }
+
+    [Fact]
     public async Task The_list_is_filtered_by_owner_and_status_and_paged_from_newest_to_oldest()
     {
         await using var db = await fixture.CreateAsync();

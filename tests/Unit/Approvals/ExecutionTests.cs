@@ -70,7 +70,7 @@ public sealed class ExecutionTests : IExecutionLog
     {
         var (stored, outcome) = await RunAsync();
 
-        Assert.Equal(["credential", "prepare", "fingerprint", "execute"], _calls);
+        Assert.Equal(["credential", "prepare", "fingerprint", "withheld", "execute"], _calls);
         Assert.Equal(ApprovalStatus.Succeeded, outcome.Status);
         Assert.Equal("""{"secret":"s3"}""", outcome.ShownOnce?.GetRawText());
         Assert.Equal((ApprovalStatus.Succeeded, """{"id":"x"}"""), (stored.Status, stored.ResultJson));
@@ -176,6 +176,24 @@ public sealed class ExecutionTests : IExecutionLog
 
         AssertFailed(stored, outcome, "approval_target_changed");
         Assert.Equal(result, stored.ResultJson);
+    }
+
+    [Theory]
+    [InlineData(false, """{"id":"x","nodeCount":3,"withheldFromRequester":["nodeCount"]}""")]
+    [InlineData(true, """{"failureCode":"purge_in_progress","nodeCount":3,"withheldFromRequester":["nodeCount"]}""")]
+    public async Task What_the_requester_may_not_receive_is_marked_in_the_result(bool fails, string result)
+    {
+        _operation.Withheld = ["nodeCount"];
+        _operation.Body = _ => Task.FromResult<ApprovalExecution>(fails
+            ? new ApprovalExecution.Failed("purge_in_progress", ApprovalFixtures.Json("""{"nodeCount":3}"""))
+            : new ApprovalExecution.Succeeded(ApprovalFixtures.Json("""{"id":"x","nodeCount":3}""")));
+
+        var (stored, outcome) = await RunAsync();
+
+        Assert.Equal(result, stored.ResultJson);
+        // The approver keeps the totals.
+        Assert.Equal(3, outcome.Result!.Value.GetProperty("nodeCount").GetInt32());
+        Assert.False(outcome.Result!.Value.TryGetProperty("withheldFromRequester", out _));
     }
 
     [Theory]
@@ -385,6 +403,14 @@ public sealed class ExecutionTests : IExecutionLog
             return Task.FromResult<ApprovalPreparation>(RejectWith is { } code
                 ? new ApprovalPreparation.Rejected(code)
                 : new ApprovalPreparation.Ok([NoopOperation.Node], ApprovalFixtures.Json(Fingerprint(1)), "Prueba"));
+        }
+
+        public IReadOnlyList<string> Withheld { get; set; } = [];
+
+        public Task<IReadOnlyList<string>> WithheldFromRequesterAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct)
+        {
+            calls.Add("withheld");
+            return Task.FromResult(Withheld);
         }
 
         public Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct) =>

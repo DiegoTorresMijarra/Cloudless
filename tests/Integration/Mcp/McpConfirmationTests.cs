@@ -346,8 +346,8 @@ public sealed class McpConfirmationTests(IdentityDatabaseFixture fixture) : ICla
             real.CancelByRequesterAsync(requester, approvalId, ct);
 
         public Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-            string? mcpCallId, CancellationToken ct, bool deliverAsTask = false) =>
-            real.RequestAsync(requester, operation, parameters, mcpCallId, ct, deliverAsTask);
+            string? mcpCallId, CancellationToken ct, bool deliverAsTask = false, Func<CancellationToken, Task>? beforePrepare = null) =>
+            real.RequestAsync(requester, operation, parameters, mcpCallId, ct, deliverAsTask, beforePrepare);
 
         public async Task<string> IssueConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash, CancellationToken ct) =>
             recorder.Token = await real.IssueConfirmationAsync(requester, tool, paramsHash, ct);

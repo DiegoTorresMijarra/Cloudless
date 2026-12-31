@@ -66,6 +66,26 @@ public sealed record ApprovalQueryResult<T>(T? Value, string? Code = null)
 internal static class Reading
 {
     private const string FailureCodeField = "failureCode";
+    private const string WithheldField = "withheldFromRequester";
+
+    /// <summary>A stored result also says which of its fields its requester does not get; the owner reads them all.</summary>
+    public static JsonElement Marked(JsonElement result, IReadOnlyList<string> withheld)
+    {
+        if (withheld.Count == 0 || result.ValueKind != JsonValueKind.Object) return result;
+
+        var fields = result.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+        fields[WithheldField] = JsonSerializer.SerializeToElement(withheld);
+        return JsonSerializer.SerializeToElement(fields);
+    }
+
+    /// <summary>What the requester reads of a stored result: without the fields it marks as withheld.</summary>
+    public static (JsonElement? Result, string? FailureCode) StoredForRequester(string? json)
+    {
+        var (_, result, code) = Stored(json);
+        if (result is not { } given || !JsonSerializer.Deserialize<JsonElement>(json!).TryGetProperty(WithheldField, out var withheld))
+            return (result, code);
+        return (ApprovalExecution.Without(given, [.. withheld.EnumerateArray().Select(x => x.GetString()!)]), code);
+    }
 
     /// <summary>The details of a failure plus its code, which is how the requester reads it.</summary>
     public static JsonElement WithFailureCode(JsonElement? details, string code)
@@ -83,6 +103,8 @@ internal static class Reading
         if (json is null) return (null, null, null);
 
         var whole = JsonSerializer.Deserialize<JsonElement>(json);
+        if (whole.ValueKind == JsonValueKind.Object)
+            whole = ApprovalExecution.Without(whole, [WithheldField]);
         if (whole.ValueKind != JsonValueKind.Object || !whole.TryGetProperty(FailureCodeField, out var code))
             return (whole, whole, null);
 

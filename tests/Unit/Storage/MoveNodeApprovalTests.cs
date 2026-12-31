@@ -85,7 +85,7 @@ public class MoveNodeApprovalTests
         var reads = new StorageApprovalOperationsTests.FileCounter(_nodes);
         var moves = new NodeMoves(_nodes, _spaces, _versions, _versions, new FakeUsageCounters(), new FakeUnitOfWork(), new FixedStorageSettings(),
             guard, _audit, _events, time);
-        return new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard), moves, _nodes, _readers,
+        return new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard, FakeReadQueries.AllowAll), moves, _nodes, _readers,
             new SharingDeltaSettings());
     }
 
@@ -122,6 +122,26 @@ public class MoveNodeApprovalTests
         Assert.Equal(_shared.Id, _nodes.Nodes[_source.Id].ParentId);
         Assert.Equal("Texto de la IA", _nodes.Nodes[_source.Id].Name.Value);
         Assert.DoesNotContain("zz-reader", done.Public.ToString());
+    }
+
+    [Fact]
+    public async Task The_question_says_where_it_goes_and_the_new_name_of_the_AI_quoted()
+    {
+        _readers.Add(1);
+        var parameters = Json(new { nodeId = _source.Id.Value, newParentId = _shared.Id.Value, newName = "Texto de la IA" });
+
+        var preview = Assert.IsType<ConfirmationPreview.Ok>(await Sut().PreviewAsync(_lucia, parameters, default));
+
+        Assert.Equal("1 persona más podrá ver «Fotos». Se moverá a «Compartido» y se renombrará con el nombre indicado por la IA" +
+            "\nNombre indicado por la IA: «Texto de la IA»", preview.Question);
+    }
+
+    [Fact]
+    public async Task The_targets_of_the_request_of_a_move_include_the_destination()
+    {
+        var prepared = Assert.IsType<ApprovalPreparation.Ok>(await Sut().PrepareAsync(_lucia, Move(), default));
+
+        Assert.Equal([_source.Id.Value, _shared.Id.Value], prepared.TargetNodeIds);
     }
 
     [Fact]
@@ -273,7 +293,7 @@ public class MoveNodeApprovalTests
         var reads = new StorageApprovalOperationsTests.FileCounter(_nodes);
         var moves = new NodeMoves(_nodes, _spaces, _versions, _versions, new FakeUsageCounters(), new FakeUnitOfWork(), new FixedStorageSettings(),
             guard, audit, _events, time);
-        var sut = new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard), moves, _nodes, _readers, new SharingDeltaSettings());
+        var sut = new MoveNodeApproval(new DescribeApprovalTargets(_nodes, _spaces, new FakeVersions(), reads, guard, FakeReadQueries.AllowAll), moves, _nodes, _readers, new SharingDeltaSettings());
 
         var done = await sut.ExecuteAsync(_lucia, Move(), cancel.Token);
 

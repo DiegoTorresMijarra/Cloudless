@@ -114,7 +114,7 @@ public class WriteInlineFileTests
     private DescribeApprovalTargets Describe => new(_nodes, _spaces, _versions, new StorageApprovalOperationsTests.FileCounter(_nodes), Guard, FakeReadQueries.AllowAll);
 
     private WriteInlineFile Write => new(Ingestion());
-    private WriteInlineFileApproval WriteOp(IStorageUnitOfWork? uow = null) => new(Ingestion(uow), Describe, _store);
+    private WriteInlineFileApproval WriteOp(IStorageUnitOfWork? uow = null) => new(Ingestion(uow), Describe, _store, new FixedStorageSettings());
     private RestoreVersionApproval RestoreOp(IStorageUnitOfWork? uow = null) => new(Describe, Management(uow));
 
     private Task<InlineWriteResult> Run(string name, string text, NamePolicy policy = NamePolicy.FailIfExists, bool confirm = false, CurrentPrincipal? by = null, Node? parent = null) =>

@@ -122,7 +122,7 @@ public class StorageApprovalOperationsTests
         Assert.Equal((Sentence, Sentence), (preview.Question, ok.Summary));
         Assert.Equal(JsonValueKind.Null, preview.Shown.GetProperty("nodeCount").ValueKind);
         Assert.Equal(JsonValueKind.Null, preview.Shown.GetProperty("sizeBytes").ValueKind);
-        Assert.Equal(2, view.Content.GetProperty("fileCount").GetInt32());
+        Assert.Equal(2, view.Content.GetProperty("targets")[0].GetProperty("fileCount").GetInt32());
     }
 
     [Fact]

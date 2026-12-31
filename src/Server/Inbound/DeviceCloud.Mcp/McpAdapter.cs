@@ -51,6 +51,7 @@ public static class McpAdapter
             // Call tool filters run in the order they are added, the first one outermost. Before them, the credential
             // (issue 0265) is checked by the HTTP pipeline. Then: limits (issue 0266), audit (issue 0267) and, innermost,
             // the errors (issue 0268), so that limits and audit see the final result.
+            .WithMessageFilters(f => f.AddIncomingFilter(McpUnreadableArguments.Apply))
             .WithRequestFilters(f => f.AddCallToolFilter(McpLimitFilter.Apply).AddCallToolFilter(McpAuditFilter.Apply).AddCallToolFilter(ToolErrorFilter.Apply));
 
         // Program always adds both middlewares; the scheme of /mcp itself is AddMcpCredential.

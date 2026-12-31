@@ -22,7 +22,7 @@ public sealed class RequestApproval(
     private static readonly TimeSpan InterruptedWindow = TimeSpan.FromHours(24);
 
     public async Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-        string? mcpCallId, CancellationToken ct, bool deliverAsTask = false)
+        string? mcpCallId, CancellationToken ct, bool deliverAsTask = false, Func<CancellationToken, Task>? beforePrepare = null)
     {
         ArgumentNullException.ThrowIfNull(requester);
         if (CredentialOf(requester, out var credential) is { } denied)
@@ -44,6 +44,10 @@ public sealed class RequestApproval(
         var key = new Key(requester.UserId, credential.Id, operation, CanonicalJson.Hash(canonical));
         if (await GuardedAsync(key, handler, _ => Task.FromResult<RequestApprovalResult?>(null), ct) is { } early)
             return early;
+
+        // Past the limits and not a duplicate: only now may what the parameters name be put in place. The check that decides is the one below.
+        if (beforePrepare is not null)
+            await beforePrepare(ct);
 
         // The code of another module: never under the lock of the owner.
         using var document = JsonDocument.Parse(canonical);
@@ -109,6 +113,9 @@ public sealed class RequestApproval(
                 return await TooManyAsync(null, key.Owner, now, token);
             if (handler.MaxPendingPerCredential is { } max
                 && await repository.CountPendingOfOperationAsync(key.Credential, key.Operation, token) >= max)
+                return new RequestApprovalResult.Rejected(handler.TooManyPendingCode ?? ApprovalRequestErrorCodes.TooManyPending);
+            if (handler.UnexecutedLimit is { } unexecuted
+                && await repository.CountUnexecutedOfOperationAsync(key.Credential, key.Operation, now - unexecuted.Window, token) >= unexecuted.Max)
                 return new RequestApprovalResult.Rejected(handler.TooManyPendingCode ?? ApprovalRequestErrorCodes.TooManyPending);
 
             return await then(token);

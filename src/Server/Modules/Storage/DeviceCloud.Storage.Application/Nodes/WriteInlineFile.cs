@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Identity.Contracts;
 using System.Security.Cryptography;
@@ -78,7 +79,9 @@ public sealed class WriteInlineFile(StorageIngestion ingestion)
 
     private async Task StoreBlobAsync(BlobHash hash, ReadOnlyMemory<byte> content, CancellationToken ct)
     {
-        using var stream = new MemoryStream(content.ToArray(), writable: false);
+        // Over the array of the caller when there is one: up to 10 MiB are not copied a second time.
+        var bytes = MemoryMarshal.TryGetArray(content, out var segment) ? segment : new ArraySegment<byte>(content.ToArray());
+        using var stream = new MemoryStream(bytes.Array!, bytes.Offset, bytes.Count, writable: false);
         switch (await ingestion.StoreBlobAsync(hash.Value, stream, content.Length, ct))
         {
             case BlobStoreResult.Stored or BlobStoreResult.AlreadyPresent:

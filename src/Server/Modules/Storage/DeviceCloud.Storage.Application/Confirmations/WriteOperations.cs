@@ -10,19 +10,26 @@ using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 
+using DeviceCloud.Storage.Application.Settings;
+
 namespace DeviceCloud.Storage.Application.Confirmations;
 
 /// <summary>
 /// <c>storage.write_inline_file</c>: <see cref="WriteInlineFile"/> with the content already stored (storage.md 14.1, N9). The parameters are built by
 /// the server from <see cref="WriteInlineFile.StoreAsync"/>, never from a hash that the AI sends.
 /// </summary>
-public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore) : IConfirmableOperation
+public sealed class WriteInlineFileApproval(StorageIngestion ingestion, DescribeApprovalTargets describe, IBlobStore blobStore,
+    IStorageSettings settings) : IConfirmableOperation
 {
     /// <summary>The limit of mcp.md 6.3 (N9).</summary>
     public const int MaxPendingPerCredential = 2;
     public const string TooManyPendingCode = "write_too_many_pending";
 
+    /// <summary>Each refused or cancelled write leaves its Blob until the GC takes it: past these within the grace period, no more (mcp.md 6.3).</summary>
+    public const int MaxUnexecutedPerCredential = 20;
+
     int? IApprovalOperation.MaxPendingPerCredential => MaxPendingPerCredential;
+    (int Max, TimeSpan Window)? IApprovalOperation.UnexecutedLimit => (MaxUnexecutedPerCredential, settings.Current.BlobGcGracePeriod);
     string? IApprovalOperation.TooManyPendingCode => TooManyPendingCode;
 
     private const int PreviewCharacters = 500;

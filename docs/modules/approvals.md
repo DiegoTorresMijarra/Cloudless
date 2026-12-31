@@ -160,6 +160,7 @@ public interface IApprovalOperation
     // (§6.1): una solicitud caducada no cuenta y una idéntica que se reutiliza no cuenta como nueva.
     int? MaxPendingPerCredential => null;
     string? TooManyPendingCode => null;
+    (int Max, TimeSpan Window)? UnexecutedLimit => null; // tope de terminadas sin ejecutar (canceladas, rechazadas, caducadas) en la ventana
 
     // Con el principal de la IA, al pedirla: valida los parámetros, comprueba que la IA puede pedirla
     // (en TwoLayer, que tiene la acción; en ApprovalOnly, que cada objetivo está en su alcance y le es legible)
@@ -215,7 +216,8 @@ Operaciones de E8:
 public interface IApprovalsFacade      // la usan el adaptador MCP y la API REST
 {
     Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-                                             string? mcpCallId, CancellationToken ct, bool deliverAsTask = false); // deliverAsTask: Q114, §6.7
+                                             string? mcpCallId, CancellationToken ct, bool deliverAsTask = false, // deliverAsTask: Q114, §6.7
+                                             Func<CancellationToken, Task>? beforePrepare = null); // pasados duplicado y límites, sin bloqueo (mcp.md §6.3)
     // RequestApprovalResult = Created(ApprovalSummary) | Existing(ApprovalSummary, deliveredAsTask) | Rejected(code) | TooMany(retryAfter)
     Task<RequesterApproval?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
     // RequesterApproval = {approvalId, operation, status, fechas, result redactado, failureCode, deliveredAsTask}; null si no es suya

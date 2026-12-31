@@ -44,7 +44,7 @@ public sealed class McpMoveNodeToolTests(IdentityDatabaseFixture fixture) : ICla
 
         var result = await ai.CallToolAsync("move_node", Move(w.File, w.Other));
 
-        Assert.Equal(["3 personas más podrán ver «a.txt»"], w.Asked);
+        Assert.Equal(["3 personas más podrán ver «a.txt». Se moverá a «Otra»"], w.Asked);
         Assert.All(People, p => Assert.DoesNotContain(p, Raw(result)));
         if (confirm)
             Assert.True(result.IsError != true, Raw(result));
@@ -82,7 +82,7 @@ public sealed class McpMoveNodeToolTests(IdentityDatabaseFixture fixture) : ICla
 
         var result = await ai.CallToolAsync("move_node", Move(w.File, w.Other));
 
-        Assert.Equal(["Puede que más personas puedan ver «a.txt»"], w.Asked);
+        Assert.Equal(["Puede que más personas puedan ver «a.txt». Se moverá a «Otra»"], w.Asked);
         Assert.Equal("cancelled_by_user", Text(result, "status"));
         Assert.Equal((w.Folder, "a.txt"), await WhereAsync(w));
     }
@@ -101,7 +101,7 @@ public sealed class McpMoveNodeToolTests(IdentityDatabaseFixture fixture) : ICla
         var result = await ai.CallToolAsync("move_node", Move(w.File, w.Other));
 
         Assert.True(result.IsError != true, Raw(result));
-        Assert.Equal(["Mover «a.txt»: se perderá 1 Versión anterior"], w.Asked);
+        Assert.Equal(["Mover «a.txt»: se perderá 1 Versión anterior. Se moverá a «Otra»"], w.Asked);
         Assert.Equal((w.Other, "a.txt"), await WhereAsync(w));
     }
 

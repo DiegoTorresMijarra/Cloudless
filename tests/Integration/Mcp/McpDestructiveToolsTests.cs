@@ -176,7 +176,7 @@ public sealed class McpDestructiveToolsTests(IdentityDatabaseFixture fixture) : 
         var result = await ai.CallToolAsync("delete_version", Version(w.File, w.Old));
 
         Assert.True(result.IsError != true, Raw(result));
-        Assert.Matches(@"^Eliminar la Versión del \d{4}-\d{2}-\d{2} \d{2}:\d{2} de «a\.txt»$", Assert.Single(w.Asked));
+        Assert.Matches(@"^Eliminar la Versión del \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \(\d+ bytes?\) de «a\.txt»$", Assert.Single(w.Asked));
         Assert.Equal(w.Old, result.StructuredContent!.Value.GetProperty("versionId").GetGuid());
         Assert.Equal(1, await w.VersionsAsync(w.File));
     }

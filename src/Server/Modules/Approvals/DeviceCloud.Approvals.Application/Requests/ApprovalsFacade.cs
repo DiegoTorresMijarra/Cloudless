@@ -21,8 +21,9 @@ public sealed class ApprovalsFacade(RequestApproval request, Confirmations confi
         };
 
     public Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-        string? mcpCallId, CancellationToken ct, bool deliverAsTask = false) =>
-        request.RequestAsync(requester, operation, parameters, mcpCallId, ct, deliverAsTask);
+        string? mcpCallId, CancellationToken ct, bool deliverAsTask = false,
+        Func<CancellationToken, Task>? beforePrepare = null) =>
+        request.RequestAsync(requester, operation, parameters, mcpCallId, ct, deliverAsTask, beforePrepare);
 
     public Task<string> IssueConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash, CancellationToken ct) =>
         confirmations.IssueAsync(requester, tool, paramsHash, ct);

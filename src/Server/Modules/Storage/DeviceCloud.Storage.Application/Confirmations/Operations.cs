@@ -24,11 +24,21 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
     protected sealed record Target(Guid NodeId, Guid VersionId);
 
     /// <summary>The sentence and, if it counts what is below, the count: the question says "contiene" and the request "contenía".</summary>
-    protected sealed record Shown(string Sentence, TrashTarget Node, VersionTarget? Version, string? Count = null)
+    protected sealed record Shown(string Sentence, TrashTarget Node, VersionTarget? Version, string? Count = null, bool Partial = false)
     {
-        public string Question => Count is null ? Sentence : $"{Sentence} (contiene {Count})";
+        public string Question => Partial ? Whole : Count is null ? Sentence : $"{Sentence} (contiene {Count})";
 
-        public string Summary => Count is null ? Sentence : $"{Sentence} (contenía {Count} al pedirlo)";
+        public string Summary => Partial ? Whole : Count is null ? Sentence : $"{Sentence} (contenía {Count} al pedirlo)";
+
+        /// <summary>Without a number: some of what is below is hidden from the AI, and a count would tell of it.</summary>
+        private string Whole => $"{Sentence} y todo su contenido, incluido el que esta IA no puede ver";
+    }
+
+    /// <summary>What <see cref="CheckAsync"/> shows, with what the AI may be told of the count.</summary>
+    private async Task<Shown> ToRequesterAsync(CurrentPrincipal requester, Target target, CancellationToken ct)
+    {
+        var shown = await CheckAsync(requester, target, ct);
+        return shown.Count is null || await describe.ReadsAllBelowAsync(requester, target.NodeId, ct) ? shown : shown with { Partial = true };
     }
 
     public abstract string Operation { get; }
@@ -52,7 +62,7 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
             return new ApprovalPreparation.Rejected(InvalidRequest);
         try
         {
-            var shown = await CheckAsync(requester, target, ct);
+            var shown = await ToRequesterAsync(requester, target, ct);
             return new ApprovalPreparation.Ok([target.NodeId], await FingerprintAsync(parameters, ct), shown.Summary);
         }
         catch (NodeException e)
@@ -71,14 +81,14 @@ public abstract class StorageApprovalOperation(DescribeApprovalTargets describe)
             return new ConfirmationPreview.Rejected(InvalidRequest);
         try
         {
-            var shown = await CheckAsync(requester, target, ct);
+            var shown = await ToRequesterAsync(requester, target, ct);
             var (node, version) = (shown.Node, shown.Version);
             return new ConfirmationPreview.Ok(shown.Question, JsonSerializer.SerializeToElement(new
             {
                 question = shown.Question,
                 node.Path,
-                node.NodeCount,
-                sizeBytes = version?.SizeBytes ?? node.SizeBytes,
+                nodeCount = shown.Partial ? (int?)null : node.NodeCount,
+                sizeBytes = shown.Partial ? null : version?.SizeBytes ?? node.SizeBytes,
                 fingerprint = await FingerprintAsync(parameters, ct),
             }));
         }
@@ -230,7 +240,10 @@ public sealed class DeleteVersionApproval(DescribeApprovalTargets describe, Vers
     protected override async Task<Shown> ShowAsync(CurrentPrincipal approver, Target target, CancellationToken ct)
     {
         var version = await Describer.DescribeVersionTargetAsync(approver, target.NodeId, target.VersionId, null, ct);
-        return new Shown($"Eliminar la Versión del {Date(version.UploadedAt)} de {DisplayText.Quote(version.File.Name)}", version.File, version);
+        // Seconds and size: two Versions of the same minute must not read the same.
+        var uploaded = version.UploadedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        return new Shown($"Eliminar la Versión del {uploaded} ({Count(version.SizeBytes, "byte", "bytes")}) de {DisplayText.Quote(version.File.Name)}",
+            version.File, version);
     }
 
     protected override async Task<ApprovalExecution> RunAsync(CurrentPrincipal approver, Target target, CancellationToken ct)

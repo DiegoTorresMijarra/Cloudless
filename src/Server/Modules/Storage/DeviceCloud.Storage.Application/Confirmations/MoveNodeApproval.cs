@@ -86,6 +86,15 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             var question = preview.AffectedVersions == 0 ? more ?? $"Mover {name}"
                 : more is null ? $"Mover {name}: {ApprovalTexts.Losing(preview.AffectedVersions)}"
                 : $"{more} y {ApprovalTexts.Losing(preview.AffectedVersions)}";
+            // Where it goes and what it will be called: the person accepts the whole change, not only who will read it.
+            var renamed = wanted.Name is not null && preview.Name != preview.Node.Name.Value;
+            if (Moves(preview))
+                question += $". Se moverá a {DisplayText.Quote((await ShownAsync(requester, preview.ParentId!.Value, ct)).Name)}"
+                    + (renamed ? " y se renombrará con el nombre indicado por la IA" : "");
+            else if (renamed)
+                question += ". Se renombrará con el nombre indicado por la IA";
+            if (renamed)
+                question += $"\nNombre indicado por la IA: {DisplayText.Quote(preview.Name)}";
             return new ConfirmationPreview.Ok(question, JsonSerializer.SerializeToElement(new
             {
                 question,
@@ -133,7 +142,8 @@ public sealed class MoveNodeApproval(DescribeApprovalTargets describe, NodeMoves
             }
             if (preview.AffectedVersions > 0)
                 summary += $"; {ApprovalTexts.LosingWhenAsked(preview.AffectedVersions)}";
-            return new ApprovalPreparation.Ok([wanted.NodeId], await FingerprintAsync(parameters, ct), summary,
+            Guid[] targets = Moves(preview) ? [wanted.NodeId, preview.ParentId!.Value] : [wanted.NodeId];
+            return new ApprovalPreparation.Ok(targets, await FingerprintAsync(parameters, ct), summary,
                 renamed ? AiText.Of(("Nombre nuevo", preview.Name)) : null);
         }
         catch (NodeException e)

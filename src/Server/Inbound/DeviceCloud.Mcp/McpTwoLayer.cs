@@ -43,9 +43,7 @@ internal static class McpTwoLayer
 
         var stop = await McpConfirmation.AskAsync(context, shown, question, async () =>
         {
-            if (store is not null)
-                await store();
-            return await RequestApprovalAsync(context, operation, json, ct, RefusedAsync);
+            return await RequestApprovalAsync(context, operation, json, ct, RefusedAsync, store);
         }, ct);
         if (stop is not null)
             return stop;
@@ -82,7 +80,8 @@ internal static class McpTwoLayer
     /// <summary>Leaves the operation waiting for its owner: what an approval-only tool does, and nothing else.</summary>
     /// <param name="refusedAsync">The answer to a request that the operation refuses.</param>
     public static async Task<CallToolResult> RequestApprovalAsync(RequestContext<CallToolRequestParams> context, string operation,
-        JsonElement parameters, CancellationToken ct, Func<string, Task<CallToolResult>> refusedAsync)
+        JsonElement parameters, CancellationToken ct, Func<string, Task<CallToolResult>> refusedAsync,
+        Func<Task>? store = null)
     {
         var services = context.Services!;
         var principal = services.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
@@ -90,7 +89,8 @@ internal static class McpTwoLayer
         var callId = context.Items.TryGetValue(AuditContextKeys.McpCallId, out var id) ? id as string : null;
         var approvals = services.GetRequiredService<IApprovalsFacade>();
         var asTask = McpTasks.Declared(context);
-        var requested = await approvals.RequestAsync(principal, operation, parameters, callId, ct, asTask);
+        var requested = await approvals.RequestAsync(principal, operation, parameters, callId, ct, asTask,
+            store is null ? null : _ => store());
         // A request first answered synchronously never turns into a task (mcp.md 5.7).
         var delivered = requested switch
         {

@@ -151,6 +151,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 - [Q147](#q147) — app Android: ubicación de las fotos, Wi-Fi sin internet, carpeta SAF vacía, `base-uri` y dos dependencias — ADR-0010, E7
 - [Q148](#q148) — app Android: recorrido completo solo en API 36, desvincular en local sin Sesión y cancelar la confirmación al revincular — E7
 - [Q149](#q149) — app Android: dos criterios de 0256 aceptados con diferencias (`iframe` del mismo origen y `adb backup` del APK de depuración)
+- [Q152](#q152) — una credencial con alcance solo ve sus Espacios en `GET /api/me/storage` — E2, E8
 
 ## Preguntas
 
@@ -1040,3 +1041,11 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 2. **`adb backup`**. El almacenamiento del WebView sale en el APK de depuración, porque Android no aplica las reglas de exclusión a las apps depurables. El APK publicado no lo es.
 
 **Dónde impacta**: [app-android.md](../modules/app-android.md) §3.5, §14 y §16, E7 (0256)
+
+### Q152
+
+**Resuelta** (2026-12-30, decisión del usuario; encontrada en la revisión de 0259 y 0262). `GET /api/me/storage` devolvía el id, el nombre, el uso y la cuota de todos los Espacios propios a un Token o a un cliente OAuth limitados a una carpeta. No daba acceso al contenido, pero revelaba que existían carpetas no concedidas.
+
+A una credencial con alcance se le devuelven los totales del usuario y, en `spaces`, solo los Espacios propios que también le daría `GET /api/spaces`, es decir, aquellos cuya raíz puede leer. Una Sesión `Pwa` sigue viéndolos todos. Descartadas: dejarlo como estaba y exigir una Sesión `Pwa`.
+
+**Dónde impacta**: [storage.md](../modules/storage.md) §9, [authorization.md](../modules/authorization.md) §16.1, E2 (0056) y E8

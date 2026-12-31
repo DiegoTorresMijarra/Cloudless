@@ -21,6 +21,13 @@ internal sealed class PendingDeletionRepository(BackupDbContext db, IBackupLockH
         return cached;
     }
 
+    public async Task<IReadOnlyList<PendingDeletion>> ListPendingByJobsAsync(IReadOnlyCollection<BackupJobId> jobs, CancellationToken ct)
+    {
+        if (jobs.Count == 0) return [];
+        var ids = jobs.ToList();
+        return await db.PendingDeletions.AsNoTracking().Where(p => ids.Contains(p.JobId) && p.State == PendingDeletionState.Pending).ToListAsync(ct);
+    }
+
     public Task<PendingDeletion?> FindPendingByJobAsync(BackupJobId job, CancellationToken ct) =>
         db.PendingDeletions.FirstOrDefaultAsync(p => p.JobId == job && p.State == PendingDeletionState.Pending, ct);
 

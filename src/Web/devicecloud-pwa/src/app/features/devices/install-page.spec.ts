@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { HttpEventType, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -6,6 +7,8 @@ import { AgentPackage, AgentReleaseCatalog } from '../../shared/api/agent-releas
 import { BROWSER_SHELL, SHELL } from '../../shared/native/shell';
 import { settle, text } from '../form-testing';
 import { InstallPage } from './install-page';
+import { AuthService } from '../../core/auth/auth.service';
+import { Me } from '../../shared/api/identity-api';
 
 /** Made up for the specs: the format of a minisign public key, and nobody's. */
 const KEY = `RWQ${'testOnly'.repeat(6)}NotAK`;
@@ -51,19 +54,27 @@ const withApk = (extra: Partial<AgentPackage> = {}): Partial<AgentReleaseCatalog
   packages: [pkg('windows', 'msi', MSI), apk(extra)],
 });
 
+const asker: Me = { id: 'u1', userName: 'lucia', displayName: 'Lucía', role: 'user', principalType: 'user' };
+const GONE: [string, Me | null][] = [
+  ['signs out', null],
+  ['is replaced by another person', { id: 'x9', userName: 'eva', displayName: 'Eva', role: 'superadmin', principalType: 'user' }],
+];
+
 describe('InstallPage (/devices/install, issue 0210)', () => {
   let backend: HttpTestingController;
   let fixture: ComponentFixture<InstallPage>;
   let saved: { name: string; href: string }[];
+  let person: ReturnType<typeof signal<Me | null>>;
 
   beforeEach(() => {
     saved = [];
+    person = signal<Me | null>(asker);
     URL.createObjectURL = vi.fn(() => 'blob:fake');
     URL.revokeObjectURL = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       saved.push({ name: this.download, href: this.href });
     });
-    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: AuthService, useValue: { user: person } }] });
     backend = TestBed.inject(HttpTestingController);
   });
 
@@ -187,6 +198,16 @@ describe('InstallPage (/devices/install, issue 0210)', () => {
     expect(saved).toEqual([]);
   });
 
+  it.each(GONE)('does not show a link code that arrives once the person who asked %s', async (_how, next) => {
+    await open();
+    button(root(), 'Generar código')!.click();
+    const request = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/devices/link-codes');
+    person.set(next);
+    request.flush({ code: 'ABCD-1234', expiresAt: new Date(Date.now() + 600_000).toISOString(), expiresInSeconds: 600 });
+    await settle(fixture);
+    expect(root().textContent).not.toContain('ABCD-1234');
+  });
+
   it('issues a link code on demand and shows the server URL', async () => {
     await open();
     button(root(), 'Generar código')!.click();
@@ -266,7 +287,13 @@ describe('InstallPage (/devices/install, issue 0210)', () => {
       // The outer setup already created the module: build it again as the app has it.
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
-        providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } }],
+        providers: [
+          provideRouter([]),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: AuthService, useValue: { user: person } },
+          { provide: SHELL, useValue: { ...BROWSER_SHELL, native: true } },
+        ],
       });
       backend = TestBed.inject(HttpTestingController);
     });

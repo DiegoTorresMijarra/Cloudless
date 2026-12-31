@@ -241,6 +241,10 @@ internal sealed class FakeUserQuotas : IUserQuotaRepository
 
 internal sealed class FakeIdentityQueries : IIdentityQueries
 {
+    public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => throw new NotSupportedException();
     public List<IdentityUserSummary> Users { get; } = [];
 
     /// <summary>Called before each <see cref="GetUserSummaryAsync"/> answers (to simulate a user deactivated in the middle of a reconciliation).</summary>
@@ -299,6 +303,7 @@ internal sealed class CapturingStorageEvents : IStorageEventPublisher
 
     public Task PublishAsync(IStorageEvent @event, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         Published.Add(@event);
         return Task.CompletedTask;
     }

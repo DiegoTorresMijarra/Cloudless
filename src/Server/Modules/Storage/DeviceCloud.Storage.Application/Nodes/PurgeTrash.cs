@@ -17,6 +17,9 @@ public sealed record TrashPurgeResult(int RootsPurged, int NodesPurged, int Vers
 /// <summary>Answer of <c>POST /api/spaces/{id}/trash/empty</c>: the trash roots this call purged.</summary>
 public sealed record EmptiedTrash(int PurgedRoots);
 
+/// <summary>What the committed batches of one purge have deleted so far.</summary>
+public sealed record PurgedSoFar(int Nodes, int Versions, long Bytes);
+
 /// <summary>
 /// Empty the trash, purge one trash root and purge the expired ones (issue 0062, storage.md 6.7). A trash root is purged in batches, each one a
 /// transaction: the first takes the Space lock and the whole subtree <c>FOR UPDATE</c> and marks the root with <c>PurgeStartedAt</c> (so it can no
@@ -60,6 +63,8 @@ public sealed class PurgeTrash(
         /// <summary>This call deleted the root itself.</summary>
         public bool RootDeleted { get; set; }
 
+        public Action<PurgedSoFar>? BatchCommitted { get; init; }
+
         public void Add(Progress other)
         {
             Nodes += other.Nodes;
@@ -71,14 +76,16 @@ public sealed class PurgeTrash(
 
     // ---- DELETE /api/trash/{nodeId} ----
 
-    public Task PurgeNodeAsync(CurrentPrincipal principal, Guid nodeId, bool confirm, string? sourceAddress, CancellationToken ct) =>
+    /// <param name="batchCommitted">Told after each committed batch, so that a caller can say how far a purge that broke off got.</param>
+    public Task PurgeNodeAsync(CurrentPrincipal principal, Guid nodeId, bool confirm, string? sourceAddress, CancellationToken ct,
+        Action<PurgedSoFar>? batchCommitted = null) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            await PurgeNodeCoreAsync(principal, new NodeId(nodeId), confirm, sourceAddress, ct);
+            await PurgeNodeCoreAsync(principal, new NodeId(nodeId), confirm, sourceAddress, batchCommitted, ct);
             return 0;
         });
 
-    private async Task PurgeNodeCoreAsync(CurrentPrincipal principal, NodeId id, bool confirm, string? sourceAddress, CancellationToken ct)
+    private async Task PurgeNodeCoreAsync(CurrentPrincipal principal, NodeId id, bool confirm, string? sourceAddress, Action<PurgedSoFar>? batchCommitted, CancellationToken ct)
     {
         await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
@@ -90,7 +97,7 @@ public sealed class PurgeTrash(
         if (node.TrashRootId != node.Id)
             throw new StorageDomainException(StorageErrorCodes.NotATrashRoot, "Purge the Node that was sent to the trash, not what went with it.");
 
-        var progress = new Progress();
+        var progress = new Progress { BatchCommitted = batchCommitted };
         try
         {
             await PurgeRootAsync(id, null, progress, ct);
@@ -298,6 +305,7 @@ public sealed class PurgeTrash(
             progress.Versions += result.Versions.Count;
             progress.Bytes += result.Versions.Sum(v => v.Size);
             progress.RootDeleted |= result.RootDeleted;
+            progress.BatchCommitted?.Invoke(new PurgedSoFar(progress.Nodes, progress.Versions, progress.Bytes));
             // The batch is committed: its events go out whatever happens next.
             await PublishAsync(outcome, CancellationToken.None);
 

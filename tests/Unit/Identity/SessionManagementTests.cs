@@ -25,6 +25,7 @@ public sealed class SessionManagementTests
         public Task AddAsync(User user, UserCredential password, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateAsync(User user, CancellationToken ct) => throw new NotSupportedException();
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct) => throw new NotSupportedException();
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -54,6 +55,8 @@ public sealed class SessionManagementTests
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct) => throw new NotSupportedException();
         public Task DisableClientAsync(ClientId clientId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct) => throw new NotSupportedException();
+        public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -62,7 +65,14 @@ public sealed class SessionManagementTests
     private readonly FakeAuditLog _audit = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
 
-    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users, null!), null!, null!, null!, _provider, _audit, _clock);
+    private readonly FakeClientGrants _grants = new();
+
+    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users, null!, _grants, _clock), null!, null!, null!, _provider, _audit, _clock, _grants);
+
+    /// <summary>A Session of a third-party client is only accepted with a live grant (issue 0259).</summary>
+    private SessionSubject WithGrant(SessionSubject subject) => subject.Kind == SessionKind.OAuthClient
+        ? subject with { GrantId = _grants.Seed(subject.UserId, subject.ClientId, _clock.GetUtcNow()).Id.Value }
+        : subject;
 
     private User ActiveUser(GlobalRole role = GlobalRole.User)
     {
@@ -87,7 +97,7 @@ public sealed class SessionManagementTests
     {
         var user = ActiveUser(GlobalRole.Admin);
 
-        var decision = await Grants().ValidateSessionAsync(Subject(user, kind, role: GlobalRole.User), CancellationToken.None);
+        var decision = await Grants().ValidateSessionAsync(WithGrant(Subject(user, kind, role: GlobalRole.User)), CancellationToken.None);
 
         Assert.Equal(GlobalRole.Admin, Assert.IsType<GrantDecision.Granted>(decision).Subject.Role);
     }

@@ -37,10 +37,13 @@ public static class AuditModule
         services.AddSingleton<IAuditEntryStore, EfAuditEntryStore>();
         services.AddAuditSettings();
         services.AddSingleton<IAuditSpaceResolver, ScopedSpaceResolver>();
+        services.AddSingleton<AuditContext>();
+        services.AddSingleton<IAuditContext>(sp => sp.GetRequiredService<AuditContext>());
         services.AddSingleton<IAuditLog>(sp => new ResilientAuditLog(
             new AuditLog(sp.GetRequiredService<IAuditEntryStore>(),
                 sp.GetRequiredService<IOptions<AuditAggregationOptions>>().Value.ToSettings(),
-                sp.GetRequiredService<IAuditSpaceResolver>()),
+                sp.GetRequiredService<IAuditSpaceResolver>(),
+                sp.GetRequiredService<AuditContext>()),
             sp.GetRequiredService<ILogger<ResilientAuditLog>>()));
         services.AddSingleton<IAuditQueries, EfAuditQueries>();
         services.AddScoped(sp => new QueryAudit(

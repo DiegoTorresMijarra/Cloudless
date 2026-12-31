@@ -139,6 +139,10 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
 
     private sealed class ProbedIdentity(IIdentityQueries inner, Probe probe) : IIdentityQueries
     {
+        public Task<string?> GetAiCredentialLabelAsync(AiCredentialRef credential, CancellationToken ct) =>
+            inner.GetAiCredentialLabelAsync(credential, ct);
+
+        public Task<CurrentPrincipal?> GetAiCredentialPrincipalAsync(AiCredentialRef credential, CancellationToken ct) => inner.GetAiCredentialPrincipalAsync(credential, ct);
         private async Task<T> Run<T>(string name, Func<Task<T>> call)
         {
             probe.Note("identity." + name);

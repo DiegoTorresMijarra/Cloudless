@@ -35,3 +35,9 @@ public sealed record UserDeactivated(Guid UserId, Guid DeactivatedBy) : IIdentit
 
 /// <summary>A deactivated user was reactivated (issue 0033): Active again, or PendingActivation if they never had a password. Revoked Devices and Tokens stay revoked.</summary>
 public sealed record UserReactivated(Guid UserId) : IIdentityEvent;
+
+/// <summary>A client grant was revoked (by its user, by the deactivation of the user or by disabling the client); its Sessions are revoked (identity.md 15.4).</summary>
+public sealed record ClientGrantRevoked(Guid GrantId, Guid UserId, string ClientId) : IIdentityEvent;
+
+/// <summary>An OAuth client was disabled; its grants are revoked, one <see cref="ClientGrantRevoked"/> for each (identity.md 15.4).</summary>
+public sealed record OAuthClientDisabled(string ClientId) : IIdentityEvent;

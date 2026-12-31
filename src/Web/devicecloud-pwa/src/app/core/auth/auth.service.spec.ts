@@ -1,6 +1,6 @@
 import { BROWSER_SHELL, SHELL, ShellState } from '../../shared/native/shell';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Dialog } from '@angular/cdk/dialog';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -81,10 +81,19 @@ describe('AuthService', () => {
   afterEach(() => backend.verify());
 
   /** The refresh grant at the token endpoint (pwa.md section 4): answered with a rotated refresh token. */
+  /** The request to that URL, whenever the timers before it are done: under load they take longer. */
+  async function requestTo(url: string) {
+    let found: TestRequest[] = [];
+    await vi.waitFor(() => {
+      found = backend.match(url);
+      expect(found).toHaveLength(1);
+    });
+    return found[0]!;
+  }
+
   async function answerRefresh(refreshToken: string) {
     // Before redeeming, the tab asks the other tabs twice (on restore and inside the lock): 2 x tabAnswerMs.
-    await flush(60);
-    const request = backend.expectOne('/connect/token');
+    const request = await requestTo('/connect/token');
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
     expect(request.request.headers.get('ngsw-bypass')).toBe('true');
@@ -98,8 +107,7 @@ describe('AuthService', () => {
   }
 
   async function answerMe(user: Me = ana) {
-    await flush(30);
-    backend.expectOne('/api/me').flush(user);
+    (await requestTo('/api/me')).flush(user);
   }
 
   it('reuses a valid access token and loads the user', async () => {
@@ -157,8 +165,7 @@ describe('AuthService', () => {
     shell.native = true;
 
     const restored = service.ensureSession();
-    await flush(60);
-    const request = backend.expectOne('/connect/token');
+    const request = await requestTo('/connect/token');
     request.flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
     await restored;
     expect(request.request.headers.has('ngsw-bypass')).toBe(false);
@@ -167,10 +174,7 @@ describe('AuthService', () => {
   it('has no session when the server rejects the refresh token', async () => {
     local.setItem('dc.auth.dc', JSON.stringify({ authnResult: { id_token: 'id', refresh_token: 'rt-1' } }));
     const result = service.ensureSession();
-    await flush(60);
-    backend
-      .expectOne('/connect/token')
-      .flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
+    (await requestTo('/connect/token')).flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
     await expect(result).resolves.toBe(false);
     expect(storage.accessToken()).toBeNull();
   });
@@ -343,8 +347,7 @@ describe('AuthService', () => {
       shell.native = true;
       storage.write(AUTH_CONFIG_ID, session('old', 'rt-1', Date.now() - 1000));
       const token = service.getValidAccessToken();
-      await flush(60);
-      const request = backend.expectOne('/connect/token');
+      const request = await requestTo('/connect/token');
       expect(new URLSearchParams(request.request.body as string).get('client_id')).toBe('devicecloud-android');
       expect(request.request.headers.has('ngsw-bypass')).toBe(false);
       request.flush({ access_token: 'new', expires_in: 600, refresh_token: 'rt-2' });

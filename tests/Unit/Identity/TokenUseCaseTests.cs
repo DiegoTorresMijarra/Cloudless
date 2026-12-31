@@ -19,7 +19,7 @@ namespace DeviceCloud.Unit.Tests.Identity;
 /// <summary>Issue 0030: <c>IssueToken</c> and <c>ValidateToken</c> with fakes (ADR-0017, application layer). The secret never reaches the store or the audit.</summary>
 public sealed class TokenUseCaseTests
 {
-    private sealed class FakeUsers : IUserRepository
+    internal sealed class FakeUsers : IUserRepository
     {
         public Dictionary<Guid, User> Users { get; } = [];
         public Task<User?> GetAsync(UserId id, CancellationToken ct) => Task.FromResult(Users.GetValueOrDefault(id.Value));
@@ -30,27 +30,30 @@ public sealed class TokenUseCaseTests
         public Task AddAsync(User user, UserCredential password, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateAsync(User user, CancellationToken ct) => throw new NotSupportedException();
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct) => throw new NotSupportedException();
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class FakeTokens : ITokenStore
+    internal sealed class FakeTokens : ITokenStore
     {
         public List<Token> Stored { get; } = [];
         public int Updates { get; private set; }
-        public Task AddAsync(Token token, CancellationToken ct) { Stored.Add(token); return Task.CompletedTask; }
+        public Action? Added { get; set; }
+        public Task AddAsync(Token token, CancellationToken ct) { Stored.Add(token); Added?.Invoke(); return Task.CompletedTask; }
         public Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Id == id));
         public Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Prefix == prefix));
         public Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct) => throw new NotSupportedException();
-        public Task UpdateAsync(Token token, CancellationToken ct) { Updates++; return Task.CompletedTask; }
+        public Action? Updated { get; set; }
+        public Task UpdateAsync(Token token, CancellationToken ct) { Updates++; Updated?.Invoke(); return Task.CompletedTask; }
         public Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class FakeSettings : IIdentitySettings
+    internal sealed class FakeSettings : IIdentitySettings
     {
         public IdentitySettingsSnapshot Current { get; } = new();
     }
 
-    private sealed class FakeScopes : ITokenScopeValidator
+    internal sealed class FakeScopes : ITokenScopeValidator
     {
         public TokenScopeValidation Answer { get; set; } = new TokenScopeValidation.Valid();
         public List<(CurrentPrincipal Issuer, Guid[] Nodes)> Calls { get; } = [];
@@ -85,7 +88,11 @@ public sealed class TokenUseCaseTests
     }
 
     private IssueToken Issuer() => new(_users, _tokens, _secrets, new FakeSettings(), _audit, _clock, _scopes);
-    private ValidateToken Validator() => new(_tokens, _users, _secrets, _clock);
+    private ValidateToken Validator() => new(_tokens, _users, _secrets, _clock, _audit);
+
+    /// <summary>On the MCP resource, the only surface that takes both kinds.</summary>
+    private async Task<CurrentPrincipal?> ValidateAsync(string? bearer) =>
+        (await Validator().ExecuteAsync(bearer, acceptsAiTokens: bearer?.StartsWith("dc_ai_", StringComparison.Ordinal) == true, null, CancellationToken.None)).Principal; // each kind at its own surface
 
     private Task<IssueTokenResult> Issue(string kind = "ai", string[]? actions = null, string[]? nodes = null, TimeSpan? lifetime = null,
         bool noExpiry = false, string name = "asistente", Guid? actor = null) =>
@@ -93,6 +100,97 @@ public sealed class TokenUseCaseTests
             noExpiry ? null : _clock.GetUtcNow() + (lifetime ?? TimeSpan.FromDays(30)), "192.0.2.7"), CancellationToken.None);
 
     private async Task<string> IssuedSecret(string kind = "api_key") => (await Issue(kind)).Token!.Secret;
+
+    // Escenarios: aprobación fuera de banda por defecto y desactivarla (issue 0259)
+    private Task<RevokeTokenResult> Update(Guid token, bool value, Guid? actor = null) =>
+        new UpdateToken(_users, _tokens, _audit, _clock).ExecuteAsync(actor ?? _diego.Id.Value, token, value, "192.0.2.7", CancellationToken.None);
+
+    [Theory]
+    [InlineData("ai", true)]
+    [InlineData("api_key", false)]
+    public async Task Only_an_ai_Token_asks_for_out_of_band_approval_by_default(string kind, bool expected)
+    {
+        await Issue(kind);
+
+        Assert.Equal(expected, _tokens.Stored.Single().RequireOutOfBandApproval);
+    }
+
+    [Fact]
+    public async Task The_owner_switches_out_of_band_approval_off_and_it_is_audited()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+
+        Assert.Null((await Update(token.Id.Value, false)).ErrorCode);
+
+        Assert.False(token.RequireOutOfBandApproval);
+        Assert.Equal(1, _tokens.Updates);
+        var record = Assert.Single(_audit.Records, r => r.Action == "identity.token.updated");
+        Assert.Equal((token.Id.Value, AuditOutcome.Succeeded, "false"),
+            (record.TargetId!.Value, record.Outcome, record.Details["requireOutOfBandApproval"]));
+    }
+
+    [Fact]
+    public async Task The_Token_of_somebody_else_is_token_not_found_and_the_denial_is_audited()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+        var ana = Add("ana", GlobalRole.Superadmin);
+
+        Assert.Equal("token_not_found", (await Update(token.Id.Value, false, ana.Id.Value)).ErrorCode);
+
+        Assert.True(token.RequireOutOfBandApproval);
+        Assert.Equal(0, _tokens.Updates);
+        var record = Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.AccessDenied);
+        Assert.Equal(AuditOutcome.Denied, record.Outcome);
+    }
+
+    // Escenario: principal actual de una credencial de IA (issue 0259)
+    private Task<CurrentPrincipal?> AiPrincipal(AiCredentialRef credential) =>
+        new DeviceCloud.Identity.Application.Queries.IdentityQueries(_users, null!, null!, null!, _tokens, _clock, new FakeClientGrants())
+            .GetAiCredentialPrincipalAsync(credential, CancellationToken.None);
+
+    [Fact]
+    public async Task A_live_ai_Token_has_a_current_principal_with_its_scope_kind_and_expiry()
+    {
+        await Issue("ai");
+        var token = _tokens.Stored.Single();
+
+        var principal = await AiPrincipal(AiCredentialRef.Token(token.Id.Value));
+
+        Assert.NotNull(principal);
+        Assert.Equal(PrincipalType.Token, principal.Type);
+        Assert.Equal(token.Id.Value, principal.PrincipalId);
+        Assert.Equal(_diego.Id.Value, principal.UserId);
+        Assert.Equal(TokenCredentialKind.Ai, principal.TokenKind);
+        Assert.Equal(token.ExpiresAt, principal.CredentialExpiresAt);
+        Assert.True(principal.RequireOutOfBandApproval);
+        Assert.Equal([Node], principal.Scope!.ScopeNodeIds);
+        Assert.Equal(["read", "history"], principal.Scope.ScopeActions);
+    }
+
+    [Theory]
+    [InlineData("api_key")]
+    [InlineData("revoked")]
+    [InlineData("expired")]
+    [InlineData("owner")]
+    [InlineData("unknown")]
+    [InlineData("grant")]
+    public async Task No_current_principal_for_a_credential_that_is_not_a_live_ai_one(string @case)
+    {
+        await Issue(@case == "api_key" ? "api_key" : "ai");
+        var token = _tokens.Stored.Single();
+        if (@case == "revoked") token.Revoke(_diego.Id, _clock.GetUtcNow());
+        if (@case == "expired") _clock.Advance(TimeSpan.FromDays(31));
+        if (@case == "owner") _diego.Deactivate(_diego.Id, _clock.GetUtcNow());
+
+        Assert.Null(await AiPrincipal(@case switch
+        {
+            "unknown" => AiCredentialRef.Token(Guid.NewGuid()),
+            "grant" => AiCredentialRef.ClientGrant(token.Id.Value),
+            _ => AiCredentialRef.Token(token.Id.Value),
+        }));
+    }
 
     // Escenario: Nodo inexistente o en la papelera (issue 0088)
     [Fact]
@@ -291,7 +389,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret("ai");
         var id = _tokens.Stored[0].Id.Value;
 
-        var principal = await Validator().ExecuteAsync(secret, CancellationToken.None);
+        var principal = await ValidateAsync(secret);
 
         Assert.NotNull(principal);
         Assert.Equal(PrincipalType.Token, principal.Type);
@@ -310,7 +408,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _diego.ChangeRole(GlobalRole.Admin);
 
-        Assert.Equal(ContractsRole.Admin, (await Validator().ExecuteAsync(secret, CancellationToken.None))!.Role);
+        Assert.Equal(ContractsRole.Admin, (await ValidateAsync(secret))!.Role);
     }
 
     // Escenario: token caducado, manipulado o de un usuario desactivado
@@ -320,7 +418,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _clock.Advance(TimeSpan.FromDays(30) + TimeSpan.FromSeconds(1));
 
-        Assert.Null(await Validator().ExecuteAsync(secret, CancellationToken.None));
+        Assert.Null(await ValidateAsync(secret));
     }
 
     [Fact]
@@ -329,7 +427,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _tokens.Stored[0].Revoke(_diego.Id, _clock.GetUtcNow());
 
-        Assert.Null(await Validator().ExecuteAsync(secret, CancellationToken.None));
+        Assert.Null(await ValidateAsync(secret));
     }
 
     [Fact]
@@ -340,9 +438,9 @@ public sealed class TokenUseCaseTests
         var tampered = secret[..^1] + last;
         var inPrefix = secret[..8] + (secret[8] == 'a' ? 'b' : 'a') + secret[9..];
 
-        Assert.NotNull(await Validator().ExecuteAsync(secret, CancellationToken.None));
-        Assert.Null(await Validator().ExecuteAsync(tampered, CancellationToken.None));
-        Assert.Null(await Validator().ExecuteAsync(inPrefix, CancellationToken.None));
+        Assert.NotNull(await ValidateAsync(secret));
+        Assert.Null(await ValidateAsync(tampered));
+        Assert.Null(await ValidateAsync(inPrefix));
     }
 
     [Fact]
@@ -351,7 +449,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret();
         _diego.Deactivate(_diego.Id, _clock.GetUtcNow());
 
-        Assert.Null(await Validator().ExecuteAsync(secret, CancellationToken.None));
+        Assert.Null(await ValidateAsync(secret));
     }
 
     [Fact]
@@ -360,7 +458,7 @@ public sealed class TokenUseCaseTests
         var secret = await IssuedSecret("api_key");
         var disguised = "dc_ai_" + secret["dc_ak_".Length..];
 
-        Assert.Null(await Validator().ExecuteAsync(disguised, CancellationToken.None));
+        Assert.Null(await ValidateAsync(disguised));
     }
 
     [Theory]
@@ -374,7 +472,7 @@ public sealed class TokenUseCaseTests
     [InlineData("eyJhbGciOiJSUzI1NiJ9.e30.sig")]
     public async Task Anything_that_is_not_a_known_token_is_invalid(string? bearer)
     {
-        Assert.Null(await Validator().ExecuteAsync(bearer, CancellationToken.None));
+        Assert.Null(await ValidateAsync(bearer));
     }
 
     // LastUsedAt como mucho una vez por minuto
@@ -383,14 +481,14 @@ public sealed class TokenUseCaseTests
     {
         var secret = await IssuedSecret();
 
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
+        await ValidateAsync(secret);
+        await ValidateAsync(secret);
         _clock.Advance(TimeSpan.FromSeconds(30));
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
+        await ValidateAsync(secret);
         Assert.Equal(1, _tokens.Updates);
 
         _clock.Advance(TimeSpan.FromSeconds(31));
-        await Validator().ExecuteAsync(secret, CancellationToken.None);
+        await ValidateAsync(secret);
         Assert.Equal(2, _tokens.Updates);
         Assert.Equal(_clock.GetUtcNow(), _tokens.Stored[0].LastUsedAt);
     }
@@ -410,11 +508,71 @@ public sealed class TokenUseCaseTests
         listener.SetMeasurementEventCallback<long>((_, value, _, _) => counted += (int)value);
         listener.Start();
 
-        await Validator().ExecuteAsync(secret[..^1] + (secret[^1] == 'A' ? 'B' : 'A'), CancellationToken.None);
-        await Validator().ExecuteAsync("dc_ak_nonsense", CancellationToken.None);
-        await Validator().ExecuteAsync(secret, CancellationToken.None); // accepted: not counted
+        await ValidateAsync(secret[..^1] + (secret[^1] == 'A' ? 'B' : 'A'));
+        await ValidateAsync("dc_ak_nonsense");
+        await ValidateAsync(secret); // accepted: not counted
 
         Assert.Equal(2, counted);
         Assert.Empty(_audit.Records);
     }
+
+    [Fact]
+    public async Task A_request_cancelled_after_the_token_was_saved_still_audits_the_change()
+    {
+        var token = Assert.Single((await IssueAndList("ai")));
+        using var request = new CancellationTokenSource();
+        _tokens.Updated = request.Cancel;
+
+        var result = await new UpdateToken(_users, _tokens, _audit, _clock)
+            .ExecuteAsync(_diego.Id.Value, token.Id.Value, false, "192.0.2.7", request.Token);
+
+        Assert.Null(result.ErrorCode);
+        Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.TokenUpdated);
+    }
+
+    private async Task<IReadOnlyList<Token>> IssueAndList(string kind)
+    {
+        await Issue(kind);
+        return _tokens.Stored;
+    }
+
+    // Issue 0261 (identity.md 15.3, U1): outside /mcp a dc_ai_ Token is refused by its kind.
+    [Fact]
+    public async Task An_ai_token_outside_mcp_is_refused_audited_and_not_touched()
+    {
+        var secret = await IssuedSecret("ai");
+        var token = Assert.Single(_tokens.Stored);
+        _audit.Records.Clear();
+
+        var result = await Validator().ExecuteAsync(secret, acceptsAiTokens: false, "192.0.2.9", CancellationToken.None);
+
+        Assert.Null(result.Principal);
+        Assert.Equal(IdentityErrorCodes.TokenKindNotAllowed, result.ErrorCode);
+        Assert.Equal(0, _tokens.Updates);
+        Assert.Null(token.LastUsedAt);
+        var entry = Assert.Single(_audit.Records);
+        Assert.Equal((IdentityAuditActions.AccessDenied, AuditOutcome.Denied, AuditPrincipal.Token(token.Id.Value, _diego.Id.Value), "192.0.2.9"),
+            (entry.Action, entry.Outcome, entry.Principal, entry.SourceAddress));
+        Assert.Equal(IdentityErrorCodes.TokenKindNotAllowed, entry.Details["reason"]);
+        Assert.Equal("api.request", entry.Details["operation"]);
+    }
+
+    [Theory]
+    [InlineData("revoked")]
+    [InlineData("expired")]
+    [InlineData("owner")]
+    public async Task An_ai_token_that_is_not_valid_never_tells_its_kind(string broken)
+    {
+        var secret = await IssuedSecret("ai");
+        if (broken == "revoked") _tokens.Stored[0].Revoke(_diego.Id, _clock.GetUtcNow());
+        else if (broken == "expired") _clock.Advance(TimeSpan.FromDays(31));
+        else _diego.Deactivate(UserId.New(), _clock.GetUtcNow());
+        _audit.Records.Clear();
+
+        var result = await Validator().ExecuteAsync(secret, acceptsAiTokens: false, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.InvalidToken, result.ErrorCode);
+        Assert.Empty(_audit.Records);
+    }
 }
+

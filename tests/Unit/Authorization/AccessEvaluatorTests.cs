@@ -132,7 +132,7 @@ public class AccessEvaluatorTests
         };
 
         var token = baseInput with { Principal = PrincipalKind.Token, TokenScopeActions = NodeActions.Read, InTokenScope = true };
-        var oauth = baseInput with { Session = AccessSessionKind.OAuthClient };
+        var oauth = baseInput with { Session = AccessSessionKind.OAuthClient, TokenScopeActions = NodeActions.Read, InTokenScope = true };
         var device = baseInput with { Session = AccessSessionKind.Device, InDeviceReach = true };
 
         Denied(AccessEvaluator.Evaluate(token), AccessDenialReason.NoAce);
@@ -158,7 +158,10 @@ public class AccessEvaluatorTests
     {
         { "user, Pwa, any action", PrincipalKind.User, AccessSessionKind.Pwa, NodeActions.Share, NodeActions.None, false, false, null },
         { "user, OAuthClient, sensitive", PrincipalKind.User, AccessSessionKind.OAuthClient, NodeActions.Admin, NodeActions.None, false, false, AccessDenialReason.SensitiveActionNotAllowed },
-        { "user, OAuthClient, not sensitive", PrincipalKind.User, AccessSessionKind.OAuthClient, NodeActions.Read, NodeActions.None, false, false, null },
+        { "user, OAuthClient, action out of the grant", PrincipalKind.User, AccessSessionKind.OAuthClient, NodeActions.Write, NodeActions.Read, true, false, AccessDenialReason.OutOfClientGrant },
+        { "user, OAuthClient, Node out of the grant", PrincipalKind.User, AccessSessionKind.OAuthClient, NodeActions.Read, NodeActions.Read, false, false, AccessDenialReason.OutOfClientGrant },
+        { "user, OAuthClient, inside the grant", PrincipalKind.User, AccessSessionKind.OAuthClient, NodeActions.Read, NodeActions.Read, true, false, null },
+        { "user, OAuthClient, without a grant", PrincipalKind.User, AccessSessionKind.OAuthClient, NodeActions.Read, NodeActions.None, false, false, AccessDenialReason.OutOfClientGrant },
         { "device, sensitive", PrincipalKind.User, AccessSessionKind.Device, NodeActions.TokenIssue, NodeActions.None, false, true, AccessDenialReason.SensitiveActionNotAllowed },
         { "device, outside reach", PrincipalKind.User, AccessSessionKind.Device, NodeActions.Read, NodeActions.None, false, false, AccessDenialReason.OutOfDeviceReach },
         { "device, inside reach", PrincipalKind.User, AccessSessionKind.Device, NodeActions.Read, NodeActions.None, false, true, null },

@@ -35,7 +35,8 @@ public sealed record CreateUserResponse(UserSummaryResponse User, string Invitat
 /// <summary>Maps an error code of the use cases to its HTTP status; shared by the endpoints of Identity.</summary>
 internal static class ProblemResults
 {
-    public static IResult From(string? code, string? title = null, IReadOnlyList<string>? reasons = null, Guid? nodeId = null)
+    public static IResult From(string? code, string? title = null, IReadOnlyList<string>? reasons = null, Guid? nodeId = null,
+        string? reason = null)
     {
         var status = code switch
         {
@@ -43,15 +44,18 @@ internal static class ProblemResults
             IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.UserNotActive or IdentityErrorCodes.LastSuperadmin
                 or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.CannotDeactivateSelf or IdentityErrorCodes.UserNotDeactivated
                 or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked
-                or IdentityErrorCodes.DeviceAlreadyRevoked or IdentityErrorCodes.DeviceNotRelinkRequired or IdentityErrorCodes.DeviceNotActive => StatusCodes.Status409Conflict,
+                or IdentityErrorCodes.DeviceAlreadyRevoked or IdentityErrorCodes.DeviceNotRelinkRequired or IdentityErrorCodes.DeviceNotActive
+                or IdentityErrorCodes.ClientIsFirstParty or IdentityErrorCodes.ClientNotConfidential
+                or IdentityErrorCodes.ClientDisabled => StatusCodes.Status409Conflict,
             IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid or IdentityErrorCodes.TokenNotFound or IdentityErrorCodes.DeviceNotFound
-                or IdentityErrorCodes.NoticeNotFound => StatusCodes.Status404NotFound,
+                or IdentityErrorCodes.NoticeNotFound or IdentityErrorCodes.ClientNotFound => StatusCodes.Status404NotFound,
             IdentityErrorCodes.SessionRevocationFailed => StatusCodes.Status500InternalServerError,
             _ => StatusCodes.Status400BadRequest,
         };
         var extensions = new Dictionary<string, object?> { ["code"] = code };
         if (reasons is { Count: > 0 }) extensions["reasons"] = reasons;
         if (nodeId is not null) extensions["nodeId"] = nodeId;
+        if (reason is not null) extensions["reason"] = reason;
         return Results.Problem(statusCode: status, title: title ?? code, extensions: extensions);
     }
 }

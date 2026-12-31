@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Api.Storage;
 using DeviceCloud.Authorization.Application.Acl;

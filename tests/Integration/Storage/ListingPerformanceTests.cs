@@ -385,9 +385,9 @@ public sealed class ListingPerformanceTests(IdentityDatabaseFixture fixture, ITe
     private static async Task<string> ScopedTokenAsync(OidcTestHost host, IdentityUserId user, Guid folder)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
-        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
         var now = DateTimeOffset.UtcNow;
-        await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(Token.Issue(TokenId.New(), user, TokenKind.Ai, "bench",
+        await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(Token.Issue(TokenId.New(), user, TokenKind.ApiKey, "bench",
             generated.Prefix, generated.Hash, DeviceCloud.Identity.Domain.TokenScope.Create([folder], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
         return generated.Secret;
     }

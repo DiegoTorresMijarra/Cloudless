@@ -12,7 +12,10 @@ namespace DeviceCloud.Identity.Application.Tokens;
 
 /// <param name="Kind"><c>api_key</c> or <c>ai</c>.</param>
 public sealed record IssueTokenCommand(Guid ActorUserId, string? Name, string? Kind, IReadOnlyList<string>? ScopeNodeIds,
-    IReadOnlyList<string>? ScopeActions, DateTimeOffset? ExpiresAt, string? SourceAddress);
+    IReadOnlyList<string>? ScopeActions, DateTimeOffset? ExpiresAt, string? SourceAddress)
+{
+    public bool? RequireOutOfBandApproval { get; init; }
+}
 
 /// <summary>The issued Token. <see cref="Secret"/> is the complete token and exists only in this result.</summary>
 public sealed record IssuedToken(Guid Id, string Name, string Kind, string Prefix, string Secret, IReadOnlyList<Guid> ScopeNodeIds,
@@ -65,7 +68,8 @@ public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecre
         try
         {
             token = Token.Issue(TokenId.New(), actor.Id, kind, command.Name ?? "", generated.Prefix, generated.Hash,
-                Domain.TokenScope.Create(nodes, command.ScopeActions ?? []), now, command.ExpiresAt, settings.Current.ApiTokenMaxLifetime);
+                Domain.TokenScope.Create(nodes, command.ScopeActions ?? []), now, command.ExpiresAt, settings.Current.ApiTokenMaxLifetime,
+                command.RequireOutOfBandApproval);
         }
         catch (IdentityDomainException e)
         {
@@ -73,6 +77,7 @@ public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecre
         }
 
         await tokens.AddAsync(token, ct);
+        // The Token exists from here on: a cancelled caller must neither leave it unaudited nor lose its secret.
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.TokenIssued, AuditOutcome.Succeeded,
             null, token.Id.Value, new Dictionary<string, string>
             {
@@ -80,7 +85,7 @@ public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecre
                 ["prefix"] = token.Prefix.Value,
                 ["actions"] = string.Join(',', token.Scope.ScopeActions.Select(a => a.Value)),
                 ["expiresAt"] = token.ExpiresAt.ToString("O"),
-            }, command.SourceAddress), ct);
+            }, command.SourceAddress), CancellationToken.None);
 
         return new IssueTokenResult(new IssuedToken(token.Id.Value, token.Name, KindName(kind), token.Prefix.Value, generated.Secret,
             token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)], token.CreatedAt, token.ExpiresAt), null);
@@ -119,12 +124,19 @@ public static class TokenBearer
     public static bool HasTokenMarker(string? bearer) => TokenFormat.HasTokenMarker(bearer);
 }
 
+/// <summary>Outcome of <see cref="ValidateToken"/>: the principal, or the error code of the <c>401</c>.</summary>
+public sealed record TokenValidation(CurrentPrincipal? Principal, string? ErrorCode)
+{
+    /// <summary>Why the MCP resource refuses it; null on any other surface or when the Token is accepted.</summary>
+    public McpRefusal? McpRefusal { get; init; }
+}
+
 /// <summary>
 /// Use case <c>ValidateToken</c> (identity.md 6.7): the principal of a bearer that is a Token, or <c>null</c> for <c>invalid_token</c> (unknown,
 /// tampered, expired, revoked or owner not Active). The hash is compared in constant time. Rejections are counted in the metric
 /// <c>identity.token.rejected</c> and not audited (local decision: a scanner would flood the table).
 /// </summary>
-public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISecretGenerator secrets, TimeProvider clock)
+public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISecretGenerator secrets, TimeProvider clock, IAuditLog audit)
 {
     public const string MeterName = "DeviceCloud.Identity";
     public const string RejectedCounterName = "identity.token.rejected";
@@ -132,7 +144,10 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
     private static readonly Meter Meter = new(MeterName);
     private static readonly Counter<long> Rejected = Meter.CreateCounter<long>(RejectedCounterName, description: "Opaque Token bearers that did not validate, by reason.");
 
-    public async Task<CurrentPrincipal?> ExecuteAsync(string? bearer, CancellationToken ct)
+    /// <param name="bearer">The credential as it came.</param>
+    /// <param name="acceptsAiTokens">Whether the surface is the MCP resource (<see cref="McpResourceEndpoint"/>).</param>
+    /// <param name="sourceAddress">Recorded with a refusal by kind.</param>
+    public async Task<TokenValidation> ExecuteAsync(string? bearer, bool acceptsAiTokens, string? sourceAddress, CancellationToken ct)
     {
         if (!TokenFormat.TryParse(bearer, out var kind, out var prefix)) return Reject("malformed");
 
@@ -141,11 +156,26 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
         if (token is null || token.Kind != kind || token.SecretHash != secrets.HashToken(bearer!)) return Reject(token is null ? "unknown" : "mismatch");
 
         var now = clock.GetUtcNow();
-        if (token.IsRevoked) return Reject("revoked");
-        if (token.IsExpired(now)) return Reject("expired");
+        var (id, ownerId) = (token.Id.Value, token.OwnerUserId.Value);
+        if (token.IsRevoked) return Reject("revoked", new McpRefusal(McpRefusal.InvalidToken, id, ownerId));
+        if (token.IsExpired(now)) return Reject("expired", new McpRefusal(McpRefusal.InvalidToken, id, ownerId));
 
         var owner = await users.GetAsync(token.OwnerUserId, ct);
-        if (owner is not { Status: UserStatus.Active }) return Reject("owner_not_active");
+        if (owner is not { Status: UserStatus.Active }) return Reject("owner_not_active", new McpRefusal(McpRefusal.UserInactive, id, ownerId));
+
+        // The MCP resource only takes ai Tokens: an API key is refused there before it is marked as used; the adapter audits it.
+        if (token.Kind != TokenKind.Ai && acceptsAiTokens)
+            return Reject(IdentityErrorCodes.TokenKindNotAllowed, new McpRefusal(McpRefusal.TokenKindNotAllowed, id, ownerId), IdentityErrorCodes.TokenKindNotAllowed);
+
+        // After every validity check, so that only the holder of a live Token learns why; before anything is touched (identity.md 15.3, U1).
+        if (token.Kind == TokenKind.Ai && !acceptsAiTokens)
+        {
+            Rejected.Add(1, new KeyValuePair<string, object?>("reason", IdentityErrorCodes.TokenKindNotAllowed));
+            await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Token(token.Id.Value, owner.Id.Value), IdentityAuditActions.AccessDenied,
+                AuditOutcome.Denied, null, null,
+                new Dictionary<string, string> { ["reason"] = IdentityErrorCodes.TokenKindNotAllowed, ["operation"] = "api.request" }, sourceAddress), ct);
+            return new TokenValidation(null, IdentityErrorCodes.TokenKindNotAllowed);
+        }
 
         if (token.TouchLastUsed(now))
         {
@@ -159,13 +189,18 @@ public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISe
             }
         }
 
-        return new CurrentPrincipal(PrincipalType.Token, token.Id.Value, owner.Id.Value, UserManagementSupport.ToContracts(owner.Role),
-            new Contracts.TokenScope(token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)]), null, null);
+        return new TokenValidation(new CurrentPrincipal(PrincipalType.Token, token.Id.Value, owner.Id.Value, UserManagementSupport.ToContracts(owner.Role),
+            new Contracts.TokenScope(token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)]), null, null)
+        {
+            TokenKind = token.Kind == TokenKind.Ai ? TokenCredentialKind.Ai : TokenCredentialKind.ApiKey,
+            CredentialExpiresAt = token.ExpiresAt,
+            RequireOutOfBandApproval = token.RequireOutOfBandApproval,
+        }, null);
     }
 
-    private static CurrentPrincipal? Reject(string reason)
+    private static TokenValidation Reject(string reason, McpRefusal? mcp = null, string code = IdentityErrorCodes.InvalidToken)
     {
         Rejected.Add(1, new KeyValuePair<string, object?>("reason", reason));
-        return null;
+        return new TokenValidation(null, code) { McpRefusal = mcp };
     }
 }

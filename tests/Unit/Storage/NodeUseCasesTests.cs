@@ -37,7 +37,9 @@ internal sealed class FakeNodeRepository : INodeRepository
     /// <summary>Changes what the ordered lock returns (a Node that changed between the lookup and the lock).</summary>
     public Func<IReadOnlyList<Node>, IReadOnlyList<Node>>? AfterLock { get; set; }
 
-    public Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<string>>(Nodes.Values.Where(n => n.ParentId == parentId && n.State == NodeState.Active && normalizedNames.Contains(n.Name.NormalizedName))
+            .Select(n => n.Name.NormalizedName).ToHashSet(StringComparer.Ordinal));
 
     public Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct) =>
         Task.FromResult(CountLookup() ? Nodes.Values.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName) : null);
@@ -102,6 +104,9 @@ internal sealed class FakeNodeRepository : INodeRepository
 
     public async Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct) =>
         Math.Min(limit, (await GetSubtreeTransferAsync(root, ct)).Nodes);
+
+    public Task<IReadOnlyList<NodeId>> ListSubtreeIdsAsync(NodeId root, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<NodeId>>(Nodes.Values.Where(n => GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == root)).Select(n => n.Id).Take(limit).ToList());
 
     public Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
     {

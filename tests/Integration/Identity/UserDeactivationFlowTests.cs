@@ -29,6 +29,8 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct) => inner.RegisterClientAsync(registration, ct);
         public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct) => inner.UpdateClientAsync(clientId, update, ct);
         public Task DisableClientAsync(ClientId clientId, CancellationToken ct) => inner.DisableClientAsync(clientId, ct);
+        public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct) => inner.RotateClientSecretAsync(clientId, secret, ct);
+        public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) => inner.MarkDisableAuditedAsync(clientId, ct);
         public Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct) => inner.ListClientsAsync(ct);
     }
 
@@ -77,7 +79,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
 
         var issued = await SendAsync(host, HttpMethod.Post, "/api/tokens", new
         {
-            name = "asistente", kind = "ai", scopeNodeIds = new[] { LuciaNode }, scopeActions = new[] { "read" },
+            name = "asistente", kind = "api_key", scopeNodeIds = new[] { LuciaNode }, scopeActions = new[] { "read" },
             expiresAt = DateTimeOffset.UtcNow.AddDays(30),
         }, pwa.AccessToken);
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);

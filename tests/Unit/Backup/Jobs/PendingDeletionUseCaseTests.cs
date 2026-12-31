@@ -58,6 +58,7 @@ public sealed class PendingDeletionUseCaseTests
         public Guid SourceNode { get; } = Guid.NewGuid();
         public RejectPendingDeletion Reject() => new(World.Support(), Pendings, World.Runs, new InlineUnitOfWork());
         public ExpirePendingDeletions Expire() => new(World.Support(), Pendings, World.Runs, new InlineUnitOfWork());
+        public QueryPendingDeletions Query() => new(World.Support(), World.Jobs, Pendings);
     }
 
     private static async Task<Rig> NewRig(int files = 3)
@@ -124,6 +125,17 @@ public sealed class PendingDeletionUseCaseTests
         Assert.Equal(("interactive_session_required", "interactive_session_required"), (confirm.Code, reject.Code));
         Assert.Empty(r.Trashed);
         Assert.Equal(PendingDeletionState.Pending, r.Pending.State);
+    }
+
+    [Fact]
+    public async Task A_session_that_is_not_the_PWA_cannot_list_the_pending_decisions_of_its_own_Job()
+    {
+        var r = await NewRig();
+        var oauth = r.World.Pwa with { SessionKind = SessionKind.OAuthClient };
+
+        var outcome = await r.Query().ListAsync(oauth, r.Pending.JobId.Value, null, default);
+
+        Assert.Equal("interactive_session_required", outcome.Code);
     }
 
     [Fact]

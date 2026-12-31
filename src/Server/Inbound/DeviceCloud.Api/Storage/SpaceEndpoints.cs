@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Spaces;
@@ -69,7 +70,7 @@ internal static class StorageProblemResults
 
     private static int StatusOf(string code) => code switch
     {
-        "space_not_manageable" or "user_not_manageable" or "node_action_denied" or "interactive_session_required" or "superadmin_required" or "cannot_take_ownership" or "owner_change_requires_superadmin" or "move_requires_superadmin" or "session_kind_not_allowed" => StatusCodes.Status403Forbidden,
+        "space_not_manageable" or "user_not_manageable" or "node_action_denied" or "interactive_session_required" or "superadmin_required" or "cannot_take_ownership" or "owner_change_requires_superadmin" or "move_requires_superadmin" or "session_kind_not_allowed" or "out_of_band_approval_required" => StatusCodes.Status403Forbidden,
         "space_not_found" or "owner_not_found" or "node_not_found" or "user_not_found" or "version_not_found" or "maintenance_kind_not_found" or "thumbnail_not_available" or "content_ticket_invalid" => StatusCodes.Status404NotFound,
         "range_not_satisfiable" => StatusCodes.Status416RangeNotSatisfiable,
         "blob_missing" => StatusCodes.Status500InternalServerError,

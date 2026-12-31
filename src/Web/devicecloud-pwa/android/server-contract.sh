@@ -33,6 +33,13 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -v "$work:/out" "$imag
   keyring create-certificate --out /out/dataprotection.pfx >/dev/null
 
 password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+# The registry fails now and then (a 502 in CI): the download is tried again, and the last failure is the one that stops the script.
+for attempt in 1 2 3; do
+  docker image inspect postgres:17-alpine >/dev/null 2>&1 && break
+  docker pull -q postgres:17-alpine >/dev/null && break
+  [ "$attempt" = 3 ] && exit 1
+  sleep 10
+done
 docker network create "$name" >/dev/null
 docker run -d --name "$name-postgres" --network "$name" --network-alias postgres \
   -e POSTGRES_DB=devicecloud -e POSTGRES_USER=devicecloud -e "POSTGRES_PASSWORD=$password" postgres:17-alpine >/dev/null

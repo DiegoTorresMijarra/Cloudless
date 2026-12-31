@@ -13,6 +13,8 @@ namespace DeviceCloud.Storage.Application.Nodes;
 /// <summary>Failures of the Node use cases that are not domain rules. <see cref="StorageDomainException"/> is translated to this type so adapters map one type.</summary>
 public static class NodeErrorCodes
 {
+    /// <summary>A move by <c>storage.move_node</c> never leaves the Space (mcp.md 4.2).</summary>
+    public const string CrossSpaceMoveNotAllowed = "cross_space_move_not_allowed";
     public const string NodeNotFound = "node_not_found";
     public const string NotAFolder = "not_a_folder";
     public const string InvalidCursor = "invalid_cursor";
@@ -20,6 +22,9 @@ public static class NodeErrorCodes
     public const string SearchQueryTooShort = "search_query_too_short";
     public const string SearchQueryTooLong = "search_query_too_long";
     public const string ConfirmationRequired = "confirmation_required";
+    public const string ContentTooLarge = "content_too_large";
+    public const string DeviceRootReadOnlyForAi = "device_root_read_only_for_ai";
+    public const string BlobUnavailable = "blob_unavailable";
     public const string ConcurrentUpdate = "concurrent_update";
     public const string NotAFile = "not_a_file";
     public const string VersionNotFound = "version_not_found";
@@ -30,6 +35,9 @@ public static class NodeErrorCodes
     public const string ZipTooLarge = "zip_too_large";
     public const string ZipScanLimitExceeded = "zip_scan_limit_exceeded";
     public const string TooManyZipDownloads = "too_many_zip_downloads";
+    public const string NotText = "not_text";
+    public const string OffsetOutOfRange = "offset_out_of_range";
+    public const string VersionChanged = "version_changed";
 }
 
 public class NodeException(string code, string? message = null) : Exception(message ?? code)
@@ -38,6 +46,18 @@ public class NodeException(string code, string? message = null) : Exception(mess
 
     /// <summary>Extra fields of the Problem Details answer (for example <c>affectedVersions</c> of <c>confirmation_required</c>).</summary>
     public IReadOnlyDictionary<string, object?>? Extensions { get; init; }
+}
+
+/// <summary>Lets an inbound adapter read the code of a refusal without depending on the domain.</summary>
+public static class StorageRefusal
+{
+    /// <returns>The code of a refusal of a use case or of a domain rule, or <c>null</c> for any other failure.</returns>
+    public static string? CodeOf(Exception e) => e switch
+    {
+        NodeException refused => refused.Code,
+        StorageDomainException broken => broken.Code,
+        _ => null,
+    };
 }
 
 public sealed record PathItem(Guid? Id, string? Name)
@@ -112,7 +132,11 @@ public sealed class NodeUseCases(
         var node = await unitOfWork.ExecuteAsync(async token =>
         {
             var parent = await nodes.LockParentForInsertAsync(parentId, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-            var ancestors = (await nodes.GetAncestorsAsync(parentId, token)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
+            var chain = await nodes.GetAncestorsAsync(parentId, token);
+            // Q159: the copy of a Device is read-only for an AI (mcp.md 4), decided here under the lock of the parent.
+            if (WriteInlineFile.IsAi(principal) && chain.Any(a => a.Node.Kind == NodeKind.DeviceRoot))
+                throw new NodeException(NodeErrorCodes.DeviceRootReadOnlyForAi);
+            var ancestors = chain.Where(a => a.Depth > 0).Select(a => a.Node).ToList();
             var child = Node.CreateChild(NodeId.New(), NodeKind.Folder, name, parent, ancestors, settings.Current.MaxNodeDepth, null, time.GetUtcNow());
             await nodes.AddAsync(child, token);
             return child;

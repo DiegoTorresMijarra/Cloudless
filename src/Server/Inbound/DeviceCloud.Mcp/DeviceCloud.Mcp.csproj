@@ -4,6 +4,11 @@
     <AssemblyName>DeviceCloud.Mcp</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Tasks" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
     <ProjectReference Include="../../Modules/Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
     <ProjectReference Include="../../Modules/Authorization/DeviceCloud.Authorization.Application/DeviceCloud.Authorization.Application.csproj" />
@@ -26,6 +31,5 @@
     <ProjectReference Include="../../Modules/Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
     <ProjectReference Include="../../Modules/Settings/DeviceCloud.Settings.Application/DeviceCloud.Settings.Application.csproj" />
     <ProjectReference Include="../../Modules/Settings/DeviceCloud.Settings.Contracts/DeviceCloud.Settings.Contracts.csproj" />
-    <ProjectReference Include="../../../Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
   </ItemGroup>
 </Project>

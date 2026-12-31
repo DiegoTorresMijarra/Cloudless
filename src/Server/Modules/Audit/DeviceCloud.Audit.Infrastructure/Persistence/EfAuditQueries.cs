@@ -59,6 +59,11 @@ public sealed class EfAuditQueries : IAuditQueries
             where.Add("\"NodeId\" = @node");
             Add("node", NpgsqlDbType.Uuid, nodeId);
         }
+        if (f.ApprovalId is { } approvalId)
+        {
+            where.Add("(\"Details\"->'data'->>'approvalId') = @approval");
+            Add("approval", NpgsqlDbType.Text, approvalId.ToString());
+        }
         if (f.SpaceId is { } spaceId)
         {
             where.Add("\"SpaceId\" = @space");

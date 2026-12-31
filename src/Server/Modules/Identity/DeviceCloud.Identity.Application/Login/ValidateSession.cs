@@ -1,3 +1,4 @@
+using System.Globalization;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
@@ -11,7 +12,7 @@ namespace DeviceCloud.Identity.Application.Login;
 /// a Session of an old family, or any Session of a Device in <c>RelinkRequired</c>, is <c>SessionNotCurrent</c>. This check covers the
 /// refresh grant and every access token; the link and relink grants do not go through here.
 /// </summary>
-public sealed class ValidateSession(IUserRepository users, IDeviceRepository devices)
+public sealed class ValidateSession(IUserRepository users, IDeviceRepository devices, IClientGrantRepository grants, TimeProvider clock)
 {
     public async Task<GrantDecision> ExecuteAsync(SessionSubject subject, CancellationToken ct)
     {
@@ -26,6 +27,12 @@ public sealed class ValidateSession(IUserRepository users, IDeviceRepository dev
         // The credential of a Device does not depend on the SecurityStamp of its user (Q34): a password change must not unlink the agents.
         if (subject.Kind != SessionKind.Device && !string.Equals(user.SecurityStamp, subject.SecurityStamp, StringComparison.Ordinal))
             return new GrantDecision.Denied(GrantDenialReason.SecurityStampChanged);
+        if (subject.CredentialVersion is { } version)
+        {
+            var credential = await users.GetPasswordCredentialAsync(user.Id, ct);
+            if (credential is null || version != VersionOf(credential))
+                return new GrantDecision.Denied(GrantDenialReason.SecurityStampChanged);
+        }
 
         if (subject.Kind == SessionKind.Device)
         {
@@ -38,6 +45,23 @@ public sealed class ValidateSession(IUserRepository users, IDeviceRepository dev
                 return new GrantDecision.Denied(GrantDenialReason.SessionNotCurrent);
         }
 
-        return new GrantDecision.Granted(subject with { Role = user.Role });
+        SessionGrant? granted = null;
+        if (subject.Kind == SessionKind.OAuthClient)
+        {
+            // The grant is read on every request: revoking or narrowing it applies to the next one.
+            var grant = subject.GrantId is { } grantId ? await grants.GetAsync(new ClientGrantId(grantId), ct) : null;
+            if (grant is null || grant.IsRevoked || grant.UserId != user.Id || grant.ClientId != subject.ClientId.Value)
+                return new GrantDecision.Denied(GrantDenialReason.ClientGrantMissing);
+            var now = clock.GetUtcNow();
+            if (grant.LastUsedAt is not { } last || now - last >= TimeSpan.FromMinutes(1))
+                await grants.TouchLastUsedAsync(grant.Id, now, ct);
+            granted = new SessionGrant(grant.Id, grant.Scope, grant.RequireOutOfBandApproval);
+        }
+
+        return new GrantDecision.Granted(subject with { Role = user.Role, Grant = granted });
     }
+
+    /// <summary>Changes when the user sets a new password; a rehash of the same password keeps it.</summary>
+    internal static string VersionOf(UserCredential credential) =>
+        (credential.ChangedAt?.UtcTicks ?? 0).ToString(CultureInfo.InvariantCulture);
 }

@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
@@ -36,6 +37,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
     public WebApplicationFactory<Program> Factory { get; }
 
     private readonly string _connectionString;
+
+    public string ConnectionString => _connectionString;
 
     private OidcTestHost(WebApplicationFactory<Program> factory, string connectionString)
     {
@@ -116,11 +119,13 @@ internal sealed class OidcTestHost : IAsyncDisposable
             return Results.BadRequest();
 
         var identity = new ClaimsIdentity("test", Claims.Name, Claims.Role);
-        foreach (var name in new[] { Claims.Subject, "dc_role", "dc_kind", "dc_device", "dc_session", "dc_stamp" })
+        foreach (var name in new[] { Claims.Subject, "dc_role", "dc_kind", "dc_device", "dc_session", "dc_stamp", "dc_grant" })
             if ((string?)request[name] is { Length: > 0 } value)
                 identity.AddClaim(new Claim(name, value).SetDestinations(Destinations.AccessToken));
 
         var principal = new ClaimsPrincipal(identity);
+        if ((string?)request["dc_kind"] == "oauth_client")
+            principal.SetScopes("dc.api"); // as every access token of a third-party client that reaches the API (identity.md 6.8)
         if ((string?)request["authorization"] is { Length: > 0 } authorization)
             principal.SetAuthorizationId(authorization); // the real Session (EnsureSessionAsync): OpenIddict validates its entry
         if ((string?)request["lifetime"] is { Length: > 0 } seconds)
@@ -154,11 +159,14 @@ internal sealed class OidcTestHost : IAsyncDisposable
     /// credential is that Session. <paramref name="withStamp"/> and <paramref name="withSession"/> remove a piece (final review of E1).
     /// </summary>
     public async Task<string> MintAsync(string? kind, Guid? userId = null, Guid? deviceId = null, Guid? sessionId = null,
-        string role = "user", int? lifetimeSeconds = null, string? baseAddress = null, bool withStamp = true, bool withSession = true)
+        string role = "user", int? lifetimeSeconds = null, string? baseAddress = null, bool withStamp = true, bool withSession = true,
+        bool withGrant = true)
     {
         var user = userId ?? Guid.NewGuid();
         var session = sessionId ?? Guid.NewGuid();
         var stamp = await EnsureUserAsync(user, role);
+        // A third-party Session is only accepted under a live grant (identity.md 15).
+        var grant = kind == "oauth_client" && withGrant ? await SeedGrantAsync(user, MinterClient) : (Guid?)null;
         if (withSession)
             await EnsureSessionAsync(user, session, kind, deviceId);
 
@@ -172,6 +180,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
             ["dc_session"] = session.ToString(),
         };
         if (kind is not null) form["dc_kind"] = kind;
+        if (grant is not null) form["dc_grant"] = grant.Value.ToString();
         if (deviceId is not null) form["dc_device"] = deviceId.ToString()!;
         if (withStamp) form["dc_stamp"] = stamp;
         if (withSession) form["authorization"] = session.ToString();
@@ -181,6 +190,19 @@ internal sealed class OidcTestHost : IAsyncDisposable
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
         return JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
+    }
+
+    /// <summary>The live grant of the pair, creating it over <paramref name="nodes"/> (by default one folder that does not exist) when there is none.</summary>
+    public async Task<Guid> SeedGrantAsync(Guid user, string clientId, params Guid[] nodes)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var grants = scope.ServiceProvider.GetRequiredService<IClientGrantRepository>();
+        if (await grants.GetActiveAsync(new UserId(user), clientId, CancellationToken.None) is { } existing)
+            return existing.Id.Value;
+        var grant = ClientGrant.Create(ClientGrantId.New(), new UserId(user), clientId, nodes is { Length: > 0 } ? nodes : [Guid.NewGuid()], ["read"],
+            ["openid", "profile", "offline_access", "dc.api"], requireOutOfBandApproval: false, maxNodes: 50, DateTimeOffset.UtcNow);
+        Assert.True(await grants.AddAsync(grant, CancellationToken.None));
+        return grant.Id.Value;
     }
 
     private async Task<string> EnsureUserAsync(Guid id, string role)

@@ -35,10 +35,8 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
 
         if (verification == PasswordVerification.Failed)
         {
-            // Atomic, like a failed login (identity.md 2.3): a race never loses a failure and only the one that locks audits it.
-            if (await lockout.RegisterFailedLoginAsync(user.Id, now, settings.Current.LockoutDuration, ct) == FailedLoginOutcome.LockedNow)
-                await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
-                    null, user.Id.Value, new Dictionary<string, string> { ["scope"] = "account" }, sourceAddress), ct);
+            if (await PasswordAttempts.RegisterFailureAsync(lockout, settings, user.Id, now, ct) == FailedLoginOutcome.LockedNow)
+                await PasswordAttempts.RecordLockedAsync(audit, user.Id, now, sourceAddress, ct);
             return Failed(IdentityErrorCodes.InvalidCurrentPassword);
         }
 
@@ -47,14 +45,20 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
             return new ChangePasswordResult(IdentityErrorCodes.PasswordPolicyViolation, outcome.Reasons);
 
         // Conditional on the account not being locked now: a concurrent lockout wins and nothing changes.
-        if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
+        var attempt = await PasswordAttempts.RegisterSuccessAsync(users, lockout, hasher, credential, verification, currentPassword!, now, ct);
+        if (attempt.Outcome != VerifiedOutcome.Registered)
             return Failed(IdentityErrorCodes.InvalidCurrentPassword);
+        // Conditional on the hash still being the verified one: a reset confirmed meanwhile wins and the old password is no longer current.
+        credential = attempt.Credential;
+        var verified = credential.Secret;
         credential.ChangePassword(hasher.Hash(outcome.Normalized!), now);
-        await users.SavePasswordCredentialAsync(credential, ct);
+        if (!await users.TryReplacePasswordSecretAsync(credential, verified, ct))
+            return Failed(IdentityErrorCodes.InvalidCurrentPassword);
 
+        // The password is stored: closing the other Sessions cannot be left halfway by a caller that goes away.
         var principal = AuditPrincipal.User(user.Id.Value);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.PasswordChanged, AuditOutcome.Succeeded, null, user.Id.Value,
-            new Dictionary<string, string> { ["via"] = "own_change" }, sourceAddress), ct);
+            new Dictionary<string, string> { ["via"] = "own_change" }, sourceAddress), CancellationToken.None);
 
         try
         {
@@ -63,12 +67,12 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
                 UserId = user.Id,
                 Kinds = [SessionKind.Pwa, SessionKind.OAuthClient],
                 ExceptSessionId = currentSessionId is { } current ? new SessionId(current) : null,
-            }, ct);
+            }, CancellationToken.None);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception)
         {
             await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.SessionRevocationFailed, AuditOutcome.Failed, null,
-                user.Id.Value, new Dictionary<string, string> { ["reason"] = "password_changed" }, sourceAddress), ct);
+                user.Id.Value, new Dictionary<string, string> { ["reason"] = "password_changed" }, sourceAddress), CancellationToken.None);
             return Failed(IdentityErrorCodes.SessionRevocationFailed);
         }
 
@@ -113,7 +117,7 @@ public sealed class IssuePasswordReset(IUserRepository users, InvitationIssuer i
 
         var link = await issuer.IssueAsync(target, InvitationPurpose.PasswordReset, actor.Id, ct);
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.PasswordResetIssued,
-            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string> { ["expiresAt"] = link.ExpiresAt.ToString("O") }, sourceAddress), ct);
+            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string> { ["expiresAt"] = link.ExpiresAt.ToString("O") }, sourceAddress), CancellationToken.None);
         return new ReissueInvitationResult(link, null);
     }
 }
@@ -145,10 +149,10 @@ public sealed class UnlockUser(IUserRepository users, AccountUnlock unlock, IAud
             return new UserCommandResult(decision.DeniedCode);
         }
 
-        await unlock.ExecuteAsync(target, ct); // atomic: never concurrent_update
+        await unlock.ExecuteAsync(target, CancellationToken.None); // atomic: never concurrent_update. Committed: the audit is written whatever happens to ct.
 
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.UserUnlocked,
-            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string>(), sourceAddress), ct);
+            AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string>(), sourceAddress), CancellationToken.None);
         return new UserCommandResult(null);
     }
 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer, request } from 'node:https';
 import { join } from 'node:path';
+import { closer } from './closing';
 
 /** The paths on which the server asks for the protocol of a Device Session (ProtocolVersion.cs). */
 const PROTOCOL_PATHS = /^\/(api\/backup\/(device|runs)|api\/uploads|uploads)(\/|\?|$)/;
@@ -112,6 +113,7 @@ export async function startProxy(serverPort: number): Promise<Proxy> {
   // As Kestrel. The 5 s of Node close a connection the app still holds in its pool: its next request is lost.
   server.keepAliveTimeout = 130_000;
   server.headersTimeout = 135_000;
+  const close = closer(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   return {
@@ -137,10 +139,6 @@ export async function startProxy(serverPort: number): Promise<Proxy> {
       lastBefore = undefined;
       cut = false;
     },
-    close: () =>
-      new Promise((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
+    close,
   };
 }

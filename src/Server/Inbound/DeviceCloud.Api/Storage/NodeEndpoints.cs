@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 using System.Text.Json.Serialization;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Nodes;
@@ -129,7 +130,17 @@ public static class NodeEndpoints
         routes.MapPatch("/api/nodes/{id:guid}", (Guid id, UpdateNodeRequest request, ICurrentPrincipalAccessor accessor, NodeMoves useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
-                await useCases.UpdateAsync(accessor.Current!, id, new UpdateNodeCommand(request.Name, request.ParentId, request.Confirm ?? false), Source(http), ct);
+                // A move asks for confirmation only when it would destroy: a client that must be approved cannot give it (Q160).
+                var mustApprove = accessor.Current!.MustApproveOutOfBand();
+                try
+                {
+                    await useCases.UpdateAsync(accessor.Current!, id, new UpdateNodeCommand(request.Name, request.ParentId, !mustApprove && (request.Confirm ?? false)), Source(http), ct);
+                }
+                catch (NodeException e) when (mustApprove && e.Code == NodeErrorCodes.ConfirmationRequired)
+                {
+                    return OutOfBandApprovalRule.Refusal();
+                }
+
                 return Results.NoContent();
             })).RequireCurrentPrincipal().HideUnreadable();
 
@@ -138,7 +149,7 @@ public static class NodeEndpoints
             {
                 var result = await trash.TrashAsync(accessor.Current!, id, Source(http), ct);
                 return Results.Ok(new TrashedNodeResponse(result.TrashRootId, result.NodeCount, result.ExpiresAt));
-            })).RequireCurrentPrincipal().HideUnreadable();
+            })).RequireCurrentPrincipal().RequireApprovalForNode().HideUnreadable();
 
         routes.MapGet("/api/spaces/{id:guid}/trash", (Guid id, int? limit, string? cursor, ICurrentPrincipalAccessor accessor, NodeTrash trash, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -164,7 +175,7 @@ public static class NodeEndpoints
             {
                 await purge.PurgeNodeAsync(accessor.Current!, nodeId, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal().HideUnreadable("nodeId");
+            })).RequireCurrentPrincipal().RequireApprovalForNode("nodeId").HideUnreadable("nodeId");
 
         routes.MapPost("/api/spaces/{id:guid}/trash/empty", (Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ConfirmRequest? request, bool? confirm,
             ICurrentPrincipalAccessor accessor, PurgeTrash purge, HttpContext http, CancellationToken ct) =>
@@ -172,7 +183,7 @@ public static class NodeEndpoints
             {
                 var result = await purge.EmptyAsync(accessor.Current!, id, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.Ok(new EmptiedTrashResponse(result.PurgedRoots));
-            })).RequireCurrentPrincipal().HideUnreadable(notFoundCode: "space_not_found");
+            })).RequireCurrentPrincipal().RequireApprovalForSpace().HideUnreadable(notFoundCode: "space_not_found");
 
         return routes.MapVersioningEndpoints();
     }

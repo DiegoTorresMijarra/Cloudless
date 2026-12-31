@@ -13,4 +13,10 @@ public interface ISecretGenerator
 
     /// <summary>SHA-256 of the complete token (the secrets are random with high entropy, not passwords).</summary>
     SecretHash HashToken(string token);
+
+    /// <summary>A proof of reauthentication: <c>dc_rp_</c> plus 256 bits of randomness in base64url.</summary>
+    string NewReauthenticationProof();
+
+    /// <summary>The secret of a confidential OAuth client: <c>dc_cs_</c> plus 256 bits of randomness in base64url.</summary>
+    string NewClientSecret();
 }

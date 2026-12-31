@@ -7,6 +7,9 @@ namespace DeviceCloud.Identity.Infrastructure;
 
 public sealed class SecretGenerator : ISecretGenerator
 {
+    public string NewClientSecret() => 
+        "dc_cs_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(SecretBytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     private const string PrefixAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private const int SecretBytes = 32;
 
@@ -21,6 +24,9 @@ public sealed class SecretGenerator : ISecretGenerator
         var token = TokenFormat.Format(kind, prefix, secret);
         return new GeneratedToken(prefix, token, HashToken(token));
     }
+
+    public string NewReauthenticationProof() =>
+        "dc_rp_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(SecretBytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     public SecretHash HashToken(string token) => SecretHash.FromBytes(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

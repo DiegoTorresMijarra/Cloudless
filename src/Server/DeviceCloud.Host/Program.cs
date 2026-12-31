@@ -5,11 +5,14 @@ using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
 using DeviceCloud.Host.CommandLine;
 using DeviceCloud.Host.Identity;
+using DeviceCloud.Host.Mcp;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
 using DeviceCloud.Host.Settings;
 using DeviceCloud.Settings.Application;
+using DeviceCloud.Host.Approvals;
+using DeviceCloud.Host.Composition;
 using DeviceCloud.Host.Backup;
 using DeviceCloud.Host.Ingest;
 using DeviceCloud.Host.Storage;
@@ -25,7 +28,7 @@ builder.AddDeviceCloudObservability();
 builder.Services.AddCors();
 try
 {
-    builder.AddIdentityModule();
+    builder.AddDeviceCloudModules();
 }
 catch (DataProtectionCertificateException e)
 {
@@ -34,14 +37,6 @@ catch (DataProtectionCertificateException e)
     Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
     return 1;
 }
-
-builder.AddAuditModule();
-builder.AddSettingsModule();
-builder.AddStorageModule();
-builder.AddBackupModule();
-builder.AddIngestModule();
-builder.AddBlobStore();
-builder.AddAuthorizationModule();
 
 try
 {
@@ -59,9 +54,11 @@ app.UseRouting(); // explicit, so routing runs after the forwarded scheme/addres
 app.UseDeviceCloudObservability();
 app.UseDeviceCloudCors(); // before authentication, rate limits and tus: preflights pass through none, errors stay readable
 app.UseStorageBusyMapping();
+app.UseDeviceCloudMcp(); // before authentication: a disabled /mcp is a 404 for anyone
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
+app.UseDeviceCloudMcpLimits(); // after authorization (installed by MapIdentityApi): only an authenticated request has a quota
 app.UseBackupProtocolVersion(); // after authentication (installed by MapIdentityApi): it looks at the Session kind
 app.UseBackupRequestLimits(); // after the version filter (a 426 consumes no quota) and before tus
 app.UseTusUploads(); // after the version filter: the Device Session is checked and /uploads is served by tusdotnet
@@ -70,6 +67,8 @@ app.MapBackupApi();
 app.MapUploadsApi();
 app.MapAuthorizationApi();
 app.MapSettingsApi();
+app.MapApprovalsApi();
+app.MapDeviceCloudMcp();
 
 try
 {

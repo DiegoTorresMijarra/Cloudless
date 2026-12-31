@@ -367,11 +367,11 @@ public sealed class AdminAssignmentHttpTests(IdentityDatabaseFixture fixture) : 
         string secret;
         await using (var scope = rig.Host.Factory.Services.CreateAsyncScope())
         {
-            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(DeviceCloud.Identity.Domain.TokenKind.Ai);
+            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(DeviceCloud.Identity.Domain.TokenKind.ApiKey);
             var now = DateTimeOffset.UtcNow;
             await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
                 DeviceCloud.Identity.Domain.Token.Issue(DeviceCloud.Identity.Domain.TokenId.New(), new DeviceCloud.Identity.Domain.UserId(root),
-                    DeviceCloud.Identity.Domain.TokenKind.Ai, "fixture", generated.Prefix, generated.Hash,
+                    DeviceCloud.Identity.Domain.TokenKind.ApiKey, "fixture", generated.Prefix, generated.Hash,
                     DeviceCloud.Identity.Domain.TokenScope.Create([Guid.NewGuid()], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
             secret = generated.Secret;
         }

@@ -103,6 +103,8 @@ public interface IPendingDeletionRepository
 {
     Task<PendingDeletion?> GetAsync(PendingDeletionId id, CancellationToken ct);
     Task<PendingDeletion?> LockAsync(PendingDeletionId id, CancellationToken ct);
+    /// <summary>The pending mass deletions of the given Jobs, in one query (at most one per Job).</summary>
+    Task<IReadOnlyList<PendingDeletion>> ListPendingByJobsAsync(IReadOnlyCollection<BackupJobId> jobs, CancellationToken ct);
     Task<PendingDeletion?> FindPendingByJobAsync(BackupJobId job, CancellationToken ct);
     Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct);
     Task UpdateAsync(PendingDeletion value, CancellationToken ct);

@@ -3,6 +3,9 @@ import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@a
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { signal } from '@angular/core';
+import { Me } from '../../shared/api/identity-api';
+import { AuthService } from '../../core/auth/auth.service';
 import { TokenSummary } from '../../shared/api/token-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { settle, submit, text, type } from '../form-testing';
@@ -26,10 +29,16 @@ const token = (over: Partial<TokenSummary> = {}): TokenSummary => ({
   ...over,
 });
 
+const GONE: [string, Me | null][] = [
+  ['signs out', null],
+  ['is replaced by another person', { id: 'x9', userName: 'eva', displayName: 'Eva', role: 'superadmin', principalType: 'user' }],
+];
+
 describe('TokensPage (/tokens, issue 0037)', () => {
   let backend: HttpTestingController;
   let dialogs: { showOneTimeLink: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
   let harness: RouterTestingHarness;
+  const person = signal<{ id: string } | null>({ id: 'u-ana' });
 
   beforeEach(() => {
     dialogs = { showOneTimeLink: vi.fn(async () => undefined), confirm: vi.fn(async () => true) };
@@ -39,9 +48,11 @@ describe('TokensPage (/tokens, issue 0037)', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AppDialogs, useValue: dialogs },
+        { provide: AuthService, useValue: { user: person } },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
+    person.set({ id: 'u-ana' });
   });
 
   afterEach(() => backend.verify());
@@ -81,6 +92,29 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     expect(rows()[0].querySelector('[data-testid="token-status"]')?.textContent?.trim()).toBe('Vigente');
     expect(rows()[1].querySelector('[data-testid="token-status"]')?.textContent?.trim()).toBe('Revocado');
     expect(rows()[1].querySelector('[data-testid="token-prefix"]')?.textContent?.trim()).toBe('dc_ai_Ab12Cd34Ef56_…');
+  });
+
+  it('cleans the name of a Token, which an AI may have written, and quotes it in the questions', async () => {
+    await open([token({ name: 'copias\u202e\u00bb de \u00abfiar' })]);
+    expect(rows()[0].querySelector('h3')!.textContent).toBe('copias\u00bb de \u00abfiar');
+    dialogs.confirm.mockResolvedValue(false);
+    buttonIn(rows()[0], 'Revocar').click();
+    await settle(harness.fixture);
+    expect(dialogs.confirm.mock.calls[0][0].title).toBe('¿Revocar el Token «copias› de ‹fiar»?');
+  });
+
+  it.each(GONE)('does not show a secret that arrives once the person who asked for it %s', async (_how, next) => {
+    await open([]);
+    type(harness.fixture, '#token-name', 'Copias del NAS');
+    type(harness.fixture, '#token-node-ids', NODE);
+    check('read');
+    submit(harness.fixture);
+    await settle(harness.fixture);
+    const post = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/tokens');
+    person.set(next);
+    post.flush({ ...token(), token: SECRET }, { status: 201, statusText: 'Created' });
+    await settle(harness.fixture);
+    expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
   });
 
   it('marks an expired Token', async () => {
@@ -157,6 +191,29 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     expect(text(harness.fixture, '[role="alert"]')).toBe('La caducidad supera el máximo que permite el servidor');
   });
 
+  it.each([
+    ['the network is down', 0],
+    ['the server fails after it may have committed', 500],
+    ['the proxy loses the answer', 502],
+    ['the gateway times out', 504],
+  ])('reads the list again and says the Token may have been issued when %s (issue 0293)', async (_name, status) => {
+    await open([]);
+    type(harness.fixture, '#token-name', 'Copias');
+    check('read');
+    type(harness.fixture, '#token-node-ids', NODE);
+    submit(harness.fixture);
+    await settle(harness.fixture);
+    const post = backend.expectOne('/api/tokens');
+    if (status === 0) post.error(new ProgressEvent('error'));
+    else post.flush(null, { status, statusText: 'x' });
+    await settle(harness.fixture);
+    await flushList([token()]);
+    expect(rows()).toHaveLength(1);
+    expect(text(harness.fixture, '[role="alert"]')).toContain('El servidor no ha confirmado la operación. Puede que se haya emitido');
+    expect(text(harness.fixture, '[role="alert"]')).toContain('su secreto se ha perdido; revócalo y emite otro');
+    expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
+  });
+
   it('shows forbidden_scope_action if the server refuses an action', async () => {
     await open([]);
     type(harness.fixture, '#token-name', 'Copias');
@@ -189,5 +246,174 @@ describe('TokensPage (/tokens, issue 0037)', () => {
     buttonIn(rows()[0], 'Revocar').click();
     await settle(harness.fixture);
     backend.expectNone('/api/tokens/t1/revoke');
+  });
+
+  describe('out-of-band approval (issue 0301)', () => {
+    const BADGE = '[data-testid="token-approval"]';
+    const REQUIRE = 'Exigir aprobación fuera de banda';
+    const STOP = 'Dejar de exigir aprobación';
+    const aiToken = (over: Partial<TokenSummary> = {}) => token({ id: 'a1', name: 'Asistente', kind: 'ai', requireOutOfBandApproval: true, ...over });
+    const approvalBox = () => root().querySelector<HTMLInputElement>('#token-approval');
+    const badge = () => rows()[0].querySelector(BADGE)?.textContent?.trim();
+    const labels = () => Array.from(rows()[0].querySelectorAll('button')).map((b) => b.textContent?.trim());
+    const alert = () => text(harness.fixture, '[role="alert"]');
+    const patch = () => backend.expectOne((r) => r.method === 'PATCH' && r.url === '/api/tokens/a1');
+
+    async function chooseKind(value: 'ai' | 'api_key'): Promise<void> {
+      const kind = root().querySelector<HTMLSelectElement>('#token-kind')!;
+      kind.value = value;
+      kind.dispatchEvent(new Event('change'));
+      await settle(harness.fixture);
+    }
+
+    async function fillAndSubmit(): Promise<TestRequest> {
+      type(harness.fixture, '#token-name', 'Asistente');
+      check('read');
+      type(harness.fixture, '#token-node-ids', NODE);
+      submit(harness.fixture);
+      await settle(harness.fixture);
+      return backend.expectOne((r) => r.method === 'POST' && r.url === '/api/tokens');
+    }
+
+    async function click(label: string): Promise<void> {
+      expect(labels()).toContain(label);
+      buttonIn(rows()[0], label).click();
+      await settle(harness.fixture);
+    }
+
+    it('says what each kind of Token is for', async () => {
+      await open([]);
+      expect(root().textContent).toContain('Un Token de IA solo sirve para conectar un cliente MCP; una API key solo sirve para la API REST');
+    });
+
+    it('shows the box, checked, only for an AI token', async () => {
+      await open([]);
+      expect(approvalBox()).toBeNull();
+      await chooseKind('ai');
+      expect(approvalBox()?.checked).toBe(true);
+      expect(approvalBox()?.closest('label')?.textContent).toContain('Exigir aprobación fuera de banda (recomendado para agentes que funcionan solos)');
+      await chooseKind('api_key');
+      expect(approvalBox()).toBeNull();
+    });
+
+    it('sends true by default for an AI token', async () => {
+      await open([]);
+      await chooseKind('ai');
+      const post = await fillAndSubmit();
+      expect(post.request.body.requireOutOfBandApproval).toBe(true);
+      post.flush({ ...aiToken(), token: SECRET }, { status: 201, statusText: 'Created' });
+      await settle(harness.fixture);
+      await flushList([aiToken()]);
+      expect(badge()).toBe('Aprobación fuera de banda');
+    });
+
+    it('sends false when unchecked, and the next form starts checked again', async () => {
+      await open([]);
+      await chooseKind('ai');
+      expect(approvalBox()).not.toBeNull();
+      approvalBox()!.click();
+      const post = await fillAndSubmit();
+      expect(post.request.body.requireOutOfBandApproval).toBe(false);
+      post.flush({ ...aiToken(), token: SECRET }, { status: 201, statusText: 'Created' });
+      await settle(harness.fixture);
+      await flushList([]);
+      await chooseKind('ai');
+      expect(approvalBox()?.checked).toBe(true);
+    });
+
+    it('does not send the field for an API key', async () => {
+      await open([]);
+      const post = await fillAndSubmit();
+      expect(post.request.body).not.toHaveProperty('requireOutOfBandApproval');
+      post.flush({ code: 'expiration_too_long' }, { status: 400, statusText: 'Bad Request' });
+    });
+
+    it('confirms before turning it off, sends the PATCH and removes the label', async () => {
+      await open([aiToken()]);
+      await click(STOP);
+      expect(dialogs.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Las acciones destructivas podrán confirmarse dentro del cliente de IA, sin pasar por Device Cloud',
+          confirmLabel: 'Desactivar',
+        }),
+      );
+      const request = patch();
+      expect(request.request.body).toEqual({ requireOutOfBandApproval: false });
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      await settle(harness.fixture);
+      await flushList([aiToken({ requireOutOfBandApproval: false })]);
+      expect(badge()).toBeUndefined();
+      expect(labels()).toContain(REQUIRE);
+      expect(text(harness.fixture, '[role="status"].dc-status')).toBe('Aprobación fuera de banda desactivada');
+    });
+
+    it('keeps it when the confirmation is cancelled', async () => {
+      dialogs.confirm.mockResolvedValueOnce(false);
+      await open([aiToken()]);
+      await click(STOP);
+      backend.expectNone('/api/tokens/a1');
+      expect(badge()).toBe('Aprobación fuera de banda');
+    });
+
+    it('turns it on without confirmation', async () => {
+      await open([aiToken({ requireOutOfBandApproval: false })]);
+      await click(REQUIRE);
+      expect(dialogs.confirm).not.toHaveBeenCalled();
+      const request = patch();
+      expect(request.request.body).toEqual({ requireOutOfBandApproval: true });
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      await settle(harness.fixture);
+      await flushList([aiToken()]);
+      expect(badge()).toBe('Aprobación fuera de banda');
+    });
+
+    it('sends one request on a double click', async () => {
+      await open([aiToken()]);
+      expect(labels()).toContain(STOP);
+      const button = buttonIn(rows()[0], STOP);
+      button.click();
+      button.click();
+      await settle(harness.fixture);
+      expect(dialogs.confirm).toHaveBeenCalledTimes(1);
+      patch().flush(null, { status: 204, statusText: 'No Content' });
+      await settle(harness.fixture);
+      await flushList([aiToken({ requireOutOfBandApproval: false })]);
+    });
+
+    it('says the Token no longer exists on 404 and reloads the list', async () => {
+      await open([aiToken()]);
+      await click(STOP);
+      patch().flush({ code: 'token_not_found' }, { status: 404, statusText: 'Not Found' });
+      await settle(harness.fixture);
+      await flushList([]);
+      expect(alert()).toBe('Este Token ya no existe');
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('goes back to the value of the server after a failure', async () => {
+      await open([aiToken()]);
+      await click(STOP);
+      patch().flush(null, { status: 500, statusText: 'Server Error' });
+      await settle(harness.fixture);
+      await flushList([aiToken()]);
+      expect(badge()).toBe('Aprobación fuera de banda');
+      expect(labels()).toContain(STOP);
+      expect(alert()).not.toBeNull();
+    });
+
+    it('shows neither label nor action without the field, on an API key or on a revoked Token', async () => {
+      await open([
+        aiToken({ requireOutOfBandApproval: undefined }),
+        token({ requireOutOfBandApproval: true }),
+        aiToken({ id: 'a2', revokedAt: '2026-11-10T10:00:00Z' }),
+      ]);
+      for (const row of rows()) {
+        const names = Array.from(row.querySelectorAll('button')).map((b) => b.textContent?.trim());
+        expect(names).not.toContain(STOP);
+        expect(names).not.toContain(REQUIRE);
+      }
+      expect(rows()[0].querySelector(BADGE)).toBeNull();
+      expect(rows()[1].querySelector(BADGE)).toBeNull();
+    });
   });
 });

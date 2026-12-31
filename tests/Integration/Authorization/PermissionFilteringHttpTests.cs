@@ -56,10 +56,10 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         public async Task<(Guid Id, string Bearer)> TokenAsync(Guid owner, Guid node)
         {
             await using var scope = Host.Factory.Services.CreateAsyncScope();
-            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
             var now = DateTimeOffset.UtcNow;
             await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
-                Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.Ai, "fixture", generated.Prefix, generated.Hash,
+                Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.ApiKey, "fixture", generated.Prefix, generated.Hash,
                     TokenScope.Create([node], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
             return (owner, generated.Secret);
         }

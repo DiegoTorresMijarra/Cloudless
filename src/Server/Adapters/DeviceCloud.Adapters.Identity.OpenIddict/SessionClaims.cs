@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Clients;
 using System.Security.Claims;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -15,6 +16,8 @@ internal static class SessionClaims
 
     /// <summary>Name of the authorization property that stores the Device of a Device Session.</summary>
     public const string DeviceProperty = "dc_device";
+
+    public const string GrantProperty = "dc_grant";
 
     public static string KindName(SessionKind kind) => kind switch
     {
@@ -55,13 +58,19 @@ internal static class SessionClaims
         // The role carried by a code, a token or the cookie is informative: ValidateSession returns the current one.
         _ = Enum.TryParse<GlobalRole>(principal.FindFirst(IdentityClaims.Role)?.Value, ignoreCase: true, out var role);
         DeviceId? device = Guid.TryParse(principal.FindFirst(IdentityClaims.Device)?.Value, out var deviceId) ? new DeviceId(deviceId) : null;
-        subject = new SessionSubject(new UserId(userId), role, kind, device, new ClientId(clientId), stamp, SessionOf(principal));
+        subject = new SessionSubject(new UserId(userId), role, kind, device, new ClientId(clientId), stamp, SessionOf(principal))
+        {
+            GrantId = Guid.TryParse(principal.FindFirst(IdentityClaims.GrantId)?.Value, out var grant) ? grant : null,
+        };
         return true;
     }
 
     /// <summary>The Session of a principal: its authorization id, or the <c>dc_session</c> claim.</summary>
     public static SessionId? SessionOf(ClaimsPrincipal principal) =>
         Guid.TryParse(principal.GetAuthorizationId() ?? principal.FindFirst(IdentityClaims.Session)?.Value, out var id) ? new SessionId(id) : null;
+
+    public static bool IsForMcp(ClaimsPrincipal principal) =>
+        principal.HasScope(McpResources.Scope) || principal.GetAudiences().Any();
 
     /// <summary>The claims of a new token of the Session. Only <c>dc_stamp</c> and the claims for the access token are listed here.</summary>
     public static ClaimsPrincipal BuildPrincipal(SessionSubject subject, string sessionId, IEnumerable<string> scopes)
@@ -76,6 +85,9 @@ internal static class SessionClaims
         identity.AddClaim(new Claim(IdentityClaims.SecurityStamp, subject.SecurityStamp).SetDestinations(OpenIddictConstants.Destinations.AccessToken));
         if (subject.DeviceId is { } device)
             identity.AddClaim(new Claim(IdentityClaims.Device, device.Value.ToString()).SetDestinations(OpenIddictConstants.Destinations.AccessToken));
+
+        if (subject.GrantId is { } grantId)
+            identity.AddClaim(new Claim(IdentityClaims.GrantId, grantId.ToString()).SetDestinations(OpenIddictConstants.Destinations.AccessToken));
 
         var principal = new ClaimsPrincipal(identity);
         principal.SetScopes(scopes);

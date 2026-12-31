@@ -88,8 +88,26 @@ internal sealed class UserRepository(IdentityDbContext db) : IUserRepository
 
     public Task UpdateAsync(User user, CancellationToken ct) => PersistenceErrors.SaveUpdateAsync(db, user, ct);
 
-    public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) =>
-        db.UserCredentials.FirstOrDefaultAsync(c => c.UserId == userId && c.Kind == CredentialKind.Password, ct);
+    public async Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct)
+    {
+        // One already tracked by this scope is reread, not returned as it was: the caller asks what is stored now.
+        if (db.ChangeTracker.Entries<UserCredential>().FirstOrDefault(e => e.Entity.UserId == userId && e.Entity.Kind == CredentialKind.Password)
+            is { State: EntityState.Unchanged } tracked)
+            await tracked.ReloadAsync(ct);
+        return await db.UserCredentials.FirstOrDefaultAsync(c => c.UserId == userId && c.Kind == CredentialKind.Password, ct);
+    }
+
+    public async Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct)
+    {
+        var updated = await db.UserCredentials
+            .Where(c => c.Id == credential.Id && c.Secret == expectedSecret)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.Secret, credential.Secret)
+                .SetProperty(c => c.LastUsedAt, credential.LastUsedAt)
+                .SetProperty(c => c.ChangedAt, credential.ChangedAt), ct);
+        db.Entry(credential).State = EntityState.Detached;
+        return updated == 1;
+    }
 
     public async Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct)
     {
@@ -125,10 +143,11 @@ internal sealed class UserLockoutStore(IdentityDbContext db) : IUserLockoutStore
         };
     }
 
-    public async Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, string expectedSecret, DateTimeOffset now, CancellationToken ct)
     {
         var updated = await db.Users
-            .Where(u => u.Id == id && u.Status == UserStatus.Active && (u.LockoutEndsAt == null || u.LockoutEndsAt <= now))
+            .Where(u => u.Id == id && u.Status == UserStatus.Active && (u.LockoutEndsAt == null || u.LockoutEndsAt <= now)
+                && db.UserCredentials.Any(c => c.UserId == u.Id && c.Kind == CredentialKind.Password && c.Secret == expectedSecret))
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.FailedLoginCount, 0).SetProperty(u => u.LockoutEndsAt, (DateTimeOffset?)null), ct);
         await RefreshTrackedAsync(id, ct);
         return updated == 1;
@@ -340,4 +359,107 @@ internal sealed class PasswordResetNoticeRepository(IdentityDbContext db) : IPas
     public async Task<bool> TryAcknowledgeAsync(PasswordResetNoticeId id, DateTimeOffset at, SessionId? session, CancellationToken ct) =>
         await db.PasswordResetNotices.Where(n => n.Id == id && n.AcknowledgedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.AcknowledgedAt, at).SetProperty(n => n.AcknowledgedSessionId, session), ct) == 1;
+}
+
+public sealed class ReauthenticationProofRepository(IdentityDbContext db) : IReauthenticationProofRepository
+{
+    public async Task AddAsync(ReauthenticationProof proof, CancellationToken ct)
+    {
+        db.ReauthenticationProofs.Add(proof);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // One UPDATE with every condition: two concurrent consumptions cannot both match the unconsumed row.
+    public async Task<bool> TryConsumeAsync(SecretHash hash, UserId userId, SessionId sessionId, string purpose, Guid targetId, DateTimeOffset now,
+        CancellationToken ct) =>
+        await db.ReauthenticationProofs
+            .Where(p => p.ProofHash == hash && p.UserId == userId && p.SessionId == sessionId && p.Purpose == purpose && p.TargetId == targetId
+                && p.ConsumedAt == null && p.ExpiresAt > now)
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.ConsumedAt, now), ct) == 1;
+
+    public Task<ReauthenticationProof?> FindAsync(SecretHash hash, CancellationToken ct) =>
+        db.ReauthenticationProofs.AsNoTracking().SingleOrDefaultAsync(p => p.ProofHash == hash, ct);
+
+    public Task<int> DeleteSpentAsync(DateTimeOffset before, int limit, CancellationToken ct) =>
+        db.ReauthenticationProofs
+            .Where(p => p.ExpiresAt < before || p.ConsumedAt < before)
+            .OrderBy(p => p.ExpiresAt)
+            .Take(limit)
+            .ExecuteDeleteAsync(ct);
+}
+
+internal sealed class ClientGrantRepository(IdentityDbContext db) : IClientGrantRepository
+{
+    public Task<ClientGrant?> GetAsync(ClientGrantId id, CancellationToken ct) =>
+        db.ClientGrants.AsNoTracking().SingleOrDefaultAsync(g => g.Id == id, ct);
+
+    public Task<ClientGrant?> GetActiveAsync(UserId userId, string clientId, CancellationToken ct) =>
+        db.ClientGrants.AsNoTracking().SingleOrDefaultAsync(g => g.UserId == userId && g.ClientId == clientId && g.RevokedAt == null, ct);
+
+    public async Task<IReadOnlyList<ClientGrant>> ListActiveByUserAsync(UserId userId, CancellationToken ct) =>
+        await db.ClientGrants.AsNoTracking().Where(g => g.UserId == userId && g.RevokedAt == null).OrderBy(g => g.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ClientGrant>> ListToRevokeByClientAsync(string clientId, CancellationToken ct) =>
+        await db.ClientGrants.AsNoTracking().Where(g => g.ClientId == clientId && (g.RevokedAt == null || g.RevocationAuditedAt == null)).OrderBy(g => g.Id).ToListAsync(ct);
+
+    public async Task<bool> AddAsync(ClientGrant grant, CancellationToken ct)
+    {
+        db.ClientGrants.Add(grant);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException e) when (PersistenceErrors.IsUniqueViolation(e, "ux_client_grants_live"))
+        {
+            return false;
+        }
+        finally
+        {
+            PersistenceErrors.Detach(db, grant);
+        }
+    }
+
+    public async Task<bool> UpdateIfVersionAsync(ClientGrant grant, int expectedVersion, CancellationToken ct)
+    {
+        var entry = db.ClientGrants.Update(grant);
+        entry.Property(g => g.Version).OriginalValue = expectedVersion;
+        // Revocation does not move the version: these columns must never be written back from a stale read.
+        entry.Property(g => g.RevokedAt).IsModified = false;
+        entry.Property(g => g.RevokedByUserId).IsModified = false;
+        entry.Property(g => g.RevocationAuditedAt).IsModified = false;
+        entry.Property(g => g.LastUsedAt).IsModified = false;
+        try
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.SaveChangesAsync(ct);
+            // The row is now locked by the update: a concurrent revocation is either visible here or waits for the commit.
+            if (await db.ClientGrants.AsNoTracking().AnyAsync(g => g.Id == grant.Id && g.RevokedAt != null, ct))
+                return false;
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+        finally
+        {
+            PersistenceErrors.Detach(db, grant);
+        }
+    }
+
+    public async Task<bool> RevokeAsync(ClientGrantId id, UserId by, DateTimeOffset now, CancellationToken ct) =>
+        await db.ClientGrants.Where(g => g.Id == id && g.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, now).SetProperty(g => g.RevokedByUserId, by), ct) == 1;
+
+    public Task MarkRevocationAuditedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct) =>
+        db.ClientGrants.Where(g => g.Id == id).ExecuteUpdateAsync(s => s.SetProperty(g => g.RevocationAuditedAt, now), ct);
+
+    public async Task TouchLastUsedAsync(ClientGrantId id, DateTimeOffset now, CancellationToken ct)
+    {
+        var threshold = now - TimeSpan.FromMinutes(1);
+        await db.ClientGrants.Where(g => g.Id == id && (g.LastUsedAt == null || g.LastUsedAt <= threshold))
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.LastUsedAt, now), ct);
+    }
 }

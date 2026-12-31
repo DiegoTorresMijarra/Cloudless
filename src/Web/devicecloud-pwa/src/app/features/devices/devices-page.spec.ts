@@ -1,8 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { AuthService } from '../../core/auth/auth.service';
+import { Me } from '../../shared/api/identity-api';
 import { DeviceStatus, DeviceSummary } from '../../shared/api/device-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { settle, text } from '../form-testing';
@@ -26,12 +29,20 @@ const old = device('d3', 'Viejo', 'revoked');
 
 const RELINK_WARNING = 'Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo';
 
+const asker: Me = { id: 'u1', userName: 'lucia', displayName: 'Lucía', role: 'user', principalType: 'user' };
+const GONE: [string, Me | null][] = [
+  ['signs out', null],
+  ['is replaced by another person', { id: 'x9', userName: 'eva', displayName: 'Eva', role: 'superadmin', principalType: 'user' }],
+];
+
 describe('DevicesPage (/devices, issue 0037)', () => {
   let backend: HttpTestingController;
   let dialogs: { showOneTimeLink: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
   let harness: RouterTestingHarness;
+  let person: ReturnType<typeof signal<Me | null>>;
 
   beforeEach(() => {
+    person = signal<Me | null>(asker);
     dialogs = { showOneTimeLink: vi.fn(async () => undefined), confirm: vi.fn(async () => true) };
     TestBed.configureTestingModule({
       providers: [
@@ -39,6 +50,7 @@ describe('DevicesPage (/devices, issue 0037)', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AppDialogs, useValue: dialogs },
+        { provide: AuthService, useValue: { user: person } },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -105,6 +117,16 @@ describe('DevicesPage (/devices, issue 0037)', () => {
     expect(buttonsIn(row('Viejo'))).not.toContain('Revincular');
     expect(buttonsIn(row('Viejo'))).not.toContain('Revocar');
     expect(row('Sobremesa').querySelector('[data-testid="relink-warning"]')).toBeNull();
+  });
+
+  it.each(GONE)('does not show a link code that arrives once the person who asked %s', async (_how, next) => {
+    await open([desktop]);
+    pageButton('Vincular dispositivo').click();
+    const request = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/devices/link-codes');
+    person.set(next);
+    request.flush({ code: 'ABCD-1234', expiresAt: new Date(Date.now() + 600_000).toISOString(), deviceId: null }, { status: 201, statusText: 'Created' });
+    await settle(harness.fixture);
+    expect(root().textContent).not.toContain('ABCD-1234');
   });
 
   it('generates a link code and shows it with its expiry, without a warning when nothing is pending', async () => {

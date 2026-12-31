@@ -176,6 +176,7 @@ Los ajustes de negocio (`Identity__LockoutDuration`, `Identity__AccountLockoutTh
 | `Identity__DeviceRefreshReuseLeeway` | `00:00:10` | 0–60 s |
 | `Identity__DeviceLinkCodeLifetime` | `00:10:00` | 2–30 min |
 | `Identity__InvitationLifetime` | `3.00:00:00` | 1 h–14 días |
+| `Identity__Reauthentication__ProofLifetime` | `00:05:00` | 1–15 min |
 | `Identity__LockoutDuration` | `00:15:00` | 1 min–24 h |
 | `Identity__LockoutScope` | `Account` | `Account`, `AccountAndSourceAddress` |
 | `Identity__AccountLockoutThresholdInternet` | `50` | 20–500 |
@@ -199,6 +200,13 @@ La PWA descarga y reproduce el contenido con **tickets de descarga** que van en 
 - El servidor ya redacta `/api/content/*` en sus logs y trazas.
 - El proxy inverso del perfil `proxy` (Caddy, issue 0012) **no debe registrar la ruta ni la *query* de las peticiones a `/api/content/*`**, ni en el log de acceso ni en el de errores: `log_skip` solo afecta al de acceso, así que hace falta además un filtro del campo `request>uri` en el log por defecto (en Caddy, `format filter` con `request>uri regexp` que sustituya el ticket por `[redacted]`). Está configurado así en `deploy/Caddyfile`.
 - Si usas otro proxy (Nginx, Traefik, el de un router), aplica la misma regla. Es una nota a ADR-0018 (exposición de red), que no se edita.
+
+## MCP (`/mcp`)
+
+Los clientes de IA entran por `/mcp` y descubren cómo autorizarse en `/.well-known/oauth-protected-resource/mcp`. El proxy inverso tiene que reenviar las dos rutas sin quitar la cabecera `Authorization` (el `deploy/Caddyfile` ya reenvía todo).
+
+- Las direcciones que anuncia y acepta salen de `Identity:PublicUrls`: cada entrada da un recurso `{PublicUrl}/mcp`, la primera es la canónica (emisor OAuth), y al retirar una dejan de valer los tokens emitidos para ella. Una petición de navegador (cabecera `Origin`) solo se admite desde una de esas direcciones.
+- Si no vas a conectar ninguna IA, apágalo con el ajuste `Mcp:Enabled = false` (responde `404`). Para usarlo desde Internet hace falta HTTPS; los límites de peticiones y de llamadas simultáneas ya están activos ([mcp.md §8](../docs/modules/mcp.md#8-límites-y-dos)).
 
 ## Observabilidad
 

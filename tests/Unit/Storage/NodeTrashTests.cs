@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
@@ -403,5 +404,49 @@ public class NodeTrashTests
         Assert.Equal("device_root_conflict", error.Code);
         Assert.Equal(NodeState.Trashed, Current(first).State);
         Assert.DoesNotContain(_nodes.Writes, w => w.StartsWith("restore", StringComparison.Ordinal));
+    }
+
+    private NodeTrash SutOn(IStorageUnitOfWork uow) => new(_nodes, _spaces, uow, new FixedStorageSettings(),
+        new NodeAccessGuard(_authorization, _audit, new FakeTimeProvider(Now)), _authorization, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, new FakeTimeProvider(Now));
+
+    [Fact]
+    public async Task A_cancellation_after_the_commit_of_a_trash_still_succeeds_audits_and_publishes()
+    {
+        var (fotos, _, _) = FotosWithThreeFiles();
+        var uow = new CancellingUnitOfWork(new FakeUnitOfWork());
+
+        var result = await SutOn(uow).TrashAsync(_lucia, fotos.Id.Value, null, uow.Token);
+
+        Assert.Equal(5, result.NodeCount);
+        Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.NodeTrashed);
+        Assert.IsType<NodeTrashed>(Assert.Single(_events.Published));
+    }
+
+    [Fact]
+    public async Task A_cancellation_before_the_commit_of_a_trash_leaves_nothing()
+    {
+        var (fotos, _, _) = FotosWithThreeFiles();
+        var uow = new CancellingUnitOfWork(new FakeUnitOfWork(), beforeCommit: true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SutOn(uow).TrashAsync(_lucia, fotos.Id.Value, null, uow.Token));
+
+        Assert.Equal(NodeState.Active, Current(fotos).State);
+        Assert.Empty(_audit.Records);
+        Assert.Empty(_events.Published);
+    }
+
+    [Fact]
+    public async Task A_cancellation_after_the_commit_of_a_restore_from_the_trash_still_audits_and_publishes()
+    {
+        var (fotos, _, _) = FotosWithThreeFiles();
+        await Trash(fotos);
+        _audit.Records.Clear();
+        _events.Published.Clear();
+        var uow = new CancellingUnitOfWork(new FakeUnitOfWork());
+
+        await SutOn(uow).RestoreAsync(_lucia, fotos.Id.Value, null, null, uow.Token);
+
+        Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.NodeRestored);
+        Assert.IsType<NodeRestored>(Assert.Single(_events.Published));
     }
 }

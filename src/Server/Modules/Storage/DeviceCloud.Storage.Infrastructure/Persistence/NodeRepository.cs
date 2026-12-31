@@ -96,6 +96,15 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         return rows[0];
     }
 
+    public async Task<IReadOnlyList<NodeId>> ListSubtreeIdsAsync(NodeId root, int limit, CancellationToken ct)
+    {
+        var id = root.Value;
+        var rows = await db.Database.SqlQuery<Guid>($"""
+            SELECT "DescendantId" AS "Value" FROM storage.node_closure WHERE "AncestorId" = {id} LIMIT {limit}
+            """).ToListAsync(ct);
+        return rows.ConvertAll(row => new NodeId(row));
+    }
+
     public async Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
     {
         var id = root.Value;

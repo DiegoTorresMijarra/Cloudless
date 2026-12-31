@@ -38,7 +38,12 @@ public abstract class AuthorizationServiceContractTests
 
     private CurrentPrincipal Pwa(string user) => Principal(user, SessionKind.Pwa);
 
-    private CurrentPrincipal OAuth(string user) => Principal(user, SessionKind.OAuthClient);
+    /// <summary>An OAuthClient Session whose grant covers every Node of the world and every action, sensitive ones included.</summary>
+    private CurrentPrincipal OAuth(string user) =>
+        Principal(user, SessionKind.OAuthClient) with { Scope = new TokenScope(World.Nodes.Select(n => n.Id).ToList(), NodeActions.All.ToList()) };
+
+    private CurrentPrincipal Granted(string user, string[] scopePaths, params string[] actions) =>
+        Principal(user, SessionKind.OAuthClient) with { Scope = new TokenScope(scopePaths.Select(p => World[p]).ToList(), actions) };
 
     private CurrentPrincipal Principal(string user, SessionKind kind)
     {
@@ -272,6 +277,46 @@ public abstract class AuthorizationServiceContractTests
     {
         AssertDenied(await Decide(OAuth("root"), action, "Lucía/Fotos"), DenialReason.NoAce);
         AssertAllowed(await Decide(OAuth("root"), action, "Root/Carpeta"));
+    }
+
+    // ---- the client grant (authorization.md 16.1, issue 0262) ----
+
+    [Fact]
+    public async Task An_OAuth_client_reads_inside_its_grant_as_the_owner()
+    {
+        AllowedWith(await Decide(Granted("lucia", ["Lucía/Fotos"], NodeActions.Read), NodeActions.Read, "Lucía/Fotos/2026"), DecisionBasis.Owner);
+    }
+
+    [Fact]
+    public async Task An_OAuth_client_is_stopped_outside_the_actions_and_outside_the_folders_of_its_grant()
+    {
+        var client = Granted("lucia", ["Lucía/Fotos"], NodeActions.Read);
+
+        AssertDenied(await Decide(client, NodeActions.Write, "Lucía/Fotos"), DenialReason.OutOfClientGrant);
+        AssertDenied(await Decide(client, NodeActions.Read, "Lucía/Docs"), DenialReason.OutOfClientGrant);
+    }
+
+    [Fact]
+    public async Task The_grant_never_gives_more_than_the_user_has()
+    {
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Read);
+
+        AssertDenied(await Decide(Granted("pablo", ["Lucía/Fotos"], NodeActions.Read, NodeActions.Write), NodeActions.Write, "Lucía/Fotos"),
+            DenialReason.NotGrantedByAce);
+    }
+
+    [Theory]
+    [MemberData(nameof(OrdinaryActions))]
+    public async Task An_OAuth_session_without_a_grant_reaches_nothing(string action)
+    {
+        var none = Principal("lucia", SessionKind.OAuthClient);
+        var empty = none with { SessionId = Guid.NewGuid(), Scope = new TokenScope([], []) };
+        var service = await CreateAsync(World);
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
+
+        AssertDenied(await service.AuthorizeAsync(none, action, World["Lucía/Fotos"], Ct), DenialReason.OutOfClientGrant);
+        AssertDenied(await service.AuthorizeAsync(empty, action, World["Lucía/Fotos"], Ct), DenialReason.OutOfClientGrant);
+        Assert.Empty(await queries.GetEffectiveActionsAsync(none, World["Lucía/Fotos"], Ct));
     }
 
     // ---- superadmin and admin ----
@@ -540,6 +585,7 @@ public abstract class AuthorizationServiceContractTests
         var principals = new[]
         {
             Pwa("lucia"), Pwa("pablo"), Pwa("admin"), Pwa("admin2"), Pwa("root"), OAuth("pablo"), OAuth("root"),
+            Granted("lucia", ["Lucía/Fotos"], NodeActions.Read), Principal("lucia", SessionKind.OAuthClient),
             DevicePrincipal("lucia", AuthorizationWorld.LuciaDevice),
             Token("pablo", ["Lucía/Fotos"], [NodeActions.Read, NodeActions.Write]),
             Token("root", ["Lucía/Fotos"], [NodeActions.Read]),
@@ -579,10 +625,13 @@ public abstract class AuthorizationServiceContractTests
         var service = await CreateAsync(World);
         var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
         var ids = World.Nodes.Select(n => n.Id).Append(World.UnknownNode).ToList();
+        // The batch leaves its decisions in the cache of its service: what is expected comes from another one.
+        var individual = await CreateAsync(World);
 
         var principals = new[]
         {
             Pwa("lucia"), Pwa("pablo"), Pwa("admin"), Pwa("admin2"), Pwa("root"), OAuth("pablo"), OAuth("root"),
+            Granted("lucia", ["Lucía/Fotos"], NodeActions.Read), Principal("lucia", SessionKind.OAuthClient),
             DevicePrincipal("lucia", AuthorizationWorld.LuciaDevice),
             Token("pablo", ["Lucía/Fotos"], [NodeActions.Read, NodeActions.Write]),
             Token("root", ["Lucía/Fotos"], [NodeActions.Read]),
@@ -595,7 +644,7 @@ public abstract class AuthorizationServiceContractTests
             Assert.Equal(ids.Count, batch.Count);
             foreach (var id in ids)
             {
-                var expected = await service.AuthorizeAsync(principal, action, id, Ct);
+                var expected = await individual.AuthorizeAsync(principal, action, id, Ct);
                 Assert.True(batch.TryGetValue(id, out var actual), $"{principal.Type}/{principal.SessionKind} {action}: node {id} is missing");
                 Assert.Equal(expected, actual);
             }
@@ -623,5 +672,84 @@ public abstract class AuthorizationServiceContractTests
         var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
 
         await Assert.ThrowsAsync<ArgumentException>(() => queries.AuthorizeManyAsync(Pwa("root"), "fly", [World.Nodes.First().Id], Ct));
+    }
+
+    // ---- new readers of a destination (authorization.md 16.5, issue 0302) ----
+
+    private async Task<(string[] Users, bool Truncated)> NewReaders(string node, string destination, int max = 200)
+    {
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(await CreateAsync(World));
+        var result = await queries.GetNewReadersAsync(World[node], World[destination], max, default);
+        return (result.NewReaders.Select(r => World.NameOf(r.UserId)).Order(StringComparer.Ordinal).ToArray(), result.Truncated);
+    }
+
+    private void GrantRead(string path, params string[] users)
+    {
+        foreach (var user in users)
+            World.Grant(path, AcePrincipal.User(World.Named(user)), DomainActions.Read);
+    }
+
+    [Fact]
+    public async Task A_user_with_an_ACE_on_the_destination_is_a_new_reader()
+    {
+        GrantRead("Lucía/Docs", "pablo");
+
+        var (users, truncated) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs");
+
+        Assert.Equal(["pablo"], users);
+        Assert.False(truncated);
+    }
+
+    [Fact]
+    public async Task Groups_expand_to_their_members_and_the_owner_the_assigned_admin_the_superadmin_and_inactive_users_do_not_count()
+    {
+        World.User("gone", GlobalRole.User);
+        World.InactiveUsers.Add(World.Named("gone"));
+        var group = World.Group("lucia", "pablo", "admin", "root", "gone");
+        World.Grant("Lucía/Docs", AcePrincipal.Group(group), DomainActions.Read);
+        GrantRead("Lucía/Docs", "admin2");
+
+        var (users, _) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs");
+
+        Assert.Equal(["admin2", "pablo"], users);
+    }
+
+    [Fact]
+    public async Task Who_already_reads_the_Node_where_it_is_is_not_new_even_by_an_ACE_of_the_Node_itself()
+    {
+        GrantRead("Lucía/Docs", "pablo", "admin2");
+        GrantRead("Lucía/Fotos", "pablo");
+        GrantRead("Lucía/Fotos/2026", "admin2");
+
+        var (users, truncated) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs");
+
+        Assert.Empty(users);
+        Assert.False(truncated);
+    }
+
+    [Fact]
+    public async Task A_deny_on_the_destination_and_an_ACE_above_an_inheritance_cut_give_no_new_reader()
+    {
+        GrantRead("Lucía", "admin2");
+        World.Cut("Lucía/Docs");
+        World.Cut("Lucía/Fotos/2026");
+        World.Grant("Lucía/Docs", PabloAce, DomainActions.None, DomainActions.Read);
+        World.Folder("Lucía/Docs/Sub");
+        GrantRead("Lucía/Docs/Sub", "root");
+
+        var (users, _) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs/Sub");
+
+        Assert.Empty(users);
+    }
+
+    [Fact]
+    public async Task More_candidates_than_the_maximum_are_reported_as_truncated()
+    {
+        GrantRead("Lucía/Docs", "pablo", "admin2");
+
+        var (users, truncated) = await NewReaders("Lucía/Fotos/2026", "Lucía/Docs", max: 1);
+
+        Assert.Contains(Assert.Single(users), new[] { "admin2", "pablo" });
+        Assert.True(truncated);
     }
 }

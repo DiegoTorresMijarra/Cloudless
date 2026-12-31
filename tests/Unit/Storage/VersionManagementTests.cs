@@ -557,4 +557,39 @@ public class VersionManagementTests
         Assert.Equal("node_action_denied", failure.Code);
         Assert.Empty(_log);
     }
+
+    [Fact]
+    public async Task A_cancellation_after_the_commit_of_a_version_restore_still_succeeds_audits_and_publishes()
+    {
+        var uow = new CancellingUnitOfWork(_uow);
+
+        await Sut(uow).RestoreAsync(Lucia(), _file.Id.Value, _v1.Id.Value, null, uow.Token);
+
+        Assert.Single(_audit.Records);
+        Assert.Contains(_events.Published, e => e is FileVersionCreated);
+    }
+
+    [Fact]
+    public async Task A_cancellation_after_the_commit_of_a_version_delete_still_succeeds_audits_and_publishes()
+    {
+        var uow = new CancellingUnitOfWork(_uow);
+
+        await Sut(uow).DeleteAsync(Lucia(), _file.Id.Value, _v1.Id.Value, true, null, uow.Token);
+
+        Assert.DoesNotContain(_versions.All, v => v.Id == _v1.Id);
+        Assert.Single(_audit.Records);
+        Assert.Contains(_events.Published, e => e is FileVersionPurged);
+    }
+
+    [Fact]
+    public async Task A_cancellation_before_the_commit_of_a_version_delete_leaves_nothing()
+    {
+        var uow = new CancellingUnitOfWork(_uow, beforeCommit: true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Sut(uow).DeleteAsync(Lucia(), _file.Id.Value, _v1.Id.Value, true, null, uow.Token));
+
+        Assert.Contains(_versions.All, v => v.Id == _v1.Id);
+        Assert.Empty(_audit.Records);
+        Assert.Empty(_events.Published);
+    }
 }

@@ -283,4 +283,36 @@ public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClas
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    // Q152 (storage.md 9): a Token gets the totals of its user and only the own Spaces whose root it can read
+    [Theory]
+    [InlineData("casaRoot", "read", "Casa")]
+    [InlineData("folder", "read", "")]
+    [InlineData("casaRoot", "history", "")]
+    public async Task A_token_gets_the_totals_and_only_the_spaces_whose_root_it_can_read(string scope, string action, string expected)
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        var root = await LoginAsync(host, "root");
+        var casa = await JsonAsync(await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Casa", ownerUserId = lucia.Value }, root));
+        await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Trabajo", ownerUserId = lucia.Value }, root);
+        var casaRoot = casa.GetProperty("rootNodeId").GetGuid();
+        var session = await LoginAsync(host, "lucia");
+        var folder = (await JsonAsync(await SendAsync(host, HttpMethod.Post, $"/api/nodes/{casaRoot}/folders", new { name = "Fotos" }, session))).GetProperty("id").GetGuid();
+        await AddUsageAsync(host, lucia.Value, 700);
+        var created = await JsonAsync(await SendAsync(host, HttpMethod.Post, "/api/tokens",
+            new { name = "ai", kind = "api_key", scopeNodeIds = new[] { scope == "folder" ? folder : casaRoot }, scopeActions = new[] { action }, expiresAt = DateTimeOffset.UtcNow.AddDays(30) }, session));
+
+        var response = await SendAsync(host, HttpMethod.Get, "/api/me/storage", null, created.GetProperty("token").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await JsonAsync(response);
+        Assert.Equal(700L, body.GetProperty("usedBytes").GetInt64());
+        Assert.Equal(expected, string.Join(",", body.GetProperty("spaces").EnumerateArray().Select(s => s.GetProperty("name").GetString())));
+        Assert.DoesNotContain(await AuditAsync(host), r => r.Action is "storage.access.denied" or "storage.superadmin.access");
+
+        var all = await JsonAsync(await SendAsync(host, HttpMethod.Get, "/api/me/storage", null, session));
+        Assert.Equal(["Casa", "Trabajo"], all.GetProperty("spaces").EnumerateArray().Select(s => s.GetProperty("name").GetString()).Where(n => n is "Casa" or "Trabajo"));
+    }
 }

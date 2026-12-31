@@ -8,7 +8,14 @@ public enum SessionStatus { Active = 0, Revoked = 1 }
 
 /// <summary>A Session as the domain sees it (identity.md 2.2). The adapter owns its storage.</summary>
 public sealed record SessionInfo(SessionId Id, SessionKind Kind, UserId UserId, DeviceId? DeviceId, ClientId ClientId,
-    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, SessionStatus Status, string? UserAgent);
+    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, SessionStatus Status, string? UserAgent)
+{
+    /// <summary>The client grant the Session was opened under; null for first-party Sessions.</summary>
+    public Guid? GrantId { get; init; }
+
+    /// <summary>Scopes granted to the Session.</summary>
+    public IReadOnlyList<string> Scopes { get; init; } = [];
+}
 
 /// <summary>Filter of Sessions; every property that is set narrows the result. <see cref="ExceptSessionId"/> keeps one out.</summary>
 public sealed record SessionQuery
@@ -36,7 +43,26 @@ public sealed record SessionQuery
 /// Session does not exist yet. <c>ValidateSession</c> needs it for a Device Session (<c>SessionId == Device.CredentialId</c>, issue 0034).
 /// </summary>
 public sealed record SessionSubject(UserId UserId, GlobalRole Role, SessionKind Kind, DeviceId? DeviceId, ClientId ClientId,
-    string SecurityStamp, SessionId? Session = null);
+    string SecurityStamp, SessionId? Session = null)
+{
+    /// <summary>
+    /// Version of the password that was verified, only for the subject of a login cookie: a later change of the password (not a
+    /// rehash of the same one) leaves the cookie worthless, although an own change keeps the Security Stamp. <c>null</c> for tokens.
+    /// </summary>
+    public string? CredentialVersion { get; init; }
+
+    /// <summary>The grant a third-party client Session was issued under (claim <c>dc_grant</c>).</summary>
+    public Guid? GrantId { get; init; }
+
+    /// <summary>What that grant allows now; set by the validation of the Session.</summary>
+    public SessionGrant? Grant { get; init; }
+}
+
+/// <summary>The grant a user has in force for a client.</summary>
+public sealed record LiveGrant(ClientGrantId Id, IReadOnlyList<string> GrantedScopes);
+
+/// <summary>The live scope of a client grant, as read for one request.</summary>
+public sealed record SessionGrant(ClientGrantId Id, Domain.TokenScope Scope, bool RequireOutOfBandApproval);
 
 /// <summary>Why a grant or a Session validation was refused. The wire never tells which one (anti-enumeration).</summary>
 public enum GrantDenialReason
@@ -48,6 +74,9 @@ public enum GrantDenialReason
     SessionNotCurrent,
     SecurityStampChanged,
     DeviceNotActive,
+
+    /// <summary>A third-party client Session without a live grant of its user and client.</summary>
+    ClientGrantMissing,
 
     /// <summary>The request itself is malformed (<c>invalid_request</c>); nothing was consumed.</summary>
     InvalidRequest,
@@ -77,10 +106,29 @@ public sealed record DeviceLinkRedemption(string? Code, string? DeviceName, stri
 /// <summary>An OAuth client as the authorization server reports it.</summary>
 public sealed record OAuthClientDescriptor(ClientId ClientId, string DisplayName, OAuthClientKind Kind,
     IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes, bool RequireConsent, DateTimeOffset CreatedAt,
-    DateTimeOffset? DisabledAt);
+    DateTimeOffset? DisabledAt)
+{
+    /// <summary>The disabling of the client is already in the audit log; until then a retry has to record it.</summary>
+    public bool DisableAudited { get; init; }
+
+    /// <summary>Who registered a third-party client; null for first-party clients and for those registered before it was stored.</summary>
+    public Guid? CreatedByUserId { get; init; }
+
+    /// <summary>The client authenticates with a secret (Q118).</summary>
+    public bool Confidential { get; init; }
+
+    /// <summary>When the current secret was issued; null for public clients.</summary>
+    public DateTimeOffset? SecretRotatedAt { get; init; }
+}
 
 public sealed record OAuthClientRegistration(string DisplayName, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes,
-    bool RequireConsent);
+    bool RequireConsent, Guid? CreatedByUserId = null)
+{
+    /// <summary>Present for a confidential client. The authorization server only keeps its hash.</summary>
+    public string? ClientSecret { get; init; }
+
+    public override string ToString() => $"{nameof(OAuthClientRegistration)} {{ DisplayName = {DisplayName} }}"; // never the secret
+}
 
 public sealed record OAuthClientUpdate(string? DisplayName, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes);
 
@@ -101,12 +149,23 @@ public interface IIdentityProvider
     /// <summary>Disables the client and revokes its Sessions.</summary>
     Task DisableClientAsync(ClientId clientId, CancellationToken ct);
 
+    /// <summary>
+    /// Replaces the secret of a confidential client and revokes its active Sessions, all or nothing; its grants stay.
+    /// Throws <see cref="IdentityConcurrencyException"/> if the client was changed or disabled meanwhile.
+    /// </summary>
+    Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct);
+
+    /// <summary>Remembers that the disabling of the client has been audited (<see cref="OAuthClientDescriptor.DisableAudited"/>).</summary>
+    Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct);
+
     Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct);
 }
 
 /// <summary>Input facade: the adapter asks the application for decisions during the OAuth flows (use cases of 0023, 0024 and 0028).</summary>
 public interface IIdentityGrantService
 {
+    Task<LiveGrant?> FindLiveGrantAsync(UserId user, ClientId client, CancellationToken ct);
+
     Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct);
 
     Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct);
@@ -141,3 +200,6 @@ public interface IIdentityGrantService
     /// </summary>
     Task OnTokenRevokedAsync(SessionId session, UserId user, CancellationToken ct);
 }
+
+/// <summary>When the new secret was stored and the Sessions revoked with it.</summary>
+public sealed record ClientSecretRotation(DateTimeOffset RotatedAt, IReadOnlyList<SessionInfo> RevokedSessions);

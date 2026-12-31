@@ -28,6 +28,8 @@ export interface FolderDestination {
   readonly nodeId: string;
   readonly name: string;
   readonly spaceId: string;
+  /** Names from the Space or shared folder down, joined by `/`; only with `withPath`. */
+  readonly path?: string;
 }
 
 export interface FolderPickerData {
@@ -39,6 +41,7 @@ export interface FolderPickerData {
   readonly offers?: (folder: PickableFolder) => boolean;
   /** A folder that can be crossed but not chosen (where the elements already are). */
   readonly disabledId?: string;
+  readonly withPath?: boolean;
 }
 
 interface Place extends FolderDestination {
@@ -149,7 +152,8 @@ export class FolderPicker {
   protected choose(): void {
     const current = this.current();
     if (!current || !this.canChoose()) return;
-    this.ref.close({ nodeId: current.nodeId, name: current.name, spaceId: current.spaceId });
+    const path = this.trail().map((place) => place.name).join('/');
+    this.ref.close({ nodeId: current.nodeId, name: current.name, spaceId: current.spaceId, ...(this.data.withPath ? { path } : {}) });
   }
 
   private moved(): void {

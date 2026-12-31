@@ -24,6 +24,8 @@ export interface TokenSummary {
   readonly expiresAt: string;
   readonly lastUsedAt: string | null;
   readonly revokedAt: string | null;
+  /** AI tokens only (identity.md section 15.4). Absent: neither the label nor the action is shown. */
+  readonly requireOutOfBandApproval?: boolean;
 }
 
 export interface IssueTokenRequest {
@@ -32,6 +34,8 @@ export interface IssueTokenRequest {
   readonly scopeNodeIds: readonly string[];
   readonly scopeActions: readonly string[];
   readonly expiresAt: string;
+  /** Sent for AI tokens only. */
+  readonly requireOutOfBandApproval?: boolean;
 }
 
 /** `201` of `POST /api/tokens`. `token` is the complete secret: shown once in a dialog and never kept. */
@@ -69,6 +73,10 @@ export class TokenApi {
 
   issue(request: IssueTokenRequest): Observable<IssuedToken> {
     return this.http.post<IssuedToken>(BASE, request);
+  }
+
+  setOutOfBandApproval(id: string, requireOutOfBandApproval: boolean): Observable<void> {
+    return this.http.patch<void>(`${BASE}/${encodeURIComponent(id)}`, { requireOutOfBandApproval });
   }
 
   revoke(id: string): Observable<void> {

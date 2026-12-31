@@ -126,7 +126,7 @@ public sealed class QueryAudit
         if (!TryEnum<AuditPrincipalType>(r.PrincipalType, out var principalType) || !TryEnum<AuditOutcome>(r.Outcome, out var outcome))
             return false;
         if (!TryGuid(r.PrincipalId, out var principalId) || !TryGuid(r.NodeId, out var nodeId) || !TryGuid(r.SpaceId, out var spaceId)
-            || !TryGuid(r.TargetId, out var targetId) || !TryGuid(r.TargetCreatedBy, out targetCreatedBy))
+            || !TryGuid(r.TargetId, out var targetId) || !TryGuid(r.ApprovalId, out var approvalId) || !TryGuid(r.TargetCreatedBy, out targetCreatedBy))
             return false;
 
         if (!string.IsNullOrWhiteSpace(r.Limit))
@@ -136,7 +136,7 @@ public sealed class QueryAudit
             limit = parsed;
         }
 
-        filter = new AuditFilter(from, to, action, isPrefix, principalType, principalId, nodeId, spaceId, targetId, outcome);
+        filter = new AuditFilter(from, to, action, isPrefix, principalType, principalId, nodeId, spaceId, targetId, outcome, approvalId);
         return true;
     }
 

@@ -47,7 +47,7 @@ public sealed class OpenRun(JobSupport support, IBackupJobRepository jobs, IBack
 
         var opened = await unitOfWork.ExecuteAsync(t => TryOpenAsync(job.Id, new DeviceId(deviceId), trigger.Value, device.RelinkedAt, t), ct);
         if (opened.Relinked is { } relinked)
-            await terminator.FinishAsync(relinked, AuditPrincipal.System, sourceAddress, ct);
+            await terminator.FinishAsync(relinked, AuditPrincipal.System, sourceAddress);
         if (opened.Code is not null) return JobOutcome.Fail<RunView>(opened.Code);
 
         var run = opened.Run!;

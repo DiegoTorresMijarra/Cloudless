@@ -63,8 +63,8 @@ public sealed class NodeTrash(
         }, token), ct);
 
         await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeTrashed, AuditOutcome.Succeeded, id.Value, null,
-            new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), ct);
-        await events.PublishAsync(new NodeTrashed(id.Value, spaceId.Value, count), ct);
+            new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), CancellationToken.None);
+        await events.PublishAsync(new NodeTrashed(id.Value, spaceId.Value, count), CancellationToken.None);
         return new TrashedNode(id.Value, count, now.AddDays(trashDays));
     }
 
@@ -112,8 +112,8 @@ public sealed class NodeTrash(
             return early;
 
         await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeTrashed, AuditOutcome.Succeeded, id.Value, null,
-            new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = outcome.Count.ToString(CultureInfo.InvariantCulture) }, null), ct);
-        await events.PublishAsync(new NodeTrashed(id.Value, outcome.Space.Value, outcome.Count), ct);
+            new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = outcome.Count.ToString(CultureInfo.InvariantCulture) }, null), CancellationToken.None);
+        await events.PublishAsync(new NodeTrashed(id.Value, outcome.Space.Value, outcome.Count), CancellationToken.None);
         return new TrashFileResult.Trashed(id.Value, outcome.Count);
     }
 
@@ -229,8 +229,8 @@ public sealed class NodeTrash(
         }, token), ct);
 
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeRestored, AuditOutcome.Succeeded, id.Value, null,
-            new Dictionary<string, string> { ["name"] = (name ?? node.Name).Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), ct);
-        await events.PublishAsync(new NodeRestored(id.Value, spaceId.Value, count), ct);
+            new Dictionary<string, string> { ["name"] = (name ?? node.Name).Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), CancellationToken.None);
+        await events.PublishAsync(new NodeRestored(id.Value, spaceId.Value, count), CancellationToken.None);
     }
 
     /// <summary>The tree lock of the Spaces of <paramref name="ids"/> and the subtree of <paramref name="subtree"/>, revalidated (6.4, issue 0178).</summary>

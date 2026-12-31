@@ -55,6 +55,7 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Quota.StorageQuotas>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeUseCases>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.ListAccessibleRoots>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodePathLookup>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.SearchNodes>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.GetStorageLimits>();
@@ -62,12 +63,30 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeTrash>();
         services.AddScoped<DeviceCloud.Storage.Application.Versions.VersioningPolicies>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeContent>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.ReadTextContent>();
+        services.TryAddSingleton(new DeviceCloud.Storage.Application.Nodes.ImageMetadataSettings());
+        services.TryAddSingleton<DeviceCloud.Storage.Application.Ports.IImageMetadataReader, DeviceCloud.Storage.Application.Ports.NullImageMetadataReader>();
+        services.AddSingleton<DeviceCloud.Storage.Application.Ports.IImageDimensionsReader, Imaging.SkiaImageDimensionsReader>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.GetFileMetadata>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.IRestoreTreeReads, RestoreTreeReads>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageRestoreReads, DeviceCloud.Storage.Application.Nodes.RestoreReads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ContentTickets>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ZipDownloads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.VersionManagement>();
-        services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion, DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
+        // The approvable operations of the destructive actions (issue 0284, approvals.md 3.2).
+        services.AddScoped<DeviceCloud.Storage.Application.Confirmations.DescribeApprovalTargets>();
+        services.AddScoped<DeviceCloud.Storage.Application.Confirmations.NodeApprovalChecks>();
+        services.TryAddSingleton(new DeviceCloud.Storage.Application.Confirmations.SharingDeltaSettings());
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.MoveNodeApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.TrashNodeApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.DeleteVersionApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.PurgeTrashedNodeApproval>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
+        services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion>(provider =>
+            provider.GetRequiredService<DeviceCloud.Storage.Application.Nodes.StorageIngestion>());
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.WriteInlineFile>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.WriteInlineFileApproval>();
+        services.AddScoped<DeviceCloud.Approvals.Contracts.IApprovalOperation, DeviceCloud.Storage.Application.Confirmations.RestoreVersionApproval>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.IDeviceRootRepository, DeviceRootRepository>();
         services.AddScoped<DeviceCloud.Storage.Application.Devices.DeviceRoots>();

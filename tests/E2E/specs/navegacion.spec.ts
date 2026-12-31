@@ -14,7 +14,7 @@ test.describe('Navegación por rol @mobile', () => {
     await login(page, superadmin.userName, superadmin.password);
     await expect(page).toHaveURL(/\/files$/);
     await expect(nav(page).getByRole('link')).toHaveText([
-      'Archivos', 'Dispositivos', 'Cuenta', 'Tokens', 'Administración',
+      'Archivos', 'Dispositivos', 'Aprobaciones', 'Cuenta', 'Tokens', 'Administración',
       'Usuarios', 'Grupos', 'Espacios', 'Cuotas', 'Auditoría', 'Ajustes', 'Salud', 'Clientes OAuth',
     ]);
     await nav(page).getByRole('link', { name: 'Ajustes', exact: true }).click();
@@ -25,7 +25,7 @@ test.describe('Navegación por rol @mobile', () => {
     test.skip(!isMobile, 'La barra inferior es del móvil');
     const marta = await createActiveUser('admin', 'marta');
     await login(page, marta.userName, userPassword);
-    await expect(nav(page).getByRole('link')).toHaveText(['Archivos', 'Dispositivos', 'Cuenta', 'Administración']);
+    await expect(nav(page).getByRole('link')).toHaveText(['Archivos', 'Dispositivos', 'Aprobaciones', 'Cuenta', 'Administración']);
 
     const bar = (await nav(page).boundingBox())!;
     const viewport = page.viewportSize()!;

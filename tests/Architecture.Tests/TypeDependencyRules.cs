@@ -65,7 +65,7 @@ public static class TypeDependencyRules
             $@"^{prefix}Ingest\.", $@"^{prefix}Backup\.(Domain|Application|Infrastructure|Contracts)(\.|$)");
         Add("Backup.Application references only Contracts of Identity, Authorization, Storage, Ingest and Audit",
             $@"^{prefix}Backup\.(Domain|Application)(\.|$)",
-            $@"^{prefix}(Replication|Migration|Approvals|Notifications|Settings)\.(Domain|Application|Infrastructure|Contracts)(\.|$)");
+            $@"^{prefix}((Replication|Migration|Notifications|Settings)\.(Domain|Application|Infrastructure|Contracts)|Approvals\.(Domain|Application|Infrastructure))(\.|$)");
 
         // Inbound adapters only call use cases.
         Add("Inbound adapters do not depend on Domain or Infrastructure of any module",
@@ -89,6 +89,13 @@ public static class TypeDependencyRules
             $@"^{prefix}(Contracts|Client)(\.|$)", anyLayerOfAnyModule, inboundOrAdapterOrHost);
         Add("PC agent depends only on Client and Contracts",
             $@"^{prefix}Agent\.Pc(\.|$)", anyLayerOfAnyModule, inboundOrAdapterOrHost);
+
+        // mcp.md 2.2: no tool reaches persistence or a blob store behind the use cases.
+        const string McpNoStorage = "The MCP adapter does not use persistence, blob stores or repositories";
+        rules.Add(new NamedRule(McpNoStorage, Types().That().ResideInNamespaceMatching($@"^{prefix}Mcp(\.|$)")
+            .Should().NotDependOnAnyTypesThat()
+            .HaveFullNameMatching(@"^Microsoft\.EntityFrameworkCore\.|\.IBlobStore$|Repository$")
+            .Because(McpNoStorage)));
 
         AddAgentRules(prefix, rules);
 

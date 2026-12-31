@@ -37,7 +37,35 @@ public sealed class VersionManagement(
     private sealed record Deleted(Node File, FileVersion Version, IReadOnlyList<Guid> AncestorIds, IReadOnlyList<QuotaThresholdReached> Warnings);
 
     /// <summary>A new Version with the Blob of <paramref name="versionId"/>, current, counted for the quota. Needs <c>restore</c> on the File.</summary>
-    public async Task<RestoredVersion> RestoreAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress, CancellationToken ct)
+    public Task<RestoredVersion> RestoreAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress, CancellationToken ct) =>
+        RestoreCheckedAsync(principal, nodeId, versionId, null, refuseDeviceRoot: false, sourceAddress, ct);
+
+    /// <summary>
+    /// The restore of a caller that nobody has been asked about: <c>null</c>, and nothing done, if a Version would be lost. It is decided under the
+    /// lock of the File. <paramref name="refuseDeviceRoot"/> keeps an AI out of the root of a Device; the REST route does not.
+    /// </summary>
+    public async Task<RestoredVersion?> RestoreWithoutLossAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress,
+        CancellationToken ct, bool refuseDeviceRoot = true)
+    {
+        try
+        {
+            return await RestoreCheckedAsync(principal, nodeId, versionId, lost =>
+            {
+                if (lost.Count > 0)
+                    throw new LossException();
+            }, refuseDeviceRoot, sourceAddress, ct);
+        }
+        catch (LossException)
+        {
+            return null;
+        }
+    }
+
+    private sealed class LossException : Exception;
+
+    /// <summary><see cref="RestoreAsync"/> with a last check, under the lock of the File, of the Versions it would lose.</summary>
+    internal async Task<RestoredVersion> RestoreCheckedAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, Action<IReadOnlyList<Guid>>? check,
+        bool refuseDeviceRoot, string? sourceAddress, CancellationToken ct)
     {
         await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await RequireFileAsync(principal, nodeId, [NodeActions.Restore], sourceAddress, ct);
@@ -46,7 +74,7 @@ public sealed class VersionManagement(
         Restored restored;
         try
         {
-            restored = await unitOfWork.ExecuteAsync(token => RestoreCoreAsync(node.Id, new FileVersionId(versionId), by, token), ct);
+            restored = await unitOfWork.ExecuteAsync(token => RestoreCoreAsync(node.Id, new FileVersionId(versionId), by, check, refuseDeviceRoot, token), ct);
         }
         catch (QuotaRejectedException rejected)
         {
@@ -83,22 +111,25 @@ public sealed class VersionManagement(
                 ["blobHash"] = stored.BlobHash.Value,
                 ["size"] = stored.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["spaceId"] = file.SpaceId.Value.ToString(),
-            }, sourceAddress), ct);
-        await writer.PublishVersionEventsAsync(file, stored, replaced, written, ct);
+            }, sourceAddress), CancellationToken.None);
+        await writer.PublishVersionEventsAsync(file, stored, replaced, written, CancellationToken.None);
         return new RestoredVersion(stored.Id.Value, file.Id.Value);
     }
 
-    private async Task<Restored> RestoreCoreAsync(NodeId nodeId, FileVersionId sourceId, PrincipalRef by, CancellationToken ct)
+    private async Task<Restored> RestoreCoreAsync(NodeId nodeId, FileVersionId sourceId, PrincipalRef by, Action<IReadOnlyList<Guid>>? check, bool refuseDeviceRoot, CancellationToken ct)
     {
         var now = time.GetUtcNow();
 
         // 1. The Node of the File, FOR UPDATE: it serializes this restore with the commits, the deletions and the trash of the same File.
         var file = await LockActiveFileAsync(nodeId, ct);
+        if (refuseDeviceRoot && await IsUnderDeviceRootAsync(file.Id.Value, ct))
+            throw new NodeException(NodeErrorCodes.DeviceRootReadOnlyForAi);
 
         // 2. Decide with the Versions of the File (they cannot change: it is locked) and the effective policy.
         var existing = await versions.ListAsync(file.Id, ct);
         var policy = await writer.EffectivePolicyAsync(file, ct);
         var admission = VersionHistory.Restore(existing, sourceId, FileVersionId.New(), by, null, policy.Enabled, now);
+        check?.Invoke(VersionLoss.Of(existing, admission, policy, time.GetUtcNow()).Select(v => v.Id.Value).ToList());
         if (admission.Outcome != VersionOutcome.Created)
             throw new StorageDomainException(StorageErrorCodes.VersionAlreadyCurrent);
         var stored = admission.Stored!;
@@ -112,6 +143,44 @@ public sealed class VersionManagement(
         // 4 and 5. Counters and the Version, shared with CommitVersion.
         var written = await writer.WriteAsync(file, admission, null, ct);
         return new Restored(file, stored, admission.Replaced, written, sourceId.Value);
+    }
+
+    /// <summary><c>PreviewRestoreVersion</c> (storage.md 14.1): the Versions that restoring would lose. Refuses as <see cref="RestoreAsync"/> does.</summary>
+    public async Task<int> PreviewRestoreAsync(CurrentPrincipal principal, Guid nodeId, Guid versionId, string? sourceAddress, CancellationToken ct)
+    {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
+        var node = await RequireFileAsync(principal, nodeId, [NodeActions.Restore], sourceAddress, ct);
+        try
+        {
+            return (await LostByRestoreAsync(node.Id.Value, versionId, ct)).Count;
+        }
+        catch (StorageDomainException e)
+        {
+            throw new NodeException(e.Code);
+        }
+    }
+
+    /// <summary>Whether the Node lives under a <c>DeviceRoot</c>, which the AI only reads (storage.md 14.1). It authorizes nothing.</summary>
+    internal async Task<bool> IsUnderDeviceRootAsync(Guid nodeId, CancellationToken ct) =>
+        (await nodes.GetAncestorsAsync(new NodeId(nodeId), ct)).Any(a => a.Node.Kind == NodeKind.DeviceRoot);
+
+    /// <summary>Whether restoring replaces the current content for good (versioning off), read without locks. It authorizes nothing.</summary>
+    internal async Task<bool> ReplacesOnRestoreAsync(Guid nodeId, CancellationToken ct) =>
+        await nodes.GetAsync(new NodeId(nodeId), ct) is { } file
+        && !(await writer.EffectivePolicyAsync(file, ct)).Enabled
+        && (await versions.ListAsync(file.Id, ct)).Any(v => v.IsCurrent);
+
+    /// <summary>The Versions that restoring would lose, read without locks. It authorizes nothing.</summary>
+    internal async Task<IReadOnlyList<Guid>> LostByRestoreAsync(Guid nodeId, Guid versionId, CancellationToken ct)
+    {
+        if (await nodes.GetAsync(new NodeId(nodeId), ct) is not { } file)
+            return [];
+        var existing = await versions.ListAsync(file.Id, ct);
+        var policy = await writer.EffectivePolicyAsync(file, ct);
+        var now = time.GetUtcNow();
+        var by = new PrincipalRef(DomainPrincipalType.User, Guid.Empty, new UserId(Guid.Empty));
+        var admission = VersionHistory.Restore(existing, new FileVersionId(versionId), FileVersionId.New(), by, null, policy.Enabled, now);
+        return VersionLoss.Of(existing, admission, policy, now).Select(v => v.Id.Value).Order().ToList();
     }
 
     /// <summary>Deletes a non-current Version for good. Needs <c>delete</c> and <c>history</c> on the File and <paramref name="confirm"/>.</summary>
@@ -140,11 +209,11 @@ public sealed class VersionManagement(
                 ["size"] = version.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["spaceId"] = file.SpaceId.Value.ToString(),
                 ["uploadedByUserId"] = version.UploadedByUserId.Value.ToString(),
-            }, sourceAddress), ct);
+            }, sourceAddress), CancellationToken.None);
         await events.PublishAsync(new FileVersionPurged(version.Id.Value, file.Id.Value, file.SpaceId.Value, version.BlobHash.Value, FilePurgeReason.Manual,
-            ancestorIds, file.Name.Value, version.IsCurrent), ct);
+            ancestorIds, file.Name.Value, version.IsCurrent), CancellationToken.None);
         foreach (var warning in warnings)
-            await events.PublishAsync(warning, ct);
+            await events.PublishAsync(warning, CancellationToken.None);
     }
 
     private async Task<Deleted> DeleteCoreAsync(NodeId nodeId, FileVersionId versionId, CancellationToken ct)

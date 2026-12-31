@@ -29,6 +29,7 @@ public sealed partial class DeviceManagementTests
         public Task AddAsync(User user, UserCredential password, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateAsync(User user, CancellationToken ct) => throw new NotSupportedException();
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct) => throw new NotSupportedException();
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -126,6 +127,8 @@ public sealed partial class DeviceManagementTests
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct) => throw new NotSupportedException();
         public Task DisableClientAsync(ClientId clientId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct) => throw new NotSupportedException();
+        public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -189,7 +192,7 @@ public sealed partial class DeviceManagementTests
     private IssueDeviceLinkCode Issuer() => new(_users, _codes, _devices, new FakeSettings(), _audit, _clock);
     private RedeemDeviceLinkCode Redeemer() => new(_users, _codes, _devices, _clock);
     private CompleteDeviceLink Completer() => new(_devices, _events, _audit, _clock);
-    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users, _devices), Redeemer(), Completer(), _devices, _provider, _audit, _clock);
+    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users, _devices, new FakeClientGrants(), _clock), Redeemer(), Completer(), _devices, _provider, _audit, _clock, new FakeClientGrants());
 
     private static SessionSubject Subject(User user, Device device) =>
         new(user.Id, user.Role, SessionKind.Device, device.Id, Agent, user.SecurityStamp);

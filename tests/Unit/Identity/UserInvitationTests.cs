@@ -38,6 +38,7 @@ public sealed class UserInvitationTests
         public Task AddAsync(User user, UserCredential password, CancellationToken ct) => AddAsync(user, ct);
         public Task UpdateAsync(User user, CancellationToken ct) { Updates++; return Task.CompletedTask; }
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => Task.FromResult(Credentials.FirstOrDefault(c => c.UserId == userId));
+        public Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct) => Task.FromResult(true);
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct) { Credentials.Add(credential); return Task.CompletedTask; }
     }
 
@@ -90,6 +91,8 @@ public sealed class UserInvitationTests
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct) => throw new NotSupportedException();
         public Task DisableClientAsync(ClientId clientId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ClientSecretRotation> RotateClientSecretAsync(ClientId clientId, string secret, CancellationToken ct) => throw new NotSupportedException();
+        public Task MarkDisableAuditedAsync(ClientId clientId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 

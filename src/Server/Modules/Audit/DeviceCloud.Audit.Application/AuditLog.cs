@@ -7,13 +7,15 @@ namespace DeviceCloud.Audit.Application;
 /// Minimal <see cref="IAuditLog"/> core (issue 0020): validates, maps and appends. Storage failures propagate from
 /// this class; the Infrastructure wrapper that the Host registers turns them into a structured log (local decision).
 /// </summary>
-public sealed class AuditLog(IAuditEntryStore store, AuditAggregationSettings? settings = null, IAuditSpaceResolver? spaces = null) : IAuditLog
+public sealed class AuditLog(IAuditEntryStore store, AuditAggregationSettings? settings = null, IAuditSpaceResolver? spaces = null,
+    AuditContext? context = null) : IAuditLog
 {
     public const int MaxActionLength = 128;
 
     public async Task RecordAsync(AuditRecord record, CancellationToken ct)
     {
         Validate(record);
+        record = context?.Apply(record) ?? record;
         var slot = AuditAggregation.TryCompute(record, settings ?? AuditAggregationSettings.Default);
         var space = record.SpaceId ?? await ResolveSpaceAsync(record.NodeId, ct);
         await store.AppendAsync(AuditEntryMapper.ToEntry(record, Guid.CreateVersion7(), space, slot), ct);
@@ -40,6 +42,6 @@ public sealed class AuditLog(IAuditEntryStore store, AuditAggregationSettings? s
         if (string.IsNullOrWhiteSpace(record.Action) || record.Action.Length > MaxActionLength)
             throw new InvalidAuditRecordException($"Audit action must be 1..{MaxActionLength} characters.");
         if (record.Details is null) throw new InvalidAuditRecordException("Audit Details must not be null (use an empty dictionary).");
-        AuditDetailsSanitizer.EnsureNoSecrets(record.Details);
+        AuditDetailsSanitizer.EnsureNoSecrets(record.Details, record.Action);
     }
 }

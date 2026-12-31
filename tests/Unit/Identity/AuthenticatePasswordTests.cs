@@ -16,7 +16,7 @@ public sealed class AuthenticatePasswordTests
     private const string Address = "192.0.2.10";
     private static readonly ClientId Pwa = new("devicecloud-pwa");
 
-    private sealed class FakeUsers : IUserRepository
+    internal sealed class FakeUsers : IUserRepository
     {
         public User? User { get; set; }
         public UserCredential? Credential { get; set; }
@@ -43,6 +43,11 @@ public sealed class AuthenticatePasswordTests
             throw new IdentityConcurrencyException("stale");
         }
 
+        public async Task<bool> TryReplacePasswordSecretAsync(UserCredential credential, string expectedSecret, CancellationToken ct)
+        {
+            await SavePasswordCredentialAsync(credential, ct);
+            return true;
+        }
         public Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct)
         {
             Credential = credential;
@@ -56,7 +61,7 @@ public sealed class AuthenticatePasswordTests
     }
 
     /// <summary>"Hashes" as prefix + password; <see cref="RehashNeeded"/> simulates parameters older than the current ones.</summary>
-    private sealed class FakeHasher : IPasswordHasher
+    internal sealed class FakeHasher : IPasswordHasher
     {
         public bool RehashNeeded { get; set; }
         public List<string> Verified { get; } = [];
@@ -76,7 +81,7 @@ public sealed class AuthenticatePasswordTests
         public string DummyHash => "$argon2id$v=19$m=1024,t=1,p=1$c2FsdA$dummy-nobody-knows";
     }
 
-    private sealed class FixedSettings(IdentitySettingsSnapshot snapshot) : IIdentitySettings
+    internal sealed class FixedSettings(IdentitySettingsSnapshot snapshot) : IIdentitySettings
     {
         public IdentitySettingsSnapshot Current { get; } = snapshot;
     }
@@ -134,6 +139,19 @@ public sealed class AuthenticatePasswordTests
         Assert.Equal(AuditPrincipal.Anonymous, record.Principal);
         Assert.Equal(user.Id.Value, record.TargetId);
         Assert.Equal(Address, record.SourceAddress);
+    }
+
+    [Fact]
+    public async Task The_subject_carries_the_stamp_the_user_had_when_the_password_was_verified()
+    {
+        var user = ActiveUser();
+        var stamp = user.SecurityStamp;
+        _lockout.BeforeNext = () => user.AcceptPasswordReset(); // the stamp changes while the success is being recorded
+
+        var decision = await Sut().ExecuteAsync(Login(), CancellationToken.None);
+
+        Assert.Equal(stamp, Assert.IsType<GrantDecision.Granted>(decision).Subject.SecurityStamp);
+        Assert.NotEqual(stamp, user.SecurityStamp);
     }
 
     [Fact]
@@ -353,9 +371,26 @@ public sealed class AuthenticatePasswordTests
         Assert.Null(_users.Credential!.LastUsedAt);
     }
 
+    [Fact]
+    public async Task The_login_subject_survives_a_rehash_but_not_a_new_password()
+    {
+        ActiveUser();
+        var subject = Assert.IsType<GrantDecision.Granted>(await Sut().ExecuteAsync(Login(), CancellationToken.None)).Subject;
+        _users.Credential!.ReplacePassword(_hasher.Hash("el mismo, con otros parámetros"));
+
+        Assert.IsType<GrantDecision.Granted>(await Grants().ValidateSessionAsync(subject, CancellationToken.None));
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        _users.Credential!.ChangePassword(_hasher.Hash("otra contraseña distinta"), _clock.GetUtcNow());
+
+        Assert.Equal(GrantDenialReason.SecurityStampChanged, Denied(await Grants().ValidateSessionAsync(subject, CancellationToken.None)));
+    }
+
     // ---- IIdentityGrantService.ValidateSessionAsync (Pwa and OAuthClient Sessions) ----
 
-    private IdentityGrantService Grants() => new(Sut(), new ValidateSession(_users, null!), null!, null!, null!, null!, _audit, _clock);
+    private readonly FakeClientGrants _grants = new();
+
+    private IdentityGrantService Grants() => new(Sut(), new ValidateSession(_users, null!, _grants, _clock), null!, null!, null!, null!, _audit, _clock, _grants);
 
     private static SessionSubject Subject(User user, SessionKind kind = SessionKind.Pwa, string? stamp = null) =>
         new(user.Id, GlobalRole.User, kind, null, Pwa, stamp ?? user.SecurityStamp);
@@ -367,7 +402,11 @@ public sealed class AuthenticatePasswordTests
     {
         var user = ActiveUser(GlobalRole.Superadmin);
 
-        var decision = await Grants().ValidateSessionAsync(Subject(user, kind), CancellationToken.None);
+        var subject = Subject(user, kind);
+        if (kind == SessionKind.OAuthClient)
+            subject = subject with { GrantId = _grants.Seed(user.Id, subject.ClientId, _clock.GetUtcNow()).Id.Value };
+
+        var decision = await Grants().ValidateSessionAsync(subject, CancellationToken.None);
 
         Assert.Equal(GlobalRole.Superadmin, Assert.IsType<GrantDecision.Granted>(decision).Subject.Role);
     }

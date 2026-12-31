@@ -24,6 +24,75 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.ClientGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<string[]>("GrantedScopes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("RequireOutOfBandApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("RevocationAuditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RevokedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Scope", "DeviceCloud.Identity.Domain.ClientGrant.Scope#TokenScope", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.PrimitiveCollection<string[]>("ScopeActions")
+                                .IsRequired()
+                                .HasColumnType("text[]")
+                                .HasColumnName("ScopeActions");
+
+                            b1.PrimitiveCollection<Guid[]>("ScopeNodeIds")
+                                .IsRequired()
+                                .HasColumnType("uuid[]")
+                                .HasColumnName("ScopeNodeIds");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId");
+
+                    b.HasIndex("UserId", "ClientId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_client_grants_live")
+                        .HasFilter("\"RevokedAt\" IS NULL");
+
+                    b.ToTable("client_grants", "identity");
+                });
+
             modelBuilder.Entity("DeviceCloud.Identity.Domain.Device", b =>
                 {
                     b.Property<Guid>("Id")
@@ -224,6 +293,49 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                     b.ToTable("password_reset_notices", "identity");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.ReauthenticationProof", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("ProofHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProofHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_reauthentication_proofs_proof_hash");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("reauthentication_proofs", "identity");
+                });
+
             modelBuilder.Entity("DeviceCloud.Identity.Domain.Token", b =>
                 {
                     b.Property<Guid>("Id")
@@ -255,6 +367,9 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
+
+                    b.Property<bool>("RequireOutOfBandApproval")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone");
@@ -407,6 +522,15 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                     b.ToTable("user_credentials", "identity");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.ClientGrant", b =>
+                {
+                    b.HasOne("DeviceCloud.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DeviceCloud.Identity.Domain.Device", b =>
                 {
                     b.HasOne("DeviceCloud.Identity.Domain.User", null)
@@ -447,6 +571,15 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                         .HasForeignKey("IssuedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("DeviceCloud.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.ReauthenticationProof", b =>
+                {
                     b.HasOne("DeviceCloud.Identity.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")

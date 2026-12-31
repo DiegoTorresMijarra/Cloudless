@@ -6,16 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DeviceCloud.Api.Security;
 
-/// <summary>The authenticated principal of the current request, built from the claims of the access token (identity.md 3.4).</summary>
-public interface ICurrentPrincipalAccessor
-{
-    /// <summary>
-    /// <c>null</c> when the request is anonymous or the claims are not valid (for example an unknown <c>dc_kind</c>): the
-    /// caller must answer 401 in both cases.
-    /// </summary>
-    CurrentPrincipal? Current { get; }
-}
-
 /// <summary>Translates the claims of an access token into a <see cref="CurrentPrincipal"/>.</summary>
 public static class CurrentPrincipalMapper
 {
@@ -59,7 +49,17 @@ public static class CurrentPrincipalMapper
         // dc_role is informative: the authorization re-reads the role from the database (issue 0024). Unknown means least privilege.
         var role = MapRole(user);
 
-        return new CurrentPrincipal(type, principalId, userId, role, Scope: null, sessionId, kind);
+        if (kind != SessionKind.OAuthClient)
+            return new CurrentPrincipal(type, principalId, userId, role, Scope: null, sessionId, kind);
+
+        // A third-party client is never unlimited: without the claims of a live grant its scope is empty.
+        if (ScopeOf(user) is not { } scope) return null;
+        return new CurrentPrincipal(type, principalId, userId, role, scope, sessionId, kind)
+        {
+            ClientId = user.FindFirstValue(IdentityClaims.ClientId),
+            GrantId = Guid.TryParse(user.FindFirstValue(IdentityClaims.GrantId), out var grant) ? grant : null,
+            RequireOutOfBandApproval = user.HasClaim(IdentityClaims.RequireOutOfBandApproval, "true"),
+        };
     }
 
     /// <summary>An opaque Token (issue 0030): the Token is the principal, its owner the User, and it has no Session.</summary>
@@ -67,15 +67,26 @@ public static class CurrentPrincipalMapper
     {
         if (!Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var tokenId)) return null;
 
+        if (ScopeOf(user) is not { } scope) return null;
+
+        return new CurrentPrincipal(PrincipalType.Token, tokenId, ownerId, MapRole(user), scope, SessionId: null, SessionKind: null)
+        {
+            TokenKind = Enum.TryParse<TokenCredentialKind>(user.FindFirstValue(IdentityClaims.TokenKind), out var tokenKind) ? tokenKind : null,
+            CredentialExpiresAt = DateTimeOffset.TryParse(user.FindFirstValue(IdentityClaims.CredentialExpiresAt),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var expires) ? expires : null,
+            RequireOutOfBandApproval = user.HasClaim(IdentityClaims.RequireOutOfBandApproval, "true"),
+        };
+    }
+
+    private static TokenScope? ScopeOf(ClaimsPrincipal user)
+    {
         var nodes = new List<Guid>();
         foreach (var raw in user.FindAll(IdentityClaims.ScopeNode).Select(c => c.Value))
         {
             if (!Guid.TryParse(raw, out var node)) return null;
             nodes.Add(node);
         }
-
-        return new CurrentPrincipal(PrincipalType.Token, tokenId, ownerId, MapRole(user), new TokenScope(nodes,
-            [.. user.FindAll(IdentityClaims.ScopeAction).Select(c => c.Value)]), SessionId: null, SessionKind: null);
+        return new TokenScope(nodes, [.. user.FindAll(IdentityClaims.ScopeAction).Select(c => c.Value)]);
     }
 
     // dc_role is informative for Sessions (the authorization re-reads it); for Tokens the handler writes the current one. Unknown means least privilege.
@@ -87,9 +98,13 @@ public static class CurrentPrincipalMapper
     };
 }
 
-internal sealed class HttpCurrentPrincipalAccessor(IHttpContextAccessor http) : ICurrentPrincipalAccessor
+internal sealed class HttpCurrentPrincipalAccessor(IHttpContextAccessor http) : ICurrentPrincipalAccessor, ICurrentPrincipalPin
 {
-    public CurrentPrincipal? Current => CurrentPrincipalMapper.TryMap(http.HttpContext?.User);
+    private CurrentPrincipal? _pinned;
+
+    public CurrentPrincipal? Current => _pinned ?? CurrentPrincipalMapper.TryMap(http.HttpContext?.User);
+
+    public void Pin(CurrentPrincipal principal) => _pinned = principal;
 }
 
 public static class CurrentPrincipalExtensions
@@ -97,7 +112,9 @@ public static class CurrentPrincipalExtensions
     public static IServiceCollection AddCurrentPrincipalAccessor(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
-        services.AddScoped<ICurrentPrincipalAccessor, HttpCurrentPrincipalAccessor>();
+        services.AddScoped<HttpCurrentPrincipalAccessor>();
+        services.AddScoped<ICurrentPrincipalAccessor>(sp => sp.GetRequiredService<HttpCurrentPrincipalAccessor>());
+        services.AddScoped<ICurrentPrincipalPin>(sp => sp.GetRequiredService<HttpCurrentPrincipalAccessor>());
         return services;
     }
 

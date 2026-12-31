@@ -1,6 +1,8 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, WritableSignal } from '@angular/core';
+import { AuthService } from '../../core/auth/auth.service';
+import { samePerson } from '../../core/auth/same-person';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -236,6 +238,7 @@ interface Download {
 export class InstallPage {
   private readonly api = inject(AgentReleaseApi);
   private readonly devices = inject(DeviceApi);
+  private readonly auth = inject(AuthService);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly online = inject(ConnectivityService).online;
@@ -347,8 +350,10 @@ export class InstallPage {
   protected async issueCode(): Promise<void> {
     this.codeError.set(null);
     this.code.set(null);
+    const stillThere = samePerson(this.auth);
     try {
-      this.code.set(await firstValueFrom(this.devices.issueLinkCode()));
+      const code = await firstValueFrom(this.devices.issueLinkCode());
+      if (stillThere()) this.code.set(code);
     } catch (error) {
       this.codeError.set(describeError(toApiError(error)).text);
     }

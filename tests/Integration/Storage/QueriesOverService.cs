@@ -13,6 +13,8 @@ internal sealed class QueriesOverService(IAuthorizationService authorization) : 
     public static void Register(IServiceCollection services) =>
         services.AddScoped<IAuthorizationQueries>(sp => new QueriesOverService(sp.GetRequiredService<IAuthorizationService>()));
 
+    public Task<NewReadersResult> GetNewReadersAsync(Guid nodeId, Guid destParentId, int maxCandidates, CancellationToken ct) => ((IAuthorizationQueries)authorization).GetNewReadersAsync(nodeId, destParentId, maxCandidates, ct);
+
     public async Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
         CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
     {

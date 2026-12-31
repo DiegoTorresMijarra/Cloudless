@@ -18,6 +18,15 @@ namespace DeviceCloud.Canaries.Replication.Contracts { public class ReplicationC
 namespace DeviceCloud.Canaries.Ingest.Infrastructure { public class IngestUsesBackupContracts { public Backup.Contracts.BackupContract? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Backup.Application { public class BackupApplicationUsesStorageInfrastructure { public Storage.Infrastructure.EfRepo? Dep { get; init; } } public class BackupApplicationUsesReplicationContracts { public Replication.Contracts.ReplicationContract? Dep { get; init; } } public class AllowedBackupApplication { public Storage.Contracts.StorageContract? Storage { get; init; } public Ingest.Contracts.IngestContract? Ingest { get; init; } public Identity.Contracts.IdentityContract? Identity { get; init; } } }
 namespace DeviceCloud.Canaries.Backup.Infrastructure { public class BackupUsesStorageApplication { public Storage.Application.AppService? Dep { get; init; } } }
+// Issue 0264 (mcp.md 2.2).
+namespace DeviceCloud.Canaries.Storage.Application.Ports { public interface IBlobStore; public interface INodeRepository; }
+namespace DeviceCloud.Canaries.Mcp
+{
+    public class McpUsesDbContext { public Microsoft.EntityFrameworkCore.DbContext? Dep { get; init; } }
+    public class McpUsesBlobStore { public Storage.Application.Ports.IBlobStore? Dep { get; init; } }
+    public class McpUsesRepository { public Storage.Application.Ports.INodeRepository? Dep { get; init; } }
+    public class AllowedTool { public Storage.Application.AppService? Dep { get; init; } public Storage.Contracts.StorageContract? Contract { get; init; } }
+}
 namespace DeviceCloud.Canaries.Api { public class ApiUsesDomain { public Storage.Domain.Entity? Dep { get; init; } } public class AllowedEndpoint { public Storage.Application.AppService? Dep { get; init; } public Storage.Contracts.StorageContract? Contract { get; init; } } }
 namespace DeviceCloud.Canaries.Upload { public class UploadUsesAdapter { public Adapters.BlobStore.S3.S3Store? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Adapters.BlobStore.S3 { public class S3Store; public class S3UsesInfrastructure { public Storage.Infrastructure.EfRepo? Dep { get; init; } } public class AllowedS3 { public Storage.Application.AppService? App { get; init; } public Storage.Domain.Entity? Entity { get; init; } public Ingest.Contracts.IngestContract? Contract { get; init; } } }

@@ -35,10 +35,10 @@ public sealed partial class RestoreEndpointsTests
     private static async Task<string> AiTokenAsync(World w, Guid node)
     {
         await using var scope = w.Host.Factory.Services.CreateAsyncScope();
-        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.ApiKey);
         var now = DateTimeOffset.UtcNow;
         await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
-            Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(w.Lucia), TokenKind.Ai, "fixture", generated.Prefix, generated.Hash,
+            Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(w.Lucia), TokenKind.ApiKey, "fixture", generated.Prefix, generated.Hash,
                 TokenScope.Create([node], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), Ct);
         return generated.Secret;
     }
@@ -82,6 +82,7 @@ public sealed partial class RestoreEndpointsTests
     {
         await using var w = await StartAsync();
         var path = $"/api/nodes/{w.Portatil.Root}";
+        await w.Host.SeedGrantAsync(w.Lucia, OidcTestHost.MinterClient, w.Portatil.Root);
         var oauth = await w.Host.MintAsync("oauth_client", w.Lucia);
 
         foreach (var bearer in new[] { w.Pwa, await AiTokenAsync(w, w.Portatil.Root), oauth })
@@ -135,6 +136,7 @@ public sealed partial class RestoreEndpointsTests
         "GET /health",
         "GET /health/ready",
         "GET /connect/authorize",
+        "GET /.well-known/oauth-protected-resource/mcp", // public metadata (RFC 9728)
         "OPTIONS /uploads",
     ];
 

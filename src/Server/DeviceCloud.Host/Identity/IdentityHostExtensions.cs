@@ -1,4 +1,6 @@
+using DeviceCloud.Identity.Application.Clients;
 using DeviceCloud.Host.Settings;
+using DeviceCloud.Jobs.Maintenance;
 using System.Reflection;
 using Microsoft.AspNetCore.RateLimiting;
 using DeviceCloud.Adapters.Identity.OpenIddict;
@@ -52,6 +54,8 @@ public static class IdentityHostExtensions
             builder.Services.AddHostedService<IdentityMigrationHostedService>();
         // After the migrations (hosted services start in registration order): prints the installation code if needed.
         builder.Services.AddHostedService<InstallationCodeHostedService>();
+        // Daily purge of the spent proofs of reauthentication (issue 0311).
+        builder.Services.AddHostedService<PurgeReauthenticationProofsJobService>();
         // Throws DataProtectionCertificateException (certificate_missing / certificate_invalid) before any hosted service
         // starts: Program turns it into a non-zero exit code. Required in every environment (ADR-0046, decision of the PM).
         builder.Services.AddOpenIddictIdentity(o =>
@@ -82,6 +86,17 @@ public static class IdentityHostExtensions
             });
         builder.Services.AddAuthorization();
         builder.Services.AddDeviceCloudRateLimiting();
+        return builder;
+    }
+
+    /// <summary>
+    /// <c>grant_migration</c> (issue 0259). Called after <c>AddAuditModule</c>: hosted services start in registration order, and it needs
+    /// the <c>oidc_*</c> migrations and the audit ones, because it writes an audit entry.
+    /// </summary>
+    public static WebApplicationBuilder AddClientGrantMigration(this WebApplicationBuilder builder)
+    {
+        if (builder.Services.Any(d => d.ServiceType == typeof(IIdentitySettings)) && builder.Configuration.GetValue(ApplyMigrationsKey, true))
+            builder.Services.AddHostedService<ClientGrantMigrationHostedService>();
         return builder;
     }
 
@@ -118,13 +133,16 @@ public static class IdentityHostExtensions
         app.UseWhen(context => !context.Request.Path.StartsWithSegments("/health"), branch => branch.UseAuthentication());
         // UseAuthentication inside the branch does not mark the main pipeline, and WebApplication would then add its own.
         ((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
+        app.UseTokenKindRestriction(); // also on anonymous routes and on the ones that do not challenge through the Token scheme
         app.UseAuthorization();
         app.MapOpenIddictIdentityEndpoints(RateLimiting.TokenPolicy);
         app.MapSetupEndpoints();
         app.MapAuthEndpoints();
         app.MapUserAdminEndpoints();
+        app.MapOAuthClientAdminEndpoints();
         app.MapInvitationEndpoints();
         app.MapTokenEndpoints();
+        app.MapConnectionEndpoints();
         app.MapDeviceEndpoints();
         return app;
     }
@@ -167,6 +185,18 @@ internal sealed class InstallationCodeHostedService(
 internal sealed class IdentityMigrationHostedService(IdentityMigrator migrator) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken) => migrator.MigrateAsync(cancellationToken);
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary><c>grant_migration</c>: third-party Sessions issued before grants existed are closed before the Host serves.</summary>
+internal sealed class ClientGrantMigrationHostedService(IServiceScopeFactory scopes) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<RevokeSessionsWithoutGrant>().ExecuteAsync(cancellationToken);
+    }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

@@ -1,3 +1,4 @@
+using DeviceCloud.Approvals.Contracts;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Ports;
@@ -121,7 +122,9 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         if (location is null) return (null, JobErrorCodes.NodeNotFound);
 
         var deviceShaped = new CurrentPrincipal(PrincipalType.Device, deviceId, principal.UserId, principal.Role, null, null, SessionKind.Device);
-        var nonInteractive = new CurrentPrincipal(PrincipalType.User, principal.UserId, principal.UserId, principal.Role, null, null, SessionKind.OAuthClient);
+        // An OAuthClient Session without a grant reaches nothing (authorization.md 16.1): the check is limited to the folder being asked about.
+        var folderOnly = new TokenScope([targetFolderId], [NodeActions.BackupManage, NodeActions.Write]);
+        var nonInteractive = new CurrentPrincipal(PrincipalType.User, principal.UserId, principal.UserId, principal.Role, folderOnly, null, SessionKind.OAuthClient);
 
         Guid? existing = null;
         var rootIds = await storage.ListDeviceRootIdsAsync(deviceId, ct);
@@ -168,6 +171,13 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         var names = await storage.GetNodeNamesAsync(ancestors, ct);
         return string.Join('/', ancestors.Reverse().Select(id => names.TryGetValue(id, out var n) ? n : ""));
     }
+
+    /// <summary>The path of a Node as <paramref name="principal"/> may see it (storage.md 12.2): the folders it cannot read become <c>…</c>. For views only: the path
+    /// that is stored or compared is <see cref="PathOfAsync"/>.</summary>
+    public Task<string> TrimmedPathOfAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
+        TrimmedPath.OfNodeAsync(storage, nodeId,
+            async (id, t) => await authorization.AuthorizeAsync(principal, NodeActions.Read, id, t) is not AuthorizationDecision.Denied,
+            name => DisplayText.Clean(name, int.MaxValue), ct);
 
     private async Task<string?> CheckAsync(CurrentPrincipal audited, CurrentPrincipal asPrincipal, string action, Guid node, string operation, Guid? jobId,
         string? sourceAddress, CancellationToken ct)
@@ -219,7 +229,7 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
     {
         var details = new Dictionary<string, string> { ["revision"] = job.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture), ["name"] = job.Name };
         if (extra is not null) foreach (var (k, v) in extra) details[k] = v;
-        return audit.RecordAsync(new AuditRecord(Now, AuditPrincipal.User(principal.UserId), action, AuditOutcome.Succeeded, job.DeviceRootNodeId.Value, job.Id.Value,
+        return audit.RecordAsync(new AuditRecord(Now, ActorOf(principal), action, AuditOutcome.Succeeded, job.DeviceRootNodeId.Value, job.Id.Value,
             details, sourceAddress), ct);
     }
 

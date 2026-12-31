@@ -81,8 +81,10 @@ Pending ──aprobar──▶ Executing ──▶ Succeeded
 
 - Solo `Pending` admite decisiones. Las transiciones desde `Pending` son **actualizaciones condicionales** (`WHERE Id = @id AND Status = 'Pending' AND Version = @v [AND ExpiresAt > @ahora]`), de modo que dos decisiones concurrentes nunca ganan las dos.
 - `Failed` lleva `FailureCode`: `approval_target_changed`, `requester_revoked`, `out_of_requester_scope`, `node_action_denied`, `quota_exceeded`, `name_conflict`, `busy`… o el código del caso de uso.
-- `Interrupted`: `Executing` de una instancia del proceso que ya no existe (al arrancar, el Host marca así las de otras instancias), o de la instancia actual sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así. Si después llega el resultado de esa ejecución (solo posible en la instancia actual), pasa a `Succeeded` o `Failed` (revisión del PR #18, N7).
-- **Aviso de solicitud equivalente**: si al pedir una solicitud existe otra de la misma credencial, operación y hash en `Interrupted` en las últimas 24 h, la nueva lleva `similarInterruptedId` y la PWA avisa «Una solicitud igual quedó interrumpida el …; comprueba si ya se hizo antes de aprobar» (N7).
+- `Interrupted`: `Executing` de una instancia del proceso que ya no existe (al arrancar, el Host marca así las de otras instancias), o de cualquier instancia sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así. Si después llega el resultado de esa ejecución (solo de la instancia que la ejecutaba), pasa a `Succeeded` o `Failed` (revisión del PR #18, N7).
+- **Aviso de solicitud equivalente**: si al pedir una solicitud existe otra de la misma credencial, operación y hash en `Interrupted` en las últimas 24 h (o en `Executing` desde hace más que `ExecutionTimeout` y empezada en esas 24 h; `similarInterrupted.at` es entonces cuando empezó), la nueva lleva `similarInterruptedId` y la PWA avisa «Una solicitud igual quedó interrumpida el …; comprueba si ya se hizo antes de aprobar» (N7).
+- `FailureCode` guarda también el motivo de `Cancelled` (`requester_revoked`; vacío si la cancela la propia credencial). `FinishedAt` se rellena en todos los estados sin decisión pendiente, incluido `Interrupted` (el resultado tardío lo sustituye), para que la retención les aplique.
+- El JSON canónico de los parámetros rechaza, además de lo que excluye RFC 8785, claves repetidas, sustitutos sueltos, `U+0000` (no cabe en `jsonb`) enteros que un `double` IEEE 754 convertiría en otro y más de 64 niveles de anidamiento. `ResultJson` se canonicaliza igual.
 - Las solicitudes terminadas se purgan a los `Approvals:RetentionDays` (90 días, **propuesta local**); la auditoría las conserva según su propia retención.
 
 ## 3. Puertos
@@ -97,12 +99,21 @@ public interface IApprovalRepository
     Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
     Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct);      // false si choca con el índice de deduplicación
     // Transición condicional; false si el estado, la versión o la caducidad no son los esperados.
+    // El cierre (Succeeded | Failed) se condiciona por Status ∈ {Executing, Interrupted} y ExecutingInstanceId, sin versión (§6.2 paso 8).
     Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct);
     Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct);   // por dueño o todas (superadmin), estado, cursor
     Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);
     Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct);
     Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
+    Task LockOwnerAsync(Guid ownerUserId, CancellationToken ct);              // pg_advisory_xact_lock por dueño: límites y deduplicación
+    Task<IReadOnlyList<Guid>> ExpirePendingOfOwnerAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken ct);
+    Task<DateTimeOffset?> FindNextExpiryAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
+    Task<Guid?> FindRecentInterruptedAsync(Guid credentialId, string operation, string paramsHash, DateTimeOffset since, CancellationToken ct);
 }
+
+public interface IRequesterLabelSource               // nombre del Token o displayName del cliente; null → etiqueta genérica
+{
+    Task<string?> GetAsync(AiCredentialRef credential, CancellationToken ct);
 
 public interface IConfirmationNonceStore
 {
@@ -113,13 +124,23 @@ public interface IConfirmationNonceStore
 public interface IConfirmationProtector              // Data Protection, propósito "Approvals.Confirmation.v1"
 {
     string Protect(ConfirmationPayload payload, TimeSpan lifetime);
-    ConfirmationPayload? Unprotect(string token);    // null si la firma no vale o caducó
+    UnprotectedConfirmation? Unprotect(string token);  // null si la firma no vale; la caducidad viaja dentro
 }
 
 public interface IApprovalsSettings { ApprovalsSettingsSnapshot Current { get; } }
 public interface IApprovalsEventPublisher { Task PublishAsync(IApprovalsEvent @event, CancellationToken ct); }
 public interface IApprovalsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
+
+// Ejecuta una solicitud ya guardada en Executing, con el principal del aprobador (§6.2, pasos 6 a 8).
+public interface IApprovalExecutor
+{
+    Task<ApprovalOutcome> ExecuteAsync(ApprovalRequest request, CurrentPrincipal approver, CancellationToken ct);
+}
+public sealed record ApprovalOutcome(ApprovalStatus Status, JsonElement? Result = null, string? FailureCode = null, JsonElement? ShownOnce = null);
 ```
+
+
+`ApprovalQuery(OwnerUserId?, Status?, After?, Limit)` pide la lista en el orden de la sección 10; sin `OwnerUserId` cubre las de todos (quién puede pedirlo lo decide el caso de uso). `ApprovalPage(Items, NextCursor?)` devuelve un cursor opaco (`ApprovalCursor`).
 
 Además: `TimeProvider`, `IAuditLog` (Audit.Contracts), `IIdentityQueries` e `IReauthenticationVerifier` (Identity.Contracts; el segundo, para Q117: [identity.md §15.10](identity.md#1510-reautenticación-para-aprobar-q117)).
 
@@ -133,6 +154,15 @@ public interface IApprovalOperation
     string Operation { get; }                          // "storage.trash_node", "authorization.set_ace", "backup.create_job"…
     ApprovalOperationKind Kind { get; }                // TwoLayer (también admite MRTR) | ApprovalOnly
     bool RequiresReauthentication => false;            // Q117 / ADR-0037: true en las sensibles (aditivo, miembro por defecto)
+
+    // Límite de pendientes por credencial propio de la operación y el código al superarlo (miembros por defecto: ninguno).
+    // RequestApproval lo comprueba bajo el bloqueo del propietario, después de deduplicar y de los límites generales
+    // (§6.1): una solicitud caducada no cuenta y una idéntica que se reutiliza no cuenta como nueva.
+    int? MaxPendingPerCredential => null;
+    string? TooManyPendingCode => null;
+    (int Max, TimeSpan Window)? UnsuccessfulLimit => null; // tope de terminadas sin éxito (canceladas, rechazadas, caducadas, fallidas, interrumpidas) en la ventana
+    // campos del resultado que la solicitante no recibe (el dueño sí); se pregunta justo antes de ejecutar
+    Task<IReadOnlyList<string>> WithheldFromRequesterAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 
     // Con el principal de la IA, al pedirla: valida los parámetros, comprueba que la IA puede pedirla
     // (en TwoLayer, que tiene la acción; en ApprovalOnly, que cada objetivo está en su alcance y le es legible)
@@ -150,12 +180,22 @@ public interface IApprovalOperation
     // caso de uso que haga todos los pasos (p. ej. UpdateJob con enabled), con Approvals:ExecutionTimeout (N7).
     // Public: resultado que verá la IA (sin secretos). ShownOnce: secretos que solo ve el aprobador en esta respuesta.
     Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
+    // Por defecto llama a ExecuteAsync. `shown` es lo que la vista aprobada dejó en el servidor (ApprovalView.Shown, nunca sale
+    // de él): la usa la operación cuyas consecuencias pueden crecer sin que cambie la huella (storage.move_node).
+    Task<ApprovalExecution> ExecuteShownAsync(CurrentPrincipal approver, JsonElement parameters, JsonElement? shown, CancellationToken ct);
 }
 
-// ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary, JsonElement? aiText) | Rejected(code)
+// ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary, AiText? aiText) | Rejected(code)
 //   PrepareAsync se llama al pedir Y OTRA VEZ al aprobar, con el principal ACTUAL de la credencial (N1).
 // ApprovalView incluye ViewHash: SHA-256 de lo que se muestra al aprobador (para detectar una vista obsoleta, N6).
 // ApprovalExecution   = Succeeded(JsonElement Public, JsonElement? ShownOnce) | Failed(code, JsonElement? details)
+// Failed.HiddenFromRequester (init; cierto por defecto en principal_not_found y user_not_found): el resultado
+//   público es execution_failed y el código real solo lo ve quien aprueba. IApprovalOperation.HidesTargetChange
+//   (falso por defecto) hace lo mismo con approval_target_changed.
+// Rejected.TargetChanged (init; falso): el rechazo dice que el objetivo ya no es el de la solicitud (p. ej. la
+//   `revision` de update_job, o una Ejecución que ya terminó en cancel_run). Al pedir se responde `code`; al aprobar, approval_target_changed.
+// Rejected.Details (init; opcional): lo que puede saber quien pide además del código, nunca un valor que no escribió
+//   (p. ej. `reason` de invalid_client_path). Pasa igual a RequestApprovalResult.Rejected.Details.
 ```
 
 Operaciones de E8:
@@ -170,15 +210,20 @@ Operaciones de E8:
 
 **Reautenticación** ([Q117](../research/05-preguntas-resueltas.md#q117), [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): devuelven `RequiresReauthentication = true` `authorization.set_ace`, `authorization.remove_ace`, `identity.issue_token`, `identity.manage_user`, `replication.configure` y, por **decisión del usuario del 2026-11-11** (revisión del PR #19, D1), `backup.create_job` y `backup.update_job`; las demás (incluidas `backup.delete_job` y `backup.cancel_run`), `false`. Un test de catálogo con esta **lista cerrada** (0304) falla si una operación de la lista no la exige o si una de las otras la exige sin estar en la lista.
 
+**Operaciones confirmables** (issue 0284): una operación `TwoLayer` que un adaptador puede además ejecutar tras preguntar a la persona (MRTR) implementa `IConfirmableOperation : IApprovalOperation`, con `PreviewAsync(requester, parameters)` → `Ok(question, shown)` | `Rejected(code)`. Aplica los rechazos de `PrepareAsync`; `question` y el resumen de la solicitud salen de la misma función (la pregunta dice «contiene N» y el resumen «contenía N … al pedirlo») y `shown` (pregunta, ruta, recuentos y huella) es lo que firma el token de confirmación. Las implementan `storage.trash_node`, `storage.delete_version` y `storage.purge_trashed_node`.
+
 ### 3.3 Fachada pública (`DeviceCloud.Approvals.Contracts`)
 
 ```csharp
 public interface IApprovalsFacade      // la usan el adaptador MCP y la API REST
 {
     Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-                                             string? mcpCallId, CancellationToken ct, bool deliverAsTask = false); // deliverAsTask: Q114, §6.7
-    // RequestApprovalResult = Created(ApprovalSummary) | Existing(ApprovalSummary) | Rejected(code) | TooMany(retryAfter)
-    Task<ApprovalSummary?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
+                                             string? mcpCallId, CancellationToken ct, bool deliverAsTask = false, // deliverAsTask: Q114, §6.7
+                                             Func<CancellationToken, Task>? beforePrepare = null); // pasados duplicado y límites, sin bloqueo (mcp.md §6.3)
+    // RequestApprovalResult = Created(ApprovalSummary) | Existing(ApprovalSummary, deliveredAsTask) | Rejected(code) | TooMany(retryAfter)
+    Task<RequesterApproval?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
+    // RequesterApproval = {approvalId, operation, status, fechas, result redactado, failureCode, deliveredAsTask}; null si no es suya
+    // CancelResult = Cancelled | NotPending | NotFound
     Task<CancelResult> CancelByRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
     Task<string> IssueConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash, CancellationToken ct);
     Task<ConfirmationRedemption> RedeemConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash,
@@ -193,7 +238,7 @@ Más los eventos de §9 y su interfaz de manejadores `IApprovalsEventHandler<T>`
 | Adaptador | Proyecto | Puerto | Notas |
 |---|---|---|---|
 | Persistencia EF Core + PostgreSQL | `DeviceCloud.Approvals.Infrastructure` | `IApprovalRepository`, `IConfirmationNonceStore`, `IApprovalsUnitOfWork` | `ApprovalsDbContext`, esquema `approvals` |
-| Firma de tokens de confirmación | `DeviceCloud.Approvals.Infrastructure` | `IConfirmationProtector` | `IDataProtector` con límite de tiempo (`ToTimeLimitedDataProtector`), anillo de Data Protection en PostgreSQL (Q28); sin dependencias nuevas |
+| Firma de tokens de confirmación | `DeviceCloud.Approvals.Infrastructure` | `IConfirmationProtector` | `IDataProtector` con la caducidad dentro del contenido protegido, anillo de Data Protection en PostgreSQL (Q28); sin dependencias nuevas |
 | Ajustes desde configuración | `DeviceCloud.Approvals.Infrastructure` | `IApprovalsSettings` | `IOptionsMonitor` validado al arrancar (§11) |
 | Publicador de eventos en proceso | `DeviceCloud.Approvals.Infrastructure` | `IApprovalsEventPublisher` | Tras el commit, sin outbox (Q36) |
 | API REST | `DeviceCloud.Api` | casos de uso | §10 |
@@ -237,11 +282,22 @@ Reglas transversales:
 2. `POST /api/approvals/{id}/approve` con `If-Match: "<version>"` y `{paramsHash, viewHash}`. Comprueba Sesión `Pwa` y que el aprobador es el **dueño**.
 3. `paramsHash` distinto del guardado → `409 approval_params_mismatch` (la pantalla mostraba otra cosa).
 4. **Vista obsoleta** (N6): se recalcula `DescribeAsync` con el aprobador; si su `viewHash` no coincide con el enviado (p. ej. cambió el número de ficheros de la carpeta objetivo), `409 approval_stale` con la vista nueva; la solicitud sigue `Pending` y el humano la revisa otra vez.
-4 bis. **Reautenticación** (decisión del usuario del 2026-11-11, resuelve [Q117](../research/05-preguntas-resueltas.md#q117); [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): si la operación tiene `RequiresReauthentication`, el cuerpo tiene que traer `reauthProof`, que la PWA obtuvo con `POST /api/auth/reauthenticate` ([identity.md §15.10](identity.md#1510-reautenticación-para-aprobar-q117)) con `purpose = approval` y `targetId` = el id de la solicitud. Sin ella → `403 reauthentication_required`. Con ella, `IReauthenticationVerifier.ConsumeAsync(aprobador, "approval", id, proof)`: si no vale (desconocida, caducada, ya usada, de otra Sesión o de otra solicitud) → `403 reauthentication_invalid` con `reason`. En los dos casos la solicitud sigue `Pending` y no se ejecuta nada. La prueba se consume aquí, justo antes de la transición: si después la transición falla (`409`, `412`), la PWA tiene que pedir la contraseña otra vez **(decisión local: consumir antes de transicionar evita que una prueba sirva dos veces)**. Las operaciones sin `RequiresReauthentication` ignoran `reauthProof`.
+4 bis. **Reautenticación** (decisión del usuario del 2026-11-11, resuelve [Q117](../research/05-preguntas-resueltas.md#q117); [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): si la operación tiene `RequiresReauthentication`, el cuerpo tiene que traer `reauthProof`, que la PWA obtuvo con `POST /api/auth/reauthenticate` ([identity.md §15.10](identity.md#1510-reautenticación-para-aprobar-q117)) con `purpose = approval` y `targetId` = el id de la solicitud. Sin ella → `403 reauthentication_required`. Con ella, `IReauthenticationVerifier.ConsumeAsync(aprobador, "approval", id, proof)`: si no vale (desconocida, caducada, ya usada, de otra Sesión o de otra solicitud) → `403 reauthentication_invalid` con `reason`. En los dos casos la solicitud sigue `Pending` y no se ejecuta nada. La prueba se consume aquí, justo antes de la transición: si después la transición falla (`409`, `412`), la PWA tiene que pedir la contraseña otra vez **(decisión local: consumir antes de transicionar evita que una prueba sirva dos veces)**. Las operaciones sin `RequiresReauthentication` ignoran `reauthProof`. Los nombres de la lista cerrada (§3.2) exigen la contraseña aunque la operación registrada diga `false`, para que un olvido falle cerrado. Las marcas en las operaciones reales y el test de catálogo quedan para sus issues.
 5. **Transición condicional** `Pending → Executing` (con `ExecutingInstanceId` de esta instancia) con la versión y `ExpiresAt > ahora`. Si no afecta a ninguna fila, se relee: caducada → la marca `Expired` y `409 approval_expired`; otro estado → `409 approval_not_pending`; otra versión → `412`.
 6. **Revalidación** (§7, issue 0300): credencial solicitante vigente; **`PrepareAsync` otra vez con su principal actual**, que tiene que dar `Ok` (revalida la acción, el alcance y `scope_exceeds_requester`, N1); la huella actual (`FingerprintAsync`) coincide con la guardada. Si algo falla → `Failed(code)`, sin ejecutar, y la respuesta `200 {status: "failed", failureCode}`.
 7. **Ejecución** con `ExecuteAsync(approver)` dentro del contexto de auditoría con `approvalId` (§8), en una transacción o un único caso de uso y con `Approvals:ExecutionTimeout` (N7). El resultado `Public` se guarda en `ResultJson`; `ShownOnce` solo viaja en esta respuesta y nunca se guarda ni se audita.
 8. `Executing → Succeeded | Failed` (condicional por `Status ∈ {Executing, Interrupted}`). Audita `approvals.request.approved` (con `Details.reauthenticated`) y `approvals.request.executed` o `approvals.request.failed`; publica `ApprovalDecided`.
+
+**Límites de la ejecución (issue 0300).**
+- La desconexión del navegador no cancela nada; solo corta `ExecutionTimeout`, que termina en `Failed(timeout)`. Una excepción de la operación termina en `Failed(execution_failed)`.
+- El código de todo fallo de ejecución se escribe en `ResultJson.failureCode`, que es lo único que lee el solicitante (nunca el código interno de la solicitud). Si el código diría a la IA algo que no puede saber (que un usuario existe o no), la operación lo marca `HiddenFromRequester` (§3.2) y se guarda `execution_failed`. La vista de la PWA no repite en `result` el código que ya da en `failureCode`.
+- La ejecución corre fuera de la petición, con un ámbito de servicios propio que vive hasta que la operación termina. La respuesta espera el límite más un margen (el menor entre el propio límite y 5 s); pasado eso dice `executing`. La ejecución sigue y, cuando termina, guarda el desenlace, lo audita y publica `ApprovalDecided` (§2.2: también desde `Interrupted`, si §6.5 la marcó entretanto). Lo que solo se enseña una vez se pierde.
+- Desde el commit, la operación usa `CancellationToken.None` y solo propaga una cancelación si no ha guardado nada: `Failed(timeout)` afirma que no se hizo.
+- Al apagarse, el servidor espera a las ejecuciones en marcha dentro del plazo de apagado del Host. La que no termine sigue en `Executing` y el siguiente arranque la marca `Interrupted`, aunque su efecto pueda estar guardado.
+- Un fallo del publicador de eventos no quita la respuesta al aprobador. Un cierre que se guardó aunque el intento fallara se relee y se anuncia.
+- Si la operación se ejecutó y su resultado no se puede guardar (JSON no canónico o demasiado grande), queda `Succeeded` con `{"unavailable":"result_not_storable"}` y un aviso en el log sin el contenido.
+- Guardar el cierre se intenta 3 veces. Si no se consigue, la solicitud sigue `Executing` hasta que la recoja §6.5 y no se publica el evento; un éxito se responde como `succeeded` (con `ShownOnce`) y un fallo como `executing`.
+- En la auditoría `approvals.request.failed` el código va en `Details.reason`, porque el saneador rechaza claves que contienen `code`.
 
 ### 6.3 Rechazar
 `POST /api/approvals/{id}/reject` con `If-Match`: `Pending → Rejected`, auditado y con evento. Mismos errores que aprobar, salvo los de reautenticación (rechazar nunca la pide).
@@ -259,10 +315,19 @@ Reglas transversales:
 
 ### 6.5 Trabajos periódicos (`DeviceCloud.Jobs`)
 - `ExpireApprovals` cada minuto: `Pending` con `ExpiresAt ≤ ahora` → `Expired` (también se hace al leer); evento `ApprovalExpired`.
-- `MarkInterruptedApprovals`: **al arrancar**, todo `Executing` cuyo `ExecutingInstanceId` no es el de la instancia actual → `Interrupted` (el proceso es único, ADR-0002, así que esa instancia murió); y cada 5 min, `Executing` de la instancia actual más antiguo que `ExecutingStaleAfter` → `Interrupted` (N7).
+- `MarkInterruptedApprovals`: **al arrancar**, todo `Executing` cuyo `ExecutingInstanceId` no es el de la instancia actual → `Interrupted` (el proceso es único, ADR-0002, así que esa instancia murió); y cada 5 min, `Executing` de **cualquier instancia** más antiguo que `ExecutingStaleAfter` → `Interrupted` (N7).
 - `CancelApprovalsOfInactiveCredentials` cada 5 min y al recibir `TokenRevoked`, `ClientGrantRevoked`, `UserDeactivated` u `OAuthClientDisabled` de Identity: `Pending` cuya credencial ya no está vigente → `Cancelled(requester_revoked)`. La reconciliación periódica cubre los eventos perdidos (sin outbox, Q36).
 - `PurgeApprovals` y `PurgeConfirmationNonces` diarios.
 Todos idempotentes y por lotes.
+
+Cómo quedó (issue 0274):
+- Lotes de 100. `ExpireApprovals`, `MarkInterruptedApprovals` y la cancelación dejan una entrada de auditoría por pasada con `Details.count` (la de cancelación, además, `reason`), principal Sistema; nada si no cambian ninguna fila. La cancelación por credencial no publica evento. `MarkInterruptedApprovals` publica `ApprovalDecided` con `Status = Interrupted` (§14).
+- Periodos: caducar, `Approvals:Maintenance:Interval`; interrumpidas, al arrancar (reintentado hasta que funcione) y cada 5 min; credenciales, cada 5 min; purgas, a diario (la primera a los 5 min).
+- La reconciliación pregunta a `GetAiCredentialPrincipalAsync` por cada credencial con pendientes. Un error de Identity no cancela: la credencial se vuelve a mirar en la pasada siguiente. Los manejadores de eventos cancelan sin preguntar; el de `UserDeactivated`, todas las pendientes del dueño.
+- La pasada periódica no mira la instancia (desviación aceptada de la letra inicial, issue 0274): con dos procesos solapados en un despliegue (el diseño supone uno, ADR-0002), lo que el anterior empiece después de la pasada de arranque del nuevo y no termine también acaba en `Interrupted`. El nuevo puede marcar además una ejecución viva del anterior al arrancar; en ambos casos un resultado tardío la cierra (la transición final admite `Interrupted` de la instancia que la ejecutaba) y no hay doble ejecución porque aprobar es una actualización condicionada.
+- Cancelar por credencial no vigente no publica evento: Notifications retira el aviso en su reconciliación (issue 0346).
+
+**`IAuditContext`** (adaptador en `Audit.Application`): una sola instancia (*singleton*) sobre `AsyncLocal`, no un servicio *scoped*. Los valores puestos con `Set` llegan a lo que se llama después desde ese flujo asíncrono, no suben al llamador de un método `async`, y `Remove` los quita. Solo admite las claves de `AuditContextKeys`; al escribir una entrada no pisa los `Details` que ya trae.
 
 ### 6.6 Token de confirmación de MRTR
 - `IssueConfirmation(requester, tool, paramsHash)`: `ConfirmationPayload(Jti = uuid v4, CredentialId, Tool, ParamsHash, IssuedAt)` protegido con `IConfirmationProtector` y vida `Mcp:Confirmation:Lifetime` (5 min, **propuesta local**). Es el `requestState` de `InputRequiredException`. Se audita dentro de `mcp.tool.called` (`outcome = confirmation_requested`).
@@ -275,6 +340,13 @@ Decisión del usuario del 2026-11-11 (resuelve [Q114](../research/05-preguntas-r
 - Approvals no sabe nada de MCP: el adaptador usa `IApprovalsFacade` (`RequestAsync` con `deliverAsTask: true`, `GetForRequesterAsync`, `CancelByRequesterAsync`). `RequestAsync` gana ese parámetro de forma aditiva.
 - La solicitud se confirma en la base de datos antes de devolver la tarea (la consistencia fuerte que pide el SDK a un almacén de tareas), y sus transiciones ya son condicionales e idempotentes en los estados finales.
 - El aislamiento lo da la credencial: en modo sin estado no hay sesión MCP que separe las tareas, así que una tarea solo la ve la credencial que la pidió (la misma regla que `get_approval`).
+
+Cómo quedó (issue 0283, parte de Approvals):
+- `Unprotect` devuelve `UnprotectedConfirmation(Payload, ExpiresAt)`: la caducidad va dentro del contenido protegido y la comprueba el caso de uso, para distinguir `expired` de `bad_signature`.
+- El canje comprueba, en este orden, firma, caducidad, credencial, tool y parámetros; solo si todo coincide consume el nonce, que se guarda 1 minuto más que la vida del token.
+- `Mcp:Confirmation:Lifetime` la enlaza el Host con `ConfirmationOptions` de Approvals (de 1 a 30 minutos, validado al arrancar); Approvals no referencia el adaptador MCP.
+- `IssueConfirmationAsync` lanza `InvalidOperationException` si quien la pide no es una credencial IA.
+- El adaptador MCP lo usa con el ayudante `McpConfirmation`, que audita `mcp.confirmation.rejected` ([mcp.md §5.2](mcp.md#52-capa-1-mrtr)).
 
 ## 7. Concurrencia y cambios entre la solicitud y la aprobación
 
@@ -289,7 +361,7 @@ Decisión del usuario del 2026-11-11 (resuelve [Q114](../research/05-preguntas-r
 | Credencial revocada, concesión retirada, Token caducado o dueño desactivado | `Failed(requester_revoked)` al aprobar; las pendientes se cancelan por el trabajo de §6.5 |
 | El objetivo salió del alcance de la IA (concesión reducida, ACE retirada) | `PrepareAsync` repetido con el principal actual da `Rejected` → `Failed(out_of_requester_scope)` (N1) |
 | La IA perdió la acción que pedía (concesión reducida) o, en `issue_token`, una acción que pedía para el Token nuevo | `PrepareAsync` repetido → `Failed(node_action_denied)` o `Failed(scope_exceeds_requester)` (N1) |
-| Cambió lo que se mostró pero no la identidad de los objetivos (nº de ficheros de una carpeta) | `409 approval_stale`; sigue `Pending` hasta que el humano la revise otra vez (N6) |
+| Cambió lo que se mostró pero no la identidad ni el sitio de los objetivos (nº de ficheros de una carpeta, tamaños) | `409 approval_stale`; sigue `Pending` hasta que el humano la revise otra vez (N6), y entonces se puede aprobar: los recuentos y tamaños no están en la huella, sino en `viewHash` ([Q154](../research/04-handoff-especificador.md#q154), decisión provisional) |
 | El aprobador perdió el permiso | El caso de uso deniega → `Failed(node_action_denied)` (o el código del caso de uso) |
 | Caída del proceso durante la ejecución | `Interrupted` (§2.2) |
 | Dos solicitudes iguales a la vez | Índice único parcial: una se inserta, la otra devuelve la existente |
@@ -318,12 +390,12 @@ Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutad
 
 | Acción | Cuándo | Principal |
 |---|---|---|
-| `approvals.request.created` | Alta (`Details`: operación, `paramsHash`, credencial, cliente, `mcpCallId`) | La credencial de IA |
-| `approvals.request.approved` / `approvals.request.rejected` | Decisión (`approved` lleva `Details.reauthenticated`, Q117) | El dueño (Sesión `Pwa`) |
-| `approvals.request.rejected_by_superadmin` | El superadmin rechaza una solicitud ajena (Q113; `Details`: dueño, operación, credencial, cliente) | Superadmin (Sesión `Pwa`) |
+| `approvals.request.created` | Alta (`Details`: `approvalId`, operación, `paramsHash`, credencial, cliente, `mcpCallId`) | La credencial de IA |
+| `approvals.request.approved` / `approvals.request.rejected` | Decisión (`Details.approvalId`; `approved` lleva `Details.reauthenticated`, Q117) | El dueño (Sesión `Pwa`) |
+| `approvals.request.rejected_by_superadmin` | El superadmin rechaza una solicitud ajena (Q113; `Details`: `approvalId`, dueño, operación, credencial, cliente) | Superadmin (Sesión `Pwa`) |
 | `approvals.request.executed` / `approvals.request.failed` | Fin de la ejecución (`failureCode`) | El dueño |
-| `approvals.request.cancelled` | Por la credencial o por credencial no vigente (`reason`) | La credencial o Sistema |
-| `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada) | Sistema |
+| `approvals.request.cancelled` | Por la credencial (`Details.approvalId`) o por credencial no vigente (`reason`; agregado por pasada, sin `approvalId`) | La credencial o Sistema |
+| `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada; no se encadenan por `approvalId`) | Sistema |
 | `approvals.access.denied` | `403`/`404` en la API de aprobaciones (agregado) | Cualquiera |
 | `approvals.superadmin.access` | El superadmin lee el detalle o la lista con `scope=all` de solicitudes ajenas (agregado por solicitud y ventana, como `storage.superadmin.access`; N17) | Superadmin |
 
@@ -341,6 +413,10 @@ Prefijo `/api`, Problem Details con `code`. Todas exigen **Sesión `Pwa`** (`403
 | `POST /api/approvals/{id}/approve` | `If-Match`, `{paramsHash, viewHash, reauthProof?}` | `200 {status, result?, failureCode?, shownOnce?}` + `Cache-Control: no-store` | `403 approval_owner_only`, `403 reauthentication_required`, `403 reauthentication_invalid` (con `reason`), `404`, `409 approval_params_mismatch`, `409 approval_stale` (con la vista nueva), `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` |
 | `POST /api/approvals/{id}/reject` | `If-Match` | `204` | `404`, `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` (el superadmin puede rechazar las ajenas, Q113) |
 | `POST /api/approvals/{id}/acknowledge` | - | `204` (idempotente) | `404 approval_not_found` (solo el dueño) |
+
+`ApprovalListItem`: `{id, operation, status, summary, requester: {kind, label, clientId?}, createdAt, expiresAt, rejectedBySuperadmin, owner?: {userName, displayName}}` **(decisión local)**. `requester.kind` es `token` o `clientGrant`; `requester.label` es el nombre del Token o el `displayName` del cliente con el que se pidió (`IIdentityQueries.GetAiCredentialLabelAsync`), guardado tal cual y saneado con `DisplayText` al mostrarlo. `owner` solo va en las respuestas al superadmin: en la lista con `scope=all`, en todos los elementos. `ApprovalDetail` lleva el mismo `owner?` cuando la solicitud es ajena, y `decidedBy` siempre que la haya decidido una persona. `status` es `pending`, `executing`, `succeeded`, `failed`, `interrupted`, `rejected`, `expired` o `cancelled`, igual en la lista, el detalle, la respuesta de aprobar y el filtro `?status=`; una `pending` vencida se lee como `expired`. La lista va en páginas de 50. Con `status=pending`, por `expiresAt` ascendente; sin filtro, primero las pendientes en ese orden y luego el resto de la más reciente a la más antigua; con otro estado, de la más reciente a la más antigua. El cursor conserva el instante de la primera página para que una solicitud que deja de estar pendiente entre páginas no se repita (puede faltar).
+
+Las formas reales de `summary`, `aiText` y `view` de cada operación están en `tests/Unit/Approvals/approval-shapes.json`. Lo genera la prueba de contrato común (`ApprovalShapeContractTests`), que recorre las operaciones del contenedor y falla si una no tiene caso; se regenera con `UPDATE_APPROVAL_SHAPES=1`, que falla si `CI` está definida.
 
 `ApprovalDetail`: `{id, operation, status, summary, aiText?: [{label, value}], requester: {kind, label, clientId?}, createdAt, expiresAt, decidedAt?, decidedBy?: {userName, displayName, isSuperadmin}, rejectedBySuperadmin, view: <DescribeAsync>, viewHash, similarInterrupted?: {id, at}, result?, failureCode?, paramsHash, version, canDecide, canReject, requiresReauthentication}`. `canDecide` es `true` solo para el dueño con la solicitud `Pending`; `canReject`, para el dueño y para el superadmin (Q113); `requiresReauthentication` dice a la PWA que pida la contraseña al aprobar (Q117). `summary`, `aiText`, `label` y los nombres de `view` son texto plano que la PWA nunca interpreta como HTML; `aiText` se muestra aparte, rotulado «texto proporcionado por la IA» (N5).
 

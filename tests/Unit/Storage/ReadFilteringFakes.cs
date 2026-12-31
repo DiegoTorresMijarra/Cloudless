@@ -25,6 +25,8 @@ internal sealed class FakeReadQueries : IAuthorizationQueries, IAuthorizationSer
     public Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    public Task<NewReadersResult> GetNewReadersAsync(Guid nodeId, Guid destParentId, int maxCandidates, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
         CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
     {

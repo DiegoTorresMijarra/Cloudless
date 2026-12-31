@@ -29,8 +29,6 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         DeviceRefreshReuseLeeway = TimeSpan.FromSeconds(10),
     };
 
-    private const string ClientsPending = "Issue 0032 (pendiente del spike S2): gestión de clientes OAuth en IIdentityProvider.";
-
     /// <summary>The authorization server of the adapter, started with <see cref="SuiteSettings"/> and an empty store.</summary>
     protected abstract Task<IIdentityProviderTestHarness> CreateHarnessAsync(IdentitySettingsSnapshot settings);
 
@@ -283,9 +281,56 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Equal(1, accepted.Count(s => s == HttpStatusCode.OK));
     }
 
-    // ---------------------------------------------------------------- output face: clients (issue 0032, pending S2)
+    // ---------------------------------------------------------------- output face: clients (issue 0032)
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
+    public async Task A_client_registered_with_a_secret_is_confidential_and_stays_so_after_an_edit()
+    {
+        var secret = "dc_cs_" + new string('a', 43);
+        await Harness.UseProviderAsync(p => p.RegisterClientAsync(new OAuthClientRegistration("Confidencial", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true) { ClientSecret = secret }, Ct));
+        var created = Assert.Single(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.DisplayName == "Confidencial");
+        Assert.True(created.Confidential);
+        Assert.Equal(created.CreatedAt, created.SecretRotatedAt);
+
+        await Harness.UseProviderAsync(async p =>
+        {
+            await p.UpdateClientAsync(created.ClientId, new OAuthClientUpdate("Editado", ["https://cliente.example.org/otra"], ["openid"]), Ct);
+            return true;
+        });
+
+        var edited = Assert.Single(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == created.ClientId);
+        Assert.True(edited.Confidential);
+        Assert.Equal(created.SecretRotatedAt, edited.SecretRotatedAt);
+    }
+
+    [Fact]
+    public async Task Rotating_the_secret_moves_its_date_and_a_disabled_client_is_not_rotated()
+    {
+        var registration = new OAuthClientRegistration("Rotado", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true)
+        {
+            ClientSecret = "dc_cs_" + new string('a', 43),
+        };
+        var created = await Harness.UseProviderAsync(p => p.RegisterClientAsync(registration, Ct));
+
+        Harness.Clock.Advance(TimeSpan.FromSeconds(2));
+        var rotation = await Harness.UseProviderAsync(p => p.RotateClientSecretAsync(created.ClientId, "dc_cs_" + new string('b', 43), Ct));
+
+        var rotated = Assert.Single(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == created.ClientId);
+        Assert.True(rotated.Confidential);
+        Assert.InRange(rotated.SecretRotatedAt!.Value - rotation.RotatedAt, TimeSpan.FromMilliseconds(-1), TimeSpan.FromMilliseconds(1));
+        Assert.True(rotated.SecretRotatedAt > created.SecretRotatedAt);
+        Assert.Empty(rotation.RevokedSessions);
+
+        await Harness.UseProviderAsync(async p =>
+        {
+            await p.DisableClientAsync(created.ClientId, Ct);
+            return true;
+        });
+        await Assert.ThrowsAsync<IdentityConcurrencyException>(() => Harness.UseProviderAsync(
+            p => p.RotateClientSecretAsync(created.ClientId, "dc_cs_" + new string('c', 43), Ct)));
+    }
+
+    [Fact]
     public async Task Registers_a_third_party_client_that_can_start_the_Authorization_Code_flow()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
@@ -295,7 +340,52 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Contains(await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct)), c => c.ClientId == client.ClientId);
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
+    public async Task The_client_keeps_who_registered_it_also_after_an_update()
+    {
+        var createdBy = Guid.NewGuid();
+        var own = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
+            new OAuthClientRegistration("Cliente", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true, createdBy), Ct));
+        var anonymous = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
+            new OAuthClientRegistration("Sin autor", ["https://cliente.example.org/cb"], ["openid"], RequireConsent: true), Ct));
+        await Harness.UseProviderAsync(async p =>
+        {
+            await p.UpdateClientAsync(own.ClientId, new OAuthClientUpdate("Otro", ["https://otro.example.org/cb"], ["openid"]), Ct);
+            return true;
+        });
+
+        var clients = await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct));
+
+        Assert.Equal(createdBy, own.CreatedByUserId);
+        Assert.Equal(createdBy, Assert.Single(clients, c => c.ClientId == own.ClientId).CreatedByUserId);
+        Assert.Null(Assert.Single(clients, c => c.ClientId == anonymous.ClientId).CreatedByUserId);
+        Assert.All(clients.Where(c => c.Kind != OAuthClientKind.ThirdParty), c => Assert.Null(c.CreatedByUserId));
+    }
+
+    [Theory]
+    [InlineData("/mcp", null)]
+    [InlineData(null, "invalid_target")]
+    [InlineData("/other", "invalid_target")]
+    public async Task An_authorization_for_dc_mcp_needs_the_MCP_resource_of_the_server(string? path, string? error)
+    {
+        const string callback = "https://cliente.example.org/cb";
+        var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
+            new OAuthClientRegistration("Claude", [callback], ["dc.mcp"], RequireConsent: true), Ct));
+        var resource = path is null ? "" : $"&resource={Uri.EscapeDataString(new Uri(Harness.PwaRedirectUri).GetLeftPart(UriPartial.Authority) + path)}";
+
+        var response = await Harness.Client().GetAsync(
+            $"{Harness.AuthorizationPath}?response_type=code&client_id={client.ClientId.Value}&redirect_uri={Uri.EscapeDataString(callback)}" +
+            $"&scope=dc.mcp&state=st&code_challenge={new string('a', 43)}&code_challenge_method=S256{resource}", Ct);
+
+        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        var location = response.Headers.Location!.OriginalString;
+        if (error is null)
+            Assert.DoesNotContain("error=", location);
+        else
+            Assert.Contains($"error={error}", location);
+    }
+
+    [Fact]
     public async Task Updates_the_name_redirect_uris_and_scopes_of_a_client()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
@@ -312,7 +402,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Equal(["https://otro.example.org/cb"], updated.RedirectUris);
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Disabling_a_client_revokes_its_Sessions_and_lists_it_as_disabled()
     {
         var client = await Harness.UseProviderAsync(p => p.RegisterClientAsync(
@@ -328,7 +418,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Empty(await SessionsAsync(Harness, new SessionQuery { ClientId = client.ClientId, Status = SessionStatus.Active }));
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Lists_the_first_party_clients_too()
     {
         var clients = await Harness.UseProviderAsync(p => p.ListClientsAsync(Ct));
@@ -337,7 +427,7 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Contains(clients, c => c.ClientId.Value == Harness.DeviceClientId);
     }
 
-    [Fact(Skip = ClientsPending)]
+    [Fact]
     public async Task Revoking_by_client_revokes_only_the_Sessions_of_that_client()
     {
         var diego = PwaSubject(Harness);

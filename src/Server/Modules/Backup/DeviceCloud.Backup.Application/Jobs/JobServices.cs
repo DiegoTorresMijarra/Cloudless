@@ -1,3 +1,4 @@
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Contracts;
@@ -48,7 +49,7 @@ public sealed class CreateJob(JobSupport support, IBackupJobRepository jobs, IBa
         }
 
         if (!stored.IsOk) return JobOutcome.Fail<JobView>(stored.Code!);
-        await support.JobAuditAsync(principal, BackupAuditActions.JobCreated, stored.Value!, sourceAddress, ct,
+        await support.JobAuditAsync(principal, BackupAuditActions.JobCreated, stored.Value!, sourceAddress, CancellationToken.None,
             new Dictionary<string, string> { ["deviceId"] = command.DeviceId.ToString(), ["deviceRootReused"] = placement.Reused ? "true" : "false" });
         return JobOutcome.Ok(JobView.Of(stored.Value!, placement.Path, placement.Reused, null));
     }
@@ -114,9 +115,9 @@ public sealed class UpdateJob(JobSupport support, IBackupJobRepository jobs, IBa
 
         if (!stored.IsOk) return JobOutcome.Fail<JobView>(stored.Code!);
         var job = stored.Value!;
-        await support.JobAuditAsync(principal, BackupAuditActions.JobUpdated, job, sourceAddress, ct,
+        await support.JobAuditAsync(principal, BackupAuditActions.JobUpdated, job, sourceAddress, CancellationToken.None,
             new Dictionary<string, string> { ["enabled"] = job.Enabled ? "true" : "false" });
-        var path = await support.PathOfAsync(job.DeviceRootNodeId.Value, ct);
+        var path = await support.PathOfAsync(job.DeviceRootNodeId.Value, CancellationToken.None);
         return JobOutcome.Ok(JobView.Of(job, placement?.Path ?? path, placement?.Reused ?? true, null));
     }
 }
@@ -134,7 +135,7 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
                 var active = await runs.FindActiveByJobAsync(job.Id, t);
                 ending = active is null ? null : await terminator.EndInTransactionAsync(active.Id, EndReasons.JobDeleted, t);
             });
-        if (outcome.IsOk && ending is not null) await terminator.FinishAsync(ending, JobSupport.ActorOf(principal), sourceAddress, ct);
+        if (outcome.IsOk && ending is not null) await terminator.FinishAsync(ending, JobSupport.ActorOf(principal), sourceAddress);
         return outcome;
     }
 
@@ -144,6 +145,8 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
 
     public async Task<JobOutcome<DateTimeOffset>> RequestRunAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
     {
+        if (AiAccess.IsAi(principal) && await CheckAiRunAsync(principal, jobId, sourceAddress, ct) is { } refusal)
+            return JobOutcome.Fail<DateTimeOffset>(refusal);
         var requestedAt = default(DateTimeOffset);
         var outcome = await ChangeAsync(principal, jobId, "jobs.run_now", BackupAuditActions.JobRunRequested, true, (job, actor, now) =>
         {
@@ -151,6 +154,21 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
             requestedAt = now;
         }, sourceAddress, ct);
         return outcome.IsOk ? JobOutcome.Ok(requestedAt) : JobOutcome.Fail<DateTimeOffset>(outcome.Code!);
+    }
+
+    /// <summary>An AI asks for a run only with <c>backup.manage</c> on the DeviceRoot, checked before anything about the Job is told (mcp.md 4).</summary>
+    private async Task<string?> CheckAiRunAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
+    {
+        const string operation = "jobs.run_now";
+        var (job, code) = await support.FindOwnJobAsync(principal, jobs, jobId, operation, sourceAddress, ct);
+        if (job is null) return code;
+        var root = job.DeviceRootNodeId.Value;
+        if (await support.AuthorizeAsync(principal, NodeActions.BackupManage, root, ct) is not AuthorizationDecision.Denied denied) return null;
+        // The rule of the 404 (mcp.md 7.1): a DeviceRoot that the AI cannot read hides its Job; with read, the action is denied.
+        var refusal = await support.AuthorizeAsync(principal, NodeActions.Read, root, ct) is AuthorizationDecision.Allowed
+            ? JobErrorCodes.NodeActionDenied : JobErrorCodes.JobNotFound;
+        await support.DeniedAsync(principal, operation, refusal, root, jobId, sourceAddress, ct);
+        return refusal;
     }
 
     private async Task<JobOutcome<bool>> ChangeAsync(CurrentPrincipal principal, Guid jobId, string operation, string auditAction, bool needsActiveJob,
@@ -187,15 +205,19 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
 
         if (changed is null) return JobOutcome.Fail<bool>(JobErrorCodes.JobNotFound);
         if (needsActiveJob && !changed.Enabled) return JobOutcome.Fail<bool>(JobErrorCodes.JobDisabled);
-        await support.JobAuditAsync(principal, auditAction, changed, sourceAddress, ct);
+        await support.JobAuditAsync(principal, auditAction, changed, sourceAddress, CancellationToken.None);
         return JobOutcome.Ok(true);
     }
 }
 
 /// <summary>Issue 0109: reads the Jobs of the owner.</summary>
-public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, DeviceCloud.Authorization.Contracts.IAdministrationScope scope)
+public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, DeviceCloud.Authorization.Contracts.IAdministrationScope scope,
+    DeviceCloud.Authorization.Contracts.IAuthorizationQueries authorization)
 {
-    /// <summary>The Jobs of the principal or, with <paramref name="userId"/>, of a user they manage (client paths hidden); otherwise <c>user_not_manageable</c>.</summary>
+    /// <summary>
+    /// The Jobs of the principal or, with <paramref name="userId"/>, of a user they manage (client paths hidden); otherwise <c>user_not_manageable</c>.
+    /// An AI credential gets only the Jobs whose DeviceRoot it can read, without client paths nor the path of the DeviceRoot (backup.md 17.1).
+    /// </summary>
     public async Task<JobOutcome<IReadOnlyList<JobView>>> ListAsync(CurrentPrincipal principal, Guid? deviceId, Guid? userId, string? sourceAddress, CancellationToken ct)
     {
         var target = userId ?? principal.UserId;
@@ -204,6 +226,13 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
         {
             await support.DeniedAsync(principal, "backup.jobs.list", JobErrorCodes.UserNotManageable, null, target, sourceAddress, ct);
             return JobOutcome.Fail<IReadOnlyList<JobView>>(JobErrorCodes.UserNotManageable);
+        }
+
+        var ai = AiAccess.IsAi(principal);
+        if (ai && deviceId is { } own)
+        {
+            var (_, code) = await support.LoadOwnDeviceAsync(principal, own, false, "backup.jobs.list", sourceAddress, ct);
+            if (code is not null) return JobOutcome.Fail<IReadOnlyList<JobView>>(code);
         }
 
         IReadOnlyList<BackupJob> list;
@@ -218,19 +247,30 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
             list = await jobs.ListByOwnerAsync(new DomainUserId(target), ct);
         }
 
+        if (ai)
+        {
+            var readable = await AiAccess.ReadableRootsAsync(authorization, principal, list.Select(j => j.DeviceRootNodeId.Value), ct);
+            list = list.Where(j => readable.Contains(j.DeviceRootNodeId.Value)).ToList();
+        }
+
+        var latest = (await runs.ListLatestByJobsAsync(list.Select(j => j.Id).ToList(), ct)).ToDictionary(r => r.JobId);
         var views = new List<JobView>(list.Count);
         var paths = new Dictionary<Guid, string>();
         foreach (var job in list)
         {
             var root = job.DeviceRootNodeId.Value;
-            if (!paths.TryGetValue(root, out var path)) paths[root] = path = await support.PathOfAsync(root, ct);
-            var view = JobView.Of(job, path, true, await LastRunAsync(job, ct));
-            views.Add(foreign ? Hidden(view) : view);
+            // The names of the folders above the DeviceRoot may be outside what an AI credential reads.
+            if (!paths.TryGetValue(root, out var path))
+                paths[root] = path = ai ? await support.TrimmedPathOfAsync(principal, root, ct) : await support.PathOfAsync(root, ct);
+            var view = JobView.Of(job, path, true, Summary(latest.GetValueOrDefault(job.Id)));
+            views.Add(foreign || ai ? Hidden(view) : view);
         }
         return JobOutcome.Ok<IReadOnlyList<JobView>>(views);
     }
 
-    /// <summary>The Job to its owner; to an admin who manages the owner (or the superadmin) without the client paths; otherwise <c>job_not_found</c>.</summary>
+    /// <summary>The Job to its owner; to an admin who manages the owner (or the superadmin) without the client paths; otherwise <c>job_not_found</c>. To an AI credential, the
+    /// Jobs of its user whose DeviceRoot it can read, without client paths and with the path of the DeviceRoot trimmed to
+    /// what it can read.</summary>
     public async Task<JobOutcome<JobView>> GetAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
     {
         var job = await jobs.GetAsync(new BackupJobId(jobId), ct);
@@ -240,6 +280,16 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
 
         var (own, code) = await support.FindOwnJobAsync(principal, jobs, jobId, "jobs.get", sourceAddress, ct);
         if (own is null) return JobOutcome.Fail<JobView>(code!);
+        if (AiAccess.IsAi(principal))
+        {
+            var root = own.DeviceRootNodeId.Value;
+            if (await support.AuthorizeAsync(principal, DeviceCloud.Authorization.Contracts.NodeActions.Read, root, ct) is not DeviceCloud.Authorization.Contracts.AuthorizationDecision.Allowed)
+            {
+                await support.DeniedAsync(principal, "jobs.get", JobErrorCodes.JobNotFound, root, jobId, sourceAddress, ct);
+                return JobOutcome.Fail<JobView>(JobErrorCodes.JobNotFound);
+            }
+            return JobOutcome.Ok(Hidden(JobView.Of(own, await support.TrimmedPathOfAsync(principal, root, ct), true, await LastRunAsync(own, ct))));
+        }
         return JobOutcome.Ok(JobView.Of(own, await support.PathOfAsync(own.DeviceRootNodeId.Value, ct), true, await LastRunAsync(own, ct)));
     }
 
@@ -248,7 +298,9 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
     private async Task<LastRunSummary?> LastRunAsync(BackupJob job, CancellationToken ct)
     {
         var page = await runs.ListByJobAsync(job.Id, new RunQuery(Limit: 1), ct);
-        var run = page.Items.FirstOrDefault();
-        return run is null ? null : new LastRunSummary(run.Id.Value, JobView.Snake(run.State), run.StartedAt, run.FinishedAt);
+        return Summary(page.Items.FirstOrDefault());
     }
+
+    private static LastRunSummary? Summary(BackupRun? run) =>
+        run is null ? null : new LastRunSummary(run.Id.Value, JobView.Snake(run.State), run.StartedAt, run.FinishedAt);
 }

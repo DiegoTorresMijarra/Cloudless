@@ -42,6 +42,9 @@ public enum DenialReason
 
     /// <summary>The deciding ACE exists but does not grant the action.</summary>
     NotGrantedByAce,
+
+    /// <summary>An OAuthClient Session acting outside its grant (authorization.md 16.1).</summary>
+    OutOfClientGrant,
 }
 
 /// <summary>What justified an <see cref="AuthorizationDecision.Allowed"/> (authorization.md 3.2).</summary>
@@ -88,4 +91,15 @@ public interface IAuthorizationQueries
     /// </summary>
     Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
         CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+
+    /// <summary>
+    /// The users who would read the Node once it is under <paramref name="destParentId"/> and do not read it where it is (authorization.md 16.5,
+    /// U5). The owner, the assigned admins, the superadmins and inactive users never count. No side effects. At most
+    /// <paramref name="maxCandidates"/> candidates are evaluated; with more, <see cref="NewReadersResult.Truncated"/> is set.
+    /// </summary>
+    Task<NewReadersResult> GetNewReadersAsync(Guid nodeId, Guid destParentId, int maxCandidates, CancellationToken ct);
 }
+
+public sealed record NewReader(Guid UserId, string UserName, string DisplayName);
+
+public sealed record NewReadersResult(IReadOnlyList<NewReader> NewReaders, bool Truncated);

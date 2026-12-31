@@ -133,7 +133,7 @@ internal static class ProtocolProblemSamples
 
         // Unlinking (identity.md 13.1) answers through the problem writer of the administration endpoints.
         var identity = typeof(DeviceEndpoints).Assembly.GetType("DeviceCloud.Api.Admin.ProblemResults", throwOnError: true)!.GetMethod("From")!;
-        await Add(IdentityErrorCodes.DeviceNotActive, 409, ((IResult)identity.Invoke(null, [IdentityErrorCodes.DeviceNotActive, null, null, null])!).ExecuteAsync);
+        await Add(IdentityErrorCodes.DeviceNotActive, 409, ((IResult)identity.Invoke(null, [IdentityErrorCodes.DeviceNotActive, null, null, null, null])!).ExecuteAsync);
 
         return samples;
     }

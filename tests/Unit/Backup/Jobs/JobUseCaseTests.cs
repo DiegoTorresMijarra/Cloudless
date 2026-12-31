@@ -99,6 +99,23 @@ public sealed class JobUseCaseTests
     }
 
     [Fact]
+    public async Task Create_without_a_DeviceRoot_checks_the_folder_as_a_non_interactive_session_limited_to_that_folder()
+    {
+        var w = new JobWorld();
+
+        await w.Create().ExecuteAsync(w.Pwa, w.Command(), null, default);
+
+        var checks = w.Authorized.Where(a => a.Principal.SessionKind == SessionKind.OAuthClient).ToList();
+        Assert.Equal([NodeActions.BackupManage, NodeActions.Write], checks.Select(a => a.Action));
+        Assert.All(checks, a =>
+        {
+            Assert.NotNull(a.Principal.Scope);
+            Assert.Equal([w.Target], a.Principal.Scope.ScopeNodeIds);
+            Assert.Equal([NodeActions.BackupManage, NodeActions.Write], a.Principal.Scope.ScopeActions);
+        });
+    }
+
+    [Fact]
     public async Task Create_over_the_limit_is_job_limit_reached()
     {
         var w = new JobWorld { Settings = Snapshot.Settings(maxJobs: 1) };

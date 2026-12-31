@@ -3,6 +3,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
+import { samePerson } from '../../../core/auth/same-person';
 import { toApiError } from '../../../core/http/api-error';
 import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { Role } from '../../../shared/api/identity-api';
@@ -74,8 +75,10 @@ export class UserCreatePage {
     }
     this.saving.set(true);
     this.error.set(null);
+    const stillThere = samePerson(this.auth);
     try {
       const created = await firstValueFrom(this.api.create({ userName: userName.trim(), displayName: displayName.trim(), role }));
+      if (!stillThere()) return;
       await this.dialogs.showOneTimeLink({
         title: $localize`Invitación para ${created.user.displayName}`,
         label: $localize`Enlace de invitación`,

@@ -8,6 +8,14 @@ export function isNoResponse(status: number, body: unknown): boolean {
   return status === 0 || (status === 504 && !body);
 }
 
+/**
+ * True when a request that changes something may have been carried out although it failed: no answer at all, or a
+ * 5xx (a proxy that lost the answer, or a failure after the commit).
+ */
+export function mayHaveBeenDone(status: number): boolean {
+  return status === 0 || status >= 500;
+}
+
 /** One scope of a `quota_exceeded` answer; `missingBytes` is computed from required and available when absent. */
 export interface QuotaShortfall {
   readonly scope: 'space' | 'user';
@@ -40,6 +48,8 @@ export interface ApiError {
   readonly affectedVersions?: number;
   /** `affectedTrashedNodes` of `confirmation_required`: the elements of the trash a move would take along. */
   readonly affectedTrashedNodes?: number;
+  /** `nodeId` of an error about one Node of a list. Present only when sent. */
+  readonly nodeId?: string;
   /** `viaUserId` of `space_reachable_via_user`: the owner whose assignment keeps the Espacio reachable. */
   readonly viaUserId?: string;
   /** Scopes of `quota_exceeded`. Present only when sent. */
@@ -64,6 +74,7 @@ export function toApiError(error: unknown): ApiError {
   const affectedVersions = body?.['affectedVersions'];
   const affectedTrashedNodes = body?.['affectedTrashedNodes'];
   const viaUserId = body?.['viaUserId'];
+  const nodeId = body?.['nodeId'];
   const quota = quotaOf(body);
   const limits = limitsOf(body);
   const reason = body?.['reason'];
@@ -72,11 +83,13 @@ export function toApiError(error: unknown): ApiError {
     status: error.status,
     code,
     reasons,
-    retryAfterSeconds: retryAfter(error.headers.get('Retry-After')),
+    // `account_locked` says the wait in the body, not in the header.
+    retryAfterSeconds: retryAfter(error.headers.get('Retry-After')) ?? (typeof body?.['retryAfterSeconds'] === 'number' ? body['retryAfterSeconds'] : null),
     ...(typeof aceCount === 'number' ? { aceCount } : {}),
     ...(typeof affectedVersions === 'number' ? { affectedVersions } : {}),
     ...(typeof affectedTrashedNodes === 'number' ? { affectedTrashedNodes } : {}),
     ...(typeof viaUserId === 'string' ? { viaUserId } : {}),
+    ...(typeof nodeId === 'string' ? { nodeId } : {}),
     ...(quota.length > 0 ? { quota } : {}),
     ...(limits !== null ? { limits } : {}),
     ...(typeof reason === 'string' ? { reason } : {}),

@@ -91,7 +91,7 @@ public sealed class IngestAuditCoverageTests(IdentityDatabaseFixture fixture) : 
     [Fact]
     public async Task ingest_access_denied_for_another_Device_is_one_aggregated_Denied_entry_with_the_reason()
     {
-        await using var w = await TusWorld.StartAsync(fixture);
+        await using var w = await TusWorld.StartAsync(fixture, clock: new MidWindowClock());
         var pc = w.Client(w.PcToken);
         var upload = await w.RegisterAsync(w.Movil, 1000);
         for (var i = 0; i < 5; i++)

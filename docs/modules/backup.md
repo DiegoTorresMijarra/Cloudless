@@ -261,6 +261,7 @@ public interface IPendingDeletionRepository
     Task<PendingDeletion?> GetAsync(PendingDeletionId id, CancellationToken ct);
     Task<PendingDeletion?> LockAsync(PendingDeletionId id, CancellationToken ct);
     Task<PendingDeletion?> FindPendingByJobAsync(JobId job, CancellationToken ct);
+    Task<IReadOnlyList<PendingDeletion>> ListPendingByJobsAsync(IReadOnlyCollection<JobId> jobs, CancellationToken ct);
     Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct);
     Task UpdateAsync(PendingDeletion value, CancellationToken ct);
     Task<IReadOnlyList<PendingDeletionItem>> ListItemsAsync(PendingDeletionId id, int offset, int limit, CancellationToken ct);
@@ -968,7 +969,7 @@ El *pipeline* de release (0209) construye también el APK de la versión del tag
 **Cambio en los permisos de §5.1 (solo en los casos de uso, no en la API REST)**: además de la sesión interactiva, los casos de uso `ListJobs`, `GetJob`, `ListRuns`, `GetRun`, `GetRunIssues`, `RequestRunNow` y el nuevo `GetBackupOverview` aceptan una **credencial de IA** (Token `Ai` o Sesión `OAuthClient` con concesión), que solo los alcanza a través del adaptador MCP, con estas reglas:
 - Solo Dispositivos **del dueño** de la credencial (Q74). Uno de otro usuario → `404 device_not_found` / `job_not_found` / `run_not_found`, aunque el dueño sea su admin gestor o el superadmin: sin Sesión `Pwa` no hay lectura de gestor (ADR-0023, ADR-0025).
 - **Alcance**: lectura con `read` sobre el `DeviceRoot` del Job (o, en `GetBackupOverview`, de cada Job que se lista) con el principal de la IA; sin él, el Job no aparece (o `404`). «Ejecutar ahora» con `backup.manage` sobre ese `DeviceRoot` (`403 node_action_denied` con `read`, `404` sin él).
-- **Minimización**: a la IA no se le devuelven `clientPath`, la lista de rutas de un borrado masivo pendiente ni `ListPendingDeletions` / `GetPendingDeletion` (que siguen siendo solo del propietario en Sesión `Pwa`, Q83); sí `deletionPending` como contador.
+- **Minimización**: a la IA no se le devuelven `clientPath`, la lista de rutas de un borrado masivo pendiente ni `ListPendingDeletions` / `GetPendingDeletion` (que siguen siendo solo del propietario en Sesión `Pwa`, Q83); sí `deletionPending` como contador. En `ListJobs` y `GetJob`, la ruta del `DeviceRoot` le llega recortada ([storage.md §12.2](storage.md)): cada tramo de carpetas que no puede leer es `…`. La vista de las aprobaciones recorta igual las rutas con los permisos de quien aprueba; la huella guarda la ruta completa.
 - `GetBackupOverview` (nuevo): `{devices: [{deviceId, name, platform, status, lastContactAt, jobs: [{jobId, name, enabled, schedule, sources: [{name}], targetNodeId, lastRun?: {runId, status, startedAt, finishedAt, stats}, overdueSince?, deletionPending}]}]}`, de los Dispositivos activos o en `relink_required` del dueño. Lee con `IIdentityQueries.ListActiveDevicesAsync` y el estado de §14.2.
 - `RequestRunNow` con una credencial de IA se audita `backup.job.run_requested` con el principal de la IA (Token o usuario con `client`).
 
@@ -979,16 +980,17 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 | Operación | `PrepareAsync` (principal de la IA) | `ExecuteAsync` (aprobador en Sesión `Pwa`) |
 |---|---|---|
 | `backup.create_job` | Valida el cuerpo como `POST /api/backup/jobs` (nombres, pauta, filtros, rutas con Q100); Dispositivo del dueño; `targetFolderId` en el alcance con `read` | `CreateJob` (Q72, Q73) |
-| `backup.update_job` | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read`; destino nuevo, igual; `revision` obligatoria | `UpdateJob` con esa `revision` (si cambió, `Failed(revision_mismatch)`) y con `enabled` en **el mismo caso de uso**: `UpdateJob` gana `enabled?` (aditivo), para que todo sea una transacción (N7) |
+| `backup.update_job` | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read`; destino nuevo, igual; `revision` obligatoria | `UpdateJob` con esa `revision` (si cambió antes de aprobar, `Failed(approval_target_changed)`; si cambia durante la ejecución, `Failed(revision_mismatch)`) y con `enabled` en **el mismo caso de uso**: `UpdateJob` gana `enabled?` (aditivo), para que todo sea una transacción (N7) |
 | `backup.delete_job` | Igual que `update_job` | `DeleteJob` |
 | `backup.cancel_run` | Ejecución activa de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read` | `CancelRun` como propietario |
 
-- La huella de objetivos de un Job es (`JobId`, `Revision`, `TargetNodeId`, `Enabled`) y la de una Ejecución, (`RunId`, `Status`) **(decisión local)**.
+- La huella de objetivos de un Job es (`JobId`, `Revision`, `TargetNodeId`, `Enabled`) y la de una Ejecución, (`RunId`, activa o terminada: pasar de planificar a subir no impide cancelar) **(decisión local)**.
 - El resumen (`Summary`) muestra el Dispositivo, los orígenes **con su `clientPath`** (el aprobador es el dueño del equipo) y la pauta, saneados; el nombre del Job y los nombres de los orígenes, que escribe la IA, van aparte en `aiText` (N5).
 - **Avisos del resumen** (revisión del PR #18, N4):
   - si el destino del Job está en el alcance de la credencial de la IA, destaca «La IA que lo pide podrá leer lo que copie este Job»;
   - si un `clientPath` coincide con una ruta conocida como sensible, lo avisa: «Este origen suele contener credenciales o datos privados». Lista **(decisión local)**, sin distinguir mayúsculas y en cualquier segmento: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.config/gcloud`, `.password-store`, `AppData\Roaming\Microsoft\Credentials`, `AppData\Local\Microsoft\Credentials`, `AppData\Roaming\Microsoft\Protect`, perfiles de navegador (`AppData\Local\Google\Chrome\User Data`, `AppData\Roaming\Mozilla\Firefox\Profiles`, `.mozilla`, `.config/google-chrome`, `.config/chromium`), ficheros `*.kdbx`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `/etc`, la raíz de una unidad (`C:\`) o `/`. Es un aviso, no un bloqueo.
 - La auditoría de la ejecución es la de §8.2 (`backup.job.created`…) con el aprobador como principal y el `approvalId` del contexto ([authorization.md §16.3](authorization.md#163-contexto-de-auditoría)).
+- Implementación: los parámetros son estrictos (`invalid_request`); `update_job` es parcial (lo omitido se conserva y `sources` sustituye la lista entera). La vista del aprobador no recibe el principal solicitante, así que el aviso de lectura de la IA sale siempre en `create_job` y `update_job`. Los `clientPath` ya guardados solo aparecen en la vista. Una `revision` que ya no es la actual se rechaza al pedir (`revision_mismatch`). La vista de `update_job` enseña los filtros efectivos de cada origen antes y después (incluido «sin filtros») y avisa si se empezará a copiar lo que hoy se excluye, si un origen deja de copiarse o si cambia de nombre.
 
 ### 17.3 Tests de E8
 

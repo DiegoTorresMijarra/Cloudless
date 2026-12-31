@@ -40,6 +40,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ManageJob>();
         builder.Services.AddScoped<QueryJobs>();
         builder.Services.AddScoped<GetDeviceJobs>();
+        builder.Services.AddBackupApprovalOperations();
             builder.Services.AddScoped<RestoreAccess>();
             builder.Services.AddScoped<ListRestoreRoots>();
             builder.Services.AddScoped<ListRestoreEntries>();
@@ -52,6 +53,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<OpenRun>();
         builder.Services.AddScoped<GetRun>();
         builder.Services.AddScoped<QueryRuns>();
+        builder.Services.AddScoped<GetBackupOverview>();
         builder.Services.AddScoped<DeviceCloud.Backup.Contracts.IBackupQueries, BackupQueries>();
         builder.Services.AddScoped<CancelRun>();
         builder.Services.AddScoped<SubmitManifestBatch>();

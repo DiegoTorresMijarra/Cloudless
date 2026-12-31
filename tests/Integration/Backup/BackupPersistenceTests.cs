@@ -330,6 +330,9 @@ public sealed class BackupPersistenceTests(BackupDatabaseFixture fixture) : ICla
         await repo.AddAsync(first, [Item(first, 1), Item(first, 2)], CancellationToken.None);
 
         Assert.Equal(first.Id, (await repo.FindPendingByJobAsync(job.Id, CancellationToken.None))!.Id);
+        Assert.Equal(first.Id, Assert.Single(await repo.ListPendingByJobsAsync([job.Id, BackupJobId.New()], CancellationToken.None)).Id);
+        Assert.Empty(await repo.ListPendingByJobsAsync([BackupJobId.New()], CancellationToken.None));
+        Assert.Empty(await repo.ListPendingByJobsAsync([], CancellationToken.None));
         Assert.Equal(2, (await repo.ListItemsAsync(first.Id, 0, 10, CancellationToken.None)).Count);
         var second = Pending();
         var ex = await Assert.ThrowsAsync<BackupUniqueViolationException>(() => repo.AddAsync(second, [Item(second, 1)], CancellationToken.None));

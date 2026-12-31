@@ -52,7 +52,7 @@ public sealed class CompleteRun(JobSupport support, IBackupRunRepository runs, I
     private async Task<JobOutcome<RunReportView>> ReportOfAsync(Done done, DeviceCloud.Audit.Contracts.AuditPrincipal actor, string? sourceAddress, CancellationToken ct)
     {
         if (done.Code is not null) return JobOutcome.Fail<RunReportView>(done.Code);
-        await terminator.FinishAsync(new RunEnding(done.Run, done.Transitioned), actor, sourceAddress, ct);
+        await terminator.FinishAsync(new RunEnding(done.Run, done.Transitioned), actor, sourceAddress);
         var stored = await plan.ListIssuesAsync(done.Run.Id, ct);
         return JobOutcome.Ok(RunReports.Of(done.Run, stored));
     }
